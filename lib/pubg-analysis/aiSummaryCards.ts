@@ -1198,8 +1198,15 @@ function conditionalCheckText(text: string, spicy = false): string {
 }
 
 function cardEvaluation(card: SummaryCard): string {
-  // 보류 사유만 나열하면 승부를 가른 지표가 보류된 것처럼 읽히므로 지표 이름을 붙인다.
-  const holds = [...new Set(card.evidence.filter(row => isObservedEvidence(row) && row.unavailableReason).map(row => `${row.label}: ${row.unavailableReason}`))];
+  // 보류 사유만 나열하면 승부를 가른 지표가 보류된 것처럼 읽히므로 지표 이름을 붙인다. 같은 사유는 지표 이름을 묶어 한 번만 쓴다.
+  const labelsByReason = new Map<string, string[]>();
+  for (const row of card.evidence) {
+    if (!isObservedEvidence(row) || !row.unavailableReason) continue;
+    const labels = labelsByReason.get(row.unavailableReason) ?? [];
+    if (!labels.includes(row.label)) labels.push(row.label);
+    labelsByReason.set(row.unavailableReason, labels);
+  }
+  const holds = [...labelsByReason].map(([reason, labels]) => `${labels.join("·")}: ${reason}`);
   return `관측 범위: ${observationScope(card)}.${holds.length ? ` ${holds.join(" ")}` : ""}`;
 }
 
@@ -1218,28 +1225,56 @@ function groundedVerdict(cards: SummaryCard[]): string {
 // 모델이 작성하는 두 코치 의견만 오류 검증 대상으로 삼는다.
 const PROSE_FIELD_CODES = ["kind", "spicy"] as const;
 
-/** 토론 대사 칸별 채택 기록. 모델 대사가 검증을 통과해 실제로 쓰였는지 운영 로그로 확인한다. */
+/** 반박 칸 채택 기록. 모델 대사가 검증을 통과해 실제로 쓰였는지 운영 로그로 확인한다. 재반박은 서버 문장이라 기록하지 않는다. */
 export interface SummaryDialogueAdoption {
   rebuttal: { adopted: number; total: number };
-  counter: { adopted: number; total: number };
   dropped: string[];
 }
 
 const DIALOGUE_CELL_MAX_LENGTH = 90;
-const KIND_ENDING = /(?:니다|세요|어요|아요|해요|예요|이에요|네요|군요|죠|게요)[.!?]?$/u;
 const SPICY_FORMAL_ENDING = /(?:니다|세요|십시오)[.!?]?$/u;
 const SPICY_CONCEDES = /인정/u;
-const COUNTER_CONCEDES = /인정|맞(?:아요|습니다|는\s*말)|아쉬(?:운|웠|워)|보완|받아들/u;
-// 다정 코치가 선수 대신 다짐하는 1인칭 약속("보완하겠습니다"). 바람을 뜻하는 "좋겠습니다"는 코치 말투라 허용한다.
-const KIND_FIRST_PERSON_PROMISE = /(?<!좋)겠(?:습니다|어요)|(?:제가|저는|저도)\s/u;
-const COUNTER_GIVES_UP = /졌(?:어요|습니다|네요)|제가\s*틀렸|매운맛\s*(?:말|코치)(?:이|가)?\s*맞/u;
 
-// 재반박이 없거나 검증에 걸린 칸을 채우는 문장. 승자를 따라 굳히기·인정·한 점씩 인정으로 나뉜다.
-const COUNTER_TEMPLATES: Readonly<Record<"kind" | "spicy" | "draw", readonly string[]>> = {
-  kind: ["그래도 이번 기록에서는 강점 쪽이 더 분명하게 보입니다.", "지적은 새겨듣겠지만 이번 관측에서는 잘한 부분이 더 큽니다.", "아쉬운 점보다 앞선 기록이 더 크게 남았습니다."],
-  spicy: ["그 부분은 인정합니다. 다음 경기에서 함께 확인해 보세요.", "이번에는 아쉬운 기록이 더 컸네요. 다음 경기에서 다시 확인해 보세요.", "맞는 지적입니다. 다음 경기에서는 이 부분부터 챙겨 보세요."],
-  draw: ["서로 한 가지씩은 맞는 말이네요. 다음 경기에서 둘 다 확인해 보세요.", "잘한 점과 아쉬운 점이 비슷하게 남았습니다. 다음 경기에서 함께 확인해 보세요.", "이번 주제는 무승부로 두겠습니다. 다음 경기 기록으로 다시 견줘 보세요."],
+type CounterTopicLines = Readonly<Record<"kind" | "spicy", readonly string[]>>;
+
+// 재반박은 서버가 쓴다. 모델은 프롬프트로 막아도 선수 대신 1인칭으로 다짐하는 문장을 대부분 써서(v40 운영 84%) 받지 않는다.
+// 다정 승이면 강점을 굳히고, 매운맛 승이면 지적을 인정하고 다음 경기에서 확인할 점을 권한다.
+const COUNTER_TOPIC_LINES: Readonly<Record<SummaryTopicId, CounterTopicLines>> = {
+  firepower: {
+    kind: ["그래도 화력으로 팀을 받쳐 준 장면이 더 많았습니다.", "딜을 넣어 준 몫은 분명했어요. 지금 감각을 그대로 가져가세요.", "아쉬운 교전이 있어도 화력 기여는 강점으로 봐도 됩니다."],
+    spicy: ["화력이 부족했던 건 맞아요. 다음 경기에서는 교전마다 유효타를 먼저 확인해 보세요.", "그 지적은 인정합니다. 다음 판에서는 끝까지 사격을 이어 갔는지 챙겨 보세요.", "이번에는 딜이 아쉬웠네요. 다음 교전에서 사격 각부터 다시 점검해 보세요."],
+  },
+  initiative: {
+    kind: ["먼저 때리고 들어간 장면이 더 많았던 건 분명합니다.", "교전을 여는 감각은 이번에도 좋았어요. 그 흐름을 믿으셔도 됩니다.", "주도권을 쥔 교전이 밀린 장면보다 더 크게 남았습니다."],
+    spicy: ["주도권을 놓친 장면이 있었던 건 인정해요. 다음 교전에서는 첫 사격 뒤 압박을 이어 갔는지 확인해 보세요.", "그 말은 맞아요. 다음 판에서는 먼저 맞았을 때 얼마나 빨리 받아쳤는지 챙겨 보세요.", "이번에는 교전 시작이 아쉬웠네요. 다음 경기에서 먼저 쏠 각을 잡았는지 점검해 보세요."],
+  },
+  duel: {
+    kind: ["맞대결에서 버텨 낸 장면이 더 많았던 건 분명합니다.", "일대일 상황에서의 침착함은 강점으로 봐도 됩니다.", "진 맞대결보다 이긴 맞대결이 더 크게 남았어요."],
+    spicy: ["맞대결에서 밀린 건 인정해요. 다음 경기에서는 불리한 일대일을 먼저 피했는지 확인해 보세요.", "그 지적은 맞아요. 다음 판에서는 맞대결 전에 엄폐부터 잡았는지 챙겨 보세요.", "이번에는 일대일이 아쉬웠네요. 다음 교전에서 사격을 시작한 순간을 점검해 보세요."],
+  },
+  trade_backup: {
+    kind: ["동료가 쓰러졌을 때 바로 받쳐 준 장면이 더 분명했습니다.", "복수와 합류는 이번에도 팀을 살린 강점이에요.", "늦은 장면이 있어도 팀을 받쳐 준 몫이 더 큽니다."],
+    spicy: ["백업이 늦었던 건 인정해요. 다음 경기에서는 동료가 맞기 시작할 때 거리부터 확인해 보세요.", "그 말은 맞아요. 다음 판에서는 동료가 쓰러진 뒤 얼마나 빨리 합류했는지 챙겨 보세요.", "이번에는 복수가 아쉬웠네요. 다음 교전에서 동료와의 간격을 먼저 점검해 보세요."],
+  },
+  utility: {
+    kind: ["투척물로 교전을 도운 장면은 분명히 남았습니다.", "연막과 수류탄을 챙기는 습관은 강점으로 봐도 됩니다.", "아쉬운 장면보다 투척물로 팀을 도운 장면이 더 큽니다."],
+    spicy: ["투척물 활용이 부족했던 건 인정해요. 다음 경기에서는 동료가 쓰러졌을 때 연막부터 떠올려 보세요.", "그 지적은 맞아요. 다음 판에서는 교전 전에 투척물을 손에 쥐었는지 챙겨 보세요.", "이번에는 투척물이 아쉬웠네요. 다음 교전에서 던질 수 있었던 순간을 점검해 보세요."],
+  },
+  positioning: {
+    kind: ["대열을 지키며 움직인 장면이 더 많았던 건 분명합니다.", "팀과 함께 움직이는 감각은 이번에도 좋았어요.", "혼자 떨어진 장면보다 같이 움직인 장면이 더 크게 남았습니다."],
+    spicy: ["혼자 떨어진 장면이 있었던 건 인정해요. 다음 경기에서는 이동할 때 동료와의 거리부터 확인해 보세요.", "그 말은 맞아요. 다음 판에서는 교전 전에 동료가 보이는 위치였는지 챙겨 보세요.", "이번에는 위치가 아쉬웠네요. 다음 교전에서 혼자 앞서 나갔는지 점검해 보세요."],
+  },
+  survival: {
+    kind: ["오래 버티며 끝까지 싸운 장면이 더 분명했습니다.", "살아남는 판단은 이번에도 강점으로 봐도 됩니다.", "일찍 끝난 판보다 끝까지 버틴 판이 더 크게 남았어요."],
+    spicy: ["일찍 끝난 판이 많았던 건 인정해요. 다음 경기에서는 초반 교전을 고를 때 빠질 길부터 확인해 보세요.", "그 지적은 맞아요. 다음 판에서는 탈락 직전에 어떤 교전을 골랐는지 챙겨 보세요.", "이번에는 생존이 아쉬웠네요. 다음 경기에서 무리한 교전을 줄였는지 점검해 보세요."],
+  },
 };
+
+const COUNTER_DRAW_LINES = ["서로 한 가지씩은 맞는 말이네요. 다음 경기에서 둘 다 확인해 보세요.", "잘한 점과 아쉬운 점이 비슷하게 남았습니다. 다음 경기에서 함께 확인해 보세요.", "이번 주제는 무승부로 두겠습니다. 다음 경기 기록으로 다시 견줘 보세요."];
+
+function counterLines(topicId: SummaryTopicId, winner: "kind" | "spicy" | "draw"): readonly string[] {
+  return winner === "draw" ? COUNTER_DRAW_LINES : COUNTER_TOPIC_LINES[topicId][winner];
+}
 
 function pickBySeed<T>(items: readonly T[], seed: string): T {
   let hash = 0x811c9dc5;
@@ -1252,11 +1287,9 @@ function pickBySeed<T>(items: readonly T[], seed: string): T {
  * 숫자·비교 문구는 서버 사실 문장이 맡으므로 대사에는 쓰지 않는다.
  */
 function dialogueCellIssue(text: string, rules: {
-  speaker: "kind" | "spicy";
   card: SummaryCard;
   roast: SummaryIntensity | null;
   mustConcede?: boolean;
-  forbidGivingUp?: boolean;
 }): string | null {
   const trimmed = text.trim();
   if (!trimmed || isNeutralText(trimmed)) return "empty";
@@ -1264,12 +1297,10 @@ function dialogueCellIssue(text: string, rules: {
   if (/\d/u.test(trimmed.replace(/1:1|3초/gu, ""))) return "number";
   if (/평균|비교/u.test(trimmed)) return "comparison";
   if (findDisallowedLatinWords(trimmed).length) return "latin";
-  if (rules.speaker === "kind" ? !KIND_ENDING.test(trimmed) : SPICY_FORMAL_ENDING.test(trimmed)) return "tone";
-  if (rules.speaker === "kind" && KIND_FIRST_PERSON_PROMISE.test(trimmed)) return "voice";
+  if (SPICY_FORMAL_ENDING.test(trimmed)) return "tone";
   if (hasUnsupportedSummaryInference(trimmed) || hasUnsupportedSummaryAdvice(trimmed) || cardConclusionRuleId(trimmed, rules.card)) return "judgment";
-  if (rules.speaker === "spicy" && rules.roast === "weak" && SUMMARY_STRONG_JAB_PATTERN.test(trimmed)) return "intensity";
-  if (rules.mustConcede && !(rules.speaker === "spicy" ? SPICY_CONCEDES : COUNTER_CONCEDES).test(trimmed)) return "direction";
-  if (rules.forbidGivingUp && COUNTER_GIVES_UP.test(trimmed)) return "direction";
+  if (rules.roast === "weak" && SUMMARY_STRONG_JAB_PATTERN.test(trimmed)) return "intensity";
+  if (rules.mustConcede && !SPICY_CONCEDES.test(trimmed)) return "direction";
   return null;
 }
 
@@ -1366,7 +1397,7 @@ export function normalizeSummaryCardFinal(input: unknown, cards: readonly Summar
   }
 
   let neutralCards = 0;
-  const dialogueAdoption: SummaryDialogueAdoption = { rebuttal: { adopted: 0, total: 0 }, counter: { adopted: 0, total: 0 }, dropped: [] };
+  const dialogueAdoption: SummaryDialogueAdoption = { rebuttal: { adopted: 0, total: 0 }, dropped: [] };
   const normalizedCards = serverCards.map((serverCard) => {
     const issue = providerByTopic.get(serverCard.topicId);
     if (!issue) return serverCard;
@@ -1482,7 +1513,7 @@ export function normalizeSummaryCardFinal(input: unknown, cards: readonly Summar
     if (winner !== null) {
       dialogueAdoption.rebuttal.total += 1;
       const cell = sanitized[1].changed ? { value: null, issue: "sanitized" }
-        : pickDialogueCell(sanitized[1].value, { speaker: "spicy", card: serverCard, roast: intensity.roast, mustConcede: !hasUnfavorable },
+        : pickDialogueCell(sanitized[1].value, { card: serverCard, roast: intensity.roast, mustConcede: !hasUnfavorable },
           [spicyComparison, kindComparison].filter(Boolean).map(toSummarySpicyBanmal).concat(conditionalCheckText(sanitizedTexts[1], true) || []));
       if (cell.value) {
         rebuttal = cell.value;
@@ -1494,21 +1525,10 @@ export function normalizeSummaryCardFinal(input: unknown, cards: readonly Summar
       : hasFavorable ? `${toSummarySpicyBanmal(kindComparison)} ${rebuttal ?? spicyJab}`
         : toSummarySpicyBanmal(serverCard.topicId === "positioning" && !hold
           ? conditionalCheckText(sanitizedTexts[1], true) || cardCheck(serverCard.topicId) : neutralOpinion);
-    // 재반박 칸: 승자를 따른다. 매운맛 승이면 인정, 다정 승이면 물러서지 않고, 무승부면 방향을 강제하지 않는다.
-    let counterOpinion: string | undefined;
-    if (winner !== null) {
-      dialogueAdoption.counter.total += 1;
-      // 새 응답은 kindCounter, 캐시된 결과를 다시 정규화할 때는 counterOpinion에 있다.
-      const rawCounter = nonEmptyString(issue.kindCounter) ?? nonEmptyString(issue.counterOpinion);
-      const sanitizedCounter = rawCounter ? sanitizeRequiredText(rawCounter,
-        (value) => options.sanitizeCardText ? options.sanitizeCardText(value, serverCard) : options.sanitizeText(value)) : null;
-      const cell = !sanitizedCounter ? { value: null, issue: "missing" }
-        : sanitizedCounter.changed ? { value: null, issue: "sanitized" }
-          : pickDialogueCell(sanitizedCounter.value, { speaker: "kind", card: serverCard, roast: intensity.roast, mustConcede: winner === "spicy", forbidGivingUp: winner === "kind" });
-      if (cell.value) dialogueAdoption.counter.adopted += 1;
-      else dialogueAdoption.dropped.push(`${serverCard.topicId}:counter:${cell.issue}`);
-      counterOpinion = cell.value ?? pickBySeed(COUNTER_TEMPLATES[winner], `${serverCard.context.contextId}:${serverCard.topicId}:counter`);
-    }
+    // 재반박 칸: 승자와 주제를 따라 서버 문장을 쓴다. 다시 정규화해도 같은 문장이 나오게 카드 식별자로 고른다.
+    const counterOpinion = winner !== null
+      ? pickBySeed(counterLines(serverCard.topicId, winner), `${serverCard.context.contextId}:${serverCard.topicId}:counter`)
+      : undefined;
     const reason = buildSummaryCardFactText(serverCard);
     const evaluation = cardEvaluation(serverCard);
     let scene: SummaryCardScene | null = null;
