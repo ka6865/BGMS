@@ -48,5 +48,6 @@
 }
 .placeBadge span { display: grid; width: 22px; height: 22px; place-items: center; border: 2px solid #18181b; border-radius: 9999px; color: #18181b; font-size: 11px; font-weight: 800; line-height: 1; box-shadow: 0 1px 3px #0009; }
 .placeBadgeVisited span { opacity: 0.45; }
+.selectedMarker { border: 3px solid #18181b; border-radius: 9999px; background: #fcd34d; box-shadow: 0 1px 4px #000a; }
 .regionLabel { pointer-events: none; color: #fff; font-size: 12px; font-weight: 700; line-height: 24px; text-align: center; white-space: nowrap; text-shadow: 0 1px 3px #10283d, 0 0 5px #10283d, 0 0 8px #10283d; }
 @media (prefers-reduced-motion: no-preference) { .panel button { transition: background-color 120ms ease-out, color 120ms ease-out; } }

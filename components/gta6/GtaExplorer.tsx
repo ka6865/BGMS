@@ -178,12 +178,12 @@ export default function GtaExplorer() {
             </button>
             <button type="button" aria-label="방문한 장소만 보기" aria-pressed={savedFilter === "visited"}
               className={`${button} flex-1 ${savedFilter === "visited" ? "bg-emerald-200 text-zinc-950" : "bg-zinc-900 text-zinc-300"}`}
-              onClick={() => changeFilters(() => setSavedFilter(savedFilter === "visited" ? "all" : "visited"))}>
+              onClick={() => changeFilters(() => { setSavedFilter(savedFilter === "visited" ? "all" : "visited"); setHideVisited(false); })}>
               <CheckCheck size={17} aria-hidden /><span className="hidden lg:inline">방문</span><span className="tabular-nums">{savedCount(visited)}</span>
             </button>
             <button type="button" aria-pressed={hideVisited}
               className={`${button} flex-1 ${hideVisited ? "bg-zinc-200 text-zinc-950" : "bg-zinc-900 text-zinc-300"}`}
-              onClick={() => changeFilters(() => setHideVisited(value => !value))}>
+              onClick={() => changeFilters(() => { setHideVisited(!hideVisited); if (savedFilter === "visited") setSavedFilter("all"); })}>
               <EyeOff size={16} aria-hidden />방문 숨김
             </button>
           </div>

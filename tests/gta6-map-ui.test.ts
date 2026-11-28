@@ -25,7 +25,7 @@ vi.mock("react-leaflet", async () => {
       probe.tileOptions = { url, maxNativeZoom, zoomOffset, attribution }; return null;
     },
     CircleMarker: ({ children }: { children: React.ReactNode }) => { probe.renders++; return el("div", { "data-marker": true }, children); },
-    Marker: () => null,
+    Marker: ({ children, title }: { children?: React.ReactNode; title?: string }) => children ? el("div", { "data-pin": true, title }, children) : null,
     Tooltip: ({ children }: { children: React.ReactNode }) => el("span", null, children),
   };
 });
@@ -117,6 +117,7 @@ describe("GTA6 지도 마커 갱신", () => {
     probe.zoom = -1; render();
     expect(probe.renders).toBe(0);
     expect(host.querySelectorAll("[data-marker]")).toHaveLength(0);
+    expect(host.querySelector('[data-pin][title="First"]')).not.toBeNull();
   });
 
   it("같은 반경 구간의 소수 확대에서는 기존 마커를 다시 렌더링하지 않는다", () => {
