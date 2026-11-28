@@ -97,6 +97,44 @@ export function applyMatchSpicyJab(text: string, match: any): string {
   }
 }
 
+// 단일 경기 매운맛은 반말인데, 근거 정책이 바꿔 넣는 서버 문장은 존댓말로 만들어진다. 문장 끝만 반말로 맞춘다.
+const END = "(?=[.!?]|$)";
+const hasBatchim = (char: string) => {
+  const code = char.charCodeAt(0) - 0xac00;
+  return code < 0 || code > 11171 || code % 28 !== 0;
+};
+const MATCH_BANMAL_ENDINGS: ReadonlyArray<readonly [RegExp, string | ((...args: string[]) => string)]> = [
+  [new RegExp(`(했|였|었|았|겠)습니다${END}`, "gu"), "$1어"],
+  [new RegExp(`(없|있|적|많|같|높|낮|않)습니다${END}`, "gu"), (_m, stem) => `${stem}${["않", "많", "낮"].includes(stem) ? "아" : "어"}`],
+  [new RegExp(`어렵습니다${END}`, "gu"), "어려워"],
+  [new RegExp(`됩니다${END}`, "gu"), "돼"],
+  [new RegExp(`합니다${END}`, "gu"), "해"],
+  [new RegExp(`(\\S)입니다${END}`, "gu"), (_m, prev) => `${prev}${hasBatchim(prev) ? "이야" : "야"}`],
+  [new RegExp(`보(?:세요|십시오)${END}`, "gu"), "봐"],
+  [new RegExp(`하(?:세요|십시오)${END}`, "gu"), "해"],
+  [new RegExp(`주(?:세요|십시오)${END}`, "gu"), "줘"],
+];
+
+function toMatchSpicyBanmal(text: string): string {
+  return MATCH_BANMAL_ENDINGS.reduce((result, [pattern, replacement]) => result.replace(pattern, replacement as any), text);
+}
+
+/** 매운맛 단일 경기 응답의 문장 칸(칭호 설명·피드백·총평) 끝을 반말로 맞춘다. 이미 반말이면 그대로다. */
+export function applyMatchSpicyBanmal(text: string): string {
+  try {
+    const parsed = JSON.parse(text);
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return text;
+    const next = { ...parsed };
+    if (typeof next.signatureSub === "string") next.signatureSub = toMatchSpicyBanmal(next.signatureSub);
+    if (typeof next.finalVerdict === "string") next.finalVerdict = toMatchSpicyBanmal(next.finalVerdict);
+    if (Array.isArray(next.briefFeedback)) next.briefFeedback = next.briefFeedback.map((item: unknown) => typeof item === "string" ? toMatchSpicyBanmal(item) : item);
+    const out = JSON.stringify(next);
+    return out === JSON.stringify(parsed) ? text : out;
+  } catch {
+    return text;
+  }
+}
+
 // 최근 요약 카드: 비교 평균에 못 미친 지표별 한마디. 단일 경기처럼 반말이다.
 // 강도는 차이 크기로 정한다(aiSummaryCards의 SUMMARY_GAP_POLICY). 약은 가벼운 견제, 강만 센 놀림을 쓴다.
 export type SummaryJabIntensity = "weak" | "mid" | "strong";

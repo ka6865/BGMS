@@ -342,7 +342,7 @@ function squadPunchlineJab(id: string, seed: string): string | null {
 
 // 매운맛 총평의 마무리 한마디. 놀릴 재료만 있으면 비꼬고, 칭찬 재료만 있으면 머쓱해하고, 둘 다 있으면 양쪽을 인정한다.
 // 앞에 붙는 사실 문장과 방향이 어긋나지 않게 고른다. 숫자·능력·의도는 쓰지 않는다.
-type SquadCloserKind = SquadPunchlineKind | "mixed";
+type SquadCloserKind = SquadPunchlineKind | "mixed" | "member_fault";
 const SQUAD_SPICY_CLOSERS: Readonly<Record<SquadCloserKind, readonly string[]>> = {
   roast: [
     "기록부가 할 말이 많은 스쿼드네. 다음 판엔 핑계 말고 숫자로 반박해 봐.",
@@ -352,6 +352,10 @@ const SQUAD_SPICY_CLOSERS: Readonly<Record<SquadCloserKind, readonly string[]>> 
     "트집 잡을 데가 없어서 매운맛 체면이 구겨졌네. 다음 판에도 이 기록 그대로 들고 와.",
     "칭찬만 하다 끝나는 매운맛은 처음이야. 다음 판엔 꼬투리 하나쯤은 남겨 줘.",
   ],
+  member_fault: [
+    "팀 기록은 쓸 만했는데 개인 기록부에 놀릴 거리가 남았네. 다음 판엔 그쪽부터 줄여 와.",
+    "팀으로는 칭찬할 게 남았고 못한 건 개인 칸에 적어 뒀어. 다음 판엔 그 칸부터 비워 와.",
+  ],
   mixed: [
     "잘한 기록도 놀릴 기록도 골고루 남았네. 다음 판엔 놀릴 쪽을 좀 줄여 와.",
     "칭찬할 건 칭찬했고 못한 건 기록부에 그대로 남았어. 다음 판엔 못한 쪽 숫자부터 바꿔 와.",
@@ -359,8 +363,9 @@ const SQUAD_SPICY_CLOSERS: Readonly<Record<SquadCloserKind, readonly string[]>> 
 };
 
 /** 매운맛 총평 마무리. 놀림과 띄움이 섞이면 양쪽을 인정하는 문장, 한쪽만 있으면 그쪽 문장을 고른다. 재료가 없으면 null. */
-export function squadSpicyCloser(team: readonly Pick<SquadPunchline, "kind">[], seed: string): string | null {
+export function squadSpicyCloser(team: readonly { kind: SquadPunchlineKind | "member_fault" }[], seed: string): string | null {
   if (team.length === 0) return null;
+  if (team.every(punchline => punchline.kind === "member_fault")) return pickVariant(SQUAD_SPICY_CLOSERS.member_fault, seed) ?? SQUAD_SPICY_CLOSERS.member_fault[0];
   const roast = team.some(punchline => punchline.kind === "roast");
   const hype = team.some(punchline => punchline.kind === "hype");
   const kind: SquadCloserKind = roast && hype ? "mixed" : roast ? "roast" : "hype";

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { applyMatchSpicyJab, matchSpicyJab, summaryCardSpicyJab, SUMMARY_STRONG_JAB_PATTERN, toSummarySpicyBanmal } from "@/lib/pubg-analysis/spicyPunchlines";
+import { applyMatchSpicyBanmal, applyMatchSpicyJab, matchSpicyJab, summaryCardSpicyJab, SUMMARY_STRONG_JAB_PATTERN, toSummarySpicyBanmal } from "@/lib/pubg-analysis/spicyPunchlines";
 import { applyMatchAiEvidencePolicy } from "@/lib/pubg-analysis/matchAiEvidence";
 import { findAiCoachingQualityFindings, sanitizeAiCoachingLanguageText } from "@/lib/pubg-analysis/aiCoachingQuality";
 import { hasUnsupportedSummaryAdvice, hasUnsupportedSummaryInference } from "@/lib/pubg-analysis/aiSummaryJudgment";
@@ -59,6 +59,33 @@ describe("spicy punchlines", () => {
     const teamWon = { ...recalled, timeline: [{ type: "DIED", ts: 690000 }] };
     expect(matchSpicyJab(teamWon)).toMatch(/치킨/u);
     expect(matchSpicyJab(teamWon)).not.toMatch(/퇴근|귀가/u);
+  });
+
+  it("매운맛 단일 경기의 서버 존댓말 문장 끝을 반말로 맞추고 반말 문장은 그대로 둔다", () => {
+    const text = JSON.stringify({
+      signatureSub: "생존왕 배지를 기록했습니다.",
+      briefFeedback: [
+        "1:1 교전은 1회라 결정력을 평가하기에는 표본이 적습니다.",
+        "생존 시간은 1200초입니다. 조기 탈락 기준에 해당하지 않습니다.",
+        "관측 기록만으로 전방 위치나 교전 의도를 단정할 수 없습니다.",
+        "피해형 투척은 2회라 명중률을 판단하기 어렵습니다. 다음 경기에서는 투척 후 피해가 들어갔는지 확인해 보세요.",
+        "고립 지수 1.2로 아군과 가까운 대열을 유지했습니다.",
+        "12:12 장면에선 72m 거리를 시원하게 뚫어냈잖아.",
+      ],
+      finalVerdict: "다음 교전에서는 아군의 상태를 확인하고 지원 가능한 상황인지 점검하세요.",
+    });
+    const out = JSON.parse(applyMatchSpicyBanmal(text));
+    expect(out.signatureSub).toBe("생존왕 배지를 기록했어.");
+    expect(out.briefFeedback).toEqual([
+      "1:1 교전은 1회라 결정력을 평가하기에는 표본이 적어.",
+      "생존 시간은 1200초야. 조기 탈락 기준에 해당하지 않아.",
+      "관측 기록만으로 전방 위치나 교전 의도를 단정할 수 없어.",
+      "피해형 투척은 2회라 명중률을 판단하기 어려워. 다음 경기에서는 투척 후 피해가 들어갔는지 확인해 봐.",
+      "고립 지수 1.2로 아군과 가까운 대열을 유지했어.",
+      "12:12 장면에선 72m 거리를 시원하게 뚫어냈잖아.",
+    ]);
+    expect(out.finalVerdict).toBe("다음 교전에서는 아군의 상태를 확인하고 지원 가능한 상황인지 점검해.");
+    expect(applyMatchSpicyBanmal(JSON.stringify(out))).toBe(JSON.stringify(out));
   });
 
   it("못한 점을 먼저 비꼬고, 재료가 없으면 붙이지 않는다", () => {
