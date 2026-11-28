@@ -520,7 +520,8 @@ export async function POST(request: Request) {
   let providerUsage: { inputTokens?: number; outputTokens?: number } = {};
   // 응답이 끊겨 다른 모델로 다시 생성한 경우, 끊긴 모델과 그 사용량을 결과 기록에 합친다.
   let truncationRetryFrom = "";
-  let preTextRetryFrom = "";
+  let providerRetryFrom = "";
+  let providerRetryError: unknown = null;
   let truncatedUsage: { inputTokens?: number; outputTokens?: number } = {};
   let providerUsageTask: Promise<void> | undefined;
   const recordOutcome = (outcome: {
@@ -2276,7 +2277,7 @@ export async function POST(request: Request) {
             const iterator = fullStreamIterator;
             aiResponseText = prefixText;
             finishReason = null;
-            let preTextError: unknown = null;
+            let providerStreamError: unknown = null;
 
             try {
               while (true) {
@@ -2297,15 +2298,7 @@ export async function POST(request: Request) {
                 }
                 if (nextResult.done) break;
                 const part = nextResult.value;
-                // 응답 도중의 provider 오류는 기존 스트림 오류 경로(error/done record)로 보낸다.
-                if (part?.type === "error") {
-                  // Gemini 과부하 503은 start-step 직후 글자 없이 온다. 아직 보낸 글자가 없으면 다음 모델로 한 번 넘긴다.
-                  if (!aiResponseText && !preTextRetryFrom) {
-                    preTextError = part.error ?? new Error("AI summary provider stream failed");
-                    break;
-                  }
-                  throw part.error ?? new Error("AI summary provider stream failed");
-                }
+                if (part?.type === "error") throw part.error ?? new Error("AI summary provider stream failed");
                 if (part?.type === "text-delta" && typeof part.text === "string") aiResponseText += part.text;
                 if (part?.type === "finish-step" && part.usage) providerUsage = part.usage;
                 if (part?.type === "finish") {
@@ -2313,6 +2306,11 @@ export async function POST(request: Request) {
                   if (part.totalUsage) providerUsage = part.totalUsage;
                 }
               }
+            } catch (streamErr) {
+              // AI 글은 다 모은 뒤 한 번에 보내므로 도중 오류여도 사용자에게 보낸 글이 없다.
+              // Gemini 과부하 503은 짧은 글 뒤에도 오므로 provider 오류는 다음 모델로 한 번 넘긴다.
+              if (generationSignal.signal.aborted || isRouteAborted() || providerRetryFrom) throw streamErr;
+              providerStreamError = streamErr;
             } finally {
               timing.stage("geminiTotal", Date.now() - generationStartedAt);
               if (generationSignal.signal.aborted || isRouteAborted()) {
@@ -2325,10 +2323,11 @@ export async function POST(request: Request) {
               }
             }
 
-            if (preTextError) {
-              preTextRetryFrom = selectedModelName;
-              timing.settleLastAttempt(isProviderRateLimited(preTextError) ? "rate_limited" : "provider_error");
-              console.warn(`[AI-SUMMARY] Model ${preTextRetryFrom} failed before text (${String((preTextError as any)?.message || preTextError)}), trying next...`);
+            if (providerStreamError) {
+              providerRetryFrom = selectedModelName;
+              providerRetryError = providerStreamError;
+              timing.settleLastAttempt(isProviderRateLimited(providerStreamError) ? "rate_limited" : "provider_error");
+              console.warn(`[AI-SUMMARY] Model ${providerRetryFrom} stream failed after ${aiResponseText.length} chars (${String((providerStreamError as any)?.message || providerStreamError)}), trying next...`);
               try {
                 iterator.return?.()?.catch(() => undefined);
               } catch {
@@ -2338,8 +2337,9 @@ export async function POST(request: Request) {
               selectedModelAttemptSignalCleanup = null;
               streamResult = null;
               fullStreamIterator = null;
-              await openFirstPart(modelsToTry.slice(modelsToTry.findIndex((name) => name === preTextRetryFrom) + 1));
-              if (!streamResult) throw preTextError;
+              aiResponseText = "";
+              await openFirstPart(modelsToTry.slice(modelsToTry.findIndex((name) => name === providerRetryFrom) + 1));
+              if (!streamResult) throw providerStreamError;
               continue;
             }
 
@@ -2358,6 +2358,8 @@ export async function POST(request: Request) {
           }
 
           if (isRouteAborted() || generationSignal.signal.aborted) throw new Error("AI summary request was aborted");
+          // 다시 연 모델이 빈 응답으로 끝나면 검증 실패보다 처음 provider 오류가 실제 원인이다.
+          if (providerRetryError && !aiResponseText.trim()) throw providerRetryError;
 
           // [V54.4] 최종 데이터 정제 및 단일 chunk 전송
           // An empty provider stream is an invalid generation. Let the error

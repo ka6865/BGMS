@@ -1753,7 +1753,7 @@ describe("AI cache route stabilization", () => {
       expect(summaryCache.upsert).toHaveBeenCalledTimes(1);
     });
 
-    it("글자 전 과부하 재시도는 한 번만 하고, 다음 모델도 실패하면 provider 오류로 끝낸다", async () => {
+    it("도중 provider 오류 재시도는 한 번만 하고, 다음 모델도 실패하면 provider 오류로 끝낸다", async () => {
       const summaryCache = setupSummary("sdk-error-after-start-step-twice");
       vi.spyOn(console, "error").mockImplementation(() => undefined);
       const overloaded = () => sdkResult([{ type: "start-step" }, { type: "error", error: new Error("This model is currently experiencing high demand.") }]);
@@ -1767,22 +1767,46 @@ describe("AI cache route stabilization", () => {
       expect(summaryCache.upsert).not.toHaveBeenCalled();
     });
 
-    it("응답 도중 error part면 다음 모델로 넘기지 않고 오류 record로 끝내며 캐시하지 않는다", async () => {
+    it("응답 도중 error part여도 보낸 글이 없으므로 다음 모델로 한 번 넘기고 앞 모델의 글은 버린다", async () => {
       const summaryCache = setupSummary("sdk-error-after-text");
-      vi.spyOn(console, "error").mockImplementation(() => undefined);
-      mockStreamText.mockImplementationOnce(() => sdkResult([
-        { type: "start-step" },
-        { type: "text-delta", text: "{\"signature\":" },
-        { type: "error", error: new Error("stream reset") },
-      ]));
+      vi.spyOn(console, "warn").mockImplementation(() => undefined);
+      const validFinal = JSON.stringify(createValidSummaryFinal({ finalVerdict: "mid stream fallback summary" }));
+      mockStreamText
+        .mockImplementationOnce(() => sdkResult([
+          { type: "start-step" },
+          { type: "text-delta", text: "{\"signature\":" },
+          { type: "error", error: new Error("This model is currently experiencing high demand.") },
+        ]))
+        .mockImplementationOnce(() => sdkResult([{ type: "start-step" }, { type: "text-delta", text: validFinal }]));
 
       const response = await aiSummaryPOST(createRequest({ matchIds: ["sdk-error-after-text"], nickname: "Player_A", platform: "kakao", force: true }));
       const records = parseSummaryNdjson(await response.text());
 
-      expect(mockStreamText).toHaveBeenCalledTimes(1);
-      expect(records.find((record) => record.type === "done")).toMatchObject({ valid: false, errorCode: "PUBG_AI_PROVIDER_ERROR" });
-      expect(records.some((record) => record.type === "final")).toBe(false);
-      expect(summaryCache.upsert).not.toHaveBeenCalled();
+      expect(mockStreamText).toHaveBeenCalledTimes(2);
+      expect(records.find((record) => record.type === "final")?.data).toContain("mid stream fallback summary");
+      expect(records.find((record) => record.type === "done")).toMatchObject({ valid: true });
+      expect(summaryCache.upsert).toHaveBeenCalledTimes(1);
+    });
+
+    it("스트림 iterator가 오류를 던져도 다음 모델로 한 번 넘긴다", async () => {
+      setupSummary("sdk-throw-after-start");
+      vi.spyOn(console, "warn").mockImplementation(() => undefined);
+      const validFinal = JSON.stringify(createValidSummaryFinal({ finalVerdict: "thrown stream fallback summary" }));
+      mockStreamText
+        .mockImplementationOnce(() => ({
+          fullStream: (async function* () {
+            yield { type: "start-step" };
+            throw new Error("stream reset");
+          })(),
+          usage: Promise.resolve({}),
+        }))
+        .mockImplementationOnce(() => sdkResult([{ type: "start-step" }, { type: "text-delta", text: validFinal }]));
+
+      const response = await aiSummaryPOST(createRequest({ matchIds: ["sdk-throw-after-start"], nickname: "Player_A", platform: "kakao", force: true }));
+      const records = parseSummaryNdjson(await response.text());
+
+      expect(mockStreamText).toHaveBeenCalledTimes(2);
+      expect(records.find((record) => record.type === "final")?.data).toContain("thrown stream fallback summary");
     });
 
     it("출력 한도에서 잘린 응답은 길이와 종료 사유를 실패 기록에 남긴다", async () => {
