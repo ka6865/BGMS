@@ -55,6 +55,8 @@ function badgeIcon(category: Category, visited: boolean) {
   }
   return icon;
 }
+// 선택 표시는 배지와 같은 marker pane에 두어야 가까이 확대해도 주변 배지 아래로 깔리지 않는다.
+const selectedIcon = divIcon({ className: styles.selectedMarker, iconSize: [24, 24], iconAnchor: [12, 12] });
 
 const PlaceMarker = memo(function PlaceMarker({ place, radius, badge, visited, onSelect }: {
   place: Landmark; radius: number; badge: boolean; visited: boolean; onSelect: (id: string) => void;
@@ -63,7 +65,7 @@ const PlaceMarker = memo(function PlaceMarker({ place, radius, badge, visited, o
   const pathOptions = useMemo(() => ({ color: "#27272a", weight: 1,
     fillColor: CATEGORIES[place.category].color, fillOpacity: visited ? 0.35 : 0.9 }), [place.category, visited]);
   const eventHandlers = useMemo(() => ({ click: () => onSelect(place.id) }), [onSelect, place.id]);
-  if (badge) return <Marker position={center} icon={badgeIcon(place.category, visited)} eventHandlers={eventHandlers}>
+  if (badge) return <Marker position={center} icon={badgeIcon(place.category, visited)} title={place.name} eventHandlers={eventHandlers}>
     <Tooltip direction="top" offset={[0, -10]}>{place.name} · {place.id}</Tooltip>
   </Marker>;
   return <CircleMarker center={center} radius={radius} pathOptions={pathOptions} eventHandlers={eventHandlers}>
@@ -89,10 +91,9 @@ function PlaceMarkers({ places, selected, visited, onSelect }: {
     {places.filter(place => place.id !== selected?.id && (zoom >= -4 || !place.name.startsWith("이름 미확인")))
       .filter(place => bounds.contains(worldToMap(place.coordinates))).map(place =>
         <PlaceMarker key={place.id} place={place} radius={radius} badge={zoom >= BADGE_ZOOM} visited={visited.has(place.id)} onSelect={onSelect} />)}
-    {selected && <CircleMarker center={worldToMap(selected.coordinates)} radius={9}
-      pathOptions={{ color: "#18181b", weight: 3, fillColor: "#fcd34d", fillOpacity: 1 }}>
-      <Tooltip direction="top" permanent>{selected.name}</Tooltip>
-    </CircleMarker>}
+    {selected && <Marker position={worldToMap(selected.coordinates)} icon={selectedIcon} interactive={false} keyboard={false} zIndexOffset={1000}>
+      <Tooltip direction="top" offset={[0, -12]} permanent>{selected.name}</Tooltip>
+    </Marker>}
     {zoom < -4 && <p className="pointer-events-none absolute bottom-6 left-3 z-[500] max-w-[calc(100%-80px)] rounded bg-zinc-950/90 px-2 py-1 text-[10px] leading-relaxed text-zinc-200">확대하면 전체 장소 표시</p>}
   </>;
 }
