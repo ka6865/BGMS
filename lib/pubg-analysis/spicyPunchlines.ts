@@ -27,9 +27,17 @@ const MATCH_JABS = {
 
 const MATCH_HYPES = {
   chicken: ["치킨은 치킨이지. 이건 인정.", "치킨 챙긴 판이네. 이건 인정.", "결국 치킨은 네 몫이었네. 이 판은 인정."],
+  recall_chicken: ["일찍 눕고도 블루칩으로 돌아와서 치킨까지 챙겼네. 팀원한테 고맙다고 해.", "한 번 로비 갈 뻔했는데 블루칩 타고 돌아와서 치킨이라니, 이건 인정."],
   duel_winning: ["1:1 붙는 족족 상대를 로비로 돌려보냈네. 이건 인정."],
   damage_carry: ["팀 딜 절반을 혼자 짊어진 화력 엔진이었어. 이건 인정."],
 } as const;
+
+/** 내가 죽은 뒤 블루칩 등으로 다시 투입됐는지. 타임라인의 첫 사망 뒤 내 재투입 기록으로 본다. */
+function recalledAfterDeath(match: any): boolean {
+  const timeline: any[] = Array.isArray(match?.timeline) ? match.timeline : [];
+  const death = timeline.find((event) => event?.type === "DIED" && finite(event?.ts) !== null);
+  return !!death && timeline.some((event) => event?.type === "RECALL" && finite(event?.ts) !== null && event.ts > death.ts);
+}
 
 /** 단일 경기 매운맛 한마디. 비꼴 재료가 있으면 그것을, 없으면 인정할 재료를, 둘 다 없으면 null. */
 export function matchSpicyJab(match: any): string | null {
@@ -44,33 +52,46 @@ export function matchSpicyJab(match: any): string | null {
     survivalTime: survived, deathPhase: finite(match?.deathPhase),
     myDeathCount: typeof stats.deathType === "string" ? (stats.deathType === "alive" ? 0 : 1) : null,
   });
+  const chicken = finite(stats.winPlace) === 1;
+  const recalled = recalledAfterDeath(match);
+  // 일찍 쓰러졌어도 재투입돼 끝까지 갔거나 팀이 우승했으면 "일찍 퇴근"이 아니다.
+  if (early === true && chicken && recalled) return pickVariant(MATCH_HYPES.recall_chicken, seed);
   // 우선순위대로 하나만 쓴다. 표본·조건이 부족하면 재료로 만들지 않는다.
-  const roast = early === true ? "early_exit"
+  const roast = early === true && !chicken && !recalled ? "early_exit"
     : duels !== null && wins !== null && duels >= 3 && wins / duels <= 1 / 3 ? "duel_losing"
     : damage !== null && survived !== null && damage < 100 && survived >= 900 ? "quiet_gun"
     : teamDamage !== null && damageShare !== null && teamDamage >= 300 && damageShare <= 15 ? "share_tiny"
     : isolation !== null && isolation >= 2.5 ? "far_from_team"
     : null;
   if (roast) return pickVariant(MATCH_JABS[roast], seed);
-  const hype = finite(stats.winPlace) === 1 ? "chicken"
+  const hype = chicken ? "chicken"
     : duels !== null && wins !== null && duels >= 3 && wins / duels >= 0.75 ? "duel_winning"
     : teamDamage !== null && damageShare !== null && teamDamage >= 300 && damageShare >= 50 ? "damage_carry"
     : null;
   return hype ? pickVariant(MATCH_HYPES[hype], seed) : null;
 }
 
-/** 매운맛 단일 경기 응답의 finalVerdict 끝에 한마디를 붙인다. 이미 붙어 있으면 그대로 둔다(캐시 재적용). */
+const ALL_MATCH_LINES: readonly string[] = [...Object.values(MATCH_JABS), ...Object.values(MATCH_HYPES)].flat();
+
+/**
+ * 매운맛 단일 경기 응답의 finalVerdict 끝에 한마디를 붙인다. 이미 붙어 있으면 그대로 둔다(캐시 재적용).
+ * 캐시에 예전 규칙으로 붙은 다른 한마디가 있으면 지우고 지금 규칙의 한마디로 바꾼다.
+ */
 export function applyMatchSpicyJab(text: string, match: any): string {
   const jab = matchSpicyJab(match);
-  if (!jab) return text;
   try {
     const parsed = JSON.parse(text);
-    if (!parsed || typeof parsed !== "object" || typeof parsed.finalVerdict !== "string" || parsed.finalVerdict.includes(jab)) return text;
-    if (finite(match?.stats?.winPlace) === 1 && (
-      MATCH_HYPES.chicken.some((variant) => parsed.finalVerdict.includes(variant))
-      || (MATCH_HYPES.chicken as readonly string[]).includes(jab) && /우승|치킨/u.test(parsed.finalVerdict)
-    )) return text;
-    return JSON.stringify({ ...parsed, finalVerdict: `${parsed.finalVerdict.trim()} ${jab}`.trim() });
+    if (!parsed || typeof parsed !== "object" || typeof parsed.finalVerdict !== "string") return text;
+    const chicken = finite(match?.stats?.winPlace) === 1;
+    // 우승 판의 치킨 인정 변형은 시드가 달라도 같은 뜻이라 지우지 않는다.
+    const stale = ALL_MATCH_LINES.filter((line) => line !== jab && parsed.finalVerdict.includes(line)
+      && !(chicken && (MATCH_HYPES.chicken as readonly string[]).includes(line)));
+    const verdict = stale.reduce((current: string, line) => current.replace(line, ""), parsed.finalVerdict).replace(/\s{2,}/gu, " ").trim();
+    const withJab = !jab || verdict.includes(jab) || (chicken && (
+      MATCH_HYPES.chicken.some((variant) => verdict.includes(variant))
+      || (MATCH_HYPES.chicken as readonly string[]).includes(jab) && /우승|치킨/u.test(verdict)
+    )) ? verdict : `${verdict} ${jab}`.trim();
+    return withJab === parsed.finalVerdict ? text : JSON.stringify({ ...parsed, finalVerdict: withJab });
   } catch {
     return text;
   }

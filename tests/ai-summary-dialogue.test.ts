@@ -134,6 +134,16 @@ describe("최근 요약 토론 장면 근거", () => {
     expect(pickSummaryCardScene("initiative", "spicy", [{ matchId: "m3", matchReport: { fights: [] } }])).toBeNull();
   });
 
+  it("장면에 최근 몇 번째 판·맵·순위를 붙이고, 재투입된 사망은 경기가 끝난 장면으로 쓰지 않는다", async () => {
+    const { pickSummaryCardScene } = await import("@/lib/pubg-analysis/aiSummaryScenes");
+    const order = new Map([["m-new", 1], ["m-old", 3]]);
+    const matches = [
+      { matchId: "m-new", mapName: "Desert_Main", stats: { winPlace: 1 }, timeline: [{ type: "DIED", ts: 300000 }, { type: "RECALL", ts: 420000 }] },
+      { matchId: "m-old", mapName: "Baltic_Main", stats: { winPlace: 12 }, timeline: [{ type: "DIED", ts: 600000 }] },
+    ];
+    expect(pickSummaryCardScene("survival", "spicy", matches, order)?.text).toBe("최근 3번째 판(에란겔, 12등) 10:00에 쓰러져 경기가 끝났습니다.");
+  });
+
   it("정규화가 장면을 판정 난 카드에만 붙이고 다시 읽어도 유지한다", () => {
     const cards = buildSummaryCards({ topics: ["화력", "교전 주도권", "포지셔닝"], context, evidence: [metric("damage_average", "평균 화력", 50, 100)] });
     const provider = { signature: "화력", debateIssues: cards.map(card => ({ topicId: card.topicId, evidenceIds: card.evidenceIds, kindOpinion: "기록을 확인했습니다.", spicyOpinion: "다음 교전 후 기록을 확인해 봐." })), actionItems: [] };

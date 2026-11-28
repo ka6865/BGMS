@@ -47,6 +47,20 @@ describe("spicy punchlines", () => {
     expect(findAiCoachingQualityFindings(jab!, { blockingOnly: true })).toEqual([]);
   });
 
+  it("일찍 쓰러졌어도 블루칩으로 돌아와 우승한 판은 조기 퇴근으로 놀리지 않는다", () => {
+    const recalled = { ...base, stats: { ...base.stats, winPlace: 1, timeSurvived: 1455 }, deathPhase: 3,
+      timeline: [{ type: "DIED", ts: 690000 }, { type: "RECALL", ts: 900000 }] };
+    const jab = matchSpicyJab(recalled);
+    expect(jab).toMatch(/블루칩/u);
+    // 예전 규칙으로 캐시에 붙은 조기 퇴근 한마디는 지우고 새 한마디로 바꾼다.
+    const cached = JSON.stringify({ finalVerdict: "교전 타이밍을 점검해. 낙하산 접고 짐 풀자마자 귀가한 판이었어." });
+    expect(JSON.parse(applyMatchSpicyJab(cached, recalled)).finalVerdict).toBe(`교전 타이밍을 점검해. ${jab}`);
+    // 재투입 없이 우승만 한 판도 조기 퇴근이 아니라 치킨 인정이다.
+    const teamWon = { ...recalled, timeline: [{ type: "DIED", ts: 690000 }] };
+    expect(matchSpicyJab(teamWon)).toMatch(/치킨/u);
+    expect(matchSpicyJab(teamWon)).not.toMatch(/퇴근|귀가/u);
+  });
+
   it("못한 점을 먼저 비꼬고, 재료가 없으면 붙이지 않는다", () => {
     expect(matchSpicyJab({ ...base, stats: { ...base.stats, winPlace: 1 }, duelStats: { totalDuels: 6, wins: 1 } })).toMatch(/1:1/);
     expect(matchSpicyJab(base)).toBeNull();

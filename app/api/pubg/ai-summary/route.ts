@@ -1540,6 +1540,12 @@ export async function POST(request: Request) {
     // 카드는 비교 기준과 같은 모드·매치 유형 경기만 쓴다. 섞여 있으면 비교를 버리지 않고 같은 조건 경기로 좁힌다.
     const benchContextMatches = mainBenchContext ? mainModeMatches.filter(inBenchContext) : [];
     const cardMatches = useIdCards && benchContextMatches.length > 0 ? benchContextMatches : mainModeMatches;
+    // 장면에 "최근 몇 번째 판"을 붙이기 위한 최근 분석 경기 순서(최신이 1).
+    const playedAtMs = (match: any) => Date.parse(String(firstValue(match?.createdAt, match?.created_at, match?.date, match?.matchInfo?.date) ?? "")) || 0;
+    const sceneRecentOrder = new Map<string, number>([...selectedMatches]
+      .sort((a: any, b: any) => playedAtMs(b) - playedAtMs(a))
+      .flatMap((match: any) => typeof match?.matchId === "string" ? [match.matchId] : [])
+      .map((matchId, index) => [matchId, index + 1]));
     const sameComparisonContext = Boolean(mainBenchContext) && cardMatches.every(inBenchContext);
     const cardBenchmark = sameComparisonContext ? mainBench : null;
     const cardStats = cardMatches === mainModeMatches ? mainModeStats : aggregateMatches(cardMatches);
@@ -1704,7 +1710,7 @@ export async function POST(request: Request) {
       try { parsed = typeof raw === "string" ? JSON.parse(raw) : raw; } catch { onInvalid?.("parse", "json_syntax"); return null; }
       return normalizeSummaryCardFinal(parsed, serverCards, {
         onSchemaError: (reason) => onInvalid?.("schema", reason),
-        sceneFor: (topicId, winner) => pickSummaryCardScene(topicId, winner, cardMatches),
+        sceneFor: (topicId, winner) => pickSummaryCardScene(topicId, winner, cardMatches, sceneRecentOrder),
         sanitizeText: (value) => sanitizeUnsupportedAiSummaryBenchmarkLanguage(sanitizeAiCoachingLanguageText(value), idCanonicalEvidence, { allowedMode: mainModeName, observedUserMetricKeys: serverCards.flatMap(card => card.evidence.filter(row => row.userValue !== null).map(row => row.metricId)) }),
         sanitizeCardText: (value, card) => {
           const cardEvidence = Object.fromEntries(card.evidence
