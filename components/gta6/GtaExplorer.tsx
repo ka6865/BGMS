@@ -245,7 +245,9 @@ export default function GtaExplorer() {
               <button type="button" className={`${button} mt-2 w-full bg-zinc-900 text-zinc-200`} onClick={share}><Share2 size={16} aria-hidden />장소 링크 복사</button>
               <dl className="mt-5 space-y-3 border-t border-white/10 pt-4 text-xs leading-relaxed">
                 <div><dt className="text-zinc-400">게임 좌표 · 추정 위치</dt><dd className="mt-1 tabular-nums text-zinc-200">X {selected.coordinates[0].toFixed(1)} / Y {selected.coordinates[1].toFixed(1)}</dd></div>
-                {selected.realAddress && selected.realAddress !== "?" && <div><dt className="text-zinc-400">현실의 대응 장소{selected.unconfirmed ? " · 미확인 매칭" : " · 커뮤니티 조사"}</dt><dd className="mt-1 break-words text-zinc-200">{selected.realAddress}</dd></div>}
+                {selected.realAddress && selected.realAddress !== "?" && <div><dt className="text-zinc-400">현실의 대응 장소{selected.unconfirmed ? " · 미확인 매칭" : " · 커뮤니티 조사"}</dt><dd className="mt-1 break-words text-zinc-200">{selected.realAddress}</dd>
+                  <dd><a href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(selected.realAddress)}`} target="_blank" rel="noreferrer"
+                    className="inline-flex min-h-11 items-center gap-1 text-xs font-semibold text-amber-300 underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-amber-300">Google 지도에서 보기<ArrowUpRight size={13} aria-hidden /></a></dd></div>}
               </dl>
               <a href={`https://map.gtadb.org/#VI,${selected.id}`} target="_blank" rel="noreferrer" className="mt-3 inline-flex min-h-11 items-center gap-1 text-xs font-semibold text-amber-300 underline underline-offset-4">원본 장소 확인<ArrowUpRight size={13} aria-hidden /></a>
               <p className="mt-2 text-xs leading-relaxed text-zinc-400">즐겨찾기와 방문 기록은 이 브라우저에만 저장됩니다. 게임 진행도와 자동으로 연결되지 않습니다.</p>

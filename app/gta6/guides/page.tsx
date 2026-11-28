@@ -2,7 +2,7 @@ import Link from "next/link";
 import type { Metadata } from "next";
 import { PenLine, ThumbsUp } from "lucide-react";
 import { createClient } from "@/utils/supabase/server";
-import { GTA6_GUIDE_CATEGORY, GTA6_OG_IMAGE } from "@/lib/gta6/guides";
+import { findGuideTopic, GTA6_GUIDE_CATEGORY, GTA6_OG_IMAGE, GUIDE_TOPICS, guideTopicFilter } from "@/lib/gta6/guides";
 
 export const metadata: Metadata = {
   title: { absolute: "GTA6 공략 게시판 · 가이드와 팁 | BGMS" },
@@ -18,16 +18,22 @@ export const metadata: Metadata = {
 const PER_PAGE = 20;
 const dateLabel = (value: string) => new Date(value).toLocaleDateString("ko-KR", { timeZone: "Asia/Seoul", month: "2-digit", day: "2-digit" });
 
-export default async function Gta6GuidesPage({ searchParams }: { searchParams: Promise<{ page?: string }> }) {
-  const page = Math.max(1, Math.floor(Number((await searchParams).page)) || 1);
+export default async function Gta6GuidesPage({ searchParams }: { searchParams: Promise<{ page?: string; topic?: string }> }) {
+  const params = await searchParams;
+  const page = Math.max(1, Math.floor(Number(params.page)) || 1);
+  const topic = findGuideTopic(params.topic);
   const from = (page - 1) * PER_PAGE;
-  const { data, count, error } = await (await createClient()).from("posts")
+  let query = (await createClient()).from("posts")
     .select("id, title, author, user_id, created_at, views, likes, is_notice, comments(id), profiles(nickname)", { count: "exact" })
-    .eq("status", "published").eq("category", GTA6_GUIDE_CATEGORY)
+    .eq("status", "published").eq("category", GTA6_GUIDE_CATEGORY);
+  if (topic) query = query.or(guideTopicFilter(topic));
+  const { data, count, error } = await query
     .order("is_notice", { ascending: false }).order("created_at", { ascending: false })
     .range(from, from + PER_PAGE - 1);
   if (error) console.error("GTA6 공략 목록 조회 오류:", error);
   const totalPages = Math.max(1, Math.ceil((count ?? 0) / PER_PAGE));
+  const pageHref = (target: number) => `/gta6/guides?${new URLSearchParams({ ...(topic ? { topic: topic.key } : {}), page: String(target) })}`;
+  const chip = "inline-flex min-h-11 shrink-0 items-center rounded-full border px-3 text-xs font-semibold focus-visible:outline-2 focus-visible:outline-amber-300";
   const pageLink = "inline-flex min-h-11 items-center rounded-lg border border-zinc-700 px-4 text-sm font-semibold text-zinc-200 hover:border-zinc-500";
 
   return <div className="min-h-0 flex-1 overflow-y-auto">
@@ -41,9 +47,17 @@ export default async function Gta6GuidesPage({ searchParams }: { searchParams: P
       </div>
       <p className="mt-4 rounded-lg border border-white/10 bg-zinc-900 px-3 py-2 text-xs leading-relaxed text-zinc-400">운영자가 게임 내용을 일일이 검증하지 않습니다. 추천이 많은 글을 참고하고, 틀린 내용은 댓글로 알려 주세요.</p>
 
+      <nav aria-label="공략 분류" className="-mx-4 mt-4 flex gap-2 overflow-x-auto px-4 pb-1">
+        {[{ key: "", label: "전체" }, ...GUIDE_TOPICS].map(item => {
+          const active = (topic?.key ?? "") === item.key;
+          return <Link key={item.key || "all"} href={item.key ? `/gta6/guides?topic=${item.key}` : "/gta6/guides"} aria-current={active ? "page" : undefined}
+            className={`${chip} ${active ? "border-amber-300 bg-amber-300 text-zinc-950" : "border-zinc-700 text-zinc-300 hover:border-zinc-500"}`}>{item.label}</Link>;
+        })}
+      </nav>
+
       {error ? <p role="alert" className="mt-6 text-sm text-zinc-300">글 목록을 불러오지 못했습니다. 잠시 후 다시 시도해 주세요.</p>
         : !data?.length ? <div className="mt-6 rounded-xl border border-dashed border-zinc-700 p-8 text-center text-sm text-zinc-400">
-          아직 공략이 없습니다. 첫 번째 공략을 남겨 주세요.
+          {topic ? `'${topic.label}' 분류의 글이 아직 없습니다.` : "아직 공략이 없습니다. 첫 번째 공략을 남겨 주세요."}
         </div> : <ul className="mt-4 divide-y divide-white/5 border-y border-white/10">
           {data.map(post => {
             const author = (post.profiles as { nickname?: string } | null)?.nickname || post.author || "익명";
@@ -67,9 +81,9 @@ export default async function Gta6GuidesPage({ searchParams }: { searchParams: P
         </ul>}
 
       {totalPages > 1 && <nav aria-label="페이지" className="mt-4 flex items-center justify-center gap-3 text-sm text-zinc-400">
-        {page > 1 && <Link href={`/gta6/guides?page=${page - 1}`} className={pageLink}>이전</Link>}
+        {page > 1 && <Link href={pageHref(page - 1)} className={pageLink}>이전</Link>}
         <span className="tabular-nums">{page} / {totalPages}</span>
-        {page < totalPages && <Link href={`/gta6/guides?page=${page + 1}`} className={pageLink}>다음</Link>}
+        {page < totalPages && <Link href={pageHref(page + 1)} className={pageLink}>다음</Link>}
       </nav>}
       <p className="mt-8 text-[11px] leading-relaxed text-zinc-500">Rockstar Games 및 Take-Two Interactive와 관련 없는 팬 서비스입니다.</p>
     </div>

@@ -11,8 +11,8 @@ vi.mock("react-leaflet", async () => {
     getZoom: () => probe.zoom,
     getBounds: () => ({ pad: () => ({ contains: (point: number[]) => point[1] < probe.east }) }),
     fitBounds: vi.fn(), setView: vi.fn(), invalidateSize: vi.fn(), getContainer: () => document.body,
-    on: (_: string, handler: () => void) => probe.handlers.add(handler),
-    off: (_: string, handler: () => void) => probe.handlers.delete(handler),
+    on: (name: string, handler: () => void) => name === "moveend" && probe.handlers.add(handler),
+    off: (name: string, handler: () => void) => name === "moveend" && probe.handlers.delete(handler),
   };
   return {
     useMap: () => map,

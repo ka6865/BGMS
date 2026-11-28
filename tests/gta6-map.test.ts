@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import raw from "@/public/gta6/landmarks.json";
 import manifest from "@/public/gta6/manifest.json";
 import { readdirSync, existsSync } from "node:fs";
-import { filterLandmarks, MAP_BOUNDS, MAP_REGIONS, parseLandmarks, parseProgress, tileCropRight, TILE_BOUNDS, worldToMap } from "@/lib/gta6/map";
+import { filterLandmarks, inferCategory, mapToWorld, MAP_BOUNDS, MAP_REGIONS, parseLandmarks, parseProgress, tileCropRight, TILE_BOUNDS, worldToMap } from "@/lib/gta6/map";
 
 describe("GTA6 지도 데이터", () => {
   it("고정 원본의 좌표 있는 장소만 불러오고 한국어·영어·ID로 검색한다", () => {
@@ -115,5 +115,25 @@ describe("GTA6 지도 데이터", () => {
     expect(parseProgress("잘못된 JSON")).toEqual({ version: 1, favorites: [], visited: [] });
     expect(parseProgress(JSON.stringify({ version: 1, favorites: ["L25", "L25", "../x", 25], visited: ["L1"] })))
       .toEqual({ version: 1, favorites: ["L25"], visited: ["L1"] });
+  });
+});
+
+describe("GTA6 장소 분류 보정", () => {
+  it("지도 좌표를 게임 좌표로 되돌린다", () => {
+    const [x, y] = mapToWorld(...worldToMap([-400.6, 1756.3]));
+    expect(x).toBeCloseTo(-400.6); expect(y).toBeCloseTo(1756.3);
+  });
+
+  it("원본 분류 태그를 먼저 쓰고, 없으면 #종류 메모와 분명한 이름으로만 분류한다", () => {
+    expect(inferCategory(["hotel", "#bar"], "Bar", "")).toBe("hotel");
+    expect(inferCategory(["enterable", "//pink.#tattoos"], "?", "")).toBe("retail");
+    expect(inferCategory([], "?", "Miami Police Department, Miami, FL")).toBe("government");
+    expect(inferCategory([], "Vice City Pawn", "")).toBe("retail");
+  });
+
+  it("뜻이 넓은 단어나 번지 주소로는 분류하지 않고, 이름 없는 건물은 미분류로 둔다", () => {
+    expect(inferCategory([], "Gemini Tower", "The Grand, 1717 N Bayshore Dr")).toBe("other");
+    expect(inferCategory([], "?", "826 Collins Ave, Miami Beach, FL")).toBe("unknown");
+    expect(inferCategory(["unconfirmed"], "", "")).toBe("unknown");
   });
 });

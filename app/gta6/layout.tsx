@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
 import type { Metadata } from "next";
-import { GTA6_OG_IMAGE } from "@/lib/gta6/guides";
+import { GTA6_MENU, GTA6_OG_IMAGE } from "@/lib/gta6/guides";
 import manifest from "@/public/gta6/manifest.json";
 
 export const metadata: Metadata = {
@@ -19,14 +19,13 @@ export const metadata: Metadata = {
 export default function Gta6Layout({ children }: { children: React.ReactNode }) {
   return <div className="flex h-dvh min-h-0 flex-col overflow-hidden bg-zinc-950 text-zinc-100 selection:bg-amber-300 selection:text-zinc-950">
     <header className="safe-top flex min-h-14 shrink-0 items-center justify-between gap-3 border-b border-white/10 px-4 sm:px-6">
-      <Link href="/gta6" aria-label="BGMS GTA6 지도" className="inline-flex min-h-11 items-center gap-3 rounded focus-visible:outline-2 focus-visible:outline-amber-300">
+      <Link href="/gta6" aria-label="BGMS GTA6 지도" className="inline-flex shrink-0 min-h-11 items-center gap-3 rounded focus-visible:outline-2 focus-visible:outline-amber-300">
         <span className="text-lg font-black italic tracking-tight text-amber-300">BG<span className="text-white">MS</span></span>
-        <span className="border-l border-white/20 pl-3 text-sm font-semibold">GTA VI</span>
+        <span className="hidden border-l border-white/20 pl-3 text-sm font-semibold sm:inline">GTA VI</span>
       </Link>
-      <nav aria-label="GTA6 메뉴" className="flex items-center gap-1">
-        <Link href="/gta6" className="inline-flex min-h-11 items-center rounded px-2 text-xs font-semibold text-zinc-200 hover:text-white focus-visible:outline-2 focus-visible:outline-amber-300">지도</Link>
-        <Link href="/gta6/guides"className="inline-flex min-h-11 items-center rounded px-2 text-xs font-semibold text-zinc-200 hover:text-white focus-visible:outline-2 focus-visible:outline-amber-300">공략 게시판</Link>
-        <Link href="/" className="inline-flex min-h-11 items-center gap-1.5 rounded px-2 text-xs font-medium text-zinc-300 hover:text-white focus-visible:outline-2 focus-visible:outline-amber-300"><ArrowLeft size={15} aria-hidden />BGMS 홈</Link>
+      <nav aria-label="GTA6 메뉴" className="-mr-2 flex min-w-0 items-center gap-0.5 overflow-x-auto pr-2">
+        {GTA6_MENU.map(item => <Link key={item.href} href={item.href} className="inline-flex min-h-11 shrink-0 items-center rounded px-2 text-xs font-semibold text-zinc-200 hover:text-white focus-visible:outline-2 focus-visible:outline-amber-300">{item.label}</Link>)}
+        <Link href="/" aria-label="BGMS 홈" className="inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded px-2 text-xs font-medium text-zinc-300 hover:text-white focus-visible:outline-2 focus-visible:outline-amber-300"><ArrowLeft size={15} aria-hidden /><span className="hidden sm:inline">BGMS 홈</span></Link>
       </nav>
     </header>
     {children}

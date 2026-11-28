@@ -34,6 +34,11 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
       changeFrequency: 'daily',
       priority: 0.6,
     },
+    ...['codes', 'missions', 'trophies'].map((path) => ({
+      url: `${siteUrl}/gta6/${path}`,
+      changeFrequency: 'weekly' as const,
+      priority: 0.6,
+    })),
     {
       url: `${siteUrl}/`,
       changeFrequency: 'daily',
