@@ -1,0 +1,340 @@
+{
+ "checkedAt": "2026-11-29",
+ "sources": [
+  "https://www.gtabase.com/gta-6/achievements",
+  "https://insider-gaming.com/complete-gta-6-trophy-list-how-to-get-all-trophies-achievements/",
+  "https://www.powerpyx.com/?p=368070"
+ ],
+ "items": [
+  {
+   "name": "Vice Got a Price!",
+   "nameKo": "바이스에도 값은 있다!",
+   "grade": "platinum",
+   "description": "다른 트로피를 모두 획득"
+  },
+  {
+   "name": "Just Like Paradise",
+   "nameKo": "낙원처럼",
+   "grade": "bronze",
+   "description": "1장 미션 'Gone Fishing' 완료"
+  },
+  {
+   "name": "Paradise Lost",
+   "nameKo": "잃어버린 낙원",
+   "grade": "bronze",
+   "description": "1장 완료"
+  },
+  {
+   "name": "T**s Ass Drug Money",
+   "nameKo": "가슴, 엉덩이, 마약 돈",
+   "grade": "bronze",
+   "description": "2장 완료"
+  },
+  {
+   "name": "Vice City, Baby!",
+   "nameKo": "여기가 바이스 시티다!",
+   "grade": "bronze",
+   "description": "3장 완료"
+  },
+  {
+   "name": "Top Of The World, Ma",
+   "nameKo": "엄마, 나 정상에 섰어",
+   "grade": "bronze",
+   "description": "4장 완료"
+  },
+  {
+   "name": "You Gotta Know When to Get Off",
+   "nameKo": "내릴 때를 알아야지",
+   "grade": "gold",
+   "description": "마지막 미션(5장) 완료"
+  },
+  {
+   "name": "Trust",
+   "nameKo": "믿음",
+   "grade": "bronze",
+   "description": "2장 미션 'Breakfast Run' 완료"
+  },
+  {
+   "name": "Break the Bank",
+   "nameKo": "은행을 털어라",
+   "grade": "bronze",
+   "description": "3장 미션 'The Cartel Heist' 완료"
+  },
+  {
+   "name": "Family Matters",
+   "nameKo": "가족이 먼저",
+   "grade": "bronze",
+   "description": "4장 미션 'Child's Play' 완료"
+  },
+  {
+   "name": "DWNFALL",
+   "nameKo": "DWNFALL",
+   "grade": "bronze",
+   "description": "4장 미션 'Headliners' 완료"
+  },
+  {
+   "name": "Hi-Jacked",
+   "nameKo": "하이재킹",
+   "grade": "bronze",
+   "description": "4장 미션 'VCIA Takedown' 완료"
+  },
+  {
+   "name": "Snow Storm",
+   "nameKo": "눈보라",
+   "grade": "bronze",
+   "description": "5장 미션 'Operation Savage Glory' 완료"
+  },
+  {
+   "name": "A Long Road",
+   "nameKo": "머나먼 길",
+   "grade": "gold",
+   "description": "게임 진행률 100% 달성"
+  },
+  {
+   "name": "Cunning Stunts",
+   "nameKo": "기막힌 스턴트",
+   "grade": "silver",
+   "description": "스턴트 250개 완료(종류 무관, 전체 약 397개)"
+  },
+  {
+   "name": "Master of None",
+   "nameKo": "어중간한 만능",
+   "grade": "bronze",
+   "description": "활동 9종을 한 번씩 해 보기"
+  },
+  {
+   "name": "The Shootist",
+   "nameKo": "명사수",
+   "grade": "silver",
+   "description": "모든 사격장 도전에서 금메달"
+  },
+  {
+   "name": "Top Fun",
+   "nameKo": "탑 펀",
+   "grade": "bronze",
+   "description": "모든 지점(14곳)의 Top Fun 드론 레이스에서 우승"
+  },
+  {
+   "name": "Earn Cash, Not Kudos",
+   "nameKo": "칭찬 말고 현금",
+   "grade": "bronze",
+   "description": "서로 다른 레이스 20개 우승"
+  },
+  {
+   "name": "Baited My Tackle",
+   "nameKo": "미끼를 물었다",
+   "grade": "bronze",
+   "description": "낚시 대결에서 Cal을 이기기"
+  },
+  {
+   "name": "Stick Fiddler",
+   "nameKo": "스틱 장인",
+   "grade": "bronze",
+   "description": "오락실 게임 하나를 끝까지 클리어"
+  },
+  {
+   "name": "Road to Rehabilitation",
+   "nameKo": "갱생의 길",
+   "grade": "bronze",
+   "description": "Andy의 마지막 미션 완료"
+  },
+  {
+   "name": "This Was No Boat Accident",
+   "nameKo": "이건 보트 사고가 아니었어",
+   "grade": "bronze",
+   "description": "Kenton의 마지막 미션 완료(난파선 7곳)"
+  },
+  {
+   "name": "The Lone Rider",
+   "nameKo": "고독한 라이더",
+   "grade": "bronze",
+   "description": "Billy의 마지막 미션 완료"
+  },
+  {
+   "name": "Strangers & Freaks",
+   "nameKo": "이방인과 괴짜들",
+   "grade": "silver",
+   "description": "Leonida 곳곳의 이방인 미션 줄기 8개 완료"
+  },
+  {
+   "name": "Supply & Demand",
+   "nameKo": "수요와 공급",
+   "grade": "bronze",
+   "description": "Randy의 마지막 미션 완료(스포츠카 16대 납품)"
+  },
+  {
+   "name": "Spin On This!",
+   "nameKo": "이거나 돌려라!",
+   "grade": "bronze",
+   "description": "Tyrone의 마지막 미션 완료(합성 마약 연구소 파괴)"
+  },
+  {
+   "name": "Positive Mental Attitude",
+   "nameKo": "긍정적인 마음가짐",
+   "grade": "bronze",
+   "description": "Leonida의 모든 명상 지점에서 명상(카운터 18)"
+  },
+  {
+   "name": "Fair Game",
+   "nameKo": "정당한 사냥감",
+   "grade": "bronze",
+   "description": "Bret을 위해 특별한 동물 한 마리 사냥"
+  },
+  {
+   "name": "Don't Touch My Deck",
+   "nameKo": "내 덱에 손대지 마",
+   "grade": "silver",
+   "description": "수집 카드 세트 3개 완성"
+  },
+  {
+   "name": "You WAiNKer!",
+   "nameKo": "WAiNK 중독자",
+   "grade": "silver",
+   "description": "WAiNK로 100곳 스캔"
+  },
+  {
+   "name": "One Last Thing",
+   "nameKo": "마지막으로 하나만",
+   "grade": "bronze",
+   "description": "도전(Challenge) 80개 중 50개 완료"
+  },
+  {
+   "name": "Hot Together",
+   "nameKo": "함께라서 뜨겁게",
+   "grade": "bronze",
+   "description": "파트너와 함께 4성 수배를 따돌리기"
+  },
+  {
+   "name": "Retail Therapy",
+   "nameKo": "쇼핑 테라피",
+   "grade": "bronze",
+   "description": "파트너와 함께 수배가 풀리기 전에 상점 3곳을 연달아 털기"
+  },
+  {
+   "name": "Whip It Good",
+   "nameKo": "끝내주는 차들",
+   "grade": "bronze",
+   "description": "차량 100종 발견(스캔)"
+  },
+  {
+   "name": "Gunslinger",
+   "nameKo": "건슬링어",
+   "grade": "bronze",
+   "description": "Combat Focus 한 번에 적 5명 처치"
+  },
+  {
+   "name": "Catch Me If You Can",
+   "nameKo": "잡을 테면 잡아 봐",
+   "grade": "bronze",
+   "description": "VCIA 공항에서 여객기를 훔쳐 무단 이륙"
+  },
+  {
+   "name": "Challenging Tank",
+   "nameKo": "도전적인 탱크",
+   "grade": "bronze",
+   "description": "군용 탱크를 훔쳐 적을 공격"
+  },
+  {
+   "name": "Sneakthief",
+   "nameKo": "몰래 도둑",
+   "grade": "bronze",
+   "description": "들키지 않고 보석상 털기"
+  },
+  {
+   "name": "Maximum Withdrawal",
+   "nameKo": "최대 인출",
+   "grade": "silver",
+   "description": "은행 금고 5곳을 털고 도주"
+  },
+  {
+   "name": "A Classic Blitz Play",
+   "nameKo": "고전적인 기습 작전",
+   "grade": "bronze",
+   "description": "현금 수송차를 털고 도주"
+  },
+  {
+   "name": "The Goodtime State",
+   "nameKo": "즐거움의 주",
+   "grade": "bronze",
+   "description": "Leonida 지도 안개를 전부 걷기"
+  },
+  {
+   "name": "Pest Control",
+   "nameKo": "해충 박멸",
+   "grade": "bronze",
+   "description": "9개 갱단의 불법 사업장을 하나씩 털기"
+  },
+  {
+   "name": "In The Beginning…",
+   "nameKo": "처음 그때처럼",
+   "grade": "bronze",
+   "description": "Ocean Beach 전망 좋은 곳에서 칵테일 마시기(Ocean View 루프톱 바의 애플 마티니로 알려짐)"
+  },
+  {
+   "name": "Capital Offense",
+   "nameKo": "중대 범죄",
+   "grade": "bronze",
+   "description": "차량 전시장 유리창을 부수고 빠져나오기(파란 Banshee로 하는 방법이 알려짐)"
+  },
+  {
+   "name": "Let's Go Bowling",
+   "nameKo": "볼링 치러 가자",
+   "grade": "bronze",
+   "description": "Kingpin Bowling 털기(세부 조건은 자료마다 다름)"
+  },
+  {
+   "name": "Personal Best",
+   "nameKo": "개인 최고 기록",
+   "grade": "bronze",
+   "description": "Jason과 Lucia 모두 근력 최대치 달성"
+  },
+  {
+   "name": "Actions Speak Louder",
+   "nameKo": "말보다 행동",
+   "grade": "bronze",
+   "description": "범죄 프로필을 바꾸는 행동 500회"
+  },
+  {
+   "name": "Bad Luck, I Guess",
+   "nameKo": "운이 나빴나 봐",
+   "grade": "bronze",
+   "description": "두 번째 시도에서 성공하기(Lucia로 Payday Loans를 다시 털고 걸어서 도주하는 방법이 알려짐)"
+  },
+  {
+   "name": "The Truth Is Out There",
+   "nameKo": "진실은 저 너머에",
+   "grade": "bronze",
+   "description": "기묘한 사건(UFO 이스터에그) 목격"
+  },
+  {
+   "name": "Ten Pin",
+   "nameKo": "텐 핀",
+   "grade": "bronze",
+   "description": "탈것 위 근접 공격으로 사람 넘어뜨리기(60초 안에 10명으로 알려짐)"
+  },
+  {
+   "name": "Dime on the Dollar",
+   "nameKo": "1달러에 10센트",
+   "grade": "bronze",
+   "description": "표시된 지폐 세탁으로 $250,000 벌기"
+  },
+  {
+   "name": "Treat Yo Self",
+   "nameKo": "나에게 주는 선물",
+   "grade": "bronze",
+   "description": "모든 상점에서 합계 $100,000 쓰기"
+  },
+  {
+   "name": "Little Boxes",
+   "nameKo": "작은 상자들",
+   "grade": "bronze",
+   "description": "Real Estate 앱의 차고 8곳 모두 구매"
+  },
+  {
+   "name": "On the Spot",
+   "nameKo": "그 자리에서",
+   "grade": "bronze",
+   "description": "Scooter Bros 앱에 차량 10대 등록"
+  }
+ ]
+}

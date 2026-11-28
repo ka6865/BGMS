@@ -21,6 +21,7 @@ export const CATEGORIES = {
   office: { label: "업무", color: "#9cbfe1" },
   mixed: { label: "복합 시설", color: "#bdabdf" },
   other: { label: "기타", color: "#b7bbc7" },
+  unknown: { label: "미분류 건물", color: "#8b8b94" },
 } as const;
 
 export type Category = keyof typeof CATEGORIES;
@@ -42,6 +43,46 @@ export const TILE_BOUNDS: [[number, number], [number, number]] = [[-25600, 5376]
 export const MAP_BOUNDS: [[number, number], [number, number]] = [TILE_BOUNDS[0], [-5376, 19884]];
 const validId = /^L[1-9]\d*$/;
 
+// 원본에 분류 태그가 없는 장소는 원본의 '#종류' 메모와 이름(게임·현실)에 분명한 단어가 있을 때만 분류한다.
+// 오분류가 미분류보다 나쁘므로 '타워·센터·클럽'처럼 뜻이 넓은 단어는 쓰지 않는다.
+const HASH_CATEGORIES: Record<string, Category> = {
+  hospital: "public", marina: "transportation", hair: "retail", tattoos: "retail", clothes: "retail", supermarket: "retail",
+  liquor: "retail", guns: "retail", jewelry: "retail", diamonds: "retail", modshop: "retail", gas: "retail", vendor: "retail",
+  fence: "retail", "pay'n'spray": "retail", garage: "retail", food: "restaurant", fastfood: "restaurant", bar: "restaurant",
+  bus: "transportation", metro: "transportation", metromover: "transportation", train: "transportation", airport: "transportation",
+  police: "government", gym: "leisure", tennis: "leisure", volleyball: "leisure", racetrack: "leisure",
+  landmark: "landmark", sculpture: "landmark", curiosity: "landmark", blimp: "landmark",
+};
+const NAME_RULES: [Category, RegExp][] = [
+  ["hotel", /\b(hotel|motel|inn|hostel)\b/i],
+  ["restaurant", /\b(restaurant|cafe|café|diner|grill|pizza|pizzeria|burger|tavern|bistro|taco|bbq|bar-b-q|steakhouse|bakery|coffee|foods?)\b/i],
+  ["retail", /\b(store|shop|supermarket|mall|pharmacy|liquor|pawn|boutique|salon|barber|tattoo|gas station|dealership|laundromat)\b/i],
+  ["transportation", /\b(airport|hangar|terminal|bus station|metro|metromover|marina|ferry|toll plaza)\b/i],
+  ["government", /\b(police|sheriff|courthouse|city hall|fire station|fire department|fire chief|prison|jail|bunker)\b/i],
+  ["public", /\b(hospital|medical center|clinic|school|college|university|library|church|chapel|cemetery|museum|post office)\b/i],
+  ["leisure", /\b(golf|gym|stadium|arena|tennis|racetrack|speedway|theater|theatre|cinema|casino|bowling)\b/i],
+  ["landmark", /\b(mural|monument|statue|sculpture|lighthouse|memorial|blimp)\b/i],
+  ["industrial", /\b(warehouse|factory|refinery|scrapyard|concrete plant|dry dock)\b/i],
+  ["office", /\b(bank|lombank|office)\b/i],
+  ["residential", /\b(condominium|condo|apartments?|trailer park)\b/i],
+];
+
+export function inferCategory(tags: string[], originalName: string, realAddress: string): Category {
+  const tagged = tags.find((tag): tag is Category => tag !== "all" && tag !== "unknown" && Object.hasOwn(CATEGORIES, tag));
+  if (tagged) return tagged;
+  for (const tag of tags) {
+    const hash = tag.match(/#([^.#]+)$/)?.[1];
+    if (hash && Object.hasOwn(HASH_CATEGORIES, hash)) return HASH_CATEGORIES[hash];
+  }
+  // 현실 주소가 번지로 시작하면 건물 이름이 없는 것이므로 거리 이름을 분류 근거로 쓰지 않는다.
+  const realName = /^\d/.test(realAddress) ? "" : realAddress.split(",")[0];
+  for (const text of [originalName.startsWith("?") ? "" : originalName, realName]) {
+    const rule = text && NAME_RULES.find(([, pattern]) => pattern.test(text));
+    if (rule) return rule[0];
+  }
+  return originalName && !originalName.startsWith("?") ? "other" : "unknown";
+}
+
 export function parseLandmarks(input: unknown): Landmark[] {
   if (!input || typeof input !== "object" || Array.isArray(input)) throw new Error("장소 데이터 형식 오류");
   return Object.entries(input).flatMap(([id, row]) => {
@@ -53,8 +94,8 @@ export function parseLandmarks(input: unknown): Landmark[] {
       throw new Error(`장소 좌표 오류: ${id}`);
     }
     const tags: string[] = row[6];
-    const category = tags.find((tag): tag is Category => tag !== "all" && Object.hasOwn(CATEGORIES, tag)) ?? "other";
     const originalName = row[0].split(",")[0].trim();
+    const category = inferCategory(tags, originalName, row[3]);
     const translatedName = KOREAN_NAMES_BY_ID[id] ?? (Object.hasOwn(KOREAN_NAMES_BY_TEXT, originalName) ? KOREAN_NAMES_BY_TEXT[originalName] : undefined);
     const name = translatedName ??
       (originalName && !originalName.startsWith("?") ? originalName : `이름 미확인 · ${CATEGORIES[category].label}`);
@@ -70,6 +111,10 @@ export function parseLandmarks(input: unknown): Landmark[] {
 export function filterLandmarks(places: Landmark[], query: string, category: Category): Landmark[] {
   const words = query.trim().toLocaleLowerCase("ko-KR").split(/\s+/).filter(Boolean);
   return places.filter(place => (category === "all" || place.category === category) && words.every(word => place.search.includes(word)));
+}
+
+export function mapToWorld(lat: number, lng: number): [number, number] {
+  return [lng - 16384, lat + 16384];
 }
 
 // 원본 z=5의 픽셀 좌표를 CRS.Simple의 북쪽 양수 좌표와 맞춘다.

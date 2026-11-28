@@ -1,0 +1,98 @@
+{
+ "checkedAt": "2026-11-29",
+ "items": [
+  {
+   "code": "0420",
+   "name": "문스톤 부티크 뒷방(마약 연구소 문)",
+   "nameEn": "Moonstone Boutique back room (acid lab door)",
+   "mission": "Lab Fees",
+   "location": "Key Lento",
+   "howToFind": "가게 점원이 알려 주며, 같은 방 메모장에도 적혀 있다.",
+   "confirmed": true,
+   "sources": [
+    "https://www.gtabase.com/gta-6/missions/lab-fees",
+    "https://beebom.com/gta-6-safe-codes/",
+    "https://roonby.com/2026/11/19/gta-6-safe-codes-all-known-combinations-and-how-to-find-them/amp/"
+   ]
+  },
+  {
+   "code": "7700",
+   "name": "브라이언의 창고",
+   "nameEn": "Brian's Lockup",
+   "mission": "Lab Fees",
+   "location": "South of Moonstone Boutique (Key Lento area)",
+   "howToFind": "미션 진행 중 Brian과 통화하면 알려 준다. 마약을 이 창고에 넣으면 미션 완료.",
+   "confirmed": true,
+   "sources": [
+    "https://www.gtabase.com/gta-6/missions/lab-fees",
+    "https://beebom.com/gta-6-safe-codes/",
+    "https://roonby.com/2026/11/19/gta-6-safe-codes-all-known-combinations-and-how-to-find-them/amp/"
+   ]
+  },
+  {
+   "code": "44017",
+   "name": "코튼마우스 호수 트레일러 금고",
+   "nameEn": "Cottonmouth Lake trailer safe",
+   "mission": null,
+   "location": "Cottonmouth Lake",
+   "howToFind": "단서 위치는 아직 확인되지 않았다. 주변 메모를 찾거나 직원을 위협해 얻는 방식으로 알려져 있다.",
+   "confirmed": false,
+   "sources": [
+    "https://beebom.com/gta-6-safe-codes/",
+    "https://roonby.com/2026/11/19/gta-6-safe-codes-all-known-combinations-and-how-to-find-them/amp/"
+   ]
+  },
+  {
+   "code": "7777",
+   "name": "노바 오토 폐차장 금고",
+   "nameEn": "Nova Auto Junkyard safe",
+   "mission": null,
+   "location": "Nova Auto Junkyard",
+   "howToFind": "단서 위치는 아직 확인되지 않았다.",
+   "confirmed": false,
+   "sources": [
+    "https://beebom.com/gta-6-safe-codes/",
+    "https://roonby.com/2026/11/19/gta-6-safe-codes-all-known-combinations-and-how-to-find-them/amp/"
+   ]
+  },
+  {
+   "code": "6823",
+   "name": "브룩스 보트웍스 금고(콜트 갱 불법 사업장)",
+   "nameEn": "Brooks Boatworks safe (Kolt & Associates illegal operation)",
+   "mission": null,
+   "location": "Port Gellhorn (northeast)",
+   "howToFind": "회색 건물 위층 방의 벽 지도에 적혀 있으며, 같은 지도에 La Cascara·Kingpin 코드도 있다.",
+   "confirmed": false,
+   "sources": [
+    "https://www.theclick.gg/?p=118536",
+    "https://beatcopgame.com/?p=76106"
+   ]
+  },
+  {
+   "code": "6969",
+   "name": "라 카스카라 모텔 금고(콜트 갱 불법 사업장)",
+   "nameEn": "La Cascara Motel safe (Kolt & Associates illegal operation)",
+   "mission": null,
+   "location": "Port Gellhorn",
+   "howToFind": "Brooks Boatworks 위층 벽 지도에서 확인.",
+   "confirmed": false,
+   "sources": [
+    "https://www.theclick.gg/?p=118536",
+    "https://beatcopgame.com/?p=76106"
+   ]
+  },
+  {
+   "code": "0300",
+   "name": "킹핀 볼링장 금고(콜트 갱 불법 사업장)",
+   "nameEn": "Kingpin Bowling safe (Kolt & Associates illegal operation)",
+   "mission": null,
+   "location": "Port Gellhorn",
+   "howToFind": "Brooks Boatworks 위층 벽 지도에서 확인. 맨 앞 0까지 네 자리 입력.",
+   "confirmed": false,
+   "sources": [
+    "https://www.theclick.gg/?p=118536",
+    "https://beatcopgame.com/?p=76106"
+   ]
+  }
+ ]
+}

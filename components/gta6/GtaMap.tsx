@@ -2,10 +2,10 @@
 
 import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { MapContainer, TileLayer, CircleMarker, Marker, Tooltip, useMap } from "react-leaflet";
-import { CRS, DomEvent, divIcon, type DivIcon } from "leaflet";
-import { ArrowUpRight, Expand, Minus, Plus } from "lucide-react";
+import { CRS, DomEvent, divIcon, type DivIcon, type LeafletMouseEvent } from "leaflet";
+import { ArrowUpRight, Expand, Maximize, Minimize, Minus, Plus } from "lucide-react";
 import "leaflet/dist/leaflet.css";
-import { CATEGORIES, MAP_BOUNDS, MAP_REGIONS, tileCropRight, worldToMap, type Category, type Landmark } from "@/lib/gta6/map";
+import { CATEGORIES, MAP_BOUNDS, MAP_REGIONS, mapToWorld, tileCropRight, worldToMap, type Category, type Landmark } from "@/lib/gta6/map";
 import styles from "./gta6.module.css";
 
 const dayPreviewTileUrl = "https://raw.githubusercontent.com/rolux/gtadb.org/d406fea099e1df2bce42fd6b87eed04bce646629/maps/tiles/6/day/{z}/{z},{y},{x}.jpg";
@@ -33,17 +33,48 @@ function MapControls({ selected }: { selected: Landmark | null }) {
     observer.observe(map.getContainer());
     return () => observer.disconnect();
   }, [map]);
+  // iPhone Safari처럼 요소 전체 화면을 지원하지 않는 브라우저에서는 버튼을 숨긴다.
+  const [canFullscreen, setCanFullscreen] = useState(false);
+  const [fullscreen, setFullscreen] = useState(false);
+  useEffect(() => {
+    setCanFullscreen(document.fullscreenEnabled);
+    const sync = () => setFullscreen(document.fullscreenElement !== null);
+    document.addEventListener("fullscreenchange", sync);
+    return () => document.removeEventListener("fullscreenchange", sync);
+  }, []);
+  function toggleFullscreen() {
+    if (document.fullscreenElement) void document.exitFullscreen();
+    else void map.getContainer().parentElement?.requestFullscreen().catch(() => setCanFullscreen(false));
+  }
   return <div ref={controls} className={styles.controls} role="group" aria-label="지도 조작">
     <button type="button" onClick={() => map.zoomIn()} aria-label="지도 확대" title="확대"><Plus size={19} /></button>
     <button type="button" onClick={() => map.zoomOut()} aria-label="지도 축소" title="축소"><Minus size={19} /></button>
     <button type="button" onClick={() => map.fitBounds(overviewBounds, { padding: [16, 16] })} aria-label="전체 지도 보기" title="전체 지도"><Expand size={18} /></button>
+    {canFullscreen && <button type="button" onClick={toggleFullscreen} aria-pressed={fullscreen} aria-label={fullscreen ? "전체 화면 끝내기" : "지도 전체 화면"} title="전체 화면">
+      {fullscreen ? <Minimize size={18} /> : <Maximize size={18} />}</button>}
   </div>;
+}
+
+// 마우스가 가리키는 게임 좌표를 보여 준다. 장소 상세의 '게임 좌표'와 같은 단위다.
+function PointerCoordinates() {
+  const map = useMap();
+  const [point, setPoint] = useState<[number, number] | null>(null);
+  useEffect(() => {
+    const move = (event: LeafletMouseEvent) => setPoint(mapToWorld(event.latlng.lat, event.latlng.lng));
+    const leave = () => setPoint(null);
+    map.on("mousemove", move);
+    map.on("mouseout", leave);
+    return () => { map.off("mousemove", move); map.off("mouseout", leave); };
+  }, [map]);
+  if (!point) return null;
+  return <p aria-hidden className="pointer-events-none absolute bottom-6 right-3 z-[500] rounded pointer-coarse:hidden bg-zinc-950/90 px-2 py-1 text-[11px] tabular-nums text-zinc-200">
+    X {point[0].toFixed(0)} / Y {point[1].toFixed(0)}</p>;
 }
 
 // 가까이 확대했을 때만 분류 글자 배지를 쓴다. 멀리서는 수천 개를 캔버스 원으로 그려야 가볍다.
 const BADGE_ZOOM = -1;
 const badgeIcons = new Map<string, DivIcon>();
-// 첫 글자가 겹치는 분류(공공 기관·공공 시설, 기반 시설·기타)만 따로 정한다.
+// 첫 글자가 겹치는 분류(공공 기관·공공 시설, 기반 시설·기타)만 따로 정한다. 미분류 건물은 배지 없이 작은 점으로 둔다.
 const badgeText: Partial<Record<Category, string>> = { government: "관", other: "·" };
 function badgeIcon(category: Category, visited: boolean) {
   const key = `${category}:${visited}`;
@@ -90,7 +121,7 @@ function PlaceMarkers({ places, selected, visited, onSelect }: {
       icon={region.icon} interactive={false} keyboard={false} zIndexOffset={-1000} />)}
     {places.filter(place => place.id !== selected?.id && (zoom >= -4 || !place.name.startsWith("이름 미확인")))
       .filter(place => bounds.contains(worldToMap(place.coordinates))).map(place =>
-        <PlaceMarker key={place.id} place={place} radius={radius} badge={zoom >= BADGE_ZOOM} visited={visited.has(place.id)} onSelect={onSelect} />)}
+        <PlaceMarker key={place.id} place={place} radius={radius} badge={zoom >= BADGE_ZOOM && place.category !== "unknown"} visited={visited.has(place.id)} onSelect={onSelect} />)}
     {selected && <Marker position={worldToMap(selected.coordinates)} icon={selectedIcon} interactive={false} keyboard={false} zIndexOffset={1000}>
       <Tooltip direction="top" offset={[0, -12]} permanent>{selected.name}</Tooltip>
     </Marker>}
@@ -146,6 +177,7 @@ export default function GtaMap({ places, selected, visited, onSelect }: {
         }} />
       <PlaceMarkers places={places} selected={selected} visited={visited} onSelect={onSelect} />
       <MapControls selected={selected} />
+      <PointerCoordinates />
     </MapContainer>
     <div role="group" aria-label="지도 배경" className="absolute left-3 top-3 z-[500] flex max-w-[calc(100%-80px)] flex-wrap items-center gap-1 rounded-lg bg-zinc-950 p-1 shadow-lg">
       {canPreviewDay ? <>
