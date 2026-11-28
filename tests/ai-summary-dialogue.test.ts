@@ -33,13 +33,12 @@ describe("최근 요약 토론 대사 칸", () => {
     expect(strength(50)).toBe("strong");
   });
 
-  it("규칙을 지킨 모델 반박과 재반박을 쓰고 다시 정규화해도 같다", () => {
-    const { cards, result, card } = run(75, { spicyOpinion: "다정 코치는 감싸 주겠지만 딜은 더 넣었어야지.", kindCounter: "그 부분은 인정합니다. 다음 경기에서 함께 챙겨 보세요." });
+  it("규칙을 지킨 모델 반박을 쓰고 다시 정규화해도 같다", () => {
+    const { cards, result, card } = run(75, { spicyOpinion: "다정 코치는 감싸 주겠지만 딜은 더 넣었어야지." });
     expect(card.winner).toBe("spicy");
     expect(card.spicyOpinion).toContain("다정 코치는 감싸 주겠지만 딜은 더 넣었어야지.");
-    expect(card.counterOpinion).toBe("그 부분은 인정합니다. 다음 경기에서 함께 챙겨 보세요.");
+    expect(card.counterOpinion).toBeTruthy();
     expect(result.dialogueAdoption.rebuttal.adopted).toBeGreaterThanOrEqual(1);
-    expect(result.dialogueAdoption.counter.adopted).toBeGreaterThanOrEqual(1);
     expect(parseSummaryCards(result.final)?.[0].counterOpinion).toBe(card.counterOpinion);
     expect(normalizeSummaryCardFinal(result.final, cards, options)?.final).toEqual(result.final);
   });
@@ -68,31 +67,42 @@ describe("최근 요약 토론 대사 칸", () => {
     expect(run(150, { spicyOpinion: "이건 인정할 수밖에 없네." }).card.spicyOpinion).toContain("이건 인정할 수밖에 없네.");
   });
 
-  it("재반박은 승자를 따르고 없으면 승자별 서버 문장을 쓴다", () => {
-    // 매운맛 승인데 다정이 물러서지 않으면 버린다.
-    const stubborn = run(50, { kindCounter: "그래도 화력은 충분히 좋았습니다." }).card;
-    expect(stubborn.counterOpinion).not.toContain("충분히 좋았");
-    expect(stubborn.counterOpinion).toMatch(/인정|아쉬운|맞는/u);
-    // 다정 승인데 패배를 인정하면 버린다.
-    const givesUp = run(150, { kindCounter: "매운맛 말이 맞습니다." }).card;
-    expect(givesUp.counterOpinion).not.toContain("매운맛 말이 맞");
+  it("재반박은 모델 대사를 받지 않고 승자와 주제에 맞는 서버 문장을 쓴다", () => {
+    // 매운맛 승이면 지적을 인정하고, 다정 승이면 물러서지 않는다.
+    const spicyWin = run(50, { kindCounter: "지적하신 부분을 새겨듣고 다음 판에는 꼭 보완하겠습니다." });
+    expect(spicyWin.card.winner).toBe("spicy");
+    expect(spicyWin.card.counterOpinion).not.toContain("보완하겠습니다");
+    expect(spicyWin.card.counterOpinion).toMatch(/인정|맞아요|아쉬웠/u);
+    expect(spicyWin.card.counterOpinion).toMatch(/화력|딜|사격/u);
+    const kindWin = run(150, { kindCounter: "앞으로도 이 좋은 흐름을 계속 이어가겠습니다." });
+    expect(kindWin.card.winner).toBe("kind");
+    expect(kindWin.card.counterOpinion).not.toContain("이어가겠습니다");
+    expect(kindWin.card.counterOpinion).not.toMatch(/인정|아쉬웠/u);
+    expect(kindWin.result.dialogueAdoption.dropped.some(reason => reason.includes(":counter:"))).toBe(false);
     // 판정이 없는 카드에는 재반박이 없다.
     expect(run(100, {}).card.counterOpinion).toBeUndefined();
   });
 
-  it.each([
-    ["매운맛 승", 50, "지적하신 부분을 새겨듣고 다음 판에는 꼭 보완하겠습니다."],
-    ["다정 승", 150, "앞으로도 이 좋은 흐름을 계속 이어가겠습니다."],
-  ])("%s 재반박이 선수 대신 1인칭으로 다짐하면 서버 문장으로 바꾼다", (_, damage, kindCounter) => {
-    const { card, result } = run(damage, { kindCounter });
-    expect(card.counterOpinion).not.toBe(kindCounter);
-    expect(card.counterOpinion).not.toMatch(/겠습니다$/u);
-    expect(result.dialogueAdoption.dropped).toContain("firepower:counter:voice");
+  it("재반박 서버 문장은 숫자·비교 문구·1인칭 다짐이 없다", () => {
+    for (const damage of [40, 60, 160, 200]) {
+      for (const contextId of ["a", "b", "c", "d", "e", "f"]) {
+        const cards = buildSummaryCards({ topics: ["화력", "교전 주도권", "포지셔닝"], context: { ...context, contextId }, evidence: [metric("damage_average", "평균 화력", damage, 100)] });
+        const provider = { signature: "화력", debateIssues: cards.map(card => ({ topicId: card.topicId, evidenceIds: card.evidenceIds, kindOpinion: "기록을 확인했습니다.", spicyOpinion: "다음 교전 후 기록을 확인해 봐." })), actionItems: [] };
+        for (const card of normalizeSummaryCardFinal(provider, cards, options)!.final.cards) {
+          if (!card.counterOpinion) continue;
+          expect(card.counterOpinion).not.toMatch(/\d|평균|비교|(?<!좋)겠(?:습니다|어요)/u);
+        }
+      }
+    }
   });
 
-  it("코치가 바람을 말하는 재반박은 쓴다", () => {
-    const kindCounter = "아쉬운 부분은 인정해요. 다음 경기에서 함께 챙기면 좋겠습니다.";
-    expect(run(50, { kindCounter }).card.counterOpinion).toBe(kindCounter);
+  it("같은 보류 사유는 지표 이름을 묶어 한 번만 쓴다", () => {
+    const total = (metricId: string, label: string): SummaryEvidenceInput => ({ metricId, label, unit: "회", userValue: "3회", userNumericValue: 3, benchmarkValue: null, benchmarkNumericValue: null, benchmarkLabel: "동일 티어 평균", sampleCount: null, userMatchCount: 5, unavailableReason: "경기 수에 따라 늘어나는 합계라 비교 평균과 견주지 않습니다." });
+    const cards = buildSummaryCards({ topics: ["유틸리티 활용", "화력", "포지셔닝"], context, evidence: [metric("damage_average", "평균 화력", 50, 100), total("utility_throws", "총 투척 횟수"), total("utility_smokes", "연막 사용")] });
+    const provider = { signature: "화력", debateIssues: cards.map(card => ({ topicId: card.topicId, evidenceIds: card.evidenceIds, kindOpinion: "기록을 확인했습니다.", spicyOpinion: "다음 교전 후 기록을 확인해 봐." })), actionItems: [] };
+    const utility = normalizeSummaryCardFinal(provider, cards, options)!.final.cards.find(card => card.topicId === "utility");
+    expect(utility?.evaluation).toContain("총 투척 횟수·연막 사용: 경기 수에 따라 늘어나는 합계라 비교 평균과 견주지 않습니다.");
+    expect(utility?.evaluation.match(/합계라/gu)).toHaveLength(1);
   });
 
   it("근거 줄의 보류 사유에 지표 이름을 붙인다", () => {
