@@ -883,7 +883,8 @@ describe("AI cache route stabilization", () => {
     }));
     const chunk = (await response.text()).split("\n").map((line) => line && JSON.parse(line)).find((line) => line?.type === "chunk");
     const parsed = JSON.parse(chunk.data);
-    expect(parsed.briefFeedbackSceneIds).toEqual([null, "DOWNED-900000"]);
+    // 장면 시각이 있는 문장이 앞으로 온다.
+    expect(parsed.briefFeedbackSceneIds).toEqual(["DOWNED-900000", null]);
     // 근거 정책이 바꾼 항목은 이 경기 수치가 없는 일반 문장이 되므로 행동 후보가 없는 경기에서는 빠진다.
     expect(parsed.actionItems.map((item: { title: string }) => item.title)).toEqual(["남길 항목"]);
     expect(parsed.actionItems[0].sceneId).toBe("DOWNED-900000");

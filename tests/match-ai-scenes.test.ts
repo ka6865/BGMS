@@ -105,6 +105,17 @@ describe("AI 코칭 장면 ID 후처리", () => {
     expect(applyMatchAiSceneRefs(applyMatchAiEvidencePolicy(once, match), match)).toBe(once);
   });
 
+  it("briefFeedback을 장면 시각 순으로 놓고 장면 ID도 같이 옮긴다", () => {
+    const raw = JSON.stringify({
+      briefFeedback: ["5:02 교전은 상대가 먼저 쐈어.", "26:10 교전은 우리가 이겼어.", "1:1 교전은 표본이 적어.", "11:40 시점에 원 밖이었어."],
+      briefFeedbackSceneIds: [null, null, null, null],
+      finalVerdict: "v",
+    });
+    const out = JSON.parse(applyMatchAiSceneRefs(raw, match));
+    expect(out.briefFeedback).toEqual(["5:02 교전은 상대가 먼저 쐈어.", "11:40 시점에 원 밖이었어.", "26:10 교전은 우리가 이겼어.", "1:1 교전은 표본이 적어."]);
+    expect(applyMatchAiSceneRefs(JSON.stringify(out), match)).toBe(JSON.stringify(out));
+  });
+
   it("근거 정책이 바꾼 문장과 지운 행동 제안의 장면 ID를 버리고, 인덱스가 어긋나도 남은 항목의 ID는 유지한다", () => {
     const raw = JSON.stringify({
       briefFeedback: ["무리한 진입이 문제였습니다.", "둘째 문장"],
@@ -119,8 +130,10 @@ describe("AI 코칭 장면 ID 후처리", () => {
     const finalize = (text: string) => applyMatchAiSceneRefs(applyMatchAiEvidencePolicy(text, match), match, text);
     const once = finalize(raw);
     const out = JSON.parse(once);
-    expect(out.briefFeedback[0]).not.toBe("무리한 진입이 문제였습니다.");
-    expect(out.briefFeedbackSceneIds).toEqual([null, "DOWNED-900000"]);
+    // 장면 시각이 있는 문장이 앞, 시각이 없는 문장이 뒤로 간다.
+    expect(out.briefFeedback[0]).toBe("둘째 문장");
+    expect(out.briefFeedback[1]).not.toBe("무리한 진입이 문제였습니다.");
+    expect(out.briefFeedbackSceneIds).toEqual(["DOWNED-900000", null]);
     expect(out.actionItems.map((item: { title: string }) => item.title)).toEqual(["남길 항목", "바뀔 항목"]);
     expect(out.actionItems[0].sceneId).toBe("DOWNED-900000");
     expect(out.actionItems[1]).not.toHaveProperty("sceneId");

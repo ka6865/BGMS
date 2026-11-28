@@ -134,10 +134,10 @@ export function applySquadEvidencePolicy<T>(result: T, stats: Record<string, unk
   for (const field of ["summary", "strength", "overallOpinion"]) output[field] = fixNumericMyeonseo(splitFalseContrast(output[field]));
   // 순위·우승은 전체 최근 경기 기준이라 상세 분석 범위를 앞에 붙이면 기준 경기 수가 두 개가 된다. 뒤에 다른 범위가 오면 앞 범위를 뗀다.
   for (const field of ["summary", "strength", "weakness", "coaching", "overallOpinion"]) {
-    if (typeof output[field] === "string") output[field] = (output[field] as string).replace(/상세 분석 가능한 \d+경기 기준\s*(?=최근 \d+경기)/gu, "");
+    if (typeof output[field] === "string") output[field] = (output[field] as string).replace(/(?:최근 \d+경기 중 )?상세 분석 가능한 \d+경기 기준\s*(?=최근 \d+경기)/gu, "");
   }
   // 앞 칸에 이미 나온 문장은 뒤 칸에서 뺀다(요약=강점, 약점=코칭 반복). 분석 범위 머리말 차이는 같은 문장으로 본다.
-  const sentenceKey = (sentence: string) => sentence.replace(/^상세 분석 가능한 \d+경기 기준\s*/u, "").replace(/\s+/gu, "");
+  const sentenceKey = (sentence: string) => sentence.replace(/^(?:최근 \d+경기 중 )?상세 분석 가능한 \d+경기 기준\s*/u, "").replace(/\s+/gu, "");
   const seenSentences = new Set<string>();
   for (const field of ["summary", "strength", "weakness", "coaching"]) {
     if (typeof output[field] !== "string") continue;
@@ -162,10 +162,10 @@ export function applySquadEvidencePolicy<T>(result: T, stats: Record<string, unk
       : coachingStyle === "spicy" ? "" : "다음 경기에서도 지금의 호흡을 이어가 보세요.";
   }
   const scope = options.analyzedMatchCount && (options.matchesSummary?.length ?? 0) > options.analyzedMatchCount
-    ? `상세 분석 가능한 ${options.analyzedMatchCount}경기 기준 ` : "";
+    ? `최근 ${options.matchesSummary!.length}경기 중 상세 분석 가능한 ${options.analyzedMatchCount}경기 기준 ` : "";
   const scopedPunchlines = teamPunchlines.map(item => scope && !["wins", "bestRank"].includes(item.metric)
     ? { ...item, fact: `${scope}${item.fact}` } : item);
-  const factCore = (fact: string) => fact.replace(/^상세 분석 가능한 \d+경기 기준\s*/u, "")
+  const factCore = (fact: string) => fact.replace(/^(?:최근 \d+경기 중 )?상세 분석 가능한 \d+경기 기준\s*/u, "")
     .replace(/(?:느립니다|빠릅니다|높습니다|낮습니다|많습니다|적습니다|입니다|했습니다)\.$/u, "").replace(/\s+/gu, "");
   // 구조율과 연막 구출은 선택기에서 칭찬 재료만 만든다. 딜 분배는 재료가 아니다.
   const gap = scopedPunchlines.find(item => item.kind === "roast");
@@ -195,8 +195,13 @@ export function applySquadEvidencePolicy<T>(result: T, stats: Record<string, unk
     // 약점 칸이나 팀원 못한 점이 있으면 팀 재료가 칭찬뿐이어도 "트집 잡을 데가 없다"는 마무리를 쓰지 않는다.
     const visibleFault = [...(fixedFeedback?.values() ?? [])].some(item => item.fault)
       || (typeof output.weakness === "string" && output.weakness.trim() !== "");
+    // 팀 재료에는 놀림이 없고 팀원 못한 점만 있으면 "팀은 좋았고 개인 기록이 남았다"는 마무리를 쓴다.
+    const teamFault = opinionCandidates.some(item => item.kind === "roast")
+      || (typeof output.weakness === "string" && output.weakness.trim() !== "");
+    const closerSeed = roleProfiles.map(profile => profile.name).sort().join(",");
     const closer = coachingStyle === "spicy"
-      ? squadSpicyCloser(visibleFault ? [...opinionCandidates, { kind: "roast" as const }] : opinionCandidates, roleProfiles.map(profile => profile.name).sort().join(","))
+      ? visibleFault && !teamFault ? squadSpicyCloser([{ kind: "member_fault" as const }], closerSeed)
+        : squadSpicyCloser(visibleFault ? [...opinionCandidates, { kind: "roast" as const }] : opinionCandidates, closerSeed)
       : "다음 경기에서도 이 기록을 바탕으로 함께 점검해 보세요.";
     // 새 사실이 없으면 마무리 한마디만 남기고, 마무리도 없을 때만 반복을 감수하고 대표 사실 하나를 쓴다.
     const facts = opinionFacts.length || closer ? opinionFacts : opinionCandidates.slice(0, 1);

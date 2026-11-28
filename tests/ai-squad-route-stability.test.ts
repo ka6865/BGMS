@@ -260,7 +260,8 @@ describe("AI squad route stability", () => {
         expect(fresh.overallOpinion).toContain("우승 1회");
       } else if (scenario === "same" || scenario === "opposite") {
         expect(fresh.overallOpinion).toMatch(scenario === "same" ? /(?:했|빨랐)고/ : /지만/);
-        expect(fresh.overallOpinion).toContain("상세 분석 가능한 3경기 기준");
+        // 우승 수와 기준이 달라 보이지 않게 전체 경기 수를 함께 밝힌다.
+        expect(fresh.overallOpinion).toContain("최근 5경기 중 상세 분석 가능한 3경기 기준");
       }
       if (scenario === "none" && coachingStyle === "spicy") expect(fresh.overallOpinion).toBe("기록부는 여기까지야.");
       const callsAfterFresh = streamCalls.length;

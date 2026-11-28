@@ -240,7 +240,8 @@ describe("서버가 쓰는 개인 못한 점과 조언", () => {
     const once: any = applySquadEvidencePolicy(modelResult, {}, "B", undefined, roleProfiles, options);
     expect(once.memberFeedbacks[0].fault).not.toBe("");
     expect(once.overallOpinion).not.toMatch(/트집 잡을 데가 없어|칭찬만 하다 끝나는/u);
-    expect(once.overallOpinion).toMatch(/잘한 기록도 놀릴 기록도|칭찬할 건 칭찬했고/u);
+    // 팀 재료는 칭찬뿐이고 못한 점은 팀원 칸에만 있으므로 "팀은 좋았고 개인 칸에 남았다"는 마무리를 쓴다.
+    expect(once.overallOpinion).toMatch(/개인 기록부에 놀릴 거리|개인 칸에 적어 뒀어/u);
   });
 
   it("조언은 맨 앞 후보 종류에 맞는 문장 하나다", () => {

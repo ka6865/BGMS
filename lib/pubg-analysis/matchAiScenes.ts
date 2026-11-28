@@ -369,18 +369,27 @@ function parseRecord(text: string | undefined): Record<string, unknown> | null {
   }
 }
 
+/** 문장에 처음 나오는 경과 시각(분:초)을 밀리초로. "1:1 교전"처럼 초가 두 자리가 아니면 시각이 아니다. */
+function sentenceClockMs(sentence: unknown): number | null {
+  if (typeof sentence !== "string") return null;
+  const match = /(?<![\d:])(\d{1,2}):([0-5]\d)(?![\d:])/u.exec(sentence);
+  return match ? (Number(match[1]) * 60 + Number(match[2])) * 1000 : null;
+}
+
 const actionItemKey = (item: Record<string, unknown>) => JSON.stringify([item.title, item.desc, item.sceneId]);
 
 /**
  * 응답 JSON의 장면 ID를 이 경기 장면 목록으로 검증한다. 목록에 없는 ID는 지우고, briefFeedbackSceneIds는
  * briefFeedback과 같은 길이로 맞춘다. 유효한 ID가 하나도 없으면 필드를 뺀다. JSON이 아니면 그대로 둔다.
  * beforePolicy(근거 정책 적용 전 텍스트)를 주면 정책이 바꾼 briefFeedback 문장과 title·desc가 바뀐 행동 제안의 ID도 지운다.
+ * briefFeedback은 장면 시각 순으로 다시 놓는다(시각이 없는 문장은 뒤에 원래 순서대로). 장면 ID도 같이 옮긴다.
  */
 export function applyMatchAiSceneRefs(text: string, match: unknown, beforePolicy?: string): string {
   const record = parseRecord(text);
   if (!record) return text;
   const before = parseRecord(beforePolicy);
-  const ids = new Set(buildMatchAiSceneCatalog(match).map((scene) => scene.id));
+  const catalog = buildMatchAiSceneCatalog(match);
+  const ids = new Set(catalog.map((scene) => scene.id));
   const valid = (value: unknown): string | null => (typeof value === "string" && ids.has(value) ? value : null);
   const { briefFeedbackSceneIds, ...next } = record;
   if (Array.isArray(record.briefFeedback)) {
@@ -390,7 +399,12 @@ export function applyMatchAiSceneRefs(text: string, match: unknown, beforePolicy
     const aligned = record.briefFeedback.map((sentence, index) => (
       before && original?.[index] !== sentence ? null : valid(refs[index])
     ));
-    if (aligned.some(Boolean)) next.briefFeedbackSceneIds = aligned;
+    const sceneTs = new Map(catalog.map((scene) => [scene.id, scene.ts]));
+    const ordered = record.briefFeedback
+      .map((sentence, index) => ({ sentence, id: aligned[index], index, ts: sentenceClockMs(sentence) ?? (aligned[index] ? sceneTs.get(aligned[index]!) ?? null : null) }))
+      .sort((a, b) => a.ts === null || b.ts === null ? (a.ts === null ? 1 : 0) - (b.ts === null ? 1 : 0) || a.index - b.index : a.ts - b.ts || a.index - b.index);
+    next.briefFeedback = ordered.map((item) => item.sentence);
+    if (aligned.some(Boolean)) next.briefFeedbackSceneIds = ordered.map((item) => item.id);
   }
   if (Array.isArray(record.actionItems)) {
     // 정책은 desc가 빈 항목을 지워 인덱스가 어긋난다. 정책 전 항목의 (title, desc, sceneId)가 그대로 남은 항목만 ID를 유지한다.

@@ -1,7 +1,7 @@
 import { applyMatchAiActionPolicy, applyMatchAiEvidencePolicy } from "@/lib/pubg-analysis/matchAiEvidence";
 import { applyMatchAiClockPolicy, unwrapMatchAiJson, applyMatchAiSceneRefs } from "@/lib/pubg-analysis/matchAiScenes";
 import { applyMatchAiPercentiles, fetchMatchAiPercentiles, type MatchAiPercentile } from "@/lib/pubg-analysis/matchAiPercentiles";
-import { applyMatchSpicyJab } from "@/lib/pubg-analysis/spicyPunchlines";
+import { applyMatchSpicyBanmal, applyMatchSpicyJab } from "@/lib/pubg-analysis/spicyPunchlines";
 import { applyMatchAiTitlePolicy } from "@/lib/pubg-analysis/matchAiTitlePolicy";
 import { NextResponse } from "next/server";
 import { GoogleGenerativeAI, HarmCategory, HarmBlockThreshold } from "@google/generative-ai";
@@ -21,7 +21,7 @@ import { canonicalMatchPlayedAt, expiredMatchDetailResponse, isMatchDetailExpire
 
 // 매운맛은 근거 정책을 거친 응답 끝에 서버 한마디를 붙인다. 캐시 응답에 다시 적용해도 한 번만 붙는다.
 function withStyleJab(text: string, match: unknown, coachingStyle: string): string {
-  return coachingStyle === "spicy" ? applyMatchSpicyJab(text, match) : text;
+  return coachingStyle === "spicy" ? applyMatchSpicyJab(applyMatchSpicyBanmal(text), match) : text;
 }
 
 // 근거 정책·백분위·경과 시각 검증 뒤에 장면 ID를 이 경기 장면 목록으로 검증하고, 정책이 바꾼 문장의 장면 ID는 버린다.

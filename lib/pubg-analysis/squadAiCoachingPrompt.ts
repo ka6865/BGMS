@@ -181,7 +181,8 @@ ${benchmarkContext}
 
   // 재료는 측정값과 표본 기준으로만 고른다. 측정이 없는 지표는 재료에서 빠진다.
   // 팀 지표는 최근 경기 중 상세 분석이 가능한(14일 보관 이내, 팀 관측 있음) 경기로 계산한다. 일부 경기가 빠졌을 때만 범위를 밝힌다. 우승·순위는 전체 경기라서 범위를 붙이지 않는다.
-  const statsScopePrefix = matchCount > 0 && matchesSummary.length > matchCount ? `상세 분석 가능한 ${matchCount}경기 기준 ` : "";
+  // 우승은 "최근 N경기"로 세므로 같은 보고서에서 기준이 달라 보이지 않게 전체 경기 수를 함께 밝힌다.
+  const statsScopePrefix = matchCount > 0 && matchesSummary.length > matchCount ? `최근 ${matchesSummary.length}경기 중 상세 분석 가능한 ${matchCount}경기 기준 ` : "";
   const SCOPE_FREE_METRICS = new Set(["wins", "bestRank", "squadGrade"]);
   const teamPunchlines = selectSquadPunchlines({ stats, scores, squadGrade, benchmarkStats, matchesSummary, roleProfiles })
     .map((item) => (statsScopePrefix && !SCOPE_FREE_METRICS.has(item.metric) ? { ...item, fact: `${statsScopePrefix}${item.fact}` } : item));
