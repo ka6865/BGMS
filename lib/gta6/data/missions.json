@@ -1,0 +1,664 @@
+{
+ "checkedAt": "2026-11-29",
+ "sources": [
+  "https://www.gtabase.com/missions/gta-6/",
+  "https://www.dexerto.com/wikis/gta-6/mission-list/",
+  "https://www.powerpyx.com/gta-6-full-walkthrough-all-missions/"
+ ],
+ "items": [
+  {
+   "order": 1,
+   "chapter": "Prologue",
+   "name": "Prologue",
+   "character": "Lucia"
+  },
+  {
+   "order": 2,
+   "chapter": "Chapter 1: Just Like Paradise",
+   "name": "Gone Fishing",
+   "character": "Jason"
+  },
+  {
+   "order": 3,
+   "chapter": "Chapter 1: Just Like Paradise",
+   "name": "Gear Up",
+   "character": "Jason"
+  },
+  {
+   "order": 4,
+   "chapter": "Chapter 1: Just Like Paradise",
+   "name": "Unwanted Attention",
+   "character": "Jason"
+  },
+  {
+   "order": 5,
+   "chapter": "Chapter 1: Just Like Paradise",
+   "name": "Lab Fees",
+   "character": "Jason"
+  },
+  {
+   "order": 6,
+   "chapter": "Chapter 1: Just Like Paradise",
+   "name": "Pipework",
+   "character": "Jason"
+  },
+  {
+   "order": 7,
+   "chapter": "Chapter 1: Just Like Paradise",
+   "name": "Just a Scratch",
+   "character": "Jason"
+  },
+  {
+   "order": 8,
+   "chapter": "Chapter 1: Just Like Paradise",
+   "name": "Hey Arnold!",
+   "character": "Jason"
+  },
+  {
+   "order": 9,
+   "chapter": "Chapter 1: Just Like Paradise",
+   "name": "Island Dreams",
+   "character": "Jason"
+  },
+  {
+   "order": 10,
+   "chapter": "Chapter 1: Just Like Paradise",
+   "name": "Feng Shui",
+   "character": "Jason"
+  },
+  {
+   "order": 11,
+   "chapter": "Chapter 1: Just Like Paradise",
+   "name": "Coming Home",
+   "character": "Jason"
+  },
+  {
+   "order": 12,
+   "chapter": "Chapter 1: Just Like Paradise",
+   "name": "Clean Up After Donnie",
+   "character": "Jason"
+  },
+  {
+   "order": 13,
+   "chapter": "Chapter 1: Just Like Paradise",
+   "name": "Buck Me",
+   "character": "Jason"
+  },
+  {
+   "order": 14,
+   "chapter": "Chapter 1: Just Like Paradise",
+   "name": "Down to Earth",
+   "character": "Jason"
+  },
+  {
+   "order": 15,
+   "chapter": "Chapter 1: Just Like Paradise",
+   "name": "Deposit Cash Into BuckMe",
+   "character": "Jason"
+  },
+  {
+   "order": 16,
+   "chapter": "Chapter 1: Just Like Paradise",
+   "name": "Save for the Future",
+   "character": "Jason"
+  },
+  {
+   "order": 17,
+   "chapter": "Chapter 1: Just Like Paradise",
+   "name": "Day Release",
+   "character": "Both"
+  },
+  {
+   "order": 18,
+   "chapter": "Chapter 1: Just Like Paradise",
+   "name": "Clear Skies",
+   "character": "Jason"
+  },
+  {
+   "order": 19,
+   "chapter": "Chapter 1: Just Like Paradise",
+   "name": "Building a Life",
+   "character": "Jason"
+  },
+  {
+   "order": 20,
+   "chapter": "Chapter 1: Just Like Paradise",
+   "name": "Swamped",
+   "character": "Jason"
+  },
+  {
+   "order": 21,
+   "chapter": "Chapter 1: Just Like Paradise",
+   "name": "Don Gone",
+   "character": "Jason"
+  },
+  {
+   "order": 22,
+   "chapter": "Chapter 1: Just Like Paradise",
+   "name": "Recalibration",
+   "character": "Jason"
+  },
+  {
+   "order": 23,
+   "chapter": "Chapter 1: Just Like Paradise",
+   "name": "Tourist Trap",
+   "character": "Both"
+  },
+  {
+   "order": 24,
+   "chapter": "Chapter 1: Just Like Paradise",
+   "name": "Home Sweet Home",
+   "character": "Lucia"
+  },
+  {
+   "order": 25,
+   "chapter": "Chapter 1: Just Like Paradise",
+   "name": "Discharge Time",
+   "character": "Both"
+  },
+  {
+   "order": 26,
+   "chapter": "Chapter 2: Paradise Lost",
+   "name": "What's in the Bag?",
+   "character": "Lucia"
+  },
+  {
+   "order": 27,
+   "chapter": "Chapter 2: Paradise Lost",
+   "name": "Ambulance Chaser",
+   "character": "Lucia"
+  },
+  {
+   "order": 28,
+   "chapter": "Chapter 2: Paradise Lost",
+   "name": "Play Nurse",
+   "character": "Lucia"
+  },
+  {
+   "order": 29,
+   "chapter": "Chapter 2: Paradise Lost",
+   "name": "Overnight Charges",
+   "character": "Lucia"
+  },
+  {
+   "order": 30,
+   "chapter": "Chapter 2: Paradise Lost",
+   "name": "Just Moved In",
+   "character": "Lucia"
+  },
+  {
+   "order": 31,
+   "chapter": "Chapter 2: Paradise Lost",
+   "name": "Girls' Trip",
+   "character": "Lucia"
+  },
+  {
+   "order": 32,
+   "chapter": "Chapter 2: Paradise Lost",
+   "name": "Moses",
+   "character": "Lucia"
+  },
+  {
+   "order": 33,
+   "chapter": "Chapter 2: Paradise Lost",
+   "name": "New Look",
+   "character": "Lucia"
+  },
+  {
+   "order": 34,
+   "chapter": "Chapter 2: Paradise Lost",
+   "name": "How Do I Look?",
+   "character": "Lucia"
+  },
+  {
+   "order": 35,
+   "chapter": "Chapter 2: Paradise Lost",
+   "name": "Got Pills?",
+   "character": "Lucia"
+  },
+  {
+   "order": 36,
+   "chapter": "Chapter 2: Paradise Lost",
+   "name": "Daily Driver",
+   "character": "Lucia"
+  },
+  {
+   "order": 37,
+   "chapter": "Chapter 2: Paradise Lost",
+   "name": "Behind on Payments",
+   "character": "Lucia"
+  },
+  {
+   "order": 38,
+   "chapter": "Chapter 2: Paradise Lost",
+   "name": "Slam Dunk",
+   "character": "Lucia"
+  },
+  {
+   "order": 39,
+   "chapter": "Chapter 2: Paradise Lost",
+   "name": "Breakfast Run",
+   "character": "Lucia"
+  },
+  {
+   "order": 40,
+   "chapter": "Chapter 2: Paradise Lost",
+   "name": "Coffee Break",
+   "character": "Both"
+  },
+  {
+   "order": 41,
+   "chapter": "Chapter 2: Paradise Lost",
+   "name": "Prepare for Vice City",
+   "character": "Both"
+  },
+  {
+   "order": 42,
+   "chapter": "Chapter 2: Paradise Lost",
+   "name": "Afternoon Delight",
+   "character": "Both"
+  },
+  {
+   "order": 43,
+   "chapter": "Chapter 2: Paradise Lost",
+   "name": "Checking Out",
+   "character": "Both"
+  },
+  {
+   "order": 44,
+   "chapter": "Chapter 3: T**s Ass Drug Money",
+   "name": "Welcome to Vice City",
+   "character": "Both"
+  },
+  {
+   "order": 45,
+   "chapter": "Chapter 3: T**s Ass Drug Money",
+   "name": "Dealer's Choice",
+   "character": "Jason"
+  },
+  {
+   "order": 46,
+   "chapter": "Chapter 3: T**s Ass Drug Money",
+   "name": "Meet the Heders",
+   "character": "Both"
+  },
+  {
+   "order": 47,
+   "chapter": "Chapter 3: T**s Ass Drug Money",
+   "name": "Dubious Provenance",
+   "character": "Both"
+  },
+  {
+   "order": 48,
+   "chapter": "Chapter 3: T**s Ass Drug Money",
+   "name": "Mami Knows Best",
+   "character": "Lucia"
+  },
+  {
+   "order": 49,
+   "chapter": "Chapter 3: T**s Ass Drug Money",
+   "name": "Tyrone",
+   "character": "Jason"
+  },
+  {
+   "order": 50,
+   "chapter": "Chapter 3: T**s Ass Drug Money",
+   "name": "Here, Kitty Kitty",
+   "character": "Jason"
+  },
+  {
+   "order": 51,
+   "chapter": "Chapter 3: T**s Ass Drug Money",
+   "name": "Send Money to Lorena",
+   "character": null
+  },
+  {
+   "order": 52,
+   "chapter": "Chapter 3: T**s Ass Drug Money",
+   "name": "Car Service",
+   "character": "Lucia"
+  },
+  {
+   "order": 53,
+   "chapter": "Chapter 3: T**s Ass Drug Money",
+   "name": "Send More Money to Lorena",
+   "character": null
+  },
+  {
+   "order": 54,
+   "chapter": "Chapter 3: T**s Ass Drug Money",
+   "name": "Top Billing",
+   "character": "Both"
+  },
+  {
+   "order": 55,
+   "chapter": "Chapter 3: T**s Ass Drug Money",
+   "name": "Boobie Time",
+   "character": "Jason"
+  },
+  {
+   "order": 56,
+   "chapter": "Chapter 3: T**s Ass Drug Money",
+   "name": "Yasmani's Jewelry Jobs",
+   "character": "Both"
+  },
+  {
+   "order": 57,
+   "chapter": "Chapter 3: T**s Ass Drug Money",
+   "name": "First Impressions",
+   "character": "Both"
+  },
+  {
+   "order": 58,
+   "chapter": "Chapter 3: T**s Ass Drug Money",
+   "name": "Caught Slipping",
+   "character": "Both"
+  },
+  {
+   "order": 59,
+   "chapter": "Chapter 3: T**s Ass Drug Money",
+   "name": "Crosstown Traffic",
+   "character": "Both"
+  },
+  {
+   "order": 60,
+   "chapter": "Chapter 3: T**s Ass Drug Money",
+   "name": "Credit Check",
+   "character": "Both"
+  },
+  {
+   "order": 61,
+   "chapter": "Chapter 3: T**s Ass Drug Money",
+   "name": "Clonin' Keys, Makin' Gs",
+   "character": "Both"
+  },
+  {
+   "order": 62,
+   "chapter": "Chapter 3: T**s Ass Drug Money",
+   "name": "Sinfrontera National Bank",
+   "character": "Both"
+  },
+  {
+   "order": 63,
+   "chapter": "Chapter 3: T**s Ass Drug Money",
+   "name": "Security Expert",
+   "character": "Both"
+  },
+  {
+   "order": 64,
+   "chapter": "Chapter 3: T**s Ass Drug Money",
+   "name": "Heist Planning",
+   "character": null
+  },
+  {
+   "order": 65,
+   "chapter": "Chapter 3: T**s Ass Drug Money",
+   "name": "Ride or Die",
+   "character": "Jason"
+  },
+  {
+   "order": 66,
+   "chapter": "Chapter 3: T**s Ass Drug Money",
+   "name": "Company Property",
+   "character": "Both"
+  },
+  {
+   "order": 67,
+   "chapter": "Chapter 3: T**s Ass Drug Money",
+   "name": "The Missing Link",
+   "character": "Both"
+  },
+  {
+   "order": 68,
+   "chapter": "Chapter 3: T**s Ass Drug Money",
+   "name": "Safe Word",
+   "character": "Both"
+  },
+  {
+   "order": 69,
+   "chapter": "Chapter 3: T**s Ass Drug Money",
+   "name": "Cooties",
+   "character": "Lucia"
+  },
+  {
+   "order": 70,
+   "chapter": "Chapter 3: T**s Ass Drug Money",
+   "name": "South Leonida Real Estate",
+   "character": "Lucia"
+  },
+  {
+   "order": 71,
+   "chapter": "Chapter 3: T**s Ass Drug Money",
+   "name": "Hidden Charges",
+   "character": "Both"
+  },
+  {
+   "order": 72,
+   "chapter": "Chapter 3: T**s Ass Drug Money",
+   "name": "Bricked Up",
+   "character": "Both"
+  },
+  {
+   "order": 73,
+   "chapter": "Chapter 3: T**s Ass Drug Money",
+   "name": "The Cartel Heist",
+   "character": "Both"
+  },
+  {
+   "order": 74,
+   "chapter": "Chapter 4: Vice City, Baby",
+   "name": "Ocean Beach",
+   "character": "Both"
+  },
+  {
+   "order": 75,
+   "chapter": "Chapter 4: Vice City, Baby",
+   "name": "Another Life",
+   "character": "Lucia"
+  },
+  {
+   "order": 76,
+   "chapter": "Chapter 4: Vice City, Baby",
+   "name": "Pool Day",
+   "character": "Both"
+  },
+  {
+   "order": 77,
+   "chapter": "Chapter 4: Vice City, Baby",
+   "name": "Company Cars",
+   "character": "Both"
+  },
+  {
+   "order": 78,
+   "chapter": "Chapter 4: Vice City, Baby",
+   "name": "Lawyer Up",
+   "character": "Both"
+  },
+  {
+   "order": 79,
+   "chapter": "Chapter 4: Vice City, Baby",
+   "name": "Party Hard",
+   "character": "Both"
+  },
+  {
+   "order": 80,
+   "chapter": "Chapter 4: Vice City, Baby",
+   "name": "Heavy Lifting",
+   "character": "Both"
+  },
+  {
+   "order": 81,
+   "chapter": "Chapter 4: Vice City, Baby",
+   "name": "Photo/Shoot",
+   "character": "Both"
+  },
+  {
+   "order": 82,
+   "chapter": "Chapter 4: Vice City, Baby",
+   "name": "Making Gainz",
+   "character": "Lucia"
+  },
+  {
+   "order": 83,
+   "chapter": "Chapter 4: Vice City, Baby",
+   "name": "Too Much Baggage",
+   "character": "Jason"
+  },
+  {
+   "order": 84,
+   "chapter": "Chapter 4: Vice City, Baby",
+   "name": "Watch It",
+   "character": "Jason"
+  },
+  {
+   "order": 85,
+   "chapter": "Chapter 4: Vice City, Baby",
+   "name": "Cash Injections",
+   "character": "Lucia"
+  },
+  {
+   "order": 86,
+   "chapter": "Chapter 4: Vice City, Baby",
+   "name": "Amateur Hour",
+   "character": "Lucia"
+  },
+  {
+   "order": 87,
+   "chapter": "Chapter 4: Vice City, Baby",
+   "name": "Dirty Work",
+   "character": "Both"
+  },
+  {
+   "order": 88,
+   "chapter": "Chapter 4: Vice City, Baby",
+   "name": "Adventures in Babysitting",
+   "character": "Jason"
+  },
+  {
+   "order": 89,
+   "chapter": "Chapter 4: Vice City, Baby",
+   "name": "Fresh Evidence",
+   "character": "Jason"
+  },
+  {
+   "order": 90,
+   "chapter": "Chapter 4: Vice City, Baby",
+   "name": "Power Play",
+   "character": "Both"
+  },
+  {
+   "order": 91,
+   "chapter": "Chapter 4: Vice City, Baby",
+   "name": "Child's Play",
+   "character": "Both"
+  },
+  {
+   "order": 92,
+   "chapter": "Chapter 4: Vice City, Baby",
+   "name": "Headliners",
+   "character": "Both"
+  },
+  {
+   "order": 93,
+   "chapter": "Chapter 4: Vice City, Baby",
+   "name": "Close Surveillance",
+   "character": "Jason"
+  },
+  {
+   "order": 94,
+   "chapter": "Chapter 4: Vice City, Baby",
+   "name": "Delivery Method",
+   "character": "Jason"
+  },
+  {
+   "order": 95,
+   "chapter": "Chapter 4: Vice City, Baby",
+   "name": "Team Building",
+   "character": "Lucia"
+  },
+  {
+   "order": 96,
+   "chapter": "Chapter 4: Vice City, Baby",
+   "name": "Fully Catered",
+   "character": "Both"
+  },
+  {
+   "order": 97,
+   "chapter": "Chapter 4: Vice City, Baby",
+   "name": "VCIA Takedown",
+   "character": "Both"
+  },
+  {
+   "order": 98,
+   "chapter": "Chapter 4: Vice City, Baby",
+   "name": "Tie Up Loose Ends",
+   "character": "Both"
+  },
+  {
+   "order": 99,
+   "chapter": "Chapter 4: Vice City, Baby",
+   "name": "Sunset",
+   "character": "Both"
+  },
+  {
+   "order": 100,
+   "chapter": "Chapter 4: Vice City, Baby",
+   "name": "Starting From Zero",
+   "character": "Both"
+  },
+  {
+   "order": 101,
+   "chapter": "Chapter 5: Top of the World, Ma",
+   "name": "Bird in the Hand",
+   "character": "Both"
+  },
+  {
+   "order": 102,
+   "chapter": "Chapter 5: Top of the World, Ma",
+   "name": "Taking Liberties",
+   "character": "Both"
+  },
+  {
+   "order": 103,
+   "chapter": "Chapter 5: Top of the World, Ma",
+   "name": "Doggie Bag",
+   "character": "Both"
+  },
+  {
+   "order": 104,
+   "chapter": "Chapter 5: Top of the World, Ma",
+   "name": "VC Baby",
+   "character": "Both"
+  },
+  {
+   "order": 105,
+   "chapter": "Chapter 5: Top of the World, Ma",
+   "name": "Operation Savage Glory",
+   "character": "Both"
+  },
+  {
+   "order": 106,
+   "chapter": "Chapter 5: Top of the World, Ma",
+   "name": "Honest Abe",
+   "character": "Both"
+  },
+  {
+   "order": 107,
+   "chapter": "Chapter 5: Top of the World, Ma",
+   "name": "Unfinished Business",
+   "character": "Both"
+  },
+  {
+   "order": 108,
+   "chapter": "Chapter 5: Top of the World, Ma",
+   "name": "Protective Custody",
+   "character": "Both"
+  },
+  {
+   "order": 109,
+   "chapter": "Chapter 5: Top of the World, Ma",
+   "name": "The End of the Road",
+   "character": "Both"
+  }
+ ]
+}
