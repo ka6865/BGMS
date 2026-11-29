@@ -496,7 +496,7 @@ export const ExpandedMatchDetails = ({
       }
     });
     const query = new URLSearchParams({ playback: matchId, nickname, platform, playedAt: matchDate });
-    router.push(`/maps/${replayMapId}?${query.toString()}`);
+    window.open(`/maps/${replayMapId}?${query.toString()}`, "_blank", "noopener");
   };
 
   // 경기 흐름의 교전 줄에서 그 교전 직전부터 2D 리플레이를 연다.
@@ -504,7 +504,7 @@ export const ExpandedMatchDetails = ({
     if (!replayMapId || getMatchDetailRetention(matchDate).status !== "available") return;
     trackEvent({ name: "feature_consumption", params: { feature_name: "2d-replay", status: "start" } });
     const query = new URLSearchParams({ playback: matchId, nickname, platform, playedAt: matchDate, t: String(seconds) });
-    router.push(`/maps/${replayMapId}?${query.toString()}`);
+    window.open(`/maps/${replayMapId}?${query.toString()}`, "_blank", "noopener");
   };
 
 
@@ -1010,7 +1010,7 @@ export const ExpandedMatchDetails = ({
           ].map(([label, record]) => <div key={label}><dt className="text-xs text-white/50">{label}</dt><dd className="mt-1 text-lg font-bold text-white">{record}</dd></div>)}
         </dl>
         <button type="button" onClick={handleInternalReplay} disabled={!replayMapId} title={!replayMapId ? get2DReplayUnsupportedMessage(matchData.mapName || "") : undefined} className="mt-4 min-h-11 rounded-lg border border-white/20 px-4 text-sm font-bold text-white disabled:cursor-not-allowed disabled:opacity-45">2D 리플레이 열기</button>
-        <Link className="inline-flex min-h-11 items-center rounded-xl border border-white/10 px-4 text-xs font-bold text-white/70" href={`/stats/${platform}/${encodeURIComponent(nickname)}/encounters?matchId=${encodeURIComponent(matchId)}`}>이 경기 상대 보기</Link>
+        <Link target="_blank" rel="noopener" className="inline-flex min-h-11 items-center rounded-xl border border-white/10 px-4 text-xs font-bold text-white/70" href={`/stats/${platform}/${encodeURIComponent(nickname)}/encounters?matchId=${encodeURIComponent(matchId)}`}>이 경기 상대 보기</Link>
       </div>
     );
   }
@@ -1078,6 +1078,8 @@ export const ExpandedMatchDetails = ({
           </button>
         )}
         <Link
+          target="_blank"
+          rel="noopener"
           onClick={(e) => e.stopPropagation()}
           className="flex min-h-11 items-center gap-1.5 px-4 rounded-xl text-[11px] font-black tracking-tighter text-white/80 bg-white/5 border border-white/10 transition-colors hover:bg-white/10 hover:text-white"
           href={`/stats/${platform}/${encodeURIComponent(nickname)}/encounters?matchId=${encodeURIComponent(matchId)}`}
@@ -1625,7 +1627,7 @@ export const ExpandedMatchDetails = ({
                       status: "start"
                     }
                   });
-                  router.push(`/replay/3d?matchId=${matchId}&nickname=${nickname}&platform=${platform}`);
+                  window.open(`/replay/3d?${new URLSearchParams({ matchId, nickname, platform }).toString()}`, "_blank", "noopener");
                 }}
                 disabled={!is3DReplaySupported}
                 title={!is3DReplaySupported ? "이 맵은 현재 3D 리플레이를 지원하지 않습니다." : undefined}

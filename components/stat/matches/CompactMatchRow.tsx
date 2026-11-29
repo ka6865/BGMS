@@ -9,12 +9,15 @@ import { classifyMatchMode } from "@/lib/stats/statsPageModel";
 import { getMapDisplayName } from "@/lib/stats/mapDisplayName";
 import { estimateUserTier } from "@/lib/pubg-analysis/benchmarkScore";
 import { MatchPerformancePanel } from "@/components/stat/matches/MatchPerformancePanel";
+import { getWeaponDisplayName } from "@/lib/pubg-analysis/constants";
+import { DEATH_TYPE_LABELS, formatMatchClock } from "@/lib/pubg-analysis/matchReportView";
 
 export interface CompactMatchRowProps {
   summary: MatchSummaryData;
   isExpanded: boolean;
   isMobile: boolean;
   onToggle(): void;
+  onNicknameClick?(nickname: string): void;
 }
 
 interface TierPopoverLayout {
@@ -74,7 +77,7 @@ function formatMode(gameMode: string) {
   return `${perspective} ${party}`;
 }
 
-export function CompactMatchRow({ summary, isExpanded, isMobile, onToggle }: CompactMatchRowProps) {
+export function CompactMatchRow({ summary, isExpanded, isMobile, onToggle, onNicknameClick }: CompactMatchRowProps) {
   const mode = classifyMatchMode(summary);
   const knocks = getObservedBasicMatchStat(summary, "DBNOs");
   const survivalSeconds = getObservedBasicMatchStat(summary, "timeSurvived");
@@ -82,6 +85,8 @@ export function CompactMatchRow({ summary, isExpanded, isMobile, onToggle }: Com
   const travelDistance = getObservedMovementStat(summary, "travelDistance");
   const longestKill = getObservedMovementStat(summary, "longestKill");
   const teammates = summary.teammateNames ?? [];
+  const death = summary.death;
+  const deathWeapon = death?.weapon ? `, ${getWeaponDisplayName(death.weapon)}` : "";
   const status = getMatchRowStatus(summary);
   const tier = summary.benchmark ? estimateUserTier(summary.benchmark.score) : null;
   const performanceLabel = ({ pending: "성과 계산 대기", running: "성과 계산 중", retry: "성과 재시도 대기", unavailable: "성과 계산 불가", excluded: "성과 산정 제외", done: "성과 불러오는 중" } as const)[summary.performanceState ?? "done"];
@@ -240,6 +245,34 @@ export function CompactMatchRow({ summary, isExpanded, isMobile, onToggle }: Com
               <span className="hidden sm:inline" aria-label={`최장 킬 거리 ${longestKill}미터`}><strong className="text-white">{longestKill}</strong>m 최장 킬</span>
             )}
           </div>
+          {death && (
+            <p className="mt-1 text-xs font-bold leading-5 text-white/70 [overflow-wrap:anywhere]" data-testid="match-row-death">
+              <span className="text-red-300">사망 {formatMatchClock(death.timeMs)}</span>
+              {` · ${DEATH_TYPE_LABELS[death.type]}`}
+              {death.killer && (
+                <>
+                  {" · "}
+                  {/* 봇은 검색할 전적이 없으므로 사람 상대만 링크로 연다. */}
+                  {onNicknameClick && !death.killerIsBot ? (
+                    <button
+                      type="button"
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        onNicknameClick(death.killer!);
+                      }}
+                      aria-label={`${death.killer} 전적 보기`}
+                      className="pointer-events-auto relative z-10 text-white underline decoration-white/30 underline-offset-2 hover:decoration-white focus-visible:outline-2 focus-visible:outline-indigo-400"
+                    >
+                      {death.killer}
+                    </button>
+                  ) : (
+                    <span className="text-white">{death.killer}{death.killerIsBot ? " (봇)" : ""}</span>
+                  )}
+                  {deathWeapon}
+                </>
+              )}
+            </p>
+          )}
           {teammates.length > 0 && (
             <p className="mt-1 truncate text-xs font-bold text-white/70 md:hidden" data-testid="match-row-teammates-inline">
               팀원 {teammates.join(" · ")}

@@ -1,5 +1,6 @@
 import { normalizeBasicMatchStat } from "../pubg/playerMatches";
 import type { MatchData } from "@/types/stat";
+import type { MatchDeath } from "./matchReport";
 
 const EMPTY_STATS = {
   winPlace: 0,
@@ -31,6 +32,8 @@ export type MatchSummaryData = MatchData & {
   summarySource?: "processed_match_telemetry" | "pubg_player_matches" | "pubg_match_performance";
   /** 같은 팀의 공개 참가자 닉네임. 관측하지 못하면 없다. */
   teammateNames?: string[];
+  /** 분석된 경기의 사망 판정. 우승했거나 분석 전 경기에는 없다. */
+  death?: MatchDeath;
 };
 
 
@@ -185,6 +188,7 @@ export function buildMatchSummary(fullResult: any): MatchSummaryData | null {
     roadKills: fullResult.roadKills,
     roadKnocks: fullResult.roadKnocks,
     teammateNames: teammateNamesFromTeam(fullResult.team, stats.name),
+    ...(fullResult.matchReport?.death ? { death: fullResult.matchReport.death } : {}),
     isSummary: true,
     summarySource: "processed_match_telemetry"
   };

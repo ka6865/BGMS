@@ -509,8 +509,9 @@ export function StatsPageShell({
                     onPageChange={(page) => void setHistoryPage(page)}
                     onRetryHistory={() => void retryHistory()}
                     onNicknameClick={(clickedName) => {
-                      navigateToPlayer(clickedName, result.platform, false);
-                      window.scrollTo({ top: 0, behavior: "smooth" });
+                      // 경기 안의 아군·상대 이름은 보던 전적을 유지하도록 새 탭으로 연다.
+                      const name = clickedName.trim();
+                      if (name) window.open(`/stats/${result.platform}/${encodeURIComponent(name)}`, "_blank", "noopener");
                     }}
                     onModeDetected={handleModeDetected}
                     onFailure={reportPartial}
