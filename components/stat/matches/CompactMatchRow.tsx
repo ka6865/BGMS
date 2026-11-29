@@ -247,7 +247,7 @@ export function CompactMatchRow({ summary, isExpanded, isMobile, onToggle, repea
             )}
           </div>
           {death && (
-            <p className="mt-1 break-keep text-xs font-bold leading-5 text-white/70 [overflow-wrap:anywhere]" data-testid="match-row-death">
+            <p className="mt-1 break-keep text-xs font-normal leading-5 text-white/60 [overflow-wrap:anywhere]" data-testid="match-row-death">
               <span className="text-red-300">사망 {formatMatchClock(death.timeMs)}</span>
               {` · ${DEATH_TYPE_LABELS[death.type]}`}
               {death.killer && (
@@ -262,12 +262,12 @@ export function CompactMatchRow({ summary, isExpanded, isMobile, onToggle, repea
                         onNicknameClick(death.killer!);
                       }}
                       aria-label={`${death.killer} 전적 보기`}
-                      className="pointer-events-auto relative z-10 text-white underline decoration-white/30 underline-offset-2 hover:decoration-white focus-visible:outline-2 focus-visible:outline-indigo-400"
+                      className="pointer-events-auto relative z-10 font-semibold text-white/85 underline decoration-white/30 underline-offset-2 hover:decoration-white focus-visible:outline-2 focus-visible:outline-indigo-400"
                     >
                       {death.killer}
                     </button>
                   ) : (
-                    <span className="text-white">{death.killer}{death.killerIsBot ? " (봇)" : ""}</span>
+                    <span className="font-semibold text-white/85">{death.killer}{death.killerIsBot ? " (봇)" : ""}</span>
                   )}
                   {deathWeapon}
                   {repeatKillerOrdinal && (
