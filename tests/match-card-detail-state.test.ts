@@ -489,17 +489,19 @@ describe("MatchCard isolated detail state", () => {
       matchData: { matchId: "match-detail-1" },
     });
 
+    const openSpy = vi.spyOn(window, "open").mockReturnValue(null);
     fireEvent.click(screen.getByRole("button", { name: "리플레이 분석" }));
     expect(screen.getByTestId("match-replay-action")).toHaveClass("pt-4", "md:pt-5");
     fireEvent.click(screen.getByRole("button", { name: /3D 전술 리플레이/ }));
-    expect(mockPush).toHaveBeenLastCalledWith(
-      "/replay/3d?matchId=match-detail-1&nickname=PlayerOne&platform=kakao",
+    expect(openSpy).toHaveBeenLastCalledWith(
+      "/replay/3d?matchId=match-detail-1&nickname=PlayerOne&platform=kakao", "_blank", "noopener",
     );
     fireEvent.click(screen.getByRole("button", { name: "리플레이 분석" }));
     fireEvent.click(screen.getByRole("button", { name: /2D 맵 리플레이/ }));
-    expect(mockPush).toHaveBeenLastCalledWith(
-      "/maps/Erangel?playback=match-detail-1&nickname=PlayerOne&platform=kakao&playedAt=2026-08-09T12%3A00%3A00.000Z",
+    expect(openSpy).toHaveBeenLastCalledWith(
+      "/maps/Erangel?playback=match-detail-1&nickname=PlayerOne&platform=kakao&playedAt=2026-08-09T12%3A00%3A00.000Z", "_blank", "noopener",
     );
+    expect(mockPush).not.toHaveBeenCalled();
   });
 
   it("2D 리플레이가 지원되지 않는 맵은 /maps 404로 이동하지 않고 버튼을 막는다", async () => {
@@ -1011,8 +1013,9 @@ describe("재계산 대기 경기의 기본 기록", () => {
     expect(within(panel).getByText("피해량")).toBeInTheDocument();
     expect(within(panel).queryByRole("button", {name: /AI/})).not.toBeInTheDocument();
     expect(fetcher).toHaveBeenCalledTimes(1);
+    const openSpy = vi.spyOn(window, "open").mockReturnValue(null);
     fireEvent.click(within(panel).getByRole("button", {name: "2D 리플레이 열기"}));
-    expect(mockPush).toHaveBeenCalledWith(expect.stringContaining("playback=match-detail-1"));
+    expect(openSpy).toHaveBeenCalledWith(expect.stringContaining("playback=match-detail-1"), "_blank", "noopener");
   });
 });
 

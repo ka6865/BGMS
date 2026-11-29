@@ -1982,4 +1982,27 @@ describeBrowser("stats browser smoke", () => {
       },
     });
   }, 60_000);
+
+  it.each(FUNCTIONAL_VIEWPORTS)("collapsed row killer name opens that player in a new tab at %sx%s", async (viewport) => {
+    await withStatsBrowserPage({
+      browser,
+      baseUrl,
+      scenarioName: "ready",
+      clock,
+      viewport,
+      run: async ({ browserContext, page, dispatcher }) => {
+        await goToPlayer(page, dispatcher, baseUrl, "steam", "ManyMatches");
+        await waitForPlayerSuccess(dispatcher, "ManyMatches", "steam");
+        await waitForStatsSelector({ dispatcher, page, selector: '[data-testid="match-row-death"] button' });
+        const before = new URL(page.url()).pathname;
+        const opened = browserContext.waitForTarget((target) => decodeURIComponent(target.url()).endsWith("/stats/steam/FixtureRival"), { timeout: 10_000 });
+        await page.click('[data-testid="match-row-death"] button');
+        // 행을 펼치지 않고 상대 전적을 새 탭으로 열며, 보던 전적은 그대로 둔다.
+        const newTab = await (await opened).page();
+        await newTab?.close();
+        expect(new URL(page.url()).pathname).toBe(before);
+        expect(await page.$$eval('[aria-expanded="true"][aria-label="매치 상세 접기"]', (nodes) => nodes.length)).toBe(0);
+      },
+    });
+  }, 60_000);
 });

@@ -292,7 +292,8 @@ describe("stats route-first/deep-link", () => {
     expect(JSON.parse(localStorage.getItem(STORAGE_KEY_RECENT)!)).toEqual(["Existing"]);
   });
 
-  it("MatchCard 닉네임 클릭은 현재 결과에서 새 route로만 이동한다", async () => {
+  it("MatchCard 닉네임 클릭은 현재 결과를 두고 새 탭으로 연다", async () => {
+    const openSpy = vi.spyOn(window, "open").mockReturnValue(null);
     fetchMock.mockImplementation((input) => {
       const url = String(input);
       if (url.startsWith("/api/pubg/player?")) return Promise.resolve(jsonResponse(playerReady));
@@ -306,7 +307,8 @@ describe("stats route-first/deep-link", () => {
 
     fireEvent.click(await screen.findByRole("button", { name: "row-player-search" }));
 
-    expect(routerPush).toHaveBeenCalledWith("/stats/steam/Row%20Player");
+    expect(openSpy).toHaveBeenCalledWith("/stats/steam/Row%20Player", "_blank", "noopener");
+    expect(routerPush).not.toHaveBeenCalled();
     expect(playerRequests()).toHaveLength(1);
   });
 

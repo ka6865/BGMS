@@ -148,6 +148,7 @@ export function MatchCard(props: MatchCardProps) {
         isExpanded={isExpanded}
         isMobile={props.isMobile}
         onToggle={handleToggle}
+        onNicknameClick={props.onNicknameClick}
       />
       {expanded}
     </div>
