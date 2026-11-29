@@ -167,11 +167,10 @@ export default function SquadCauseScenes({ scenes, selectedMatchId, onSelectMatc
       <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div className="flex items-start justify-between gap-3 sm:block">
           <div className="min-w-0">
-            <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-[0.2em] text-purple-300">
-              <Target className="h-4 w-4 shrink-0" />
-              Cause Scenes
-            </div>
-            <h4 className="mt-1 text-base font-black text-zinc-100">원인 장면 리포트</h4>
+            <h4 className="flex items-center gap-2 text-base font-black text-zinc-100">
+              <Target className="h-4 w-4 shrink-0 text-purple-300" />
+              원인 장면 리포트
+            </h4>
             <p className="mt-1 text-xs font-semibold text-zinc-500 sm:hidden">
               전체 {counts.all}개 · 위험 {counts.danger}개 · 복구 {counts.good}개
             </p>

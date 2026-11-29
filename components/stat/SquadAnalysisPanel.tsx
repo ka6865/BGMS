@@ -61,11 +61,11 @@ interface MatchSummaryItem {
 }
 
 const RADAR_LABEL_CLASSES = [
-  "absolute top-0 text-[10px] text-zinc-300 font-semibold",
-  "absolute right-0 top-1/3 text-[10px] text-zinc-300 font-semibold text-right",
-  "absolute right-8 bottom-4 text-[10px] text-zinc-300 font-semibold",
-  "absolute left-8 bottom-4 text-[10px] text-zinc-300 font-semibold",
-  "absolute left-0 top-1/3 text-[10px] text-zinc-300 font-semibold text-left",
+  "absolute top-0 whitespace-nowrap text-[11px] text-zinc-300 font-semibold",
+  "absolute right-0 top-1/3 whitespace-nowrap text-[11px] text-zinc-300 font-semibold text-right",
+  "absolute right-6 bottom-4 whitespace-nowrap text-[11px] text-zinc-300 font-semibold",
+  "absolute left-6 bottom-4 whitespace-nowrap text-[11px] text-zinc-300 font-semibold",
+  "absolute left-0 top-1/3 whitespace-nowrap text-[11px] text-zinc-300 font-semibold text-left",
 ];
 
 interface SquadAnalysisData {
@@ -701,7 +701,7 @@ export default function SquadAnalysisPanel({
           >
             {groups.map((g) => (
               <option key={g.groupKey} value={g.groupKey}>
-                {g.teamMode === "duo" ? "듀오" : `${g.members.length + 1}인 파티`} ({g.matchCount}경기) - {g.groupKey.slice(0, 30)}...
+                {g.teamMode === "duo" ? "듀오" : `${g.members.length + 1}인 파티`} · {g.members.join(", ")} ({g.matchCount}경기)
               </option>
             ))}
           </select>
@@ -767,8 +767,7 @@ export default function SquadAnalysisPanel({
           {/* Left Panel: Synergy Radar Chart & Stats Summary */}
           <div className="lg:col-span-5 rounded-xl border border-zinc-800/60 bg-zinc-900/20 p-5 space-y-6">
             <div className="text-center">
-              <span className="text-xs font-semibold text-purple-400 tracking-wider uppercase">Synergy Radar</span>
-              <h4 className="text-lg font-bold text-zinc-200 mt-1">협동 시너지 밸런스</h4>
+              <h4 className="text-lg font-bold text-zinc-200">협동 시너지 밸런스</h4>
             </div>
 
             {/* Radar Chart SVG */}
@@ -868,7 +867,7 @@ export default function SquadAnalysisPanel({
                       </span>
                       <span className="text-purple-400 font-black text-sm tracking-wide bg-purple-500/10 px-2 py-0.5 rounded border border-purple-500/15">
                         {analysisData.squadGrade
-                          ? `${analysisData.squadGrade} Grade${analysisData.gradeBasis ? ` · 측정 ${analysisData.gradeBasis.measuredAxes}/${analysisData.gradeBasis.totalAxes}` : ""}`
+                          ? `${analysisData.squadGrade} 등급${analysisData.gradeBasis ? ` · 측정 ${analysisData.gradeBasis.measuredAxes}/${analysisData.gradeBasis.totalAxes}` : ""}`
                           : "등급 보류"}
                       </span>
                     </div>
@@ -1041,26 +1040,26 @@ export default function SquadAnalysisPanel({
             </div>
             
             {/* Tone Toggle & Request Button */}
-            <div className="flex items-center gap-3">
+            <div className="flex flex-wrap items-center gap-3">
               <div className="flex rounded-lg border border-zinc-800 bg-zinc-950 p-1">
                 <button
-                  onClick={() => setCoachingStyle("spicy")}
-                  className={`rounded-md px-3 py-1 text-xs font-semibold transition-all ${coachingStyle === "spicy" ? "bg-purple-600 text-white" : "text-zinc-400 hover:text-zinc-250"}`}
+                  onClick={() => setCoachingStyle("mild")}
+                  className={`whitespace-nowrap rounded-md px-3 py-1 text-xs font-semibold transition-all ${coachingStyle === "mild" ? "bg-purple-600 text-white" : "text-zinc-400 hover:text-zinc-250"}`}
                 >
-                  매운맛 (Spicy)
+                  다정한 맛
                 </button>
                 <button
-                  onClick={() => setCoachingStyle("mild")}
-                  className={`rounded-md px-3 py-1 text-xs font-semibold transition-all ${coachingStyle === "mild" ? "bg-purple-600 text-white" : "text-zinc-400 hover:text-zinc-250"}`}
+                  onClick={() => setCoachingStyle("spicy")}
+                  className={`whitespace-nowrap rounded-md px-3 py-1 text-xs font-semibold transition-all ${coachingStyle === "spicy" ? "bg-purple-600 text-white" : "text-zinc-400 hover:text-zinc-250"}`}
                 >
-                  다정한맛 (Mild)
+                  매운맛
                 </button>
               </div>
               
               <button
                 onClick={requestAiCoaching}
                 disabled={loadingAi || isGlobalAnalyzing || aiError?.retryable === false}
-                className="flex items-center justify-center rounded-lg bg-purple-600 hover:bg-purple-700 px-4 py-2 text-xs font-semibold text-white transition-all disabled:opacity-50"
+                className="flex items-center justify-center whitespace-nowrap rounded-lg bg-purple-600 hover:bg-purple-700 px-4 py-2 text-xs font-semibold text-white transition-all disabled:opacity-50"
               >
                 {loadingAi ? (
                   <>
@@ -1107,7 +1106,7 @@ export default function SquadAnalysisPanel({
                 <div className="flex flex-col md:grid md:grid-cols-12 gap-6">
                   {/* Grade Shield */}
                   <div className="w-full md:col-span-3 flex flex-col items-center justify-center text-center p-5 rounded-2xl bg-purple-950/15 border border-purple-500/10 h-fit min-w-0 md:min-w-[180px] shrink-0">
-                    <span className="text-xs text-purple-400 font-bold tracking-wide">Squad Grade</span>
+                    <span className="text-xs text-purple-400 font-bold tracking-wide">{teamLabel} 등급</span>
                     <div className="relative flex items-center justify-center h-20 w-20 my-3">
                       <Award className="h-16 w-16 text-purple-500" />
                       <span className="absolute text-xl font-black text-white">{aiFeedback.squadGrade || "보류"}</span>

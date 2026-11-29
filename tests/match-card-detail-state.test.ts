@@ -1031,8 +1031,9 @@ describe("상세 기록의 결측과 실제 0", () => {
     fireEvent.click(screen.getByRole("button", { name: "매치 상세 펼치기" }));
     await screen.findByRole("button", { name: /팀원 · 경기 전체/ });
     const missing = value == null || Number.isNaN(value);
-    for (const label of ["헤드샷", "어시스트", "기절시킴", "생존시간"]) {
-      expect(screen.getByText(label).parentElement?.lastElementChild).toHaveTextContent(
+    const statGrid = screen.getByRole("group", { name: "경기 주요 지표" });
+    for (const label of ["헤드샷", "어시스트", "기절", "생존시간"]) {
+      expect(within(statGrid).getByText(label).parentElement?.lastElementChild).toHaveTextContent(
         missing ? "—" : label === "생존시간" ? "0분" : "0",
       );
     }
@@ -1055,8 +1056,8 @@ describe("상세 기록의 결측과 실제 0", () => {
       }));
       const container = document.createElement("div");
       container.innerHTML = html;
-      for (const label of ["헤드샷", "어시스트", "기절시킴", "생존시간"]) {
-        const cell = within(container).getByText(label).parentElement?.lastElementChild;
+      for (const label of ["헤드샷", "어시스트", "기절", "생존시간"]) {
+        const cell = within(within(container).getByRole("group", { name: "경기 주요 지표" })).getByText(label).parentElement?.lastElementChild;
         expect(cell).toHaveTextContent(observed === null || label === "헤드샷" || label === "어시스트"
           ? "—" : label === "생존시간" ? "0분" : "0");
       }

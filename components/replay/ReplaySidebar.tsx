@@ -66,7 +66,7 @@ export default function ReplaySidebar({
     return (
       <div
         key={p.name}
-        className="flex items-center justify-between text-[10px] font-mono px-2 py-1 rounded border transition-all"
+        className="flex items-center justify-between text-[11px] font-mono px-2 py-1 rounded border transition-all"
         style={{
           backgroundColor: isHidden ? "rgba(30,30,30,0.8)" : isTracking ? `${p.color}28` : `${p.color}18`,
           borderColor: isHidden ? "#30363d" : isTracking ? "#ff9f0a" : p.color,
@@ -82,7 +82,7 @@ export default function ReplaySidebar({
           <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: isHidden ? "#484f58" : p.color }} />
           <span className="truncate max-w-[110px] font-bold">{p.name}</span>
           {isTracking && (
-            <span className="inline-flex items-center gap-0.5 text-[8px] bg-[#ff9f0a] text-[#0d1117] font-bold px-1 rounded animate-pulse shrink-0 scale-90">
+            <span className="inline-flex items-center gap-0.5 text-[11px] bg-[#ff9f0a] text-[#0d1117] font-bold px-1 rounded animate-pulse shrink-0 scale-90">
               <Radio className="w-2 h-2" />
               REC
             </span>
@@ -90,7 +90,7 @@ export default function ReplaySidebar({
         </div>
         <button
           onClick={() => togglePlayer(p.name)}
-          className="text-[9px] shrink-0 text-[#8b949e] hover:text-[#ff9f0a] ml-2 px-1 py-0.5 hover:bg-[#21262d] rounded transition-all cursor-pointer"
+          className="text-[11px] shrink-0 text-[#8b949e] hover:text-[#ff9f0a] ml-2 px-1 py-0.5 hover:bg-[#21262d] rounded transition-all cursor-pointer"
         >
           {isDead ? <Skull className="w-3 h-3" /> : isHidden ? "숨김" : "표시"}
         </button>
@@ -119,7 +119,7 @@ export default function ReplaySidebar({
           </div>
           <div className="flex flex-col">
             <h1 className="text-sm font-bold text-[#ff9f0a] leading-tight">3D 전술 리플레이</h1>
-            <span className="text-[9px] text-[#8b949e]">PUBG 실시간 전술 분석기</span>
+            <span className="text-[11px] text-[#8b949e]">PUBG 실시간 전술 분석기</span>
           </div>
         </div>
 
@@ -140,13 +140,13 @@ export default function ReplaySidebar({
 
       {/* 필터 토글 3종 */}
       <div className="flex flex-col gap-2 bg-[#0d1117]/40 p-3 rounded-xl border border-[#30363d] shrink-0">
-        <span className="text-[9px] font-bold text-[#8b949e] uppercase tracking-wider">레이어 필터</span>
+        <span className="text-[11px] font-bold text-[#8b949e] uppercase tracking-wider">레이어 필터</span>
         <div className="flex gap-2">
           {FILTERS.map(({ label, active, toggle, activeColor }) => (
             <button
               key={label}
               onClick={toggle}
-              className="flex-1 flex items-center justify-center gap-1 py-1.5 rounded-lg border text-[10px] font-bold transition-all cursor-pointer"
+              className="flex-1 flex items-center justify-center gap-1 py-1.5 rounded-lg border text-[11px] font-bold transition-all cursor-pointer"
               style={{
                 backgroundColor: active ? `${activeColor}22` : "#21262d",
                 borderColor: active ? activeColor : "#30363d",
@@ -163,7 +163,7 @@ export default function ReplaySidebar({
       {/* 고도 스케일 슬라이더 */}
       <div className="flex flex-col gap-2 bg-[#0d1117]/30 p-2.5 rounded-lg border border-[#30363d] shrink-0">
         <div className="flex flex-col gap-1.5">
-          <div className="flex justify-between text-[10px] font-bold">
+          <div className="flex justify-between text-[11px] font-bold">
             <span className="text-[#8b949e]">고도 스케일</span>
             <span className="font-mono text-[#ff9f0a] font-bold">{(altitudeScale * 1000).toFixed(0)}%</span>
           </div>
@@ -176,7 +176,7 @@ export default function ReplaySidebar({
             onChange={(e) => setAltitudeScale(Number(e.target.value))}
             className="w-full accent-[#ff9f0a] h-1 bg-[#30363d] rounded-lg appearance-none cursor-pointer"
           />
-          <div className="flex justify-between text-[9px] text-[#8b949e]">
+          <div className="flex justify-between text-[11px] text-[#8b949e]">
             <span>평면</span>
             <span>입체감 최대</span>
           </div>
@@ -189,7 +189,7 @@ export default function ReplaySidebar({
       <div className="flex flex-col gap-3 flex-1 min-h-0">
         {teamPlayers.length > 0 && (
           <div className="flex flex-col gap-1.5">
-            <label className="text-[9px] font-bold text-[#2ea043] uppercase tracking-wider flex items-center gap-1">
+            <label className="text-[11px] font-bold text-[#2ea043] uppercase tracking-wider flex items-center gap-1">
               <Users className="w-3.5 h-3.5" /> 아군 스쿼드 ({teamPlayers.length})
             </label>
             <div className="flex flex-col gap-1 bg-[#0d1117] p-2 rounded border border-[#238636]/40">
@@ -200,7 +200,7 @@ export default function ReplaySidebar({
 
         {enemyPlayers.length > 0 && (
           <div className="flex flex-col gap-1.5 min-h-0">
-            <label className="text-[9px] font-bold text-[#ff4a4a] uppercase tracking-wider flex items-center gap-1">
+            <label className="text-[11px] font-bold text-[#ff4a4a] uppercase tracking-wider flex items-center gap-1">
               <Crosshair className="w-3.5 h-3.5" /> 적군 ({enemyPlayers.length})
             </label>
             <div className="flex flex-col gap-2.5 bg-[#0d1117] p-2 rounded border border-[#ef4444]/30 overflow-y-auto max-h-56 no-scrollbar">
@@ -210,9 +210,9 @@ export default function ReplaySidebar({
                   const firstMemberColor = members[0]?.color || "#ff4a4a";
                   return (
                     <div key={teamId} className="flex flex-col gap-1 border-l-2 pl-2 py-0.5" style={{ borderColor: `${firstMemberColor}50` }}>
-                      <div className="text-[8px] font-bold uppercase tracking-widest flex items-center gap-1" style={{ color: firstMemberColor }}>
+                      <div className="text-[11px] font-bold uppercase tracking-widest flex items-center gap-1" style={{ color: firstMemberColor }}>
                         <span className="w-1.5 h-1.5 rounded-full" style={{ backgroundColor: firstMemberColor }} />
-                        <span>TEAM {teamId}</span>
+                        <span>팀 {teamId}</span>
                       </div>
                       <div className="flex flex-col gap-1">{members.map(renderPlayerBtn)}</div>
                     </div>

@@ -1,5 +1,6 @@
 "use client";
 
+import { Fragment } from "react";
 import { estimateUserTier } from "@/lib/pubg-analysis/benchmarkScore";
 import type { MatchReport } from "@/lib/pubg-analysis/matchReport";
 import type { MatchSummaryData } from "@/lib/pubg-analysis/matchSummary";
@@ -23,7 +24,13 @@ function VerdictRow({ title, tone, metric }: { title: string; tone: string; metr
       <dt className={`shrink-0 rounded px-1.5 py-0.5 text-[11px] font-black ${tone}`}>{title}</dt>
       <dd className="min-w-0 break-keep text-gray-200">
         <span className="font-black text-white">{metric.label} {metric.score} / {metric.max}점</span>
-        <span className="text-gray-400"> · {metric.evidence}</span>
+        <span className="text-gray-400">
+          {" · "}
+          {/* 항목 단위로만 줄바꿈해 '선제 성공'과 '100%'가 갈라지지 않게 한다. */}
+          {metric.evidence.split(", ").map((item, index) => (
+            <Fragment key={index}>{index > 0 && ", "}<span className="whitespace-nowrap">{item}</span></Fragment>
+          ))}
+        </span>
       </dd>
     </div>
   );

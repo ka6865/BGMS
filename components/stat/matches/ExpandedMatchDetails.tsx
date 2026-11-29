@@ -1005,7 +1005,7 @@ export const ExpandedMatchDetails = ({
             ["킬", value(matchData.stats.kills)],
             ["피해량", value(matchData.stats.damageDealt)],
             ["어시스트", value(matchData.stats.assists)],
-            ["기절시킴", value(matchData.stats.DBNOs)],
+            ["기절", value(matchData.stats.DBNOs)],
             ["헤드샷", value(matchData.stats.headshotKills)],
           ].map(([label, record]) => <div key={label}><dt className="text-xs text-white/50">{label}</dt><dd className="mt-1 text-lg font-bold text-white">{record}</dd></div>)}
         </dl>
@@ -1092,10 +1092,10 @@ export const ExpandedMatchDetails = ({
           <MatchVerdictBlock matchData={matchData} report={matchReport} showScore={!isBasicSummary && !isTdmMatch} />
 
           {/* Detailed Stats Grid */}
-          <div className="grid grid-cols-4 gap-2 mt-3 md:gap-4 md:mt-4">
+          <div role="group" aria-label="경기 주요 지표" className="grid grid-cols-4 gap-2 mt-3 md:gap-4 md:mt-4">
             <StatBox icon={<Crosshair size={16} />} label="헤드샷" value={displayStat(isBasicSummary ? null : matchData.stats.headshotKills)} color="text-red-400" />
             <StatBox icon={<Zap size={16} />} label="어시스트" value={displayStat(isBasicSummary ? null : matchData.stats.assists)} color="text-indigo-400" />
-            <StatBox icon={<Shield size={16} />} label="기절시킴" value={displayStat(isBasicSummary ? getObservedBasicMatchStat(matchData, "DBNOs") : matchData.stats.DBNOs)} color="text-yellow-400" />
+            <StatBox icon={<Shield size={16} />} label="기절" value={displayStat(isBasicSummary ? getObservedBasicMatchStat(matchData, "DBNOs") : matchData.stats.DBNOs)} color="text-yellow-400" />
             <StatBox icon={<Clock size={16} />} label="생존시간" value={displayStat(isBasicSummary ? getObservedBasicMatchStat(matchData, "timeSurvived") : matchData.stats.timeSurvived, value => `${Math.floor(value / 60)}분`)} color="text-green-400" />
           </div>
 
@@ -1235,7 +1235,7 @@ export const ExpandedMatchDetails = ({
                         : "이 매치 정밀 분석 시작하기"}
                   </span>
                   <span className="text-gray-500 text-xs font-medium uppercase tracking-widest">
-                    {coachingStyle === 'mild' ? "KIND COACH 모드로 분석" : "SPICY BOMBER 모드로 분석"}
+                    {coachingStyle === 'mild' ? "다정한 맛으로 분석" : "매운맛으로 분석"}
                   </span>
                 </div>
               </button>
@@ -1637,7 +1637,7 @@ export const ExpandedMatchDetails = ({
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center gap-2">
                     <span className="text-white font-black text-sm font-sans">3D 전술 리플레이</span>
-                    <span className="text-[8px] font-black tracking-wider bg-amber-500 text-black px-1.5 py-0.5 rounded-md scale-90">BETA</span>
+                    <span className="text-[11px] font-black bg-amber-500 text-black px-1.5 py-0.5 rounded-md leading-none">BETA</span>
                   </div>
                   <p className="text-[10px] text-gray-400 mt-1 leading-normal font-medium font-sans">
                     {is3DReplaySupported

@@ -53,12 +53,12 @@ export default function ReplayHUD({
       {/* 현재 재생 시간 + 생존자 수 */}
       <div className="bg-[#161b22]/90 backdrop-blur border border-[#30363d] rounded-lg px-2.5 py-2 flex items-center gap-2.5 sm:px-3 sm:gap-3">
         <div className="flex flex-col">
-          <span className="text-[8px] font-bold text-[#8b949e] uppercase tracking-widest">ELAPSED</span>
+          <span className="text-[11px] font-bold text-[#8b949e] uppercase tracking-widest">경과</span>
           <span className="text-base sm:text-lg font-mono font-bold text-[#ff9f0a] leading-none">{formatTime(currentTimeMs)}</span>
         </div>
         <div className="w-px h-8 bg-[#30363d]" />
         <div className="flex flex-col">
-          <span className="text-[8px] font-bold text-[#8b949e] uppercase tracking-widest">ALIVE</span>
+          <span className="text-[11px] font-bold text-[#8b949e] uppercase tracking-widest">생존</span>
           <div className="flex items-center gap-1">
             <Users className="w-3.5 h-3.5 text-[#2ea043]" />
             <span className="text-base sm:text-lg font-mono font-bold text-[#2ea043] leading-none">{aliveCount}</span>
@@ -84,7 +84,7 @@ export default function ReplayHUD({
           const z2 = zones.find((z) => z.t > currentTimeMs);
           const shrinking = z2 && z2.blueRadius < z1.blueRadius;
           return shrinking ? (
-            <div className="inline-flex items-center gap-1 bg-[#ff3300]/20 border border-[#ff3300]/60 text-[#ff6633] px-3 py-1.5 rounded-lg text-[10px] font-bold animate-pulse">
+            <div className="inline-flex items-center gap-1 bg-[#ff3300]/20 border border-[#ff3300]/60 text-[#ff6633] px-3 py-1.5 rounded-lg text-[11px] font-bold animate-pulse">
               <Zap className="w-3 h-3" />
               자기장 수축 중
             </div>
