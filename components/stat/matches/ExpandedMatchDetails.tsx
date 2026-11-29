@@ -118,6 +118,8 @@ export interface ExpandedMatchDetailsProps {
   platform: StatsPlatform;
   summary?: MatchSummaryData;
   onNicknameClick?: (nickname: string) => void;
+  /** 불러온 경기 목록에서 이 경기 상대에게 몇 번째 사망인지. 2번째부터만 넘어온다. */
+  repeatKillerOrdinal?: number;
   onModeDetected?: (matchId: string, gameMode: string, matchType?: string, mapName?: string) => void;
   onDetailReady?: (data: MatchData) => void;
   onFailure?: (reason: "detail_failed" | "analysis_failed") => void;
@@ -295,6 +297,7 @@ export const ExpandedMatchDetails = ({
   platform,
   summary: initialMatchData,
   onNicknameClick,
+  repeatKillerOrdinal,
   onModeDetected,
   onDetailReady,
   onFailure,
@@ -1091,7 +1094,13 @@ export const ExpandedMatchDetails = ({
 
       {/* Expanded Content */}
       <div className="p-3 md:p-6 pt-0 border-t border-white/10 animate-in slide-in-from-top-4 duration-500 bg-transparent rounded-b-2xl relative z-10">
-          <MatchVerdictBlock matchData={matchData} report={matchReport} showScore={!isBasicSummary && !isTdmMatch} />
+          <MatchVerdictBlock
+            matchData={matchData}
+            report={matchReport}
+            showScore={!isBasicSummary && !isTdmMatch}
+            onNicknameClick={onNicknameClick}
+            repeatKillerOrdinal={repeatKillerOrdinal}
+          />
 
           {/* Detailed Stats Grid */}
           <div role="group" aria-label="경기 주요 지표" className="grid grid-cols-4 gap-2 mt-3 md:gap-4 md:mt-4">

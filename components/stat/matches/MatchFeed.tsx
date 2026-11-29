@@ -4,6 +4,7 @@ import { Fragment } from "react";
 import { useEffect, useRef } from "react";
 import { ResponsiveAdSlot } from "@/components/ads/ResponsiveAdSlot";
 import { MatchCard } from "@/components/stat/MatchCard";
+import { buildRepeatKillerOrdinals } from "@/lib/stats/repeatKillerDeaths";
 import {
   getStatsFeedSlots,
   statsAdPlacements,
@@ -157,6 +158,7 @@ export function MatchFeed({
     return value ? [overlayModeMeta(value, canonicalMatchModeMeta[matchId])] : [];
   });
   const renderableMatches = filterRenderableMatches(availableMatches, new Set<string>(), filter);
+  const repeatKillerOrdinals = buildRepeatKillerOrdinals(availableMatches);
   const slots = getStatsFeedSlots({
     placements,
     viewportClass,
@@ -229,6 +231,7 @@ export function MatchFeed({
                     platform={platform}
                     isMobile={viewportClass === "mobile"}
                     initialMatchData={summary}
+                    repeatKillerOrdinal={repeatKillerOrdinals.get(summary.matchId)}
                     onNicknameClick={onNicknameClick}
                     onModeDetected={onModeDetected}
                     onFailure={(reason) => onFailure?.(reason, sourceId)}

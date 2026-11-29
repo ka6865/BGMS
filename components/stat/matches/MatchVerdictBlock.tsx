@@ -41,10 +41,14 @@ export function MatchVerdictBlock({
   matchData,
   report,
   showScore,
+  onNicknameClick,
+  repeatKillerOrdinal,
 }: {
   matchData: MatchSummaryData;
   report: MatchReport | null;
   showScore: boolean;
+  onNicknameClick?: (nickname: string) => void;
+  repeatKillerOrdinal?: number;
 }) {
   const benchmark = showScore ? matchData.benchmark : undefined;
   const hasScore = Boolean(benchmark && typeof benchmark.score === "number" && Number.isFinite(benchmark.score));
@@ -72,7 +76,7 @@ export function MatchVerdictBlock({
           </span>
         )}
       </div>
-      {report && <MatchDeathLine report={report} />}
+      {report && <MatchDeathLine report={report} onNicknameClick={onNicknameClick} repeatKillerOrdinal={repeatKillerOrdinal} />}
       {(best || weak) && (
         <dl className="mt-3 space-y-2">
           {best && <VerdictRow title="좋았던 점" tone="bg-emerald-500/15 text-emerald-300" metric={best} />}

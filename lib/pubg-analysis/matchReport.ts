@@ -7,7 +7,7 @@ import { normalizeName } from "./utils";
 
 export const MATCH_REPORT_VERSION = 4;
 
-/** 사망 직전 이 시간 안에 우리 팀과 싸운 적 팀이 둘 이상이면 써드파티로 본다. */
+/** 사망 직전 이 시간 안에 우리 팀과 싸운 적 팀이 둘 이상이면 다른 팀 개입으로 본다. */
 export const THIRD_PARTY_WINDOW_MS = 60_000;
 /** 마지막 교전이 시작되기 전 이 시간 동안의 이동 거리로 이동 중이었는지 본다. */
 export const ROTATION_WINDOW_MS = 30_000;

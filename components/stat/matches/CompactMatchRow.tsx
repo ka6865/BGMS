@@ -17,6 +17,7 @@ export interface CompactMatchRowProps {
   isExpanded: boolean;
   isMobile: boolean;
   onToggle(): void;
+  repeatKillerOrdinal?: number;
   onNicknameClick?(nickname: string): void;
 }
 
@@ -77,7 +78,7 @@ function formatMode(gameMode: string) {
   return `${perspective} ${party}`;
 }
 
-export function CompactMatchRow({ summary, isExpanded, isMobile, onToggle, onNicknameClick }: CompactMatchRowProps) {
+export function CompactMatchRow({ summary, isExpanded, isMobile, onToggle, repeatKillerOrdinal, onNicknameClick }: CompactMatchRowProps) {
   const mode = classifyMatchMode(summary);
   const knocks = getObservedBasicMatchStat(summary, "DBNOs");
   const survivalSeconds = getObservedBasicMatchStat(summary, "timeSurvived");
@@ -246,7 +247,8 @@ export function CompactMatchRow({ summary, isExpanded, isMobile, onToggle, onNic
             )}
           </div>
           {death && (
-            <p className="mt-1 text-xs font-bold leading-5 text-white/70 [overflow-wrap:anywhere]" data-testid="match-row-death">
+            // 휴대폰에서는 행이 무거워지므로 숨기고, 펼친 경기의 사망 요약으로 보여 준다.
+            <p className="mt-1 hidden break-keep text-xs font-normal leading-5 text-white/60 [overflow-wrap:anywhere] sm:block" data-testid="match-row-death">
               <span className="text-red-300">사망 {formatMatchClock(death.timeMs)}</span>
               {` · ${DEATH_TYPE_LABELS[death.type]}`}
               {death.killer && (
@@ -261,14 +263,23 @@ export function CompactMatchRow({ summary, isExpanded, isMobile, onToggle, onNic
                         onNicknameClick(death.killer!);
                       }}
                       aria-label={`${death.killer} 전적 보기`}
-                      className="pointer-events-auto relative z-10 text-white underline decoration-white/30 underline-offset-2 hover:decoration-white focus-visible:outline-2 focus-visible:outline-indigo-400"
+                      className="pointer-events-auto relative z-10 font-semibold text-white/85 underline decoration-white/30 underline-offset-2 hover:decoration-white focus-visible:outline-2 focus-visible:outline-indigo-400"
                     >
                       {death.killer}
                     </button>
                   ) : (
-                    <span className="text-white">{death.killer}{death.killerIsBot ? " (봇)" : ""}</span>
+                    <span className="font-semibold text-white/85">{death.killer}{death.killerIsBot ? " (봇)" : ""}</span>
                   )}
                   {deathWeapon}
+                  {repeatKillerOrdinal && (
+                    <span
+                      className="ml-1.5 whitespace-nowrap rounded bg-red-500/15 px-1.5 py-0.5 text-red-200"
+                      data-testid="match-row-repeat-killer"
+                      title={`최근 경기 목록에서 이 상대에게 ${repeatKillerOrdinal}번째 사망`}
+                    >
+                      이 상대에게 {repeatKillerOrdinal}번째
+                    </span>
+                  )}
                 </>
               )}
             </p>
