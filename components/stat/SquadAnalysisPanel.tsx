@@ -896,7 +896,7 @@ export default function SquadAnalysisPanel({
                   </span>
                 </div>
                 {analysisData.benchmarkStats?.tier && (
-                  <div className="text-[10px] text-zinc-500 text-right -mt-0.5">
+                  <div className="text-[11px] text-zinc-500 text-right -mt-0.5">
                     {analysisData.benchmarkStats.tier}티어 기준치: {formatObservedMetric(analysisData.benchmarkStats.avgIsolation)} (낮을수록 우수)
                   </div>
                 )}
@@ -910,9 +910,9 @@ export default function SquadAnalysisPanel({
                     {formatLatencyMs(analysisData.stats.avgTradeLatency)}
                   </span>
                 </div>
-                <p className="text-[10px] text-zinc-500 leading-relaxed">아군을 기절시킨 적을 다른 팀원이 30초 안에 처치한 기록의 평균입니다. {isFiniteNonNegativeMetric(analysisData.stats.totalTradeKills) ? `확인된 복수 ${analysisData.stats.totalTradeKills}회 기준` : "팀 단위 기록을 확인하지 못해 보류합니다."}</p>
+                <p className="text-[11px] text-zinc-500 leading-relaxed">아군을 기절시킨 적을 다른 팀원이 30초 안에 처치한 기록의 평균입니다. {isFiniteNonNegativeMetric(analysisData.stats.totalTradeKills) ? `확인된 복수 ${analysisData.stats.totalTradeKills}회 기준` : "팀 단위 기록을 확인하지 못해 보류합니다."}</p>
                 {teamBenchmarkLabel && analysisData.benchmarkStats && isFiniteNonNegativeMetric(analysisData.benchmarkStats.avgTradeLatency) && (
-                  <div className="text-[10px] text-zinc-500 text-right -mt-0.5">
+                  <div className="text-[11px] text-zinc-500 text-right -mt-0.5">
                     {teamBenchmarkLabel}: {formatLatencyMs(analysisData.benchmarkStats.avgTradeLatency)} (빠를수록 우수)
                   </div>
                 )}
@@ -923,9 +923,9 @@ export default function SquadAnalysisPanel({
                   <span className="text-zinc-400 font-medium">팀 구출 기록 (연막/소생)</span>
                     <span className="text-zinc-100 font-bold">{formatObservedMetric(analysisData.stats.totalSmokeRescues, "회")} / {formatObservedMetric(analysisData.stats.totalRevives, "회")}</span>
                 </div>
-                <p className="text-[10px] text-zinc-500 leading-relaxed">{isFiniteNonNegativeMetric(analysisData.stats.totalTeammateKnocks) ? `팀 전체 기절 ${analysisData.stats.totalTeammateKnocks}회에서 확인한 소생 기록입니다.` : "팀 단위 구출 기록이 없어 평가를 보류합니다."} 연막 구출은 주변 투척 후 소생이 이어진 기록이며, 실제 엄폐 효과를 뜻하지 않습니다.</p>
+                <p className="text-[11px] text-zinc-500 leading-relaxed">{isFiniteNonNegativeMetric(analysisData.stats.totalTeammateKnocks) ? `팀 전체 기절 ${analysisData.stats.totalTeammateKnocks}회에서 확인한 소생 기록입니다.` : "팀 단위 구출 기록이 없어 평가를 보류합니다."} 연막 구출은 주변 투척 후 소생이 이어진 기록이며, 실제 엄폐 효과를 뜻하지 않습니다.</p>
                 {teamBenchmarkLabel && analysisData.benchmarkStats && isFinitePercentMetric(analysisData.benchmarkStats.avgReviveRate) && (
-                  <div className="text-[10px] text-zinc-500 text-right -mt-0.5">
+                  <div className="text-[11px] text-zinc-500 text-right -mt-0.5">
                     기절 대비 소생 우리 팀 {formatObservedPercent(teamReviveRate)} · {teamBenchmarkLabel} {formatObservedPercent(analysisData.benchmarkStats.avgReviveRate)}
                   </div>
                 )}
@@ -980,7 +980,7 @@ export default function SquadAnalysisPanel({
                   <div className="flex justify-between items-start">
                     <div>
                       <span className="font-bold text-zinc-100 text-sm block truncate w-32">{p.name}</span>
-                      <div className="flex flex-col text-[10px] text-zinc-400 mt-0.5">
+                      <div className="flex flex-col text-[11px] text-zinc-400 mt-0.5">
                         <span>
                           평균 {p.avgDamage === null ? "측정 불가" : `${Math.round(p.avgDamage)}딜`} / {p.avgKills === null ? "측정 불가" : `${p.avgKills}킬`}
                         </span>
@@ -998,7 +998,7 @@ export default function SquadAnalysisPanel({
                   </p>
                   
                   {/* Share Graphs */}
-                  <div className="space-y-1 text-[10px]">
+                  <div className="space-y-1 text-[11px]">
                     <div className="flex justify-between text-zinc-400">
                       <span>딜량 기여</span>
                       <span className="text-zinc-200 font-semibold">{formatObservedPercent(p.shares.damage)}</span>
@@ -1157,7 +1157,9 @@ export default function SquadAnalysisPanel({
                           <div key={member.name} className="rounded-xl border border-zinc-800/50 bg-zinc-950/40 p-4 space-y-3.5 shadow-sm">
                             <div className="flex justify-between items-center border-b border-zinc-900 pb-2">
                               <span className="font-bold text-purple-300 text-xs">{member.name}</span>
-                              <span className="text-[9px] bg-purple-500/15 border border-purple-500/20 text-purple-400 font-black px-2 py-0.5 rounded uppercase tracking-wider">Teammate</span>
+                              <span className="text-[11px] bg-purple-500/15 border border-purple-500/20 text-purple-400 font-black px-2 py-0.5 rounded">
+                                {String(member.name).toLowerCase().replace(/[^a-zA-Z0-9_]/g, "") === nickname.toLowerCase().replace(/[^a-zA-Z0-9_]/g, "") ? "나" : "팀원"}
+                              </span>
                             </div>
                             
                             <div className="space-y-2.5">
@@ -1212,8 +1214,8 @@ export default function SquadAnalysisPanel({
                 </div>
                 
                 {/* 브랜딩 워터마크 추가 */}
-                <div className="text-center text-[10px] font-black tracking-[0.2em] text-purple-400/35 border-t border-purple-500/10 pt-4 mt-2">
-                  BGMS AI SQUAD PERFORMANCE REPORT
+                <div className="text-center text-[11px] font-black tracking-wide text-purple-400/35 border-t border-purple-500/10 pt-4 mt-2">
+                  BGMS AI 스쿼드 분석 보고서
                 </div>
               </div>
 
