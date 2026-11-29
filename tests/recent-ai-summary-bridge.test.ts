@@ -264,7 +264,7 @@ describe("RecentAISummary callback bridge", () => {
     fireEvent.click(screen.getByRole("button", { name: "상세 분석 리포트 펼치기" }));
     fireEvent.click(screen.getByRole("button", { name: /유틸리티 활용에 대한 두 코치의 평가는/ }));
     expect(screen.getByText("최근 10경기 중 점수 상위 5경기에서 선택한 듀오 · 경쟁전 4경기 기준")).toBeInTheDocument();
-    expect(screen.getByText("선택된 4경기 중 4경기 기록 확인 · 비교 표본 36건")).toBeInTheDocument();
+    expect(screen.getByText(/4경기 중 4경기 기록 · 비교 표본 36건/)).toBeInTheDocument();
     expect(screen.getByText("17회")).toBeInTheDocument();
     expect(screen.getByText("연막 사용 8회 · 피해형 투척 8회")).toBeInTheDocument();
     expect(screen.getByText("아군 기절 5회 · 연막 구출 성공 0회 · 구출 연막 시도 1회")).toBeInTheDocument();
@@ -909,7 +909,7 @@ describe("RecentAISummary callback bridge", () => {
     expect(onSummaryChange.mock.calls.every(([summary]) => summary === null)).toBe(true);
   });
 
-  it("상세 증거는 label/unit이 일치하는 benchmark만 VS로 표시한다", async () => {
+  it("상세 증거는 label/unit이 일치하는 benchmark만 평균 비교로 표시한다", async () => {
     const onSummaryChange = vi.fn();
     const fetchMock = vi.fn().mockResolvedValue(ndjsonResponse([
       { type: "visuals", data: { overallTier: "A" } },
@@ -993,13 +993,13 @@ describe("RecentAISummary callback bridge", () => {
     fireEvent.click(screen.getByRole("button", { name: /1:1 결정력/ }));
     fireEvent.click(screen.getByRole("button", { name: /두 번째 질문/ }));
     expect(screen.getByText("이 항목의 비교 근거를 표시할 수 없습니다.")).toBeInTheDocument();
-    expect(screen.queryByText("VS")).not.toBeInTheDocument();
+    expect(screen.queryByText("비슷한 조건 평균")).not.toBeInTheDocument();
     const pendingIssue = screen.getByRole("button", { name: /두 번째 질문/ }).parentElement;
     expect(pendingIssue?.querySelector('[class*="ring-"]')).toBeNull();
 
     fireEvent.click(screen.getByRole("button", { name: /세 번째 질문/ }));
     expect(screen.getByText("이 항목의 비교 근거를 표시할 수 없습니다.")).toBeInTheDocument();
-    expect(screen.queryByText("VS")).not.toBeInTheDocument();
+    expect(screen.queryByText("비슷한 조건 평균")).not.toBeInTheDocument();
   });
 
   it("전부 빈 증거인 세 카드의 저장된 winner를 집계하지 않고 판정 보류로 표시한다", async () => {
@@ -1483,7 +1483,7 @@ describe("RecentAISummary callback bridge", () => {
     await waitFor(() => expect(screen.getByText(/v2 pending done/)).toBeInTheDocument());
   });
 
-  it("v2 final은 카드 evidence ID를 직접 렌더링하고 user-only/unavailable 행에 VS를 만들지 않는다", async () => {
+  it("v2 final은 카드 evidence ID를 직접 렌더링하고 user-only/unavailable 행에 평균 비교를 만들지 않는다", async () => {
     const onSummaryChange = vi.fn();
     const cards = readyV2Cards();
     const fetchMock = vi.fn().mockResolvedValue(ndjsonResponse([
@@ -1529,13 +1529,13 @@ describe("RecentAISummary callback bridge", () => {
     expect(screen.getByText(/화력 근거를 확인했습니다/)).toBeInTheDocument();
     expect(screen.getByText("300")).toBeInTheDocument();
     expect(screen.getByText("250")).toBeInTheDocument();
-    expect(screen.getByText("VS")).toBeInTheDocument();
+    expect(screen.getByText("비슷한 조건 평균")).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: /교전 주도권에 대한 두 코치의 평가는/ }));
     expect(screen.getByText("60%")).toBeInTheDocument();
-    expect(screen.getByText(/평균 비교 없이 내 기록을 보여줍니다/)).toBeInTheDocument();
+    expect(screen.getByText(/평균 비교 없음/)).toBeInTheDocument();
     expect(screen.queryByText("비교 자료 없음")).not.toBeInTheDocument();
-    expect(screen.queryByText("VS")).not.toBeInTheDocument();
+    expect(screen.queryByText("비슷한 조건 평균")).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: /포지셔닝에 대한 두 코치의 평가는/ }));
     expect(screen.getAllByText("고립 교전 표본 부족").length).toBeGreaterThan(0);
