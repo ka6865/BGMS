@@ -213,6 +213,7 @@ export default function SquadAnalysisPanel({
   const teamReviveRate = analysisData && isFiniteNonNegativeMetric(analysisData.stats.totalRevives)
     && isFiniteNonNegativeMetric(analysisData.stats.totalTeammateKnocks) && analysisData.stats.totalTeammateKnocks > 0
     ? Math.round((analysisData.stats.totalRevives / analysisData.stats.totalTeammateKnocks) * 1000) / 10 : null;
+  const hasCoverRate = isFiniteNonNegativeMetric(analysisData?.stats.avgCoverRate) && (analysisData?.stats.avgCoverRate ?? 2) <= 1;
   const [basicMatches, setBasicMatches] = useState<Array<{matchId: string; stats: {kills: number | null; damageDealt: number | null; winPlace: number | null}}>>([]);
   
   // AI Coaching States
@@ -887,6 +888,7 @@ export default function SquadAnalysisPanel({
                 );
               })()}
               
+              {isFiniteNonNegativeMetric(analysisData.stats.avgIsolation) && (
               <div className="flex flex-col gap-1 border-b border-zinc-900 pb-2">
                 <div className="flex justify-between">
                   <span className="text-zinc-400 font-medium">팀 전체 대열 유지</span>
@@ -900,8 +902,8 @@ export default function SquadAnalysisPanel({
                   </div>
                 )}
               </div>
+              )}
 
-              {analysisData.stats.avgIsolation === null && <p className="text-[10px] text-zinc-500 leading-relaxed">팀 전체 거리 지표를 준비 중입니다. 개인 고립도로 팀을 평가하지 않습니다.</p>}
               <div className="flex flex-col gap-1 border-b border-zinc-900 pb-2">
                 <div className="flex justify-between">
                   <span className="text-zinc-400 font-medium">아군 기절 후 평균 복수 시간</span>
@@ -930,6 +932,7 @@ export default function SquadAnalysisPanel({
                 )}
               </div>
 
+              {hasCoverRate && (
               <div className="flex flex-col gap-1 border-b border-zinc-900 pb-2">
                 <div className="flex justify-between">
                   <span className="text-zinc-400 font-medium">평균 아군 집중사격 커버율</span>
@@ -937,25 +940,35 @@ export default function SquadAnalysisPanel({
                     {formatFractionPercent(analysisData.stats.avgCoverRate)}
                   </span>
                 </div>
-                <div className="text-[10px] text-zinc-500 text-right -mt-0.5">
-                  {analysisData.stats.avgCoverRate === null
-                    ? "아직 집계하지 않는 지표입니다. 실제 엄호 여부와 관계없이 평가를 보류합니다."
-                    : "확인된 동시 교전 참여 기록 기준"}
-                </div>
+                <div className="text-[11px] text-zinc-500 text-right -mt-0.5">확인된 동시 교전 참여 기록 기준</div>
               </div>
+              )}
 
-              <div className="flex flex-col gap-1">
+              {isFiniteNonNegativeMetric(analysisData.stats.totalTeamWipes) && (
+              <div className="flex flex-col gap-1 border-b border-zinc-900 pb-2">
                 <div className="flex justify-between">
                   <span className="text-zinc-400 font-medium">팀 전체 전멸 기여</span>
                   <span className="text-purple-300 font-bold">{formatObservedMetric(analysisData.stats.totalTeamWipes, "회 전멸")}</span>
                 </div>
-                {analysisData.stats.totalTeamWipes === null && <p className="text-[10px] text-zinc-500 leading-relaxed">팀 단위 전멸 기여 집계를 준비 중입니다.</p>}
                 {analysisData.benchmarkStats?.tier && (
-                  <div className="text-[10px] text-zinc-500 text-right -mt-0.5">
+                  <div className="text-[11px] text-zinc-500 text-right -mt-0.5">
                     {analysisData.benchmarkStats.tier}티어 기준치: 경기당 평균 {formatObservedMetric(analysisData.benchmarkStats.avgTeamWipes, "회")}
                   </div>
                 )}
               </div>
+              )}
+
+              {(() => {
+                // 아직 집계하지 않는 지표는 줄마다 "측정 불가"를 띄우지 않고 한 줄로 묶는다.
+                const pending = [
+                  !isFiniteNonNegativeMetric(analysisData.stats.avgIsolation) && "팀 대열 유지",
+                  !hasCoverRate && "집중사격 커버율",
+                  !isFiniteNonNegativeMetric(analysisData.stats.totalTeamWipes) && "전멸 기여",
+                ].filter(Boolean);
+                return pending.length > 0 ? (
+                  <p className="text-[11px] text-zinc-500 leading-relaxed">아직 집계하지 않는 지표: {pending.join(" · ")} (평가에 반영하지 않음)</p>
+                ) : null;
+              })()}
             </div>
           </div>
  
