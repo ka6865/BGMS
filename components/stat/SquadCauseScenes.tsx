@@ -92,7 +92,15 @@ const typeLabels: Record<string, string> = {
   safe_revive_without_smoke: "연막 없는 소생 성공",
   clutch_recovery: "전력 복구",
   recall_recovery: "리콜/복귀 복구",
-  team_collapse: "팀 전원 치명 이벤트"
+  team_collapse: "팀 전멸"
+};
+
+// 분석 원문(title/reason)은 AI 입력에도 쓰이므로 그대로 두고, 화면에 보이는 문장만 바꾼다.
+const displayCopy: Partial<Record<string, { title: string; reason: string }>> = {
+  team_collapse: {
+    title: "짧은 시간 안에 팀 전원이 쓰러짐",
+    reason: "30초 안에 팀원 전원이 기절하거나 사망해, 이후 구조 여부로 개인을 평가하지 않는 장면입니다."
+  }
 };
 
 function formatMsToSeconds(ms?: number | null): string | null {
@@ -223,20 +231,20 @@ export default function SquadCauseScenes({ scenes, selectedMatchId, onSelectMatc
                   </div>
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-1.5">
-                      <span className={`rounded-md border px-2 py-0.5 text-[10px] font-black ${meta.badge}`}>
+                      <span className={`rounded-md border px-2 py-0.5 text-[11px] font-black ${meta.badge}`}>
                         {meta.label}
                       </span>
-                      <span className="rounded-md border border-zinc-800 bg-zinc-950/60 px-2 py-0.5 text-[10px] font-bold text-zinc-400">
+                      <span className="rounded-md border border-zinc-800 bg-zinc-950/60 px-2 py-0.5 text-[11px] font-bold text-zinc-400">
                         {typeLabels[scene.type] || scene.type}
                       </span>
                     </div>
                     <h5 className="mt-2 break-keep text-sm font-black leading-snug text-zinc-100">
-                      {scene.title}
+                      {displayCopy[scene.type]?.title ?? scene.title}
                     </h5>
                   </div>
                 </div>
 
-                <div className="shrink-0 text-right text-[10px] font-bold text-zinc-500">
+                <div className="shrink-0 text-right text-[11px] font-bold text-zinc-500">
                   <div className="flex items-center justify-end gap-1">
                     <MapPinned className="h-3 w-3" />
                     <span>{scene.mapDisplayName}</span>
@@ -249,7 +257,7 @@ export default function SquadCauseScenes({ scenes, selectedMatchId, onSelectMatc
               </div>
 
               <p className="mt-3 break-keep text-xs font-semibold leading-relaxed text-zinc-200">
-                {scene.reason}
+                {displayCopy[scene.type]?.reason ?? scene.reason}
               </p>
 
               {scene.actors.length > 0 && (
@@ -263,7 +271,7 @@ export default function SquadCauseScenes({ scenes, selectedMatchId, onSelectMatc
                     return (
                       <span
                         key={`${scene.id}:${actor}`}
-                        className={`max-w-full truncate rounded-md border px-2 py-0.5 text-[10px] font-bold ${
+                        className={`max-w-full truncate rounded-md border px-2 py-0.5 text-[11px] font-bold ${
                           isTeammate
                             ? "border-purple-500/20 bg-purple-500/5 text-purple-300"
                             : "border-red-500/20 bg-red-500/5 text-red-300"
@@ -276,21 +284,12 @@ export default function SquadCauseScenes({ scenes, selectedMatchId, onSelectMatc
                 </div>
               )}
 
-              <div className="mt-3 space-y-1.5">
-                {scene.facts.slice(0, 5).map(fact => (
-                  <div key={`${scene.id}:${fact}`} className="flex gap-2 text-[11px] leading-relaxed text-zinc-300">
-                    <span className="mt-1.5 h-1 w-1 shrink-0 rounded-full bg-zinc-500" />
-                    <span className="min-w-0 break-keep">{fact}</span>
-                  </div>
-                ))}
-              </div>
-
               {metricChips.length > 0 && (
-                <div className="mt-4 flex flex-wrap gap-1.5">
+                <div className="mt-3 flex flex-wrap gap-1.5">
                   {metricChips.map(chip => (
                     <span
                       key={`${scene.id}:${chip}`}
-                      className="rounded-md border border-zinc-800 bg-zinc-950/70 px-2 py-1 text-[10px] font-bold text-zinc-300"
+                      className="rounded-md border border-zinc-800 bg-zinc-950/70 px-2 py-1 text-[11px] font-bold text-zinc-300"
                     >
                       {chip}
                     </span>
@@ -298,11 +297,28 @@ export default function SquadCauseScenes({ scenes, selectedMatchId, onSelectMatc
                 </div>
               )}
 
-              <div className="mt-4 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-                <span className="text-[10px] font-bold text-zinc-500">
-                  신뢰도 {scene.confidence === "high" ? "높음" : scene.confidence === "medium" ? "중간" : "낮음"}
-                </span>
-                {onSelectMatch && (
+              {scene.facts.length > 0 && (
+                <details className="group mt-3">
+                  <summary className="flex min-h-9 cursor-pointer list-none items-center gap-1 text-[11px] font-bold text-zinc-400 hover:text-zinc-200 [&::-webkit-details-marker]:hidden">
+                    <ChevronDown className="h-3.5 w-3.5 transition-transform group-open:rotate-180" />
+                    판단 근거 {Math.min(scene.facts.length, 5)}개
+                    <span className="font-semibold text-zinc-500">
+                      · 신뢰도 {scene.confidence === "high" ? "높음" : scene.confidence === "medium" ? "중간" : "낮음"}
+                    </span>
+                  </summary>
+                  <div className="mt-1 space-y-1.5">
+                    {scene.facts.slice(0, 5).map(fact => (
+                      <div key={`${scene.id}:${fact}`} className="flex gap-2 text-[11px] leading-relaxed text-zinc-300">
+                        <span className="mt-1.5 h-1 w-1 shrink-0 rounded-full bg-zinc-500" />
+                        <span className="min-w-0 break-keep">{fact}</span>
+                      </div>
+                    ))}
+                  </div>
+                </details>
+              )}
+
+              {onSelectMatch && (
+                <div className="mt-2 flex justify-end">
                   <button
                     type="button"
                     data-testid="squad-cause-scene-map-button"
@@ -316,8 +332,8 @@ export default function SquadCauseScenes({ scenes, selectedMatchId, onSelectMatc
                     <RotateCcw className="h-3.5 w-3.5" />
                     2D 맵에서 보기
                   </button>
-                )}
-              </div>
+                </div>
+              )}
             </article>
           );
         })}
