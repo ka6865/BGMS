@@ -1629,7 +1629,7 @@ describeBrowser("stats browser smoke", () => {
       scenarioName: "ready",
       clock,
       viewport,
-      run: async ({ page, dispatcher }) => {
+      run: async ({ browserContext, page, dispatcher }) => {
         const log = attachRuntimeLog(page);
         await goToPlayer(page, dispatcher, baseUrl, "steam", "FixturePlayer");
         await waitForPlayerSuccess(dispatcher, "FixturePlayer", "steam");
@@ -1640,6 +1640,10 @@ describeBrowser("stats browser smoke", () => {
         await waitForStatsText({ dispatcher, page, text: "봇 12 (19%)" });
         // 경기 흐름·경기 전체 섹션은 분석 결과의 matchReport로 그린다.
         await waitForStatsText({ dispatcher, page, text: "다른 팀 개입 · 최근 1분간 2팀 교전" });
+        // 펼친 경기의 사망 요약에서 상대 이름을 누르면 그 사람 전적이 새 탭으로 열린다.
+        const killerTab = browserContext.waitForTarget((target) => decodeURIComponent(target.url()).endsWith("/stats/steam/Enemy07"), { timeout: 10_000 });
+        await page.click('[data-testid="match-death-killer"]');
+        await (await (await killerTab).page())?.close();
         await clickButtonText(page, "경기 흐름");
         await waitForStatsSelector({ dispatcher, page, selector: 'button[aria-label="교전1 리플레이에서 보기"]' });
         await waitForStatsSelector({ dispatcher, page, selector: 'ul[aria-label="내 처치"]' });
@@ -1997,6 +2001,10 @@ describeBrowser("stats browser smoke", () => {
         if (viewport.width < 640) {
           // 휴대폰에서는 접힌 행의 사망 줄을 숨기고 펼친 경기에서만 보여 준다.
           expect(await page.$$eval('[data-testid="match-row-death"]', (nodes) => nodes.filter((node) => (node as HTMLElement).offsetParent).length)).toBe(0);
+          // 반복 사망 표시는 펼친 경기의 사망 요약에 나온다. match-many-4는 FixtureRival에게 두 번째로 죽은 경기다.
+          await page.click('[data-compact-match-id="match-many-4"] button[aria-label="매치 상세 펼치기"]');
+          await waitForStatsSelector({ dispatcher, page, selector: '[data-testid="match-death-repeat-killer"]' });
+          expect(await page.$eval('[data-testid="match-death-repeat-killer"]', (node) => node.textContent?.trim())).toBe("이 상대에게 2번째");
           return;
         }
         // fixture에서 FixtureRival에게 죽은 경기는 match-many-1·4·7·10·13·16이므로 2번째부터 5곳에 표시된다.

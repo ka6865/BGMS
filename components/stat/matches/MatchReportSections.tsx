@@ -51,16 +51,46 @@ function sourceLabel(source: MatchDamageSource) {
 }
 
 /** 기본 지표 아래 사망 한 줄 요약. 우승했거나 사망 기록이 없으면 그리지 않는다. */
-export function MatchDeathLine({ report }: { report: MatchReport }) {
+export function MatchDeathLine({ report, onNicknameClick, repeatKillerOrdinal }: {
+  report: MatchReport;
+  onNicknameClick?: (nickname: string) => void;
+  /** 불러온 경기 목록에서 같은 상대에게 몇 번째 사망인지. 2번째부터만 넘어온다. */
+  repeatKillerOrdinal?: number;
+}) {
   const death = report.death;
   if (!death) return null;
-  const killer = death.killer ? `${death.killer}${death.killerIsBot ? " (봇)" : ""}` : null;
   const weapon = weaponLabel(death.weapon);
   return (
     <p className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-gray-400" aria-label="사망 요약">
       <span className="rounded bg-red-500/15 px-1.5 py-0.5 font-bold text-red-300">사망 {formatMatchClock(death.timeMs)}</span>
       <span className="text-gray-200">{describeDeath(death)}</span>
-      {killer && <span>· {killer}{weapon ? `, ${weapon}` : ""}</span>}
+      {death.killer && (
+        <span>
+          {"· "}
+          {/* 봇은 검색할 전적이 없으므로 사람 상대만 링크로 연다. */}
+          {onNicknameClick && !death.killerIsBot ? (
+            <button
+              type="button"
+              onClick={(event) => { event.stopPropagation(); onNicknameClick(death.killer!); }}
+              aria-label={`${death.killer} 전적 보기`}
+              className="text-gray-200 underline decoration-white/30 underline-offset-2 hover:decoration-white focus-visible:outline-2 focus-visible:outline-indigo-400"
+              data-testid="match-death-killer"
+            >
+              {death.killer}
+            </button>
+          ) : `${death.killer}${death.killerIsBot ? " (봇)" : ""}`}
+          {weapon ? `, ${weapon}` : ""}
+        </span>
+      )}
+      {repeatKillerOrdinal && (
+        <span
+          className="whitespace-nowrap rounded bg-red-500/15 px-1.5 py-0.5 text-red-200"
+          data-testid="match-death-repeat-killer"
+          title={`최근 경기 목록에서 이 상대에게 ${repeatKillerOrdinal}번째 사망`}
+        >
+          이 상대에게 {repeatKillerOrdinal}번째
+        </span>
+      )}
     </p>
   );
 }

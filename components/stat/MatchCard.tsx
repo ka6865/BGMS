@@ -118,6 +118,7 @@ export function MatchCard(props: MatchCardProps) {
         platform={platform}
         summary={initialMatchData}
         onNicknameClick={props.onNicknameClick}
+        repeatKillerOrdinal={props.repeatKillerOrdinal}
         onModeDetected={onModeDetected}
         onDetailReady={setDetailData}
         onFailure={props.onFailure}
