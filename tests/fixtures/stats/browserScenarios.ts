@@ -231,6 +231,11 @@ export function cloneSummaryForRequest(input: {
   const stats = (clone.stats ?? {}) as Record<string, unknown>;
   clone.matchId = input.matchId;
   clone.createdAt = input.playedAt ?? input.clock.readyIso;
+  // 반복 사망 표시 확인용: match-many 번호를 3으로 나눈 나머지가 1인 경기(1·4·7…)만 같은 상대에게 죽는다.
+  const manyIndex = /^match-many-(\d+)$/.exec(input.matchId)?.[1];
+  if (manyIndex && Number(manyIndex) % 3 !== 1 && clone.death) {
+    clone.death = { ...(clone.death as Record<string, unknown>), killer: `Rival${manyIndex}` };
+  }
   stats.name = input.nickname;
   stats.playerId = accountIdForNickname(input.nickname);
   clone.stats = stats;

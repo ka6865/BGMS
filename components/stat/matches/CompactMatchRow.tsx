@@ -17,6 +17,7 @@ export interface CompactMatchRowProps {
   isExpanded: boolean;
   isMobile: boolean;
   onToggle(): void;
+  repeatKillerOrdinal?: number;
   onNicknameClick?(nickname: string): void;
 }
 
@@ -77,7 +78,7 @@ function formatMode(gameMode: string) {
   return `${perspective} ${party}`;
 }
 
-export function CompactMatchRow({ summary, isExpanded, isMobile, onToggle, onNicknameClick }: CompactMatchRowProps) {
+export function CompactMatchRow({ summary, isExpanded, isMobile, onToggle, repeatKillerOrdinal, onNicknameClick }: CompactMatchRowProps) {
   const mode = classifyMatchMode(summary);
   const knocks = getObservedBasicMatchStat(summary, "DBNOs");
   const survivalSeconds = getObservedBasicMatchStat(summary, "timeSurvived");
@@ -246,7 +247,7 @@ export function CompactMatchRow({ summary, isExpanded, isMobile, onToggle, onNic
             )}
           </div>
           {death && (
-            <p className="mt-1 text-xs font-bold leading-5 text-white/70 [overflow-wrap:anywhere]" data-testid="match-row-death">
+            <p className="mt-1 break-keep text-xs font-bold leading-5 text-white/70 [overflow-wrap:anywhere]" data-testid="match-row-death">
               <span className="text-red-300">사망 {formatMatchClock(death.timeMs)}</span>
               {` · ${DEATH_TYPE_LABELS[death.type]}`}
               {death.killer && (
@@ -269,6 +270,15 @@ export function CompactMatchRow({ summary, isExpanded, isMobile, onToggle, onNic
                     <span className="text-white">{death.killer}{death.killerIsBot ? " (봇)" : ""}</span>
                   )}
                   {deathWeapon}
+                  {repeatKillerOrdinal && (
+                    <span
+                      className="ml-1.5 whitespace-nowrap rounded bg-red-500/15 px-1.5 py-0.5 text-red-200"
+                      data-testid="match-row-repeat-killer"
+                      title={`최근 경기 목록에서 이 상대에게 ${repeatKillerOrdinal}번째 사망`}
+                    >
+                      이 상대에게 {repeatKillerOrdinal}번째
+                    </span>
+                  )}
                 </>
               )}
             </p>

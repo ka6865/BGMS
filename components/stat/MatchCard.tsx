@@ -21,6 +21,8 @@ export interface MatchCardProps {
   index?: number;
   initiallyExpanded?: boolean;
   initialMatchData?: MatchSummaryData;
+  /** 목록 안에서 이 경기의 처치자에게 몇 번째로 죽었는지. 2 이상일 때만 있다. */
+  repeatKillerOrdinal?: number;
   onNicknameClick?(nickname: string): void;
   onModeDetected?(matchId: string, gameMode: string, matchType?: string, mapName?: string): void;
   onFailure?(reason: "detail_failed" | "analysis_failed"): void;
@@ -148,6 +150,7 @@ export function MatchCard(props: MatchCardProps) {
         isExpanded={isExpanded}
         isMobile={props.isMobile}
         onToggle={handleToggle}
+        repeatKillerOrdinal={props.repeatKillerOrdinal}
         onNicknameClick={props.onNicknameClick}
       />
       {expanded}

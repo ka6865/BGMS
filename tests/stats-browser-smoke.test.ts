@@ -1994,6 +1994,9 @@ describeBrowser("stats browser smoke", () => {
         await goToPlayer(page, dispatcher, baseUrl, "steam", "ManyMatches");
         await waitForPlayerSuccess(dispatcher, "ManyMatches", "steam");
         await waitForStatsSelector({ dispatcher, page, selector: '[data-testid="match-row-death"] button' });
+        // fixture에서 FixtureRival에게 죽은 경기는 match-many-1·4·7·10·13·16이므로 2번째부터 5곳에 표시된다.
+        expect(await page.$$eval('[data-testid="match-row-repeat-killer"]', (nodes) => nodes.map((node) => node.textContent?.trim()).sort()))
+          .toEqual(["이 상대에게 2번째", "이 상대에게 3번째", "이 상대에게 4번째", "이 상대에게 5번째", "이 상대에게 6번째"]);
         const before = new URL(page.url()).pathname;
         const opened = browserContext.waitForTarget((target) => decodeURIComponent(target.url()).endsWith("/stats/steam/FixtureRival"), { timeout: 10_000 });
         await page.click('[data-testid="match-row-death"] button');
