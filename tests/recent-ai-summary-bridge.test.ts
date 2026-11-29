@@ -407,7 +407,7 @@ describe("RecentAISummary callback bridge", () => {
     await screen.findAllByText("화력의 중심");
     fireEvent.click(screen.getByRole("button", { name: "상세 분석 리포트 펼치기" }));
     expect(screen.getByTestId("role-title")).toHaveTextContent("화력의 중심");
-    expect(screen.getByTestId("role-label")).toHaveTextContent("팀의 주포 (Main Gun)");
+    expect(screen.getByTestId("role-label")).toHaveTextContent("팀의 주포");
     expect(screen.getByTestId("role-description")).toHaveTextContent("팀 전체 피해 중 큰 몫을 직접 넣습니다.");
     expect(screen.getByTestId("role-scope")).toHaveTextContent("칭호 판정: 최근 유효 10판 중 점수 상위 5판");
     expect(screen.queryByTestId("role-note")).toBeNull();
@@ -449,12 +449,12 @@ describe("RecentAISummary callback bridge", () => {
     expect(screen.getByTestId("role-evidence-amount")).toHaveTextContent(`근거량: ${evidenceAmount.lines.join(" · ")}`);
     if (evidenceAmount.strength === "thin") {
       expect(screen.getByTestId("role-kicker")).toHaveTextContent("관측 성향");
-      expect(screen.getByTestId("role-label")).toHaveTextContent("근거 적음 · 복수자 (Avenger)");
+      expect(screen.getByTestId("role-label")).toHaveTextContent("근거 적음 · 복수자");
       expect(screen.getByTestId("role-description")).toHaveTextContent(evidenceAmount.note);
       expect(document.body.textContent).not.toContain("아군을 기절시킨 적을 빠르게 찾아 처치합니다.");
     } else {
       expect(screen.getByTestId("role-kicker")).toHaveTextContent("전술적 정체성");
-      expect(screen.getByTestId("role-label")).toHaveTextContent("복수자 (Avenger)");
+      expect(screen.getByTestId("role-label")).toHaveTextContent("복수자");
       expect(screen.getByTestId("role-description")).toHaveTextContent("아군을 기절시킨 적을 빠르게 찾아 처치합니다.");
     }
     if (evidenceAmount.strength === "partial") expect(screen.getByTestId("role-evidence-note")).toHaveTextContent(evidenceAmount.note);
@@ -478,7 +478,7 @@ describe("RecentAISummary callback bridge", () => {
       fireEvent.click(screen.getByRole("button", { name: /최근 최대 10경기 AI 끝장 토론 시작/ }));
       await screen.findAllByText(roleInfo.title);
       fireEvent.click(screen.getByRole("button", { name: "상세 분석 리포트 펼치기" }));
-      expect(screen.getByTestId("role-label")).toHaveTextContent(roleInfo.roleLabel);
+      expect(screen.getByTestId("role-label")).toHaveTextContent(roleInfo.roleLabel.replace(/\s*\([A-Za-z][A-Za-z\s-]*\)$/, ""));
       expect(screen.getByTestId("role-kicker")).toHaveTextContent("전술적 정체성");
       expect(screen.queryByTestId("role-evidence-amount")).toBeNull();
       expect(document.body.textContent).not.toMatch(/근거 적음|관측 성향으로 봅니다/);
@@ -544,7 +544,7 @@ describe("RecentAISummary callback bridge", () => {
       fireEvent.click(screen.getByRole("button", { name: /최근 최대 10경기 AI 끝장 토론 시작/ }));
       await screen.findAllByText(roleInfo.title);
       fireEvent.click(screen.getByRole("button", { name: "상세 분석 리포트 펼치기" }));
-      expect(screen.getByTestId("role-label")).toHaveTextContent(roleInfo.roleLabel);
+      expect(screen.getByTestId("role-label")).toHaveTextContent(roleInfo.roleLabel.replace(/\s*\([A-Za-z][A-Za-z\s-]*\)$/, ""));
       expect(screen.getByTestId("role-description")).toHaveTextContent(roleInfo.description);
       expect(document.body.textContent).not.toMatch(/뚜렷한 대표 역할 없음|잘못 붙은 설명|관측 성향/);
     }

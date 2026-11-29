@@ -168,11 +168,11 @@ export function MatchAiCoachingCard({
         </div>
         <div className="relative z-10">
           <div className="flex items-center gap-2 mb-4">
-            <span className={`px-3 py-1 ${theme.badge} rounded-full text-[10px] font-black uppercase tracking-widest`}>
+            <span className={`px-3 py-1 ${theme.badge} rounded-full text-[11px] font-black uppercase tracking-widest`}>
               {text(data.coach) || (isMildTheme ? "KIND COACH" : "SPICY BOMBER")}
             </span>
             <div className={`h-1 w-1 rounded-full ${theme.dot}`} />
-            <span className="text-[10px] text-gray-400 font-bold uppercase tracking-widest">전술 매치 보고서</span>
+            <span className="text-[11px] text-gray-400 font-bold uppercase tracking-widest">전술 매치 보고서</span>
           </div>
           <h3 className="text-3xl font-black text-white mb-2 leading-tight">{text(data.signature)}</h3>
           <p className="text-gray-400 text-sm font-medium">{text(data.signatureSub)}</p>
@@ -215,7 +215,7 @@ export function MatchAiCoachingCard({
         <div className={`absolute inset-0 ${theme.verdictGlow} pointer-events-none`} />
         <div className="relative z-10">
           <div className="flex items-center gap-2 mb-4">
-            <span className={`text-[10px] font-black ${theme.verdictLabel} uppercase tracking-[0.2em]`}>종합 코칭 진단</span>
+            <span className={`text-[11px] font-black ${theme.verdictLabel} uppercase tracking-[0.2em]`}>종합 코칭 진단</span>
             <div className="flex-1 h-px bg-white/5" />
           </div>
           <p className="text-xl font-black text-white leading-tight mb-8">&quot;{text(data.finalVerdict)}&quot;</p>

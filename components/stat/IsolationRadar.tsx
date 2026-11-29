@@ -152,17 +152,17 @@ export const IsolationRadar = ({ data, loading, isMobile }: IsolationRadarProps)
       
       <div className="flex flex-col @md:flex-row @md:items-center justify-between gap-4 mb-8">
         <div className="flex flex-col gap-1">
-          <div className="flex items-center gap-2 text-[10px] text-emerald-400 font-black uppercase tracking-[0.3em]">
+          <div className="flex items-center gap-2 text-[11px] text-emerald-400 font-black tracking-wide">
             공간 지각 지능 분석 
             {data.userTier && (
               <span className="px-1.5 py-0.5 bg-emerald-500/20 text-emerald-300 rounded-[4px] tracking-normal border border-emerald-500/30">
-                {data.userTier} TIER
+                {data.userTier} 티어 기준
               </span>
             )}
           </div>
           <div className="text-xl sm:text-2xl font-black text-white tracking-tighter">전술적 공간 데이터</div>
         </div>
-        <div className={`w-fit px-4 py-1.5 rounded-xl border text-[10px] sm:text-xs font-black transition-all ${
+        <div className={`w-fit px-4 py-1.5 rounded-xl border text-[11px] sm:text-xs font-black transition-all ${
           isolationIndex === null ? "bg-white/5 border-white/10 text-white/50" :
           isolationIndex > 2 ? "bg-red-500/20 border-red-500/30 text-red-400" :
           isolationIndex > 1.2 ? "bg-orange-500/20 border-orange-500/30 text-orange-400" :
@@ -178,7 +178,7 @@ export const IsolationRadar = ({ data, loading, isMobile }: IsolationRadarProps)
         {stats.map((s, i) => (
           <div key={i} className="flex flex-col gap-3 p-4 bg-white/[0.03] rounded-2xl border border-white/5 group/item hover:bg-white/[0.08] transition-all relative">
             <div className="flex items-center justify-between">
-              <div className={`flex items-center gap-2 text-[10px] sm:text-[11px] font-black uppercase tracking-tight ${s.color}`}>
+              <div className={`flex items-center gap-2 text-[11px] font-black uppercase tracking-tight ${s.color}`}>
                 {s.icon} {s.label}
                 <button 
                   onMouseEnter={() => !isMobile && setActiveTooltip(s.label)}
@@ -205,7 +205,7 @@ export const IsolationRadar = ({ data, loading, isMobile }: IsolationRadarProps)
                 } p-4 bg-[#111] border border-white/20 rounded-2xl shadow-[0_0_50px_rgba(0,0,0,0.8)] z-[100] ${isMobile ? "w-auto" : "w-64"} duration-200`}
               >
                 <div className="flex justify-between items-start mb-2">
-                  <div className={`text-[10px] font-black uppercase ${s.color}`}>{s.formula}</div>
+                  <div className={`text-[11px] font-black uppercase ${s.color}`}>{s.formula}</div>
                   {isMobile && (
                     <button onClick={() => setActiveTooltip(null)} className="text-white/40">
                       <X size={14} />
@@ -218,7 +218,7 @@ export const IsolationRadar = ({ data, loading, isMobile }: IsolationRadarProps)
               </div>
             )}
 
-            <div className="text-[10px] text-white/50 font-medium leading-tight mb-1">{s.desc}</div>
+            <div className="text-[11px] text-white/50 font-medium leading-tight mb-1">{s.desc}</div>
             <div className="w-full h-1.5 bg-black/40 rounded-full overflow-hidden">
               {s.value !== null && (
                 <div
@@ -233,7 +233,7 @@ export const IsolationRadar = ({ data, loading, isMobile }: IsolationRadarProps)
 
       <div className="mt-8 pt-8 border-t border-white/10 flex flex-row items-center justify-between gap-6">
         <div className="flex flex-col relative group/iso">
-          <div className="flex items-center gap-1 text-[10px] text-gray-400 font-bold uppercase tracking-widest">
+          <div className="flex items-center gap-1 text-[11px] text-gray-400 font-bold tracking-wide">
             공간 고립 지수
             <button
               onMouseEnter={() => !isMobile && setActiveTooltip("iso_mastery")}
@@ -256,14 +256,14 @@ export const IsolationRadar = ({ data, loading, isMobile }: IsolationRadarProps)
               } p-4 bg-[#111] border border-white/20 rounded-2xl shadow-[0_0_50px_rgba(0,0,0,0.8)] z-[100] ${isMobile ? "w-auto" : "w-64"} duration-200`}
             >
               <div className="flex justify-between items-start mb-2">
-                <div className="text-[9px] font-black uppercase text-emerald-400">계산 방식</div>
+                <div className="text-[11px] font-black uppercase text-emerald-400">계산 방식</div>
                 {isMobile && (
                   <button onClick={() => setActiveTooltip(null)} className="text-white/40">
                     <X size={14} />
                   </button>
                 )}
               </div>
-              <div className="text-[10px] text-white/70 font-medium leading-relaxed">
+              <div className="text-[11px] text-white/70 font-medium leading-relaxed">
                 교전 시 아군과의 거리 및 고도차를 분석한 고립도입니다. <span className="text-emerald-400">0.5 미만</span>이 우수하며, 수치가 낮을수록 백업 받기 유리한 포지셔닝을 의미합니다.
               </div>
               {!isMobile && <div className="absolute -bottom-1 left-4 w-2 h-2 bg-[#111] border-r border-b border-white/10 rotate-45" />}
@@ -272,18 +272,18 @@ export const IsolationRadar = ({ data, loading, isMobile }: IsolationRadarProps)
 
           <div className="text-2xl sm:text-4xl font-black text-white flex items-baseline gap-1">
             {isolationIndex === null ? "측정 불가" : isolationIndex.toFixed(1)}
-            <span className="text-[10px] sm:text-xs text-gray-400 font-medium uppercase">점</span>
+            <span className="text-[11px] sm:text-xs text-gray-400 font-medium uppercase">점</span>
           </div>
         </div>
         <div className="text-right flex flex-col items-end">
-            <div className="text-[10px] text-gray-400 font-bold uppercase tracking-widest">평균 최근접 아군 거리</div>
+            <div className="text-[11px] text-gray-400 font-bold tracking-wide">평균 최근접 아군 거리</div>
           <div className="text-xl sm:text-2xl font-black text-white/90">
             {distInMeters === null ? "측정 불가" : <>{distInMeters.toFixed(1)}<span className="text-sm font-medium">m</span></>}
-            <span className="ml-2 text-[10px] sm:text-xs text-emerald-500/60 font-medium">
+            <span className="ml-2 text-[11px] sm:text-xs text-emerald-500/60 font-medium">
               ({heightInMeters === null ? "측정 불가" : `${heightInMeters.toFixed(1)}m`} 고도차)
             </span>
           </div>
-          <div className="mt-1 text-[9px] text-gray-400 font-bold uppercase tracking-tighter">
+          <div className="mt-1 text-[11px] text-gray-400 font-bold uppercase tracking-tighter">
             평균 주변 아군: <span className="text-emerald-500/80">
               {teammateCount === null ? "측정 불가" : `${teammateCount}명`}
             </span>
@@ -294,12 +294,12 @@ export const IsolationRadar = ({ data, loading, isMobile }: IsolationRadarProps)
         <div className="mt-6 p-4 bg-red-500/10 border border-red-500/20 rounded-2xl flex items-center gap-4 animate-in slide-in-from-bottom-2 duration-500">
           <ShieldAlert className="text-red-400 shrink-0" size={20} />
           <div className="flex flex-col">
-            <span className="text-[10px] text-red-400 font-black uppercase tracking-wider">양각(다굴) 노출 위험 경고</span>
+            <span className="text-[11px] text-red-400 font-black uppercase tracking-wider">양각(다굴) 노출 위험 경고</span>
             <span className="text-[11px] text-red-200/60 font-medium leading-tight">두 방향 이상에서 동시에 공격받고 있습니다. 엄폐물 확보가 시급합니다.</span>
           </div>
         </div>
       )}
-      <div className="mt-5 text-[9px] text-gray-400 font-bold tracking-tight">
+      <div className="mt-5 text-[11px] text-gray-400 font-bold tracking-tight">
         최근 유효 경기 텔레메트리에서 파생된 지표
       </div>
     </div>

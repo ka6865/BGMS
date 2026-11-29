@@ -417,7 +417,7 @@ export function StatsPageShell({
                       >
                         <span className="flex items-center gap-2">
                           <Shield size={16} className="shrink-0 text-amber-400" aria-hidden="true" />
-                          <span className="text-sm font-black text-amber-300">BGMS AI 전술 분석 가이드 (V7.0)</span>
+                          <span className="text-sm font-black text-amber-300">BGMS AI 전술 분석 가이드</span>
                           <span className="hidden text-xs font-bold text-white/70 sm:inline">지표 산출 공식 및 시스템 안내</span>
                         </span>
                         <ChevronDown
