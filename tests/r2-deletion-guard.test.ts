@@ -19,6 +19,10 @@ describe("R2 삭제 가드: 이미지 자산을 절대 삭제하지 않는다", 
     expect(verdict).toEqual({ allowed: false, reason: "protected-prefix" });
   });
 
+  it("부착물 경로는 확장자와 대소문자에 관계없이 차단한다", () => {
+    expect(inspectDeletionKey("Attachments/asset.json")).toEqual({ allowed: false, reason: "protected-prefix" });
+  });
+
   it("보호 경로의 모든 접두사를 차단한다", () => {
     for (const prefix of PROTECTED_KEY_PREFIXES) {
       expect(isDeletableKey(`${prefix}anything.json`)).toBe(false);

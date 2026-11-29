@@ -64,7 +64,8 @@ export function summarizeDrainRun(log: string, successful = true) {
     || (progress.stopReason !== null && (typeof progress.stopReason !== "string" || !STOP_REASONS.includes(progress.stopReason)))
     || before.length > 1 || after.length > 1 || before.length + after.length !== measurements.length
     || (successful && (progress.stopReason === null || before.length !== 1 || after.length !== 1))
-    || measurements.some(m => !validCount(m.bytes) || !validCount(m.objects))) {
+    || measurements.some(m => m.unavailable === true ? m.bytes !== undefined || m.objects !== undefined
+      : m.unavailable !== undefined || !validCount(m.bytes) || !validCount(m.objects))) {
     throw new Error("backlog-run-evidence-incomplete");
   }
   return { completedBatches: progress.completedBatches as number,
@@ -140,7 +141,7 @@ export async function drainExpiredMatchArchives(argv = process.argv.slice(2)) {
       deletedObjects += result.deletedObjects;
       removedBytes += result.removedBytes;
       backupBytes += result.backupBytes;
-      initialBytes ??= result.beforeBytes;
+      if (index === 0) initialBytes = result.beforeBytes;
       finalBytes = result.afterBytes;
       await record({ event: successful ? "completed" : "failed-run", run: Number(activeRun), ...result,
         totalsScope: 'completed-batches-only', unverifiedPartialDeletionMayRemain: !successful,

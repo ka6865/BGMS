@@ -78,6 +78,7 @@ type Args = {
   manifestPath: string;
   backupPath?: string;
   backupUploadVerified: boolean;
+  emptyPlanSha256?: string;
   preservePerformance?: boolean;
   cutoff?: string;
 };
@@ -155,10 +156,11 @@ function sha256(value: Buffer | string): string {
 function parseArgs(argv: string[]): Args {
   const values = new Map<string, string>();
   const flags = new Set<string>();
+  const booleanOptions = new Set(["--apply", "--prepare-backup", "--backup-upload-verified", "--preserve-performance"]);
   for (let index = 0; index < argv.length; index += 1) {
     const token = argv[index];
     if (!token.startsWith("--")) throw new Error("unexpected-cli-argument");
-    if (token === "--apply" || token === "--prepare-backup" || token === "--backup-upload-verified" || token === '--preserve-performance') {
+    if (booleanOptions.has(token)) {
       flags.add(token);
       continue;
     }
@@ -178,7 +180,8 @@ function parseArgs(argv: string[]): Args {
   const manifestPath = values.get("--manifest") ?? "";
   const backupPath = values.get("--backup-artifact");
   const cutoff = values.get("--cutoff");
-  const allowed = new Set(["--platform", "--account-id", "--limit", "--max-pages", "--scan-limit", "--match-id", "--manifest", "--backup-artifact", "--cutoff"]);
+  const emptyPlanSha256 = values.get("--advance-empty");
+  const allowed = new Set(["--platform", "--account-id", "--limit", "--max-pages", "--scan-limit", "--match-id", "--manifest", "--backup-artifact", "--cutoff", "--advance-empty"]);
   if ([...values.keys()].some((key) => !allowed.has(key))) throw new Error("cli-option-unknown");
   if ((platform !== "steam" && platform !== "kakao" && platform !== "all")
     || (accountId !== undefined && !ACCOUNT_ID.test(accountId)) || (platform !== "all" && !accountId)
@@ -190,9 +193,12 @@ function parseArgs(argv: string[]): Args {
     || (mode === "dry-run" && (backupPath || flags.has('--preserve-performance')))
     || (cutoff !== undefined && (!Number.isFinite(Date.parse(cutoff))
       || Date.parse(cutoff) > Date.now() - MATCH_DETAIL_RETENTION_DAYS * 86_400_000))
-    || (mode === 'apply' && flags.has('--preserve-performance'))) throw new Error("cli-arguments-invalid");
+    || (mode === 'apply' && flags.has('--preserve-performance'))
+    || (emptyPlanSha256 !== undefined && (mode !== 'apply' || flags.has('--backup-upload-verified')
+      || !/^[a-f0-9]{64}$/.test(emptyPlanSha256)))) throw new Error("cli-arguments-invalid");
   return { mode, platform, accountId, scanLimit, matchId, limit, maxPages, manifestPath: resolve(manifestPath), backupPath: backupPath ? resolve(backupPath) : undefined,
-    backupUploadVerified: flags.has("--backup-upload-verified"), preservePerformance: flags.has('--preserve-performance'), cutoff };
+    backupUploadVerified: flags.has("--backup-upload-verified"), emptyPlanSha256,
+    preservePerformance: flags.has('--preserve-performance'), cutoff };
 }
 
 async function writePrivateNewFile(path: string, body: Buffer): Promise<void> {
@@ -543,7 +549,8 @@ async function inspect(options: Args, env: Record<string, string | undefined> = 
       || storedManifest.matchId !== options.matchId || storedManifest.limit !== options.limit
       || storedManifest.scanLimit !== options.scanLimit || storedManifest.maxPages !== options.maxPages
       || storedManifest.cutoff !== options.cutoff
-      || !Array.isArray(storedManifest.objects) || storedManifest.objects.length > FIRST_BATCH_OBJECTS
+      || !Array.isArray(storedManifest.matches) || !Array.isArray(storedManifest.objects)
+      || storedManifest.objects.length > FIRST_BATCH_OBJECTS
       || !Number.isFinite(Date.parse(storedManifest.createdAt))
       || Date.now() - Date.parse(storedManifest.createdAt) > 3_600_000) {
       throw new Error("retention-manifest-scope-invalid");
@@ -848,17 +855,27 @@ export async function runExpiredMatchArchiveCleanup(argv = process.argv.slice(2)
   }
   if (options.mode === 'prepare-backup') {
     await saveManifest(manifest, options.manifestPath);
-    await prepareBackup(manifest, options.backupPath!, env.R2_RECOVERY_ARCHIVE_KEY ?? '');
+    if (manifest.objects.length > 0) await prepareBackup(manifest, options.backupPath!, env.R2_RECOVERY_ARCHIVE_KEY ?? '');
     console.info(JSON.stringify({ mode: options.mode, matches: manifest.matches.length, eligibleObjects: manifest.objects.length,
-      candidateBytes: manifest.objects.reduce((sum, object) => sum + object.sizeBytes, 0), backupArtifact: basename(options.backupPath!),
-      backupBytes: (await stat(options.backupPath!)).size, preservation: manifest.preservation, reasonCounts }));
+      candidateBytes: manifest.objects.reduce((sum, object) => sum + object.sizeBytes, 0),
+      emptyPlanSha256: manifest.objects.length ? null : manifestDigest(manifest),
+      backupArtifact: manifest.objects.length ? basename(options.backupPath!) : null,
+      backupBytes: manifest.objects.length ? (await stat(options.backupPath!)).size : 0, preservation: manifest.preservation, reasonCounts }));
     return;
   }
-  if (!options.backupUploadVerified && env.R2_RETENTION_BACKUP_UPLOAD_VERIFIED !== 'true') {
+  if (options.emptyPlanSha256) {
+    if (manifest.objects.length > 0) throw new Error('retention-nonempty-manifest');
+    if (manifestDigest(manifest) !== options.emptyPlanSha256) throw new Error('retention-empty-plan-changed');
+  } else if (!options.backupUploadVerified && env.R2_RETENTION_BACKUP_UPLOAD_VERIFIED !== 'true') {
     throw new Error('retention-backup-upload-not-verified');
   }
-  const backup = await decryptBackup(options.backupPath!, env.R2_RECOVERY_ARCHIVE_KEY ?? '');
-  const result = await applyPlan(inspection, backup);
+  let result = { deleted: 0, bytes: 0 };
+  let backupBytes = 0;
+  if (!options.emptyPlanSha256) {
+    const backup = await decryptBackup(options.backupPath!, env.R2_RECOVERY_ARCHIVE_KEY ?? '');
+    result = await applyPlan(inspection, backup);
+    backupBytes = (await stat(options.backupPath!)).size;
+  }
   if (manifest.cursorGeneration !== undefined) {
     const { data, error } = await inspection.supabase.from('pubg_archive_cleanup_cursor')
       .update({ played_at: manifest.nextCursor?.played_at ?? null, platform: manifest.nextCursor?.platform ?? null,
@@ -866,7 +883,6 @@ export async function runExpiredMatchArchiveCleanup(argv = process.argv.slice(2)
       .eq('id', 1).eq('generation', manifest.cursorGeneration).select('id').abortSignal(AbortSignal.timeout(15_000));
     if (error || data?.length !== 1) throw new Error('retention-cursor-update-failed');
   }
-  const backupBytes = (await stat(options.backupPath!)).size;
   console.info(JSON.stringify({ mode: options.mode, deletedObjects: result.deleted, removedBytes: result.bytes,
     backupBytes, netBytesIncludingTemporaryBackup: result.bytes - backupBytes,
     scannedMatches: manifest.matches.length, preservation: manifest.preservation, reasonCounts }));
