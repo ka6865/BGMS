@@ -245,7 +245,7 @@ describe("SquadAnalysisPanel controlled groupKey", () => {
     expect(screen.queryByText("새 계산 기준 확인이 필요한 전적입니다")).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "AI 코칭 보고서 생성" })).toBeDisabled();
     expect(screen.queryByRole("button", { name: "다시 시도" })).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "다정한맛 (Mild)" }));
+    fireEvent.click(screen.getByRole("button", { name: "다정한 맛" }));
     expect(screen.getByRole("status")).toHaveTextContent("팀 분석 데이터 준비 필요");
     fireEvent.click(screen.getByRole("button", { name: "AI 코칭 보고서 생성" }));
     expect(aiRequests()).toHaveLength(1);
@@ -443,7 +443,7 @@ describe("SquadAnalysisPanel controlled groupKey", () => {
     expect(screen.getByRole("button", { name: "AI 코칭 보고서 생성" })).toBeDisabled();
     expect(screen.queryByRole("button", { name: "다시 시도" })).not.toBeInTheDocument();
     expect(aiRequests()).toHaveLength(1);
-    fireEvent.click(screen.getByRole("button", { name: "다정한맛 (Mild)" }));
+    fireEvent.click(screen.getByRole("button", { name: "다정한 맛" }));
     expect(screen.getByRole("alert")).toHaveTextContent("새 계산 기준 확인이 필요한 전적입니다");
     expect(screen.queryByText("팀 분석 데이터 준비 필요")).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "AI 코칭 보고서 생성" })).toBeDisabled();
@@ -620,7 +620,7 @@ describe("SquadAnalysisPanel controlled groupKey", () => {
 
     await waitFor(() => expect(screen.getByText(/최근 14일 이 조합 19판 중 상세 분석된 6판 기준/)).toBeInTheDocument());
     expect(screen.getByText(/나머지 13판은 전적 탭에서 경기 카드를 펼치면 분석에 반영됩니다/)).toBeInTheDocument();
-    expect(screen.getByText(/B\+ Grade · 측정 4\/5/)).toBeInTheDocument();
+    expect(screen.getByText(/B\+ 등급 · 측정 4\/5/)).toBeInTheDocument();
   });
 
   it("renders unavailable role shares without a null percent label or bar width", async () => {

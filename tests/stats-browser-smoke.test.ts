@@ -942,7 +942,7 @@ describeBrowser("stats browser smoke", () => {
         await waitForDetailSuccess(dispatcher, 'FixturePlayer', 'steam');
         await clickButtonText(page, '팀원 · 경기 전체');
         const detail = await page.$eval('[data-testid="expanded-match-details"]', (root) => {
-          const labels = ['헤드샷', '어시스트', '기절시킴', '생존시간', '킬', '기절', '피해량'];
+          const labels = ['헤드샷', '어시스트', '기절', '생존시간', '킬', '기절', '피해량'];
           return Array.from(root.querySelectorAll('span')).filter(node => labels.includes(node.textContent || '')).map(label => {
             const cell = label.parentElement!;
             const value = cell.lastElementChild!;

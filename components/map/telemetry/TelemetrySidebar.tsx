@@ -71,12 +71,12 @@ export const TelemetrySidebar: React.FC<TelemetrySidebarProps> = ({ currentState
               } overflow-hidden ${rank === 3 ? "opacity-60" : ""}`}
             >
               <div className="px-3 py-1.5 bg-black/20 flex justify-between items-center border-b border-white/5">
-                <span className={`text-[10px] font-black ${isUserTeam ? "text-[#F2A900]" : "text-gray-500"}`}>
+                <span className={`text-[11px] font-black ${isUserTeam ? "text-[#F2A900]" : "text-gray-500"}`}>
                   {tid === 0 || tid === 999 ? (isUserTeam ? "우리 팀" : "팀 ?") : `팀 ${tid}`}
                 </span>
-                {isUserTeam && <span className="text-[10px] bg-[#F2A900] text-black px-1 rounded font-bold">내 스쿼드</span>}
-                {rank === 1 && <span className="text-[10px] bg-red-500 text-white px-1 rounded font-bold">교전 중</span>}
-                {rank === 3 && <span className="text-[10px] text-gray-500 font-bold">전멸</span>}
+                {isUserTeam && <span className="text-[11px] bg-[#F2A900] text-black px-1 rounded font-bold">내 스쿼드</span>}
+                {rank === 1 && <span className="text-[11px] bg-red-500 text-white px-1 rounded font-bold">교전 중</span>}
+                {rank === 3 && <span className="text-[11px] text-gray-500 font-bold">전멸</span>}
               </div>
 
               <div className="divide-y divide-white/5">
@@ -98,7 +98,7 @@ export const TelemetrySidebar: React.FC<TelemetrySidebarProps> = ({ currentState
                           <span className={`truncate font-medium ${p.isDead ? "line-through" : "text-white"}`}>
                             {p.name}
                           </span>
-                          {p.isGroggy && !p.isDead && <span className="text-[10px] text-red-400 font-bold shrink-0">기절</span>}
+                          {p.isGroggy && !p.isDead && <span className="text-[11px] text-red-400 font-bold shrink-0">기절</span>}
                         </div>
 
                         <div className="flex gap-2 text-[11px] font-mono shrink-0">

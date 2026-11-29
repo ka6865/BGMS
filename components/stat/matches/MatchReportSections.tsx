@@ -69,7 +69,7 @@ function FlowRow({ label, children }: { label: string; children: React.ReactNode
   return (
     <li className="flex gap-3 border-b border-white/5 py-2.5 last:border-b-0">
       <span className="w-12 shrink-0 text-[11px] font-black text-gray-500">{label}</span>
-      <div className="min-w-0 flex-1 text-xs text-gray-200">{children}</div>
+      <div className="min-w-0 flex-1 break-keep text-xs text-gray-200 [overflow-wrap:anywhere]">{children}</div>
     </li>
   );
 }
@@ -283,7 +283,7 @@ export function MatchOverviewContent({ report }: { report: MatchReport }) {
               type="button"
               onClick={(event) => { event.stopPropagation(); setShowTree((value) => !value); }}
               aria-expanded={showTree}
-              className="min-h-9 text-[11px] font-bold text-gray-400 hover:text-white"
+              className="min-h-9 shrink-0 whitespace-nowrap text-[11px] font-bold text-gray-400 hover:text-white"
             >
               {showTree ? "접기" : `${report.kills.length}킬 펼치기`}
             </button>
@@ -336,20 +336,22 @@ function PlayerRankItem({ row, unit, onNicknameClick }: { row: PlayerRankRow; un
   return (
     <li className={`flex items-center gap-3 border-b border-white/5 px-3 py-2 text-xs last:border-b-0 ${row.isMe ? "bg-[#F2A900]/10" : ""}`}>
       <span className="w-6 shrink-0 font-black tabular-nums text-gray-400">{row.rank}</span>
-      {clickable ? (
-        <button
-          type="button"
-          onClick={(event) => { event.stopPropagation(); onNicknameClick(row.name); }}
-          className="min-w-0 flex-1 truncate text-left text-gray-200 hover:text-white hover:underline"
-        >
-          {row.name}
-        </button>
-      ) : (
-        <span className="min-w-0 flex-1 truncate font-bold text-white">{row.name}</span>
-      )}
-      {(row.isMe || row.isTeammate) && (
-        <span className="shrink-0 rounded bg-white/5 px-1.5 py-0.5 text-[10px] font-bold text-gray-400">{row.isMe ? "나" : "우리 팀"}</span>
-      )}
+      <span className="flex min-w-0 flex-1 items-center gap-1.5">
+        {clickable ? (
+          <button
+            type="button"
+            onClick={(event) => { event.stopPropagation(); onNicknameClick(row.name); }}
+            className="min-w-0 truncate text-left text-gray-200 hover:text-white hover:underline"
+          >
+            {row.name}
+          </button>
+        ) : (
+          <span className="min-w-0 truncate font-bold text-white">{row.name}</span>
+        )}
+        {(row.isMe || row.isTeammate) && (
+          <span className="shrink-0 rounded bg-white/5 px-1.5 py-0.5 text-[11px] font-bold text-gray-400">{row.isMe ? "나" : "우리 팀"}</span>
+        )}
+      </span>
       <span className="w-14 shrink-0 text-right font-black tabular-nums text-white">{row.value}{unit}</span>
     </li>
   );
