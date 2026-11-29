@@ -249,7 +249,8 @@ export function CompactMatchRow({ summary, isExpanded, isMobile, onToggle, repea
           {death && (
             <p className="mt-1 break-keep text-xs font-normal leading-5 text-white/60 [overflow-wrap:anywhere]" data-testid="match-row-death">
               <span className="text-red-300">사망 {formatMatchClock(death.timeMs)}</span>
-              {` · ${DEATH_TYPE_LABELS[death.type]}`}
+              {/* 좁은 화면은 한 줄에 담기 위해 사망 유형을 생략한다. 펼친 경기의 사망 요약에는 남아 있다. */}
+              <span className="hidden sm:inline">{` · ${DEATH_TYPE_LABELS[death.type]}`}</span>
               {death.killer && (
                 <>
                   {" · "}
