@@ -1994,6 +1994,11 @@ describeBrowser("stats browser smoke", () => {
         await goToPlayer(page, dispatcher, baseUrl, "steam", "ManyMatches");
         await waitForPlayerSuccess(dispatcher, "ManyMatches", "steam");
         await waitForStatsSelector({ dispatcher, page, selector: '[data-testid="match-row-death"] button' });
+        if (viewport.width < 640) {
+          // 휴대폰에서는 접힌 행의 사망 줄을 숨기고 펼친 경기에서만 보여 준다.
+          expect(await page.$$eval('[data-testid="match-row-death"]', (nodes) => nodes.filter((node) => (node as HTMLElement).offsetParent).length)).toBe(0);
+          return;
+        }
         // fixture에서 FixtureRival에게 죽은 경기는 match-many-1·4·7·10·13·16이므로 2번째부터 5곳에 표시된다.
         expect(await page.$$eval('[data-testid="match-row-repeat-killer"]', (nodes) => nodes.map((node) => node.textContent?.trim()).sort()))
           .toEqual(["이 상대에게 2번째", "이 상대에게 3번째", "이 상대에게 4번째", "이 상대에게 5번째", "이 상대에게 6번째"]);
