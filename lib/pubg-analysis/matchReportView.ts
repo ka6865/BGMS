@@ -15,7 +15,7 @@ import { normalizeName } from "./utils";
 export const DEATH_TYPE_LABELS: Record<MatchDeathType, string> = {
   zone: "자기장",
   bledOut: "기절 후 사망",
-  thirdParty: "써드파티",
+  thirdParty: "다른 팀 개입",
   rotating: "이동 중 잡힘",
   ambushed: "기습 당함",
   isolated: "고립",

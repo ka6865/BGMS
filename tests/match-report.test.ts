@@ -164,7 +164,7 @@ describe("경기 흐름 판정", () => {
 });
 
 describe("사망 유형", () => {
-  it("최근 1분 안에 두 팀과 싸웠으면 써드파티", () => {
+  it("최근 1분 안에 두 팀과 싸웠으면 다른 팀 개입", () => {
     const report = run([damage(100, A1, ME), damage(101, ME, A1), damage(140, B1, ME), kill(145, B1, ME)]);
     expect(report.death).toMatchObject({ type: "thirdParty", teamsInLastMinute: 2, killer: "EnemyB1", distanceM: 25 });
   });
