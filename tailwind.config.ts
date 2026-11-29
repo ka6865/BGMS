@@ -23,6 +23,10 @@ const config: Config = {
         "text-secondary": "var(--color-text-secondary)",
         "text-muted": "var(--color-text-muted)",
         "text-auxiliary": "rgba(255, 255, 255, 0.65)",
+        // 상자깡·무기 화면이 쓰는 중간 단계 색. 정의가 없으면 테두리가 글자색(흰색)으로 그려진다.
+        slate: { 350: "#b0bccc", 850: "#172033" },
+        pink: { 850: "#901848" },
+        indigo: { 850: "#342f92" },
       },
       backgroundImage: {
         "gradient-radial": "radial-gradient(var(--tw-gradient-stops))",
