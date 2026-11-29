@@ -11,7 +11,8 @@ import {
   Ticket,
   AlertTriangle,
   ChevronDown,
-  ChevronUp
+  ChevronUp,
+  X
 } from "lucide-react";
 
 import type { CrateTemplate } from "@/types/crates";
@@ -428,7 +429,7 @@ export default function CratesClient({ initialCrates, exchangeRate = 1500 }: Cra
                 <span className="sm:hidden">이용 안내</span>
                 <span className="hidden sm:inline">시뮬레이터 이용 안내</span>
               </h4>
-              <span className="shrink-0 text-[10px] bg-slate-800 text-slate-400 border border-slate-700/60 px-2 py-0.5 rounded font-black group-open:text-amber-400 group-open:border-amber-500/30 transition-all select-none">
+              <span className="shrink-0 text-[11px] bg-slate-800 text-slate-400 border border-slate-700/60 px-2 py-0.5 rounded font-black group-open:text-amber-400 group-open:border-amber-500/30 transition-all select-none">
                 클릭하여 안내 읽기
               </span>
             </div>
@@ -441,12 +442,6 @@ export default function CratesClient({ initialCrates, exchangeRate = 1500 }: Cra
             </p>
           </div>
         </details>
-        <p className="hidden sm:flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-400">
-          <a href="https://pubg.com/ko/game-info/probability/pc/11366" target="_blank" rel="noopener noreferrer" className="inline-flex items-center min-h-11 underline underline-offset-4 hover:text-slate-200">
-            공식 확률표 #44.1
-          </a>
-        </p>
-        
         {/* 전체 그리드 레이아웃: 좌측 패널 (lg:col-span-4) vs 우측 메인 영역 (lg:col-span-8) */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 lg:gap-6">
 
@@ -474,40 +469,41 @@ export default function CratesClient({ initialCrates, exchangeRate = 1500 }: Cra
                 </button>
               </div>
 
-              <div className="grid grid-cols-2 gap-2 text-xs">
+              {/* 모바일은 4칸 한 줄로 접어 열기 버튼이 첫 화면에 들어오게 한다 */}
+              <div className="grid grid-cols-4 sm:grid-cols-2 gap-1.5 sm:gap-2 text-xs">
                 {/* BP */}
-                <div className="flex min-w-0 items-center gap-2.5 p-2 sm:p-2.5 bg-slate-950/80 rounded-xl border border-slate-850">
-                  <span className="w-4 h-4 bg-indigo-900/50 text-indigo-400 font-black text-[10px] rounded flex items-center justify-center border border-indigo-850 shrink-0">BP</span>
+                <div className="flex min-w-0 items-center gap-2.5 px-2 py-1.5 sm:p-2.5 bg-slate-950/80 rounded-xl border border-slate-850">
+                  <span className="hidden sm:flex w-4 h-4 bg-indigo-900/50 text-indigo-400 font-black text-[11px] rounded items-center justify-center border border-indigo-850 shrink-0">BP</span>
                   <div className="min-w-0">
-                    <div className="text-[10px] text-slate-500 leading-none">BP</div>
-                    <div className="font-extrabold text-indigo-400 tabular-nums leading-tight">{isUnlimited ? "무제한" : bp.toLocaleString()}</div>
+                    <div className="text-[11px] text-slate-500 leading-none">BP</div>
+                    <div className="font-extrabold text-indigo-400 tabular-nums leading-tight truncate">{isUnlimited ? "무제한" : <><span className="sm:hidden">{compactCountFormatter.format(bp)}</span><span className="hidden sm:inline">{bp.toLocaleString()}</span></>}</div>
                   </div>
                 </div>
 
                 {/* G-Coin */}
-                <div className="flex min-w-0 items-center gap-2.5 p-2 sm:p-2.5 bg-slate-950/80 rounded-xl border border-slate-850">
-                  <Coins className="w-4 h-4 text-amber-400 shrink-0" />
+                <div className="flex min-w-0 items-center gap-2.5 px-2 py-1.5 sm:p-2.5 bg-slate-950/80 rounded-xl border border-slate-850">
+                  <Coins className="hidden sm:block w-4 h-4 text-amber-400 shrink-0" />
                   <div className="min-w-0">
-                    <div className="text-[10px] text-slate-500 leading-none">G코인</div>
-                    <div className="font-extrabold text-amber-400 tabular-nums leading-tight">{isUnlimited ? "무제한" : gcoin.toLocaleString()}</div>
+                    <div className="text-[11px] text-slate-500 leading-none">G코인</div>
+                    <div className="font-extrabold text-amber-400 tabular-nums leading-tight truncate">{isUnlimited ? "무제한" : <><span className="sm:hidden">{compactCountFormatter.format(gcoin)}</span><span className="hidden sm:inline">{gcoin.toLocaleString()}</span></>}</div>
                   </div>
                 </div>
 
                 {/* 쿠폰 */}
-                <div className={`${isTicketCrate ? "" : "col-span-2 "}flex min-w-0 items-center gap-2.5 p-2 sm:p-2.5 bg-slate-950/80 rounded-xl border border-slate-850`}>
-                  <Ticket className="w-4 h-4 text-purple-400 shrink-0" />
+                <div className={`${isTicketCrate ? "" : "col-span-2 "}flex min-w-0 items-center gap-2.5 px-2 py-1.5 sm:p-2.5 bg-slate-950/80 rounded-xl border border-slate-850`}>
+                  <Ticket className="hidden sm:block w-4 h-4 text-purple-400 shrink-0" />
                   <div className="min-w-0 flex-1">
-                    <div className="text-[10px] text-slate-500 leading-none">밀수품 쿠폰</div>
+                    <div className="text-[11px] text-slate-500 leading-none truncate"><span className="sm:hidden">쿠폰</span><span className="hidden sm:inline">밀수품 쿠폰</span></div>
                     <div className="font-extrabold text-purple-400 tabular-nums leading-tight truncate">{coupons.toLocaleString()}장</div>
                   </div>
                 </div>
 
                 {/* 선택한 보급고의 화물 티켓 */}
                 {isTicketCrate && activeCrate && (
-                  <div className="flex min-w-0 items-center gap-2.5 p-2 sm:p-2.5 bg-slate-950/80 rounded-xl border border-slate-850">
-                    <Ticket className="w-4 h-4 text-pink-400 shrink-0" />
+                  <div className="flex min-w-0 items-center gap-2.5 px-2 py-1.5 sm:p-2.5 bg-slate-950/80 rounded-xl border border-slate-850">
+                    <Ticket className="hidden sm:block w-4 h-4 text-pink-400 shrink-0" />
                     <div className="min-w-0 flex-1">
-                      <div className="text-[10px] text-slate-500 leading-none truncate">{activeCrate.name} 티켓</div>
+                      <div className="text-[11px] text-slate-500 leading-none truncate"><span className="sm:hidden">화물 티켓</span><span className="hidden sm:inline">{activeCrate.name} 티켓</span></div>
                       <div className="font-extrabold text-pink-400 tabular-nums leading-tight truncate">{crateTickets.toLocaleString()}장</div>
                     </div>
                   </div>
@@ -515,20 +511,24 @@ export default function CratesClient({ initialCrates, exchangeRate = 1500 }: Cra
               </div>
 
               <div id="wallet-tools" className={`${isWalletToolsOpen ? "block" : "hidden"} lg:block space-y-4`}>
-              <div className="sm:hidden flex justify-center gap-3 text-xs font-bold text-slate-400">
-                누적 소비
-                <span className="text-amber-500 font-extrabold">{spentGcoin.toLocaleString()} G-Coin</span>
-                <span className="text-indigo-400 font-extrabold">{spentBp.toLocaleString()} BP</span>
-              </div>
-              {/* 누적 충전액 */}
-              <div className="flex justify-center items-center bg-slate-950/40 p-2.5 rounded-xl border border-slate-850/60 text-xs">
-                <div className="text-[10px] text-slate-500">
-                  누적 충전액: <span className="font-extrabold text-emerald-400">{Math.round(spentUsd * exchangeRate).toLocaleString()}원</span>
+              {/* 누적 소비(모바일 전용, 데스크톱은 탭 옆에 노출)와 누적 충전액을 한 상자에 묶는다 */}
+              <dl className="grid gap-1.5 bg-slate-950/40 px-3 py-2.5 rounded-xl border border-slate-850/60 text-xs">
+                <div className="sm:hidden flex items-center justify-between gap-3">
+                  <dt className="text-slate-500 font-bold">누적 소비</dt>
+                  <dd className="tabular-nums font-extrabold">
+                    <span className="text-amber-500">{spentGcoin.toLocaleString()} G코인</span>
+                    <span className="text-slate-700"> · </span>
+                    <span className="text-indigo-400">{spentBp.toLocaleString()} BP</span>
+                  </dd>
                 </div>
-              </div>
+                <div className="flex items-center justify-between gap-3">
+                  <dt className="text-slate-500 font-bold">누적 충전액</dt>
+                  <dd className="tabular-nums font-extrabold text-emerald-400">{Math.round(spentUsd * exchangeRate).toLocaleString()}원</dd>
+                </div>
+              </dl>
 
               {/* 무제한 모드·충전 버튼 바 */}
-              <div className="grid grid-cols-2 gap-2 pt-2">
+              <div className="grid grid-cols-2 gap-2">
                 <button
                   onClick={toggleUnlimited}
                   role="switch"
@@ -550,23 +550,23 @@ export default function CratesClient({ initialCrates, exchangeRate = 1500 }: Cra
                 >
                   <InlineIconLabel icon="zap">G코인 충전소</InlineIconLabel>
                 </button>
+                <button
+                  onClick={() => setIsRefillModalOpen(true)}
+                  className="col-span-2 min-h-11 py-2 bg-slate-950 hover:bg-slate-850 text-slate-300 border border-slate-800 hover:border-slate-700 font-bold rounded-lg text-xs active:scale-95 transition-all cursor-pointer"
+                >
+                  재화 직접 보충하기
+                </button>
               </div>
 
-              <button
-                onClick={() => setIsRefillModalOpen(true)}
-                className="w-full min-h-11 text-center text-xs font-bold text-slate-400 hover:text-slate-200 underline underline-offset-2 cursor-pointer"
-              >
-                재화 직접 보충하기
-              </button>
-
               {/* 밀수품 쿠폰 구매 슬롯 추가 */}
-              <div className="pt-2">
+              <div className="border-t border-slate-850/80 pt-3">
                 <button
                   onClick={() => handleBuyCoupons(10)}
                   disabled={!isUnlimited && couponWeeklyBuyCount >= 50}
                   className="w-full min-h-11 py-2 bg-slate-950 hover:bg-slate-850 text-indigo-300 border border-indigo-900/40 hover:border-indigo-800/80 font-bold rounded-lg text-xs active:scale-95 transition-all cursor-pointer flex items-center justify-center gap-1 disabled:opacity-40 disabled:cursor-not-allowed"
                 >
-                  밀수품 쿠폰 10장 구매 (8,000 BP) - ({isUnlimited ? "한도 없음" : `${couponWeeklyBuyCount}/50장`})
+                  밀수품 쿠폰 10장 구매 · 8,000 BP
+                  <span className="text-slate-500 font-medium">({isUnlimited ? "한도 없음" : `${couponWeeklyBuyCount}/50장`})</span>
                 </button>
                 {/* 보급고 화물 티켓 BP 구매 (선택한 보급고 기준) */}
                 {isTicketCrate && activeCrate && (
@@ -579,10 +579,10 @@ export default function CratesClient({ initialCrates, exchangeRate = 1500 }: Cra
                         className="min-h-11 py-2 px-1 bg-slate-950 hover:bg-slate-850 text-pink-300 border border-pink-900/40 hover:border-pink-800/80 font-bold rounded-lg text-xs active:scale-95 transition-all cursor-pointer flex flex-col items-center justify-center leading-tight disabled:opacity-40 disabled:cursor-not-allowed"
                       >
                         <span>화물 티켓 {count}장 구매</span>
-                        <span className="text-[10px] text-slate-500">{(CRATE_TICKET_BP_PRICE * count).toLocaleString()} BP</span>
+                        <span className="text-[11px] text-slate-500">{(CRATE_TICKET_BP_PRICE * count).toLocaleString()} BP</span>
                       </button>
                     ))}
-                    <p className="col-span-2 text-center text-[10px] text-slate-500">
+                    <p className="col-span-2 text-center text-[11px] text-slate-500">
                       {activeCrate.name} 티켓 BP 구매 {isUnlimited ? "한도 없음 (무제한 모드)" : `${crateTicketsBought}/${CRATE_TICKET_BP_LIMIT}장`}
                     </p>
                   </div>
@@ -624,23 +624,21 @@ export default function CratesClient({ initialCrates, exchangeRate = 1500 }: Cra
                         setSelectedInventoryItem(crate.type === "loot_crate" ? "loot_crate" : "coupon");
                         setIsLineupOpen(false); // 모바일에서 선택 완료 시 자동 접기
                       }}
-                      className={`w-full text-left p-3.5 rounded-xl border transition-all relative flex flex-col justify-between cursor-pointer ${
+                      className={`w-full text-left px-3 py-2.5 min-h-11 rounded-xl border transition-all relative flex items-center cursor-pointer ${
                         isSelected
                           ? "bg-gradient-to-br from-slate-850 to-slate-900 border-amber-500/80 shadow-md shadow-amber-500/5"
                           : "bg-slate-950/60 border-slate-850 hover:bg-slate-900/30 hover:border-slate-700"
                       }`}
                     >
-                      <div className="flex justify-between items-start w-full">
-                        <div>
-                          <span className={`text-[10px] px-1.5 py-0.5 rounded font-black uppercase tracking-wider ${
+                      <div className="flex items-center gap-2 w-full min-w-0">
+                          <span className={`shrink-0 text-[11px] px-1.5 py-0.5 rounded font-black ${
                             crate.type === "loot_crate" 
                               ? "bg-pink-950 text-pink-400 border border-pink-900/30" 
                               : "bg-cyan-950 text-cyan-400 border border-cyan-900/30"
                           }`}>
-                            {crate.type === "loot_crate" ? "보급고" : "성장형 무기 밀수품"}
+                            {crate.type === "loot_crate" ? "보급고" : "성장형 무기"}
                           </span>
-                          <h3 className="font-extrabold text-slate-200 mt-1.5 text-sm">{crate.name}</h3>
-                        </div>
+                          <h3 className="min-w-0 break-keep font-extrabold text-slate-200 text-sm leading-snug">{crate.name}</h3>
                       </div>
                     </button>
                   );
@@ -650,14 +648,14 @@ export default function CratesClient({ initialCrates, exchangeRate = 1500 }: Cra
 
             {/* 3. 모달 호출 버튼 바 (세부 정보 및 특수 제작소) */}
             <div className="order-4 lg:order-none grid grid-cols-1 gap-3">
-              {/* 특수 제작소 (Crafting) 버튼 - 보너스 토큰 재화가 있는 상자일 때 노출 */}
+              {/* 특수 제작소 버튼 - 보너스 토큰 재화가 있는 상자일 때 노출. 열기 버튼보다 눈에 띄지 않게 보조 버튼 무게로 둔다. */}
               {craftingSeasonKey && (
                 <button
                   onClick={() => setIsCraftingModalOpen(true)}
-                  className="w-full py-3.5 bg-gradient-to-r from-pink-500 via-rose-500 to-red-500 hover:from-pink-600 hover:to-red-600 text-white font-black rounded-2xl shadow-xl shadow-pink-500/10 active:scale-98 transition-all flex items-center justify-center gap-2 cursor-pointer border border-pink-400/20 text-sm"
+                  className="w-full min-h-11 py-3 bg-slate-900 hover:bg-slate-850 text-pink-300 font-extrabold rounded-2xl border border-pink-900/50 hover:border-pink-800/80 active:scale-98 transition-all flex items-center justify-center gap-2 cursor-pointer text-xs"
                 >
-                  <Sparkles className="w-4 h-4 animate-pulse" />
-                  특수 제작소 (Crafting)
+                  <Sparkles className="w-4 h-4 text-pink-400" />
+                  특수 제작소
                 </button>
               )}
 
@@ -678,6 +676,9 @@ export default function CratesClient({ initialCrates, exchangeRate = 1500 }: Cra
                   확률표 보기
                 </button>
               </div>
+              <a href="https://pubg.com/ko/game-info/probability/pc/11366" target="_blank" rel="noopener noreferrer" className="hidden sm:inline-flex items-center justify-center min-h-11 text-xs text-slate-500 underline underline-offset-4 hover:text-slate-300">
+                공식 확률표 #44.1
+              </a>
             </div>
 
           </div>
@@ -685,14 +686,14 @@ export default function CratesClient({ initialCrates, exchangeRate = 1500 }: Cra
           {/* ====================================================
               우측 영역 (8/12 비율) - 메인 은신처 상점 & 보관함
               ==================================================== */}
-          <div className="order-3 lg:order-none lg:col-span-8 lg:self-start flex flex-col space-y-4">
+          <div className="order-3 lg:order-none lg:col-span-8 lg:self-start lg:sticky lg:top-20 flex flex-col space-y-4">
             
             {/* 상점 / 보관함 탭 스위처 및 실시간 누적 재화 소비량 노출 */}
             <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 shrink-0">
-              <div className="flex bg-slate-950/80 p-1 rounded-xl border border-slate-850 w-fit shrink-0">
+              <div className="grid grid-cols-2 sm:flex bg-slate-950/80 p-1 rounded-xl border border-slate-850 w-full sm:w-fit shrink-0">
                 <button
                   onClick={() => setDrawSubTab("shop")}
-                  className={`flex items-center gap-1.5 min-h-11 px-4 sm:px-6 py-3 rounded-lg text-xs font-black transition-all cursor-pointer ${
+                  className={`flex items-center justify-center gap-1.5 min-h-11 px-4 sm:px-6 py-2.5 rounded-lg text-xs font-black transition-all cursor-pointer ${
                     drawSubTab === "shop"
                       ? "bg-slate-850 text-white shadow"
                       : "text-slate-400 hover:text-slate-200"
@@ -703,7 +704,7 @@ export default function CratesClient({ initialCrates, exchangeRate = 1500 }: Cra
                 </button>
                 <button
                   onClick={() => setDrawSubTab("inventory")}
-                  className={`flex items-center gap-1.5 min-h-11 px-4 sm:px-6 py-3 rounded-lg text-xs font-black transition-all cursor-pointer ${
+                  className={`flex items-center justify-center gap-1.5 min-h-11 px-4 sm:px-6 py-2.5 rounded-lg text-xs font-black transition-all cursor-pointer ${
                     drawSubTab === "inventory"
                       ? "bg-slate-850 text-white shadow"
                       : "text-slate-400 hover:text-slate-200"
@@ -712,7 +713,7 @@ export default function CratesClient({ initialCrates, exchangeRate = 1500 }: Cra
                   <Package className="w-4 h-4" />
                   제작소 보관함
                   {(inventoryCrates[selectedCrateId] || 0) > 0 && (
-                    <span className="px-1.5 py-0.5 rounded-full bg-amber-500 text-slate-950 text-[10px] font-black">
+                    <span className="px-1.5 py-0.5 rounded-full bg-amber-500 text-slate-950 text-[11px] font-black">
                       {compactCountFormatter.format(inventoryCrates[selectedCrateId])}
                     </span>
                   )}
@@ -722,7 +723,7 @@ export default function CratesClient({ initialCrates, exchangeRate = 1500 }: Cra
               {/* 누적 소비량 컴포넌트 */}
               <div className="hidden sm:flex items-center gap-3 px-4 py-2 bg-slate-950/50 rounded-xl border border-slate-850/80 text-[11px] font-black text-slate-300 shadow-sm shrink-0">
                 <InlineIconLabel icon="package" className="text-slate-500">누적 소비 :</InlineIconLabel>
-                <span className="text-amber-500 font-extrabold">{spentGcoin.toLocaleString()} G-Coin</span>
+                <span className="text-amber-500 font-extrabold">{spentGcoin.toLocaleString()} G코인</span>
                 <span className="text-slate-700">|</span>
                 <span className="text-indigo-400 font-extrabold">{spentBp.toLocaleString()} BP</span>
               </div>
@@ -760,11 +761,11 @@ export default function CratesClient({ initialCrates, exchangeRate = 1500 }: Cra
                       {drawMode === "prime" ? "최고급 꾸러미 해제 중..." : "상자 해제 중..."}
                     </h3>
                     {hasBonusEffect ? (
-                      <div className="mt-1 text-[10px] text-amber-400 font-black animate-pulse inline-flex items-center justify-center gap-1">
+                      <div className="mt-1 text-[11px] text-amber-400 font-black animate-pulse inline-flex items-center justify-center gap-1">
                         <Sparkles className="h-3 w-3" /> 보너스 전리품 당첨! 금색 광 방출 중
                       </div>
                     ) : (
-                      <p className="text-[10px] text-slate-500 mt-1">상자가 흔들리며 구성품이 인벤토리에 지급되고 있습니다.</p>
+                      <p className="text-[11px] text-slate-500 mt-1">상자가 흔들리며 구성품이 인벤토리에 지급되고 있습니다.</p>
                     )}
                   </div>
                 </div>
@@ -775,26 +776,40 @@ export default function CratesClient({ initialCrates, exchangeRate = 1500 }: Cra
                 <div className="absolute inset-0 bg-[radial-gradient(circle_at_center,rgba(30,58,138,0.1)_0%,transparent_80%)] pointer-events-none" />
                 {/* 가챠 결과 카드 리스트 노출 */}
                 <div className="flex-1 flex flex-col justify-start space-y-6 my-4 z-10 w-full overflow-hidden">
-                  <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center border-b border-slate-800 pb-2 gap-2 sm:gap-4">
-                    <span className="text-[10px] sm:text-xs text-slate-400 font-bold whitespace-nowrap shrink-0">개봉 결과 목록</span>
-                    <div className="flex gap-2 flex-wrap sm:justify-end">
+                  <div className="flex flex-col gap-2 border-b border-slate-800 pb-3">
+                    {/* 제목과 닫기는 한 줄, 그 아래에 지금 할 일(뒤집기 또는 이어서 열기)을 같은 크기로 둔다 */}
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs text-slate-400 font-bold whitespace-nowrap">개봉 결과 목록</span>
                       <button
-                        onClick={handleRevealAllWrapper}
-                        className="text-xs font-black text-amber-400 hover:text-amber-300 border border-amber-950 px-3 min-h-11 rounded bg-amber-950/10 transition-all cursor-pointer"
+                        onClick={() => {
+                          collectRemainingCards();
+                          setDrawnCards([]);
+                        }}
+                        className="inline-flex items-center gap-1 text-xs font-bold text-slate-400 hover:text-slate-200 px-3 min-h-11 rounded-lg hover:bg-slate-800/60 transition-all cursor-pointer"
                       >
-                        전체 뒤집기
+                        <X className="w-4 h-4" aria-hidden="true" />
+                        결과 닫기
                       </button>
+                    </div>
+                    <div className="flex gap-2 flex-wrap">
+                      {!areAllCardsRevealed && (
+                        <button
+                          onClick={handleRevealAllWrapper}
+                          className="flex-1 text-sm font-black text-slate-950 bg-gradient-to-r from-amber-500 to-orange-600 hover:from-amber-600 hover:to-orange-700 px-3 min-h-11 rounded-lg active:scale-95 transition-all cursor-pointer"
+                        >
+                          전체 뒤집기
+                        </button>
+                      )}
                       
                       {/* 쿠폰으로 이어서 열기: 밀수품 상자이고 쿠폰이 10장 이상인 경우 노출 */}
-                      {activeCrate?.type === "contraband" && coupons >= 10 && (
+                      {areAllCardsRevealed && activeCrate?.type === "contraband" && coupons >= 10 && (
                         <button
                           onClick={() => {
                             collectRemainingCards();
                             setDrawnCards([]);
                             handleOpenContrabandWithCoupons(lastWasTen && coupons >= 100 ? "ten" : "one");
                           }}
-                          disabled={!areAllCardsRevealed}
-                          className="text-xs font-black text-indigo-300 hover:text-indigo-200 border border-indigo-800 px-3 min-h-11 rounded bg-indigo-950/30 hover:bg-indigo-950/60 disabled:opacity-40 disabled:cursor-not-allowed transition-all cursor-pointer flex items-center gap-1"
+                          className="text-xs font-black text-indigo-300 hover:text-indigo-200 border border-indigo-800 px-3 min-h-11 rounded-lg bg-indigo-950/30 hover:bg-indigo-950/60 active:scale-95 transition-all cursor-pointer flex flex-1 basis-full sm:basis-0 items-center justify-center gap-1"
                         >
                           <Ticket className="w-3 h-3" />
                           {lastWasTen && coupons >= 100 ? `이어서 10개 열기 (100장)` : `이어서 1개 열기 (10장)`}
@@ -802,15 +817,14 @@ export default function CratesClient({ initialCrates, exchangeRate = 1500 }: Cra
                       )}
 
                       {/* G코인으로 이어서 열기: 밀수품 상자이고 G코인이 200 이상인 경우 노출 */}
-                      {activeCrate?.type === "contraband" && gcoin >= 200 && (
+                      {areAllCardsRevealed && activeCrate?.type === "contraband" && gcoin >= 200 && (
                         <button
                           onClick={() => {
                             collectRemainingCards();
                             setDrawnCards([]);
                             handleOpenContrabandCrateWithGCoin(lastWasTen && gcoin >= gcoinCostForTen ? "ten" : "one");
                           }}
-                          disabled={!areAllCardsRevealed}
-                          className="text-xs font-black text-amber-400 hover:text-amber-300 border border-amber-950 px-3 min-h-11 rounded bg-amber-950/10 hover:bg-amber-950/30 disabled:opacity-40 disabled:cursor-not-allowed transition-all cursor-pointer flex items-center gap-1"
+                          className="text-xs font-black text-amber-400 hover:text-amber-300 border border-amber-950 px-3 min-h-11 rounded-lg bg-amber-950/10 hover:bg-amber-950/30 active:scale-95 transition-all cursor-pointer flex flex-1 basis-full sm:basis-0 items-center justify-center gap-1"
                         >
                           <Coins className="w-3 h-3 text-amber-500" />
                           {lastWasTen && gcoin >= gcoinCostForTen ? `이어서 10개 열기 (${gcoinCostForTen.toLocaleString()} G코인)` : "이어서 1개 열기 (200 G코인)"}
@@ -818,7 +832,7 @@ export default function CratesClient({ initialCrates, exchangeRate = 1500 }: Cra
                       )}
 
                       {/* 화물 상자(loot_crate)로 이어서 열기: 남은 개수가 1개 이상인 경우 노출 */}
-                      {activeCrate?.type === "loot_crate" && (inventoryCrates[activeCrate.id] || 0) >= 1 && (
+                      {areAllCardsRevealed && activeCrate?.type === "loot_crate" && (inventoryCrates[activeCrate.id] || 0) >= 1 && (
                         <button
                           onClick={() => {
                             const count = inventoryCrates[activeCrate.id] || 0;
@@ -828,8 +842,7 @@ export default function CratesClient({ initialCrates, exchangeRate = 1500 }: Cra
                             setDrawnCards([]);
                             handleOpenInventoryCrates(mode);
                           }}
-                          disabled={!areAllCardsRevealed}
-                          className="text-xs font-black text-pink-300 hover:text-pink-200 border border-pink-850 px-3 min-h-11 rounded bg-pink-950/30 hover:bg-pink-950/60 disabled:opacity-40 disabled:cursor-not-allowed transition-all cursor-pointer flex items-center gap-1"
+                          className="text-xs font-black text-pink-300 hover:text-pink-200 border border-pink-850 px-3 min-h-11 rounded-lg bg-pink-950/30 hover:bg-pink-950/60 active:scale-95 transition-all cursor-pointer flex flex-1 basis-full sm:basis-0 items-center justify-center gap-1"
                         >
                           <Package className="w-3 h-3 text-pink-400" />
                           {(() => {
@@ -840,15 +853,14 @@ export default function CratesClient({ initialCrates, exchangeRate = 1500 }: Cra
                       )}
 
                       {/* 화물 상자 G-Coin으로 이어서 열기 (보유 상자가 부족할 때 대안 노출) */}
-                      {activeCrate?.type === "loot_crate" && gcoin >= (activeCrate.price_gcoin || 250) && (
+                      {areAllCardsRevealed && activeCrate?.type === "loot_crate" && gcoin >= (activeCrate.price_gcoin || 250) && (
                         <button
                           onClick={() => {
                             collectRemainingCards();
                             setDrawnCards([]);
                             handleOpenLootCrateDirect(lastWasTen && gcoin >= (activeCrate.bundle_price_gcoin || 2500) ? "ten" : "one", "gcoin");
                           }}
-                          disabled={!areAllCardsRevealed}
-                          className="text-xs font-black text-amber-400 hover:text-amber-300 border border-amber-950 px-3 min-h-11 rounded bg-amber-950/10 hover:bg-amber-950/30 disabled:opacity-40 disabled:cursor-not-allowed transition-all cursor-pointer flex items-center gap-1"
+                          className="text-xs font-black text-amber-400 hover:text-amber-300 border border-amber-950 px-3 min-h-11 rounded-lg bg-amber-950/10 hover:bg-amber-950/30 active:scale-95 transition-all cursor-pointer flex flex-1 basis-full sm:basis-0 items-center justify-center gap-1"
                         >
                           <Coins className="w-3 h-3 text-amber-500" />
                           {lastWasTen && gcoin >= (activeCrate.bundle_price_gcoin || 2500) 
@@ -858,15 +870,14 @@ export default function CratesClient({ initialCrates, exchangeRate = 1500 }: Cra
                       )}
 
                       {/* 화물 상자 티켓으로 이어서 열기 (티켓이 1장 이상 있는 경우 대안 노출) */}
-                      {activeCrate?.type === "loot_crate" && blackmarketTickets >= (activeCrate.ticket_price_single || 1) && (
+                      {areAllCardsRevealed && activeCrate?.type === "loot_crate" && blackmarketTickets >= (activeCrate.ticket_price_single || 1) && (
                         <button
                           onClick={() => {
                             collectRemainingCards();
                             setDrawnCards([]);
                             handleOpenLootCrateDirect(lastWasTen && blackmarketTickets >= (activeCrate.ticket_price_bundle || 10) ? "ten" : "one", "ticket");
                           }}
-                          disabled={!areAllCardsRevealed}
-                          className="text-xs font-black text-indigo-300 hover:text-indigo-200 border border-indigo-800 px-3 min-h-11 rounded bg-indigo-950/30 hover:bg-indigo-950/60 disabled:opacity-40 disabled:cursor-not-allowed transition-all cursor-pointer flex items-center gap-1"
+                          className="text-xs font-black text-indigo-300 hover:text-indigo-200 border border-indigo-800 px-3 min-h-11 rounded-lg bg-indigo-950/30 hover:bg-indigo-950/60 active:scale-95 transition-all cursor-pointer flex flex-1 basis-full sm:basis-0 items-center justify-center gap-1"
                         >
                           <Ticket className="w-3 h-3 text-indigo-400" />
                           {lastWasTen && blackmarketTickets >= (activeCrate.ticket_price_bundle || 10) 
@@ -875,15 +886,6 @@ export default function CratesClient({ initialCrates, exchangeRate = 1500 }: Cra
                         </button>
                       )}
 
-                      <button
-                        onClick={() => {
-                          collectRemainingCards();
-                          setDrawnCards([]);
-                        }}
-                        className="text-xs font-black text-slate-400 hover:text-slate-300 border border-slate-800 px-3 min-h-11 rounded bg-slate-950/50 transition-all cursor-pointer"
-                      >
-                        결과 닫기
-                      </button>
                     </div>
                   </div>
 
@@ -912,30 +914,32 @@ export default function CratesClient({ initialCrates, exchangeRate = 1500 }: Cra
               <>
                 {/* 1. 은신처 상점 탭 */}
                 {drawSubTab === "shop" && activeCrate && (
-                  <div className="bg-slate-900/30 border border-slate-800/80 rounded-3xl p-4 sm:p-6 flex flex-col justify-between items-center relative overflow-hidden min-h-[360px] sm:min-h-[550px] flex-1">
+                  <div className="bg-slate-900/30 border border-slate-800/80 rounded-3xl p-4 sm:p-6 flex flex-col justify-between items-center relative overflow-hidden sm:min-h-[550px] flex-1">
                     
                     {/* 배경 그라데이션 광 효과 */}
                     <div className="absolute inset-0 bg-[radial-gradient(circle_at_center,rgba(30,58,138,0.1)_0%,transparent_80%)] pointer-events-none" />
 
+                    {/* 모바일은 상자 이미지와 이름을 가로로 놓아 열기 버튼이 첫 화면에 들어오게 한다 */}
+                    <div className="flex w-full items-center justify-center gap-4 sm:flex-col sm:gap-0 z-10">
                     {/* 중앙 상단: 상자 타이틀 및 실시간 D-Day 타이머 */}
-                    <div className="text-center z-10 space-y-2 sm:mt-2">
+                    <div className="min-w-0 text-left sm:text-center z-10 space-y-2 sm:mt-2">
                       {activeCrate.end_date && (
-                        <div className="inline-flex items-center gap-1.5 px-3 py-1 bg-slate-950/80 border border-slate-800 text-[10px] text-amber-500 font-extrabold rounded-full shadow-md">
+                        <div className="inline-flex items-center gap-1.5 px-3 py-1 bg-slate-950/80 border border-slate-800 text-[11px] text-amber-500 font-extrabold rounded-full shadow-md">
                           <span className="w-1.5 h-1.5 bg-amber-500 rounded-full animate-ping" />
                           판매 종료까지: {timeLeft.isExpired ? "판매 종료됨" : `${timeLeft.days}일 ${timeLeft.hours}시간 ${timeLeft.minutes}분 ${timeLeft.seconds}초`}
                         </div>
                       )}
-                      <h2 className="text-2xl sm:text-3xl font-black text-slate-100 tracking-tight">{activeCrate.name}</h2>
+                      <h2 className="text-xl sm:text-3xl font-black text-slate-100 tracking-tight break-keep">{activeCrate.name}</h2>
                       <p className="hidden sm:block text-xs text-slate-400 max-w-md mx-auto">{activeCrate.description}</p>
                     </div>
 
                     {/* 중앙 메인: 웅장한 쇼케이스 이미지 */}
-                    <div className="relative w-full max-w-[112px] sm:max-w-xs aspect-square flex items-center justify-center my-2 sm:my-6 z-10 group">
+                    <div className="order-first sm:order-none relative w-20 shrink-0 sm:w-full sm:max-w-xs aspect-square flex items-center justify-center sm:my-6 z-10 group">
                       <div className="absolute inset-0 bg-amber-500/5 rounded-full blur-3xl group-hover:bg-amber-500/10 transition-colors pointer-events-none" />
                       <img
                         src={activeCrate.image_url}
                         alt={activeCrate.name}
-                        className="object-contain max-h-24 sm:max-h-56 drop-shadow-[0_15px_30px_rgba(0,0,0,0.8)] transform group-hover:scale-105 transition-all duration-500 ease-out"
+                        className="object-contain max-h-20 sm:max-h-56 drop-shadow-[0_15px_30px_rgba(0,0,0,0.8)] transform group-hover:scale-105 transition-all duration-500 ease-out"
                         onError={(e) => {
                           (e.target as any).style.display = "none";
                         }}
@@ -943,9 +947,10 @@ export default function CratesClient({ initialCrates, exchangeRate = 1500 }: Cra
                       {/* 이미지 에러시 대체 카드 */}
                       <Box className="w-20 h-20 text-slate-800 absolute inset-0 m-auto -z-10 animate-pulse" />
                     </div>
+                    </div>
 
                     {/* 하단 제어부: 밀수품 vs 전리품 각각의 상점 구매 버튼 */}
-                    <div className="w-full max-w-xl z-10 border-t border-slate-800/80 pt-3 sm:pt-5 space-y-4">
+                    <div className="w-full max-w-xl z-10 border-t border-slate-800/80 mt-3 sm:mt-0 pt-3 sm:pt-5 space-y-4">
                       
                       {activeCrate.type === "contraband" ? (
                         /* 밀수품: 쿠폰이 있으면 쿠폰 열기를 먼저, 기본은 G코인 열기 */
@@ -957,7 +962,7 @@ export default function CratesClient({ initialCrates, exchangeRate = 1500 }: Cra
                                 disabled={timeLeft.isExpired}
                                 className="py-3 sm:py-3.5 bg-indigo-950/80 hover:bg-indigo-900/90 text-indigo-200 font-extrabold rounded-xl border border-indigo-700/60 active:scale-95 shadow-lg flex flex-col items-center justify-center gap-1 cursor-pointer transition-all disabled:opacity-40 disabled:cursor-not-allowed"
                               >
-                                <span className="text-indigo-400 text-[10px] font-bold">쿠폰으로 1회 열기</span>
+                                <span className="text-indigo-400 text-[11px] font-bold">쿠폰으로 1회 열기</span>
                                 <div className="flex items-center gap-1 text-xs text-indigo-300">
                                   <Ticket className="w-4 h-4 text-indigo-400" />
                                   <span>쿠폰 10장 (보유 {coupons.toLocaleString()}장)</span>
@@ -968,7 +973,7 @@ export default function CratesClient({ initialCrates, exchangeRate = 1500 }: Cra
                                 disabled={timeLeft.isExpired || coupons < 100}
                                 className="py-3 sm:py-3.5 bg-gradient-to-r from-indigo-500 to-purple-600 hover:from-indigo-600 hover:to-purple-700 text-white font-black rounded-xl active:scale-95 shadow-xl shadow-indigo-500/10 flex flex-col items-center justify-center gap-1 cursor-pointer transition-all disabled:opacity-40 disabled:cursor-not-allowed"
                               >
-                                <span className="text-[10px] font-black">쿠폰으로 10회 열기</span>
+                                <span className="text-[11px] font-black">쿠폰으로 10회 열기</span>
                                 <div className="flex items-center gap-1 text-xs">
                                   <Ticket className="w-4 h-4" />
                                   <span>쿠폰 100장</span>
@@ -983,7 +988,7 @@ export default function CratesClient({ initialCrates, exchangeRate = 1500 }: Cra
                               disabled={timeLeft.isExpired}
                               className="py-3 sm:py-3.5 bg-slate-850 hover:bg-slate-800 text-white font-extrabold rounded-xl border border-slate-700 active:scale-95 shadow-lg flex flex-col items-center justify-center gap-1 cursor-pointer transition-all disabled:opacity-50 disabled:cursor-not-allowed"
                             >
-                              <span className="text-slate-400 text-[10px] font-bold">1회 열기</span>
+                              <span className="text-slate-400 text-[11px] font-bold">1회 열기</span>
                               <div className="flex items-center gap-1 text-xs">
                                 <Coins className="w-4 h-4 text-amber-500" />
                                 <span>200 G코인</span>
@@ -997,13 +1002,13 @@ export default function CratesClient({ initialCrates, exchangeRate = 1500 }: Cra
                               className="py-3 sm:py-3.5 bg-gradient-to-r from-amber-500 to-orange-600 hover:from-amber-600 hover:to-orange-700 text-slate-950 font-black rounded-xl active:scale-95 shadow-xl shadow-orange-500/10 flex flex-col items-center justify-center gap-1 cursor-pointer transition-all disabled:opacity-50 disabled:cursor-not-allowed relative overflow-hidden"
                             >
                               {/* 10% 또는 50% 할인 동적 뱃지 */}
-                              <div className="absolute top-1 right-1 text-[10px] font-black bg-red-600 text-white px-1 py-0.2 rounded uppercase">
+                              <div className="absolute top-1 right-1 text-[11px] font-black bg-red-600 text-white px-1 py-0.2 rounded uppercase">
                                 {isTenDrawCompleted ? "10% 할인" : "50% 할인"}
                               </div>
-                              <span className="text-slate-950 text-[10px] font-black">10회 열기</span>
+                              <span className="text-slate-950 text-[11px] font-black">10회 열기</span>
                               <div className="flex items-center gap-1 text-xs">
                                 <Coins className="w-4 h-4 text-slate-950" />
-                                <span className="line-through text-slate-950/50 text-[10px]">2,000 G코인</span>
+                                <span className="line-through text-slate-950/50 text-[11px]">2,000 G코인</span>
                                 <span className="font-black">{isTenDrawCompleted ? "1,800" : "1,000"} G코인</span>
                               </div>
                             </button>
@@ -1021,12 +1026,12 @@ export default function CratesClient({ initialCrates, exchangeRate = 1500 }: Cra
                                 disabled={timeLeft.isExpired}
                                 className="py-3 sm:py-3.5 bg-slate-850 hover:bg-slate-800 text-white font-extrabold rounded-xl border border-slate-700 active:scale-95 shadow-lg flex flex-col items-center justify-center gap-1 cursor-pointer transition-all disabled:opacity-50 disabled:cursor-not-allowed"
                               >
-                                <span className="text-slate-400 text-[10px] font-bold">1회 열기 (G-Coin)</span>
+                                <span className="text-slate-400 text-[11px] font-bold">1회 열기 (G코인)</span>
                                 <div className="flex items-center gap-1 text-xs">
                                   <Coins className="w-4 h-4 text-amber-500" />
                                   <span>{(activeCrate.price_gcoin || 250).toLocaleString()} G코인</span>
                                 </div>
-                                <span className="text-[10px] text-pink-500 font-bold leading-none mt-0.5">보너스: 토큰 x{(activeCrate.bonus_amount_single ?? 10)}</span>
+                                <span className="text-[11px] text-pink-500 font-bold leading-none mt-0.5">보너스: 토큰 x{(activeCrate.bonus_amount_single ?? 10)}</span>
                               </button>
 
                               {/* G-Coin 10회 열기 */}
@@ -1035,12 +1040,12 @@ export default function CratesClient({ initialCrates, exchangeRate = 1500 }: Cra
                                 disabled={timeLeft.isExpired}
                                 className="py-3 sm:py-3.5 bg-gradient-to-r from-amber-500 to-orange-600 hover:from-amber-600 hover:to-orange-700 text-slate-950 font-black rounded-xl active:scale-95 shadow-xl shadow-orange-500/10 flex flex-col items-center justify-center gap-1 cursor-pointer transition-all disabled:opacity-50 disabled:cursor-not-allowed"
                               >
-                                <span className="text-slate-950 text-[10px] font-black">10회 열기 (G-Coin)</span>
+                                <span className="text-slate-950 text-[11px] font-black">10회 열기 (G코인)</span>
                                 <div className="flex items-center gap-1 text-xs">
                                   <Coins className="w-4 h-4 text-slate-950" />
                                   <span className="font-black">{(activeCrate.bundle_price_gcoin || 2500).toLocaleString()} G코인</span>
                                 </div>
-                                <span className="text-[10px] text-red-950 font-bold leading-none mt-0.5">보너스: 토큰 x{(activeCrate.bonus_amount_bundle ?? 100)}</span>
+                                <span className="text-[11px] text-red-950 font-bold leading-none mt-0.5">보너스: 토큰 x{(activeCrate.bonus_amount_bundle ?? 100)}</span>
                               </button>
 
                               {/* 티켓 1회 열기 */}
@@ -1049,12 +1054,12 @@ export default function CratesClient({ initialCrates, exchangeRate = 1500 }: Cra
                                 disabled={timeLeft.isExpired || blackmarketTickets < (activeCrate.ticket_price_single || 1)}
                                 className="py-3 sm:py-3.5 bg-slate-950 hover:bg-slate-900 text-slate-200 font-extrabold rounded-xl border border-slate-800 hover:border-slate-700 active:scale-95 shadow-lg flex flex-col items-center justify-center gap-1 cursor-pointer transition-all disabled:opacity-40 disabled:cursor-not-allowed"
                               >
-                                <span className="text-slate-500 text-[10px] font-bold">1회 열기 (티켓)</span>
+                                <span className="text-slate-500 text-[11px] font-bold">1회 열기 (티켓)</span>
                                 <div className="flex items-center gap-1.5 text-xs">
                                   <Ticket className="w-4 h-4 text-amber-500" />
                                   <span>화물 티켓 {(activeCrate.ticket_price_single || 1)}장 소모</span>
                                 </div>
-                                <span className="text-[10px] text-slate-400 font-bold mt-0.5">보유: {blackmarketTickets} / {(activeCrate.ticket_price_single || 1)}</span>
+                                <span className="text-[11px] text-slate-400 font-bold mt-0.5">보유: {blackmarketTickets} / {(activeCrate.ticket_price_single || 1)}</span>
                               </button>
 
                               {/* 티켓 10회 열기 */}
@@ -1063,12 +1068,12 @@ export default function CratesClient({ initialCrates, exchangeRate = 1500 }: Cra
                                 disabled={timeLeft.isExpired || blackmarketTickets < (activeCrate.ticket_price_bundle || 10)}
                                 className="py-3 sm:py-3.5 bg-slate-950 hover:bg-slate-900 text-slate-200 font-extrabold rounded-xl border border-slate-800 hover:border-slate-700 active:scale-95 shadow-lg flex flex-col items-center justify-center gap-1 cursor-pointer transition-all disabled:opacity-40 disabled:cursor-not-allowed"
                               >
-                                <span className="text-slate-500 text-[10px] font-bold">10회 열기 (티켓)</span>
+                                <span className="text-slate-500 text-[11px] font-bold">10회 열기 (티켓)</span>
                                 <div className="flex items-center gap-1.5 text-xs">
                                   <Ticket className="w-4 h-4 text-amber-500" />
                                   <span>화물 티켓 {(activeCrate.ticket_price_bundle || 10)}장 소모</span>
                                 </div>
-                                <span className="text-[10px] text-slate-400 font-bold mt-0.5">보유: {blackmarketTickets} / {(activeCrate.ticket_price_bundle || 10)}</span>
+                                <span className="text-[11px] text-slate-400 font-bold mt-0.5">보유: {blackmarketTickets} / {(activeCrate.ticket_price_bundle || 10)}</span>
                               </button>
                             </div>
 
@@ -1096,24 +1101,24 @@ export default function CratesClient({ initialCrates, exchangeRate = 1500 }: Cra
                                   disabled={timeLeft.isExpired}
                                   className="py-3 sm:py-3.5 bg-pink-950/40 hover:bg-pink-900/50 text-pink-100 font-extrabold rounded-xl border border-pink-700/60 active:scale-95 shadow-lg flex flex-col items-center justify-center gap-1 cursor-pointer transition-all disabled:opacity-50 disabled:cursor-not-allowed"
                                 >
-                                  <span className="text-pink-300 text-[10px] font-bold">티켓으로 1회 열기</span>
+                                  <span className="text-pink-300 text-[11px] font-bold">티켓으로 1회 열기</span>
                                   <div className="flex items-center gap-1 text-xs">
                                     <Ticket className="w-4 h-4 text-pink-400" />
                                     <span>화물 티켓 1장 (보유 {crateTickets.toLocaleString()}장)</span>
                                   </div>
-                                  <span className="text-[10px] text-pink-400 font-bold leading-none mt-0.5">보너스: 토큰 x{(activeCrate.bonus_amount_single ?? 10)}</span>
+                                  <span className="text-[11px] text-pink-400 font-bold leading-none mt-0.5">보너스: 토큰 x{(activeCrate.bonus_amount_single ?? 10)}</span>
                                 </button>
                                 <button
                                   onClick={() => handleOpenInventoryCrates("ten")}
                                   disabled={timeLeft.isExpired || crateTickets < 10}
                                   className="py-3 sm:py-3.5 bg-gradient-to-r from-pink-500 to-rose-600 hover:from-pink-600 hover:to-rose-700 text-white font-black rounded-xl active:scale-95 shadow-xl shadow-pink-500/10 flex flex-col items-center justify-center gap-1 cursor-pointer transition-all disabled:opacity-40 disabled:cursor-not-allowed"
                                 >
-                                  <span className="text-[10px] font-black">티켓으로 10회 열기</span>
+                                  <span className="text-[11px] font-black">티켓으로 10회 열기</span>
                                   <div className="flex items-center gap-1 text-xs">
                                     <Ticket className="w-4 h-4" />
                                     <span>화물 티켓 10장</span>
                                   </div>
-                                  <span className="text-[10px] text-pink-100 font-bold leading-none mt-0.5">보너스: 토큰 x{(activeCrate.bonus_amount_bundle ?? 100)}</span>
+                                  <span className="text-[11px] text-pink-100 font-bold leading-none mt-0.5">보너스: 토큰 x{(activeCrate.bonus_amount_bundle ?? 100)}</span>
                                 </button>
                               </div>
                             )}
@@ -1124,12 +1129,12 @@ export default function CratesClient({ initialCrates, exchangeRate = 1500 }: Cra
                                 disabled={timeLeft.isExpired}
                                 className="py-3 sm:py-3.5 bg-slate-850 hover:bg-slate-800 text-white font-extrabold rounded-xl border border-slate-700 active:scale-95 shadow-lg flex flex-col items-center justify-center gap-1 cursor-pointer transition-all disabled:opacity-50 disabled:cursor-not-allowed"
                               >
-                                <span className="text-slate-400 text-[10px] font-bold">1회 열기</span>
+                                <span className="text-slate-400 text-[11px] font-bold">1회 열기</span>
                                 <div className="flex items-center gap-1 text-xs">
                                   <Coins className="w-4 h-4 text-amber-500" />
                                   <span>{(activeCrate.price_gcoin || 250).toLocaleString()} G코인</span>
                                 </div>
-                                <span className="text-[10px] text-pink-500 font-bold leading-none mt-0.5">보너스: 토큰 x{(activeCrate.bonus_amount_single ?? 10)}</span>
+                                <span className="text-[11px] text-pink-500 font-bold leading-none mt-0.5">보너스: 토큰 x{(activeCrate.bonus_amount_single ?? 10)}</span>
                               </button>
 
                               {/* G-Coin 10회 열기 */}
@@ -1138,12 +1143,12 @@ export default function CratesClient({ initialCrates, exchangeRate = 1500 }: Cra
                                 disabled={timeLeft.isExpired}
                                 className="py-3 sm:py-3.5 bg-gradient-to-r from-amber-500 to-orange-600 hover:from-amber-600 hover:to-orange-700 text-slate-950 font-black rounded-xl active:scale-95 shadow-xl shadow-orange-500/10 flex flex-col items-center justify-center gap-1 cursor-pointer transition-all disabled:opacity-50 disabled:cursor-not-allowed"
                               >
-                                <span className="text-slate-950 text-[10px] font-black">10회 열기</span>
+                                <span className="text-slate-950 text-[11px] font-black">10회 열기</span>
                                 <div className="flex items-center gap-1 text-xs">
                                   <Coins className="w-4 h-4 text-slate-950" />
                                   <span className="font-black">{(activeCrate.bundle_price_gcoin || 2500).toLocaleString()} G코인</span>
                                 </div>
-                                <span className="text-[10px] text-red-950 font-bold leading-none mt-0.5">보너스: 토큰 x{(activeCrate.bonus_amount_bundle ?? 100)}</span>
+                                <span className="text-[11px] text-red-950 font-bold leading-none mt-0.5">보너스: 토큰 x{(activeCrate.bonus_amount_bundle ?? 100)}</span>
                               </button>
                             </div>
 
@@ -1178,7 +1183,7 @@ export default function CratesClient({ initialCrates, exchangeRate = 1500 }: Cra
                           <Package className="w-7 h-7 text-amber-500 shrink-0" />
                           <div className="min-w-0">
                             <h4 className="text-[11px] font-black text-slate-200 truncate">{activeCrate.name}</h4>
-                            <p className="text-[10px] text-slate-500 mt-0.5">
+                            <p className="text-[11px] text-slate-500 mt-0.5">
                               보유: <span className="font-extrabold text-amber-500">{(inventoryCrates[activeCrate.id] || 0)}</span> 개
                             </p>
                           </div>
@@ -1199,7 +1204,7 @@ export default function CratesClient({ initialCrates, exchangeRate = 1500 }: Cra
                           <Ticket className="w-7 h-7 text-indigo-400 shrink-0" />
                           <div className="min-w-0">
                             <h4 className="text-[11px] font-black text-slate-200 truncate">밀수품 쿠폰</h4>
-                            <p className="text-[10px] text-slate-500 mt-0.5">
+                            <p className="text-[11px] text-slate-500 mt-0.5">
                               보유: <span className="font-extrabold text-indigo-400">{coupons.toLocaleString()}</span> 장
                             </p>
                           </div>
@@ -1230,7 +1235,7 @@ export default function CratesClient({ initialCrates, exchangeRate = 1500 }: Cra
                             : `${activeCrate.name} 열기`}
                         </h3>
                         
-                        <p className="text-[10px] text-slate-400 mt-1">
+                        <p className="text-[11px] text-slate-400 mt-1">
                           보유량:{" "}
                           <span className="font-extrabold text-amber-500">
                             {(selectedInventoryItem === "coupon" 
@@ -1424,7 +1429,7 @@ export default function CratesClient({ initialCrates, exchangeRate = 1500 }: Cra
               
               {/* 골드 뱃지 */}
               <div className="flex justify-center w-full">
-                <span className={`text-[10px] font-black px-3 py-1 rounded shadow-lg ${getRarityBadgeStyle(currentShowcaseCard.rarity)}`}>
+                <span className={`text-[11px] font-black px-3 py-1 rounded shadow-lg ${getRarityBadgeStyle(currentShowcaseCard.rarity)}`}>
                   {getKoreanRarityName(currentShowcaseCard.rarity)}
                 </span>
               </div>
@@ -1461,7 +1466,7 @@ export default function CratesClient({ initialCrates, exchangeRate = 1500 }: Cra
             onClick={() => setCurrentShowcaseCard(null)}
             className="mt-12 px-10 py-3 bg-slate-900 hover:bg-slate-850 active:scale-95 text-slate-300 font-extrabold border border-slate-800 rounded-lg shadow-lg cursor-pointer transition-all flex items-center gap-2 text-sm z-10"
           >
-            <span className="text-[10px] px-1.5 py-0.5 bg-slate-800 text-slate-500 rounded border border-slate-750 font-black">ESC</span>
+            <span className="text-[11px] px-1.5 py-0.5 bg-slate-800 text-slate-500 rounded border border-slate-750 font-black">ESC</span>
             확인
           </button>
         </div>
