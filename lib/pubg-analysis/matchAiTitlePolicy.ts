@@ -187,36 +187,47 @@ function guardTitle(record: MatchRecord, match: MatchRecord): void {
 const INTERNAL_LABELS: ReadonlyArray<readonly [RegExp, string]> = [
   [/유틸리티\s*(?:정밀도?|해석)/gu, "투척 기록"],
 ];
-// 중간 백분위(30% 초과 70% 미만)는 상위·하위라는 말만으로 강점·약점처럼 읽힌다. 숫자는 두고 중간 수준임을 밝히고 과장 부사를 뺀다.
-const MID_PERCENTILE = /(?<!중간 수준인 )(상위|하위)\s*(\d{1,3})%/gu;
+// 중간 백분위(30% 초과 70% 미만)는 상위·하위라는 말만으로 강점·약점처럼 읽힌다.
+// 문장의 평가가 중간 백분위에만 기대면 평가를 지우고 수치를 중립 문장으로 남긴다. 강한 백분위(30% 이하·70% 이상)가 함께 있으면 표기만 밝힌다.
+const PERCENTILE = /(공식 피해량|공식 피해|킬|생존 시간)\s*(상위|하위)\s*(\d{1,3})%/gu;
+const HAS_PERCENTILE = new RegExp(PERCENTILE.source, "u");
+const isMid = (percent: string) => Number(percent) > 30 && Number(percent) < 70;
+const EVALUATION = /확실|제대로|톡톡|압도|대단|뽐|훌륭|화끈|시원|돋보|자랑|매서|든든|쌓아야|부족|아쉽|아쉬|모자|보완|늘려|올려|초라|머물|그쳤|그쳐|해냈|보여줬|챙겼/u;
 const OVERSTATED = /\s*(?:확실히|확실하게|제대로|톡톡히|화끈하게|시원하게|압도적으로)(?=\s)/gu;
-// 팀 딜·킬 비중을 깎아내리는 말("비중 18%만", "비중 18%에 그쳤")은 수치만 남긴다. 비중으로 비난하지 않는다.
-const SHARE_LIMITERS: ReadonlyArray<readonly [RegExp, string]> = [
-  [/(비중\s*\d+(?:\.\d+)?%)\s*(?:만|밖에)(?=\s|[,.!?]|$)/gu, "$1"],
-  [/(비중\s*\d+(?:\.\d+)?%)(?:에\s*그쳤|에\s*불과했)/gu, "$1를 기록했"],
-];
-const SHARE_MOCKERY = /초라|돋보기|미미|존재감/u;
+// 팀 딜·킬 비중을 근거로 한 비난 절은 통째로 중립 사실로 바꾼다. 한정어만 떼면 "18%밖에 기록하지 못했어"가 "18% 기록하지 못했어"로 사실을 뒤집는다.
+const SHARE = /(?:팀\s*내\s*)?(딜량|킬|피해량|딜)\s*비중\s*(\d+(?:\.\d+)?)%/u;
+const SHARE_BLAME = /%\s*(?:만|밖에)(?=\s|[,.!?]|$)|그쳤|그쳐|그친|불과|못\s*(?:했|하|한)|하지\s*못|미미|초라|돋보기|존재감|부족|모자|낮았|낮은/u;
+const topicParticle = (word: string) => (hasBatchim(word[word.length - 1]) ? "은" : "는");
+const clausesOf = (sentence: string) => sentence.replace(/[.!?]$/u, "").split(/,\s*/u);
+const joinClauses = (clauses: string[], tail: string) => [...clauses, tail].filter(Boolean).join(", ").replace(/([^.!?])$/u, "$1.");
 
-/** 내부 이름, 중간 백분위 과장, 비중 비난을 정리한다. 이미 정리된 문장에 다시 적용해도 같다. */
+function neutralizeSentence(sentence: string): string {
+  const shareClause = clausesOf(sentence).findIndex((clause) => SHARE.test(clause) && SHARE_BLAME.test(clause));
+  if (shareClause >= 0) {
+    const [, metric, value] = clausesOf(sentence)[shareClause].match(SHARE)!;
+    const kept = clausesOf(sentence).filter((clause, index) => index !== shareClause && !SHARE_BLAME.test(clause));
+    return joinClauses(kept, `팀 내 ${metric} 비중은 ${value}%였습니다`);
+  }
+  const percentiles = [...sentence.matchAll(PERCENTILE)];
+  const mids = percentiles.filter((match) => isMid(match[3]));
+  if (mids.length === 0 || sentence.includes("중간 수준")) return sentence;
+  if (percentiles.length > mids.length || !EVALUATION.test(sentence)) {
+    // 강한 백분위가 평가를 받치거나 평가가 없으면 중간 백분위 표기만 밝힌다.
+    return sentence.replace(PERCENTILE, (token, label: string, direction: string, percent: string) => (
+      isMid(percent) ? `${label} 중간 수준인 ${direction} ${percent}%` : token
+    )).replace(OVERSTATED, "");
+  }
+  // 평가가 중간 백분위에만 기대면 백분위·평가 절을 지우고 수치만 중립 문장으로 남긴다.
+  const kept = clausesOf(sentence).filter((clause) => !HAS_PERCENTILE.test(clause) && !EVALUATION.test(clause));
+  const neutral = `BGMS 기록 기준 ${mids.map((match) => `${match[1]}${topicParticle(match[1])} ${match[2]} ${match[3]}%`).join(", ")}로 중간 수준이었습니다`;
+  return joinClauses(kept, neutral);
+}
+
+/** 내부 이름, 중간 백분위 평가, 비중 비난을 정리한다. 이미 정리된 문장에 다시 적용해도 같다. */
 export function tidyMatchAiProse(value: string): string {
   const labeled = INTERNAL_LABELS.reduce((text, [pattern, replacement]) => text.replace(pattern, replacement), value);
   const sentences = sentencesOf(labeled);
-  const tidied = sentences.map((sentence) => {
-    let out = sentence;
-    const mid = [...out.matchAll(MID_PERCENTILE)].some((match) => Number(match[2]) > 30 && Number(match[2]) < 70);
-    if (mid) {
-      out = out.replace(MID_PERCENTILE, (token, direction: string, percent: string) => (
-        Number(percent) > 30 && Number(percent) < 70 ? `중간 수준인 ${direction} ${percent}%` : token
-      )).replace(OVERSTATED, "");
-    }
-    if (/비중\s*\d/u.test(out)) {
-      out = SHARE_LIMITERS.reduce((text, [pattern, replacement]) => text.replace(pattern, replacement), out);
-      const clauses = out.split(/,\s*/u);
-      const kept = clauses.filter((clause) => !SHARE_MOCKERY.test(clause));
-      if (kept.length > 0 && kept.length < clauses.length) out = /[.!?]$/u.test(kept.join(", ")) ? kept.join(", ") : `${kept.join(", ")}.`;
-    }
-    return out;
-  });
+  const tidied = sentences.map(neutralizeSentence);
   // 바뀐 문장이 없으면 원문(줄바꿈 포함)을 그대로 둔다.
   return tidied.every((sentence, index) => sentence === sentences[index]) ? labeled : tidied.join(" ");
 }

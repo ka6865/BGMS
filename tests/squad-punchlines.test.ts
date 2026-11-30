@@ -432,3 +432,25 @@ describe("squad steady praise uses only the chosen share", () => {
     expect(squadMemberPraise(members.find((item) => item.name === "B")!, "spicy", { damage: 20, kill: 8 })).toBe("팀 딜 20%와 킬 8%를 기록했네.");
   });
 });
+
+describe("squad praise when damage share is very low", () => {
+  const four = (target: { damage: number; kill: number }) => selectSquadMemberPunchlines({ roleProfiles: [
+    { name: "T", totalKills: 4, shares: target },
+    { name: "U", totalKills: 4, shares: { damage: 40, kill: 25 } },
+    { name: "V", totalKills: 4, shares: { damage: 30, kill: 25 } },
+    { name: "W", totalKills: 4, shares: { damage: 20, kill: 25 } },
+  ] }).find((item) => item.name === "T");
+
+  it("딜 10%여도 킬이 공정 분담 이상이면 킬 기록만 칭찬한다", () => {
+    const pick = four({ damage: 10, kill: 25 })!;
+    expect(pick).toMatchObject({ id: "member_steady", metric: "killShare" });
+    expect(squadMemberPraise(pick, "spicy", { damage: 10, kill: 25 })).toBe("팀 킬 25%를 기록했네.");
+  });
+
+  it("딜 10%에 킬 몫이 크면 킬 칭찬에 낮은 딜 비중을 붙이지 않는다", () => {
+    const pick = four({ damage: 10, kill: 50 })!;
+    expect(pick).toMatchObject({ id: "member_kill_share", metric: "killShare" });
+    expect(squadMemberPraise(pick, "spicy", { damage: 10, kill: 50 })).not.toMatch(/딜 10%/u);
+    expect(squadMemberPraise(pick, "spicy", { damage: 10, kill: 50 })).toMatch(/^팀 킬 50%, /u);
+  });
+});
