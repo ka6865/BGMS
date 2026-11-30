@@ -149,22 +149,36 @@ describe("단일 경기 칭호 하나·문장 정리(운영 출력 사례)", () 
     expect(JSON.parse(applyMatchAiTitlePolicy(JSON.stringify(out), baseMatch(), "spicy")).briefFeedback).toEqual(out.briefFeedback);
   });
 
-  it("팀 딜 비중을 근거로 한 비난 절은 통째로 중립 사실로 바꾸고 내부 항목 이름을 정리한다", () => {
+  it("팀 비중을 근거로 한 비난은 실측 팀 비중의 중립 문장으로 바꾸고, 팀 비중이 아니면 건드리지 않는다", () => {
+    const match = baseMatch({ teamImpact: { teamDamageShare: 31.6, teamKillShare: 25 } });
     const out = run({ briefFeedback: [
       "사망 페이즈 1에 조기 탈락하면서 팀 내 딜량 비중 18%만 남기고 너무 일찍 끝났잖아.",
       "28:56 교전에서 사망했는데, 유틸리티 정밀에서 총 투척 14회 중 피해형 투척 6회의 피해 적중이 0회였잖아.",
-      "팀 딜 비중 18%밖에 기록하지 못했어.",
+      "팀 딜 비중 50%를 넘지 못했어.",
       "팀 딜 비중 9%로 존재감이 미미했어.",
+      "팀 내 딜 비중 9%였고, 존재감은 돋보기로 찾아야 해.",
+      "킬 하위 41%니 더 쌓아야지, 팀 딜 비중 9%밖에 안 됐어.",
+      "단독 킬 비중 18%밖에 기록하지 못했어.",
       "3:00 교전에서 적 4명을 쓰러뜨렸고, 팀 내 딜량 비중 42%로 화력을 확실하게 부었잖아.",
-    ] });
+    ] }, match);
     expect(out.briefFeedback).toEqual([
-      "팀 내 딜량 비중은 18%였습니다.",
+      // 모델이 쓴 수치가 아니라 실측 팀 비중(31.6 → 32)을 쓴다.
+      "팀 내 딜량 비중은 32%였습니다.",
       "28:56 교전에서 사망했는데, 투척 기록에서 총 투척 14회 중 피해형 투척 6회의 피해 적중이 0회였잖아.",
-      "팀 내 딜 비중은 18%였습니다.",
-      "팀 내 딜 비중은 9%였습니다.",
-      // 비난이 아닌 비중 언급은 그대로 둔다.
+      "팀 내 딜량 비중은 32%였습니다.",
+      "팀 내 딜량 비중은 32%였습니다.",
+      "팀 내 딜량 비중은 32%였습니다.",
+      // 비중 비난과 중간 백분위 평가를 한 번에 정리한다.
+      "BGMS 기록 기준 킬은 하위 41%로 중간 수준이었습니다. 팀 내 딜량 비중은 32%였습니다.",
+      "단독 킬 비중 18%밖에 기록하지 못했어.",
       "3:00 교전에서 적 4명을 쓰러뜨렸고, 팀 내 딜량 비중 42%로 화력을 확실하게 부었잖아.",
     ]);
-    expect(JSON.parse(applyMatchAiTitlePolicy(JSON.stringify(out), baseMatch(), "spicy")).briefFeedback).toEqual(out.briefFeedback);
+    // 새 응답의 첫 출력과 캐시 재적용 결과가 같다.
+    expect(JSON.parse(applyMatchAiTitlePolicy(JSON.stringify(out), match, "spicy")).briefFeedback).toEqual(out.briefFeedback);
+  });
+
+  it("실측 팀 비중이 없으면 모델 수치를 실측값처럼 바꾸지 않고 원문을 둔다", () => {
+    const lines = ["팀 딜 비중 9%로 존재감이 미미했어.", "1:05 교전에서 맞교환이 났고, 팀 딜 비중 9%밖에 안 됐어."];
+    expect(run({ briefFeedback: lines }).briefFeedback).toEqual(lines);
   });
 });

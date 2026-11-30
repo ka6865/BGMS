@@ -194,20 +194,44 @@ const HAS_PERCENTILE = new RegExp(PERCENTILE.source, "u");
 const isMid = (percent: string) => Number(percent) > 30 && Number(percent) < 70;
 const EVALUATION = /확실|제대로|톡톡|압도|대단|뽐|훌륭|화끈|시원|돋보|자랑|매서|든든|쌓아야|부족|아쉽|아쉬|모자|보완|늘려|올려|초라|머물|그쳤|그쳐|해냈|보여줬|챙겼/u;
 const OVERSTATED = /\s*(?:확실히|확실하게|제대로|톡톡히|화끈하게|시원하게|압도적으로)(?=\s)/gu;
-// 팀 딜·킬 비중을 근거로 한 비난 절은 통째로 중립 사실로 바꾼다. 한정어만 떼면 "18%밖에 기록하지 못했어"가 "18% 기록하지 못했어"로 사실을 뒤집는다.
-const SHARE = /(?:팀\s*내\s*)?(딜량|킬|피해량|딜)\s*비중\s*(\d+(?:\.\d+)?)%/u;
+// 팀 딜·킬 비중을 근거로 한 비난은 비난 절을 지우고 비중 절을 실측 팀 비중의 중립 문장으로 바꾼다.
+// 한정어만 떼면 "18%밖에 기록하지 못했어"가 "18% 기록하지 못했어"로 사실을 뒤집는다. 모델이 쓴 수치("50%를 넘지 못했어")는 실측값이 아닐 수 있어 쓰지 않는다.
+// "팀"이 붙은 비중만 팀 비중으로 본다. "단독 킬 비중"처럼 분모가 다른 비중은 건드리지 않는다.
+const SHARE = /팀\s*(?:내\s*)?(딜량|킬|피해량|딜)\s*비중\s*(\d+(?:\.\d+)?)%/u;
 const SHARE_BLAME = /%\s*(?:만|밖에)(?=\s|[,.!?]|$)|그쳤|그쳐|그친|불과|못\s*(?:했|하|한)|하지\s*못|미미|초라|돋보기|존재감|부족|모자|낮았|낮은/u;
 const topicParticle = (word: string) => (hasBatchim(word[word.length - 1]) ? "은" : "는");
-const clausesOf = (sentence: string) => sentence.replace(/[.!?]$/u, "").split(/,\s*/u);
-const joinClauses = (clauses: string[], tail: string) => [...clauses, tail].filter(Boolean).join(", ").replace(/([^.!?])$/u, "$1.");
+const clausesOf = (sentence: string) => sentence.replace(/[.!?]$/u, "").split(/,\s*/u).filter(Boolean);
+// 앞 절이 종결 어미로 끝나면 문장을 끊고, 연결 어미면 쉼표로 잇는다.
+const TERMINAL = /(?:다|요|어|아|야|지|네|해|봐)$/u;
+const joinClauses = (clauses: string[]) => clauses.filter(Boolean)
+  .reduce((text, clause) => (!text ? clause : `${text}${TERMINAL.test(text) ? ". " : ", "}${clause}`), "")
+  .replace(/([^.!?])$/u, "$1.");
 
-function neutralizeSentence(sentence: string): string {
-  const shareClause = clausesOf(sentence).findIndex((clause) => SHARE.test(clause) && SHARE_BLAME.test(clause));
-  if (shareClause >= 0) {
-    const [, metric, value] = clausesOf(sentence)[shareClause].match(SHARE)!;
-    const kept = clausesOf(sentence).filter((clause, index) => index !== shareClause && !SHARE_BLAME.test(clause));
-    return joinClauses(kept, `팀 내 ${metric} 비중은 ${value}%였습니다`);
-  }
+type ShareFacts = { damage: number | null; kill: number | null };
+function teamShareFacts(match: MatchRecord): ShareFacts {
+  const impact = match.teamImpact ?? {};
+  const share = (value: unknown) => (finite(value) === null ? null : Math.round(Number(value)));
+  return { damage: share(impact.teamDamageShare), kill: share(impact.teamKillShare) };
+}
+
+function neutralizeShareBlame(sentence: string, facts: ShareFacts): string {
+  const clauses = clausesOf(sentence);
+  const shareIndex = clauses.findIndex((clause) => SHARE.test(clause));
+  if (shareIndex < 0 || !clauses.some((clause) => SHARE_BLAME.test(clause))) return sentence;
+  const kill = clauses[shareIndex].match(SHARE)![1] === "킬";
+  const actual = kill ? facts.kill : facts.damage;
+  // 실측 팀 비중이 없으면(팀 기록이 없는 경기) 수치를 새로 쓰지 않고 원문을 둔다. 절만 떼면 "났고."처럼 문장이 끊긴다.
+  if (actual === null) return sentence;
+  const kept = clauses.filter((clause, index) => index !== shareIndex && !SHARE_BLAME.test(clause));
+  return joinClauses([...kept, `팀 내 ${kill ? "킬" : "딜량"} 비중은 ${actual}%였습니다`]);
+}
+
+// 비중 비난을 먼저 정리하고, 그 결과의 문장마다 같은 호출 안에서 백분위 규칙까지 적용한다.
+function neutralizeSentence(sentence: string, facts: ShareFacts): string[] {
+  return sentencesOf(neutralizeShareBlame(sentence, facts)).map(neutralizeMidPercentile);
+}
+
+function neutralizeMidPercentile(sentence: string): string {
   const percentiles = [...sentence.matchAll(PERCENTILE)];
   const mids = percentiles.filter((match) => isMid(match[3]));
   if (mids.length === 0 || sentence.includes("중간 수준")) return sentence;
@@ -220,16 +244,18 @@ function neutralizeSentence(sentence: string): string {
   // 평가가 중간 백분위에만 기대면 백분위·평가 절을 지우고 수치만 중립 문장으로 남긴다.
   const kept = clausesOf(sentence).filter((clause) => !HAS_PERCENTILE.test(clause) && !EVALUATION.test(clause));
   const neutral = `BGMS 기록 기준 ${mids.map((match) => `${match[1]}${topicParticle(match[1])} ${match[2]} ${match[3]}%`).join(", ")}로 중간 수준이었습니다`;
-  return joinClauses(kept, neutral);
+  return joinClauses([...kept, neutral]);
 }
 
 /** 내부 이름, 중간 백분위 평가, 비중 비난을 정리한다. 이미 정리된 문장에 다시 적용해도 같다. */
-export function tidyMatchAiProse(value: string): string {
+export function tidyMatchAiProse(value: string, match: unknown = {}): string {
   const labeled = INTERNAL_LABELS.reduce((text, [pattern, replacement]) => text.replace(pattern, replacement), value);
   const sentences = sentencesOf(labeled);
-  const tidied = sentences.map(neutralizeSentence);
+  const facts = teamShareFacts((match && typeof match === "object" ? match : {}) as MatchRecord);
+  // 중립 문장이 두 문장으로 나뉠 수 있어 다시 나눠 같은 결과가 나오게 한다(새 응답과 캐시 재적용이 같아야 한다).
+  const tidied = sentences.flatMap((sentence) => neutralizeSentence(sentence, facts).flatMap(sentencesOf));
   // 바뀐 문장이 없으면 원문(줄바꿈 포함)을 그대로 둔다.
-  return tidied.every((sentence, index) => sentence === sentences[index]) ? labeled : tidied.join(" ");
+  return tidied.length === sentences.length && tidied.every((sentence, index) => sentence === sentences[index]) ? labeled : tidied.join(" ");
 }
 
 // 소수점 셋째 자리 이상 숫자는 표시 규칙으로 줄인다. 피해량·딜량은 정수, 나머지는 한 자리다.
@@ -304,13 +330,13 @@ export function applyMatchAiTitlePolicy(text: string, match: unknown, coachingSt
     if (typeof record[key] !== "string") continue;
     const fallback = key === "signature" ? safeTitle(source) : fact;
     const cleaned = dropLatinSentences(roundLongDecimals(record[key]), names, fallback);
-    record[key] = key !== "signature" && typeof cleaned === "string" ? tidyMatchAiProse(cleaned) : cleaned;
+    record[key] = key !== "signature" && typeof cleaned === "string" ? tidyMatchAiProse(cleaned, source) : cleaned;
   }
   if (Array.isArray(record.briefFeedback)) {
     record.briefFeedback = record.briefFeedback.map((item: unknown) => {
       if (typeof item !== "string") return item;
       const cleaned = dropLatinSentences(roundLongDecimals(item), names, fact);
-      return typeof cleaned === "string" ? tidyMatchAiProse(cleaned) : cleaned;
+      return typeof cleaned === "string" ? tidyMatchAiProse(cleaned, source) : cleaned;
     });
   }
   if (Array.isArray(record.actionItems)) {
