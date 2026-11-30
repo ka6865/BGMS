@@ -372,22 +372,37 @@ export function combineCalculationBenchmarkRows(rows: any[], targetTier: string 
   return { ...combined, calculation_version: Math.max(...rows.map((row) => Number(row?.calculation_version) || 0)) };
 }
 
+export type BenchmarkAverageField = (typeof AVERAGE_FIELDS)[number];
+/** 사용자 경기 하나의 점수 구간과 지표별 가중치(비율 지표의 기회 수 등). 가중치가 없는 지표는 1(경기 수)로 센다. */
+export type MatchBand = { tier: string; weights?: Partial<Record<BenchmarkAverageField, number>> };
+type BandRow = { row: any | null; weights: Partial<Record<BenchmarkAverageField, number>> };
+
 /**
- * 사용자 경기마다 그 경기 점수 구간의 모집단 평균을 붙이고 경기 수로 가중 평균한다.
+ * 사용자 경기마다 그 경기 점수 구간의 모집단 평균을 붙여 지표별로 가중 평균한다.
  * 평균 점수 하나로 구간을 고르면 잘한 판과 일찍 끝난 판이 섞인 사용자가 낮은 구간 전체와 비교돼 차이가 부풀려진다.
- * 한 구간이라도 지표 값이나 표본(MIN_BENCHMARK_SAMPLE_COUNT 이상)이 없으면 사용자 경기와 모집단이 어긋나므로 그 지표는 뺀다.
- * 표본 수는 구간마다 한 번씩만 더한다. 같은 구간의 경기가 여러 판이어도 모집단 표본은 늘지 않는다.
+ * 가중치는 사용자 값의 분모와 같게 준다(비율 지표는 기회 수, 연속형은 경기 수). 가중치가 0인 구간은 그 지표에 끼지 않는다.
+ * 가중치가 있는 구간 중 하나라도 값이나 표본(MIN_BENCHMARK_SAMPLE_COUNT 이상)이 없으면 그 지표는 비교하지 않는다.
+ * 표본 수는 같은 계열(B+/B/B-) 안에서 최댓값만 센다. 정확 구간 행과 계열 폴백 행이 겹칠 수 있어 더하면 표본이 부풀기 때문이다.
  */
-export function combineMatchBandBenchmarkRows(bands: ReadonlyArray<{ row: any | null; matches: number }>): any | null {
-  const used = bands.filter((band) => band.matches > 0);
-  if (used.length === 0 || used.some((band) => !band.row || getMatchCount(band.row) < MIN_BENCHMARK_SAMPLE_COUNT)) return null;
-  if (used.length === 1) return used[0].row;
-  const totalMatches = used.reduce((sum, band) => sum + band.matches, 0);
+export function combineMatchBandBenchmarkRows(bands: ReadonlyArray<BandRow>): any | null {
+  if (bands.length === 0 || bands.some((band) => !band.row || getMatchCount(band.row) < MIN_BENCHMARK_SAMPLE_COUNT)) return null;
+  const rows = bands.map((band) => band.row);
+  if (new Set(rows).size === 1) return rows[0];
+  const familyMax = (count: (row: any) => number | null): number | null => {
+    const byFamily = new Map<string, number>();
+    for (const row of new Set(rows)) {
+      const value = count(row);
+      if (value === null) return null;
+      const family = getBaseTier(row.tier);
+      byFamily.set(family, Math.max(byFamily.get(family) ?? 0, value));
+    }
+    return [...byFamily.values()].reduce((sum, value) => sum + value, 0);
+  };
   const combined: any = {
-    ...used[0].row,
-    tier: used.map((band) => band.row.tier).join("/"),
-    match_count: used.reduce((sum, band) => sum + getMatchCount(band.row), 0),
-    calculation_version: Math.max(...used.map((band) => Number(band.row.calculation_version) || 0)),
+    ...rows[0],
+    tier: [...new Set(rows.map((row) => row.tier))].join("/"),
+    match_count: familyMax(getMatchCount),
+    calculation_version: Math.max(...rows.map((row) => Number(row.calculation_version) || 0)),
   };
   delete combined.sample_count;
   delete combined.metric_sample_counts;
@@ -395,47 +410,52 @@ export function combineMatchBandBenchmarkRows(bands: ReadonlyArray<{ row: any | 
   AVERAGE_FIELDS.forEach((field) => {
     removeMetricCountFields(combined, field);
     delete combined[field];
+    const used = bands.filter((band) => (band.weights[field] ?? 1) > 0);
+    if (used.length === 0) return;
     let weighted = 0;
-    let count = 0;
-    for (const { row, matches } of used) {
+    let totalWeight = 0;
+    for (const { row, weights } of used) {
       const value = getFiniteMetricValue(row[field], field);
       const rowCount = getMetricSampleCount(row, field);
       if (value === null || rowCount === null || rowCount < MIN_BENCHMARK_SAMPLE_COUNT) return;
-      weighted += value * matches;
-      count += rowCount;
+      const weight = weights[field] ?? 1;
+      weighted += value * weight;
+      totalWeight += weight;
     }
-    combined[field] = weighted / totalMatches;
-    combined[`${field}_count`] = count;
+    const usedRows = new Set(used.map((band) => band.row));
+    const byFamily = new Map<string, number>();
+    usedRows.forEach((row) => {
+      const family = getBaseTier(row.tier);
+      byFamily.set(family, Math.max(byFamily.get(family) ?? 0, getMetricSampleCount(row, field) ?? 0));
+    });
+    combined[field] = weighted / totalWeight;
+    combined[`${field}_count`] = [...byFamily.values()].reduce((sum, value) => sum + value, 0);
   });
   return combined;
 }
 
-/** 경기별 점수 구간 목록으로 구간별 기준을 조회해 combineMatchBandBenchmarkRows로 합친다. */
+/**
+ * 경기별 점수 구간으로 구간별 기준을 조회해 combineMatchBandBenchmarkRows로 합친다.
+ * D 계열 구간은 먼저 그대로 조회하고, 모집단이 없을 때만 바로 위 C- 구간으로 대신한다(합친 tier 표기에 C-가 남는다).
+ */
 export async function fetchMatchBandBenchmarkStats(
   supabase: any,
-  options: { gameMode: string; matchType?: string | null; matchTiers: readonly string[]; signal?: AbortSignal },
+  options: { gameMode: string; matchType?: string | null; matches: readonly MatchBand[]; signal?: AbortSignal },
 ): Promise<any | null> {
-  const counts = new Map<string, number>();
-  // D 구간(점수 12 미만) 모집단은 거의 비어 있어(스쿼드 일반전 D+ 1경기) 한 판만 섞여도 비교 전체가 사라진다.
-  // 그런 판은 바로 위 C- 구간과 비교한다. C- 역시 교전 없이 끝난 판 모집단이라 성격이 같다.
-  options.matchTiers.forEach((raw) => {
-    const tier = getBaseTier(raw) === "D" ? "C-" : raw;
-    counts.set(tier, (counts.get(tier) ?? 0) + 1);
-  });
-  const tiers = [...counts.keys()];
-  const rows = await Promise.all(tiers.map((tier) => fetchTierBenchmarkStats(supabase, {
+  const fetchTier = (tier: string) => fetchTierBenchmarkStats(supabase, {
     gameMode: options.gameMode, matchType: options.matchType, tier, signal: options.signal,
-  })));
-  // 계열 폴백으로 서로 다른 구간이 같은 계열 행을 받으면 행 하나로 묶어 표본을 두 번 세지 않는다.
-  const bands = new Map<string, { row: any | null; matches: number }>();
-  tiers.forEach((tier, index) => {
-    const row = rows[index];
-    const key = row ? `${row.tier}:${getMatchCount(row)}` : `missing:${tier}`;
-    const band = bands.get(key) ?? { row, matches: 0 };
-    band.matches += counts.get(tier) ?? 0;
-    bands.set(key, band);
   });
-  return combineMatchBandBenchmarkRows([...bands.values()]);
+  const tiers = [...new Set(options.matches.map((match) => match.tier))];
+  const fetched = await Promise.all(tiers.map(fetchTier));
+  const rowByTier = new Map(tiers.map((tier, index) => [tier, fetched[index]]));
+  if (tiers.some((tier) => !rowByTier.get(tier) && getBaseTier(tier) === "D")) {
+    const fallback = rowByTier.get("C-") ?? await fetchTier("C-");
+    tiers.forEach((tier) => { if (!rowByTier.get(tier) && getBaseTier(tier) === "D") rowByTier.set(tier, fallback); });
+  }
+  return combineMatchBandBenchmarkRows(options.matches.map((match) => ({
+    row: rowByTier.get(match.tier) ?? null,
+    weights: match.weights ?? {},
+  })));
 }
 
 export async function fetchTierBenchmarkStats(

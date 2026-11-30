@@ -1561,6 +1561,37 @@ describe("AI cache route stabilization", () => {
     expect(persistenceBuilder?.abortSignal).toHaveBeenCalledWith(expect.any(AbortSignal));
   });
 
+  it("ai-summary 비교 구간은 카드와 같은 모드·유형 경기에서만 경기별로 만든다", async () => {
+    mockSummaryGeminiResponse();
+    // 경쟁전 C 2판과 일반전 A 1판: 카드는 경쟁전 2판이므로 일반전 A 구간을 비교군에 넣지 않는다.
+    const row = (matchId: string, matchType: string, score: number) => ({
+      match_id: matchId, player_id: "player_a", platform: "kakao",
+      data: { fullResult: createSummaryMatch(matchId, { matchType, benchmark: { score, tier: null } }) },
+    });
+    const tierBenchmarks = createQueryChain({ data: null, error: null });
+    const supabase = createSupabaseMock({
+      player_ai_summary_cache: createQueryChain(),
+      processed_match_telemetry: createQueryChain({
+        data: [row("band-c-1", "competitive", 22), row("band-c-2", "competitive", 25), row("band-a", "official", 70)],
+        error: null,
+      }),
+      global_benchmarks: createQueryChain({ data: [], error: null }),
+      benchmark_stats_by_tier_v2: tierBenchmarks,
+    });
+    mockWithAuthGuard.mockResolvedValue({ user: { id: "user-1" }, supabaseAdmin: supabase });
+
+    const response = await aiSummaryPOST(createRequest({
+      matchIds: ["band-c-1", "band-c-2", "band-a"], nickname: "Player_A", platform: "kakao", force: true,
+    }));
+    await response.text();
+
+    const tierCalls = tierBenchmarks.eq.mock.calls.filter(([column]: [string]) => column === "tier").map(([, tier]: [string, string]) => tier);
+    const typeCalls = tierBenchmarks.eq.mock.calls.filter(([column]: [string]) => column === "match_type").map(([, type]: [string, string]) => type);
+    expect(tierCalls).toContain("C");
+    expect(tierCalls).not.toContain("A");
+    expect(new Set(typeCalls)).toEqual(new Set(["competitive"]));
+  });
+
   it("ai-summary는 생존 환경의 사망 고립 지수에 사망 페이즈를 섞지 않는다", async () => {
     mockSummaryGeminiResponse((prompt) => {
       expect(prompt).toContain("고립 지수(운영/교전/사망): 1.4/1.20/9.90");

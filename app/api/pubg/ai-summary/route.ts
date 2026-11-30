@@ -12,7 +12,7 @@ import {
   formatBenchmarkProvenance,
   type ObservedBenchmark,
 } from "@/lib/pubg-analysis/benchmarkAdapter";
-import { BENCHMARK_FILTER_VERSION, fetchMatchBandBenchmarkStats } from "@/lib/pubg-analysis/benchmarkLookup";
+import { BENCHMARK_FILTER_VERSION, fetchMatchBandBenchmarkStats, type MatchBand } from "@/lib/pubg-analysis/benchmarkLookup";
 import { hasSupportedCalculation, getValidFullResultForMatch, isFullResultForPlayerPlatform, normalizePlatform } from "@/lib/pubg-analysis/cacheIdentity";
 import { buildBackupCoachingContext } from "@/lib/pubg-analysis/backupCoaching";
 import { selectSummaryDebateTopics } from "@/lib/pubg-analysis/aiSummaryTopics";
@@ -329,6 +329,27 @@ function hasCompatiblePopulationEvidence(
   // can be stale, copied, or populated by a newer ingestion layer and must
   // never bless an unmarked v73 result into the multi-match population.
   return Number(fullResult.populationEvidenceVersion) === POPULATION_EVIDENCE_VERSION;
+}
+
+/**
+ * 비교 기준을 경기별 구간으로 합칠 때 쓰는 경기 하나의 구간과 가중치.
+ * 비율 지표는 사용자 값이 전체 성공/전체 기회라 같은 기회 수로 가중한다. 같은 정의를 쓰려고 aggregateMatches를 한 경기씩 돌린다.
+ */
+function matchBenchmarkBand(match: any): MatchBand {
+  const s = aggregateMatches([match]);
+  const contributions = s.killContribFinal ? s.killContribFinal.solo + s.killContribFinal.cleanup + s.killContribFinal.assist : 0;
+  return {
+    tier: estimateUserTier(normalizeBenchmarkScore(match?.benchmark?.score)),
+    weights: {
+      avg_initiative_rate: s.totalInitiativeAttempts,
+      avg_duel_win_rate: s.totalDuelWins + s.totalDuelLosses,
+      avg_trade_rate: s.totalTeammateKnocks,
+      avg_smoke_rate: s.totalTeammateKnocks,
+      avg_solo_kill_rate: contributions,
+      avg_eligible_counter_failure_rate: s.counterObservedMatches,
+      avg_trade_latency_ms: s.totalTradeKills,
+    },
+  };
 }
 
 function dominantRawMatchMode(matches: readonly any[], fallback: string): string {
@@ -1377,11 +1398,15 @@ export async function POST(request: Request) {
     // 모드별 조회는 독립적이다. 동시 조회는 두 개로 제한하고 결과 조립 순서는 유지한다.
     for (let offset = 0; offset < modeGroups.length; offset += 2) {
       await Promise.all(modeGroups.slice(offset, offset + 2).map(async ([mode, matches]) => {
+        const gameMode = dominantRawMatchMode(matches, mode);
+        const matchType = matches.filter(isCompetitiveMatch).length >= matches.length / 2 ? "competitive" : "official";
         // 경기마다 그 경기 점수 구간과 비교한다. 평균 점수 구간 하나로 비교하면 섞인 경기들이 낮은 구간과 비교돼 차이가 부풀려진다.
+        // 카드는 이 모드·유형 경기만 쓰므로 구간도 같은 경기로만 만든다.
         const row = await awaitWithAbort(fetchMatchBandBenchmarkStats(supabase, {
-          gameMode: dominantRawMatchMode(matches, mode),
-          matchType: matches.filter(isCompetitiveMatch).length >= matches.length / 2 ? "competitive" : "official",
-          matchTiers: matches.map((match) => estimateUserTier(normalizeBenchmarkScore(match?.benchmark?.score))),
+          gameMode, matchType,
+          matches: matches
+            .filter((match) => normalizedMatchMode(match) === gameMode && (isCompetitiveMatch(match) ? "competitive" : "official") === matchType)
+            .map(matchBenchmarkBand),
           signal: routeSignal.signal,
         }), routeSignal.signal);
         groupBenchmarks.set(mode, row);
