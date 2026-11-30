@@ -32,7 +32,7 @@ const {
     const script: StreamScript = streamScripts.shift() ?? { kind: "error", error: new Error("no scripted model response") };
     let resolveUsage: (usage: unknown) => void = () => undefined;
     const usage = new Promise((resolve) => { resolveUsage = resolve; });
-    const fullStream = (async function* () {
+    const stream = (async function* () {
       if (script.kind === "error") {
         resolveUsage(undefined);
         yield { type: "error", error: script.error };
@@ -57,7 +57,7 @@ const {
       yield { type: "text-delta", text: script.text };
       resolveUsage(script.usage === null ? undefined : script.usage ?? { inputTokens: 1, outputTokens: 1 });
     })();
-    return { fullStream, usage };
+    return { stream, usage };
   });
   return {
     mockWithAuthGuard: vi.fn(),
@@ -72,7 +72,7 @@ const {
 });
 
 vi.mock("ai", async (importOriginal) => ({ ...(await importOriginal<typeof import("ai")>()), streamText: mockStreamText }));
-vi.mock("@ai-sdk/google", () => ({ createGoogleGenerativeAI: () => (modelName: string) => ({ modelName }) }));
+vi.mock("@ai-sdk/google", () => ({ createGoogle: () => (modelName: string) => ({ modelName }) }));
 vi.mock("@/utils/supabase/guard", () => ({ withAuthGuard: mockWithAuthGuard }));
 vi.mock("@/lib/pubg-analysis/squadAnalysis", () => ({ getSquadAnalysisData: mockGetSquadAnalysisData }));
 vi.mock("@/lib/pubg-analysis/aiUsageTracker", () => ({ trackAiUsage: mockTrackAiUsage, trackAiFailure: mockTrackAiFailure }));

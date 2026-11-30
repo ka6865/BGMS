@@ -1,6 +1,6 @@
 import { after, NextResponse } from "next/server";
 import { APICallError, streamText, Output } from "ai";
-import { createGoogleGenerativeAI } from "@ai-sdk/google";
+import { createGoogle } from "@ai-sdk/google";
 import { AI_SUMMARY_CACHE_VERSION, GEMINI_MODELS_TO_TRY, MAP_NAMES, POPULATION_EVIDENCE_VERSION, RESULT_VERSION } from "@/lib/pubg-analysis/constants";
 import { estimateUserTier } from "@/lib/pubg-analysis/benchmarkScore";
 import { dominantTierScope, tierScopeOfMode, type TierScope } from "@/lib/pubg-analysis/tierAveraging";
@@ -2063,10 +2063,10 @@ export async function POST(request: Request) {
     }
 
     // 기본 provider는 GOOGLE_GENERATIVE_AI_API_KEY를 읽으므로 이 route의 키를 명시적으로 넘긴다.
-    const googleProvider = createGoogleGenerativeAI({ apiKey: geminiApiKey });
+    const googleProvider = createGoogle({ apiKey: geminiApiKey });
     const modelsToTry = GEMINI_MODELS_TO_TRY;
     let streamResult: any = null;
-    let fullStreamIterator: AsyncIterator<any> | null = null;
+    let providerStreamIterator: AsyncIterator<any> | null = null;
     let prefixText = "";
     let selectedModelAttemptSignalCleanup: (() => void) | null = null;
 
@@ -2153,10 +2153,10 @@ export async function POST(request: Request) {
           });
           modelAttemptController.signal.addEventListener("abort", markModelAttemptTimeout, { once: true });
 
-          // streamText는 provider 오류를 던지지 않고 fullStream의 error part로 전달한다.
+          // streamText는 provider 오류를 던지지 않고 stream의 error part로 전달한다.
           // 응답 시작(start-step) 전 오류·시간 초과는 기존 SDK의 스트림 생성 실패처럼 다음 모델로 넘기고,
           // 응답이 시작되면 이 모델로 확정해 나머지 part는 응답 스트림에서 읽는다.
-          const iterator = aiSdkResult.fullStream[Symbol.asyncIterator]();
+          const iterator = aiSdkResult.stream[Symbol.asyncIterator]();
           let started = false;
           let startedText = "";
           while (!started) {
@@ -2183,7 +2183,7 @@ export async function POST(request: Request) {
           }
 
           streamResult = aiSdkResult;
-          fullStreamIterator = iterator;
+          providerStreamIterator = iterator;
           prefixText = startedText;
           selectedModelName = modelName;
           timing.attempt({ model: modelName, outcome: "ok", ms: Date.now() - modelAttemptStartedAt });
@@ -2279,8 +2279,8 @@ export async function POST(request: Request) {
           if (useIdCards) controller.enqueue(encoder.encode(JSON.stringify({ type: "cards", data: serverCards }) + "\n"));
 
           // 4. Gemini 스트리밍 결과 처리 (모델 확정 단계에서 먼저 읽은 텍스트부터 이어 붙인다)
-          while (streamResult && fullStreamIterator) {
-            const iterator = fullStreamIterator;
+          while (streamResult && providerStreamIterator) {
+            const iterator = providerStreamIterator;
             aiResponseText = prefixText;
             finishReason = null;
             let providerStreamError: unknown = null;
@@ -2342,7 +2342,7 @@ export async function POST(request: Request) {
               selectedModelAttemptSignalCleanup?.();
               selectedModelAttemptSignalCleanup = null;
               streamResult = null;
-              fullStreamIterator = null;
+              providerStreamIterator = null;
               aiResponseText = "";
               await openFirstPart(modelsToTry.slice(modelsToTry.findIndex((name) => name === providerRetryFrom) + 1));
               if (!streamResult) throw providerStreamError;
@@ -2358,7 +2358,7 @@ export async function POST(request: Request) {
             selectedModelAttemptSignalCleanup?.();
             selectedModelAttemptSignalCleanup = null;
             streamResult = null;
-            fullStreamIterator = null;
+            providerStreamIterator = null;
             aiResponseText = "";
             await openFirstPart(modelsToTry.slice(modelsToTry.findIndex((name) => name === truncationRetryFrom) + 1));
           }

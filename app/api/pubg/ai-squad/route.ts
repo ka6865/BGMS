@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { Output, streamText, type Schema } from "ai";
-import { createGoogleGenerativeAI } from "@ai-sdk/google";
+import { createGoogle } from "@ai-sdk/google";
 import { jsonrepair } from "jsonrepair";
 import { withAuthGuard } from "@/utils/supabase/guard";
 import { trackAiFailure, trackAiUsage } from "@/lib/pubg-analysis/aiUsageTracker";
@@ -199,7 +199,7 @@ function canonicalSquadIdentity(data: any): unknown {
  * 시작 뒤에는 그 모델로 확정해 끝까지 읽고, 중간 오류는 실패로 돌려준다.
  */
 async function generateSquadCoaching(input: {
-  provider: ReturnType<typeof createGoogleGenerativeAI>;
+  provider: ReturnType<typeof createGoogle>;
   system: string;
   prompt: string;
   schema: Schema<SquadAiRawOutput>;
@@ -243,7 +243,7 @@ async function generateSquadCoaching(input: {
           abortSignal: attemptSignal,
           providerOptions: { google: { safetySettings: SQUAD_SAFETY_SETTINGS } },
         });
-        iterator = aiResult.fullStream[Symbol.asyncIterator]();
+        iterator = aiResult.stream[Symbol.asyncIterator]();
 
         let text = "";
         while (true) {
@@ -565,7 +565,7 @@ async function runSquadRoute(request: Request, requestId: string, startedAt: num
     if (request.signal.aborted) throw new SquadRequestAbortedError();
     const generation = await generateSquadCoaching({
       // 기본 provider는 GOOGLE_GENERATIVE_AI_API_KEY를 읽으므로 이 route의 키를 명시적으로 넘긴다.
-      provider: createGoogleGenerativeAI({ apiKey }),
+      provider: createGoogle({ apiKey }),
       system: systemInstruction,
       prompt,
       schema: buildSquadOutputSchema(canonicalGrade),
