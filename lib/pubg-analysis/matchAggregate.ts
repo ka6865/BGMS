@@ -540,7 +540,15 @@ export function aggregateMatches(matches: any[]) {
     : new Date(0).toISOString();
 
   const observedCount = (values: unknown[]) => values.filter((value) => readObservedNonNegative(value) !== null).length;
+  // 요약 카드 보조 지표(킬·생존 시간)는 기록이 있는 경기만 평균한다. 누락을 0으로 세지 않는다.
+  const observedValues = (values: unknown[]) => values.map(readObservedNonNegative).filter((value): value is number => value !== null);
+  const observedAverage = (values: number[]) => values.length > 0 ? values.reduce((a, b) => a + b, 0) / values.length : null;
+  const observedKills = observedValues(inputMatches.map((m) => m.stats?.kills));
+  const observedSurvival = observedValues(inputMatches.map((m) => m.stats?.timeSurvived));
   Object.assign(metricMatchCounts, {
+    kills_average: observedKills.length,
+    survival_time: observedSurvival.length,
+    revive_rate: inputMatches.filter((m) => [m.tradeStats?.revCount, m.tradeStats?.teammateKnocks].every((value) => readObservedNonNegative(value) !== null)).length,
     damage_average: observedCount(inputMatches.map((m) => firstObservedNonNegative(m.stats?.processedDamageDealt, m.stats?.damageDealt))),
     pressure_index: pressureIndexCount,
     reaction_latency: firstReplyMatches,
@@ -559,6 +567,8 @@ export function aggregateMatches(matches: any[]) {
   return {
     metricMatchCounts,
     rawMetricValues: {
+      kills_average: observedAverage(observedKills),
+      survival_time: observedAverage(observedSurvival),
       pressure_index: pressureIndexCount > 0 ? totalPressureIndex / pressureIndexCount : null,
       reaction_latency: measuredReactionLatencySec,
       backup_latency: backupLatencies.length > 0 ? backupLatencies.reduce((a, b) => a + b, 0) / backupLatencies.length / 1000 : null,
@@ -594,6 +604,7 @@ export function aggregateMatches(matches: any[]) {
     totalObservedSupportKills: sumCompleteObservations(inputMatches.map((m) => m.tradeStats?.suppCount)),
     totalObservedTeammateKills: sumCompleteObservations(inputMatches.map((m) => m.tradeStats?.teammateKills)),
     totalObservedTradeKills: sumCompleteObservations(inputMatches.map((m) => m.tradeStats?.tradeKills)),
+    totalObservedRevives: sumCompleteObservations(inputMatches.map((m) => m.tradeStats?.revCount)),
     itemUseSummary: { smokes: totalSmokes },
     weaponMatchCount,
     // [V58.4] 차량 고정밀 교전 지표 누적 반환

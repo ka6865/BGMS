@@ -307,8 +307,8 @@ describe("ai summary v2 card catalog", () => {
   it.each(["draw", null])("ignores a provider %s conclusion and keeps the server conclusion through fresh, cached and legacy cards", (winner) => {
     const cards = buildSummaryCards({ topics: ["교전 주도권", "화력", "포지셔닝"], context, evidence: [
       evidence({ metricId: "initiative_rate", label: "주도권 성공률", unit: "%", userValue: "54%", benchmarkValue: "50%", sampleCount: 40 }),
-      // 주도권 +4%p(척도 8)와 압박 -10%(척도 -10)의 합이 10 이내라 비등한 무승부다.
-      evidence({ metricId: "pressure_index", label: "평균 압박 지수", unit: "", userValue: "2.7", benchmarkValue: "3", sampleCount: 40 }),
+      // 주도권 +4%p(척도 8)와 압박 -13%(척도 -13)의 합이 10 이내라 비등한 무승부다. 압박 차이는 최소 의미 차이 0.3을 넘는다.
+      evidence({ metricId: "pressure_index", label: "평균 압박 지수", unit: "", userValue: "2.6", benchmarkValue: "3", sampleCount: 40 }),
       evidence({ metricId: "damage_average", label: "평균 화력", unit: "", userValue: "0", benchmarkValue: "0", sampleCount: 40 }),
       evidence({ metricId: "isolation_average", label: "평균 고립 지수", unit: "", userValue: "1.0" }),
     ] });
@@ -771,7 +771,8 @@ describe("ai summary v2 card catalog", () => {
       topics: ["교전 주도권", "화력", "포지셔닝"],
       context,
       evidence: [
-        evidence({ metricId: "damage_average", label: "평균 화력", unit: "", userValue: "100", benchmarkValue: "90", sampleCount: 12 }),
+        // 화력 차이는 최소 의미 차이(20)를 넘어야 강점으로 판정된다.
+        evidence({ metricId: "damage_average", label: "평균 화력", unit: "", userValue: "100", benchmarkValue: "70", sampleCount: 12 }),
         evidence({ metricId: "isolation_average", label: "평균 고립 지수", unit: "", userValue: "1.0" }),
       ],
     });
@@ -789,7 +790,8 @@ describe("ai summary v2 card catalog", () => {
       topics: ["교전 주도권", "화력", "포지셔닝"],
       context,
       evidence: [
-        evidence({ metricId: "damage_average", label: "평균 화력", unit: "", userValue: "100", benchmarkValue: "90", sampleCount: 12 }),
+        // 화력 차이는 최소 의미 차이(20)를 넘어야 강점으로 판정된다.
+        evidence({ metricId: "damage_average", label: "평균 화력", unit: "", userValue: "100", benchmarkValue: "70", sampleCount: 12 }),
         evidence({ metricId: "isolation_average", label: "평균 고립 지수", unit: "", userValue: "1.0" }),
       ],
     });
@@ -1045,7 +1047,8 @@ describe("summary prose grounded in card evidence", () => {
     context,
     evidence: [
       evidence({ metricId: "isolation_average", label: "평균 고립 지수", unit: "", userValue: "0.27", benchmarkValue: "1.02", sampleCount: 101 }),
-      evidence({ metricId: "damage_average", label: "평균 화력", unit: "", userValue: "231.33", benchmarkValue: "220.10", sampleCount: 104 }),
+      // 운영 사례는 231.33 대 220.10이었지만 차이 11은 최소 의미 차이(20) 이하라 이제 비슷한 수준이다. 강점 경로를 보려고 값을 키웠다.
+      evidence({ metricId: "damage_average", label: "평균 화력", unit: "", userValue: "251.33", benchmarkValue: "220.10", sampleCount: 104 }),
       evidence({ metricId: "utility_throws", label: "총 투척 횟수", unit: "회", userValue: "20회" }),
     ],
   });
@@ -1135,7 +1138,8 @@ describe("action items cover cards with a weakness", () => {
     evidence: [
       evidence({ metricId: "damage_average", label: "평균 화력", unit: "", userValue: "435.67", benchmarkValue: "599.39", sampleCount: 94 }),
       evidence({ metricId: "isolation_average", label: "평균 고립 지수", unit: "", userValue: "0.28", benchmarkValue: "1.10", sampleCount: 93 }),
-      evidence({ metricId: "death_phase", label: "평균 사망 페이즈", unit: "", userValue: "6.00", benchmarkValue: "6.35", sampleCount: 94 }),
+      // 운영 사례 6.00 대 6.35(차이 0.35)는 최소 의미 차이 0.5 이하라 이제 비슷한 수준이다. 약점 경로를 보려고 값을 낮췄다.
+      evidence({ metricId: "death_phase", label: "평균 사망 페이즈", unit: "", userValue: "5.60", benchmarkValue: "6.35", sampleCount: 94 }),
     ],
   });
   const run = (actionItems: unknown[]) => {

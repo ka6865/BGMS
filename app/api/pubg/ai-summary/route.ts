@@ -12,7 +12,8 @@ import {
   formatBenchmarkProvenance,
   type ObservedBenchmark,
 } from "@/lib/pubg-analysis/benchmarkAdapter";
-import { BENCHMARK_FILTER_VERSION, fetchMatchBandBenchmarkStats, type MatchBand } from "@/lib/pubg-analysis/benchmarkLookup";
+import { BENCHMARK_FILTER_VERSION, fetchMatchBandBenchmarkStats } from "@/lib/pubg-analysis/benchmarkLookup";
+import { buildSummaryCardEvidenceForMatches, calculateBoundedRate, groupSummaryMatchesByMode, hasCompatiblePopulationEvidence, hasCurrentResultVersion, matchBenchmarkBand, summaryBenchContext } from "@/lib/pubg-analysis/summaryCardInputs";
 import { hasSupportedCalculation, getValidFullResultForMatch, isFullResultForPlayerPlatform, normalizePlatform } from "@/lib/pubg-analysis/cacheIdentity";
 import { buildBackupCoachingContext } from "@/lib/pubg-analysis/backupCoaching";
 import { selectSummaryDebateTopics } from "@/lib/pubg-analysis/aiSummaryTopics";
@@ -45,10 +46,10 @@ import {
 import crypto from "crypto";
 import { pickSummaryCardScene } from "@/lib/pubg-analysis/aiSummaryScenes";
 import {
-  applyCalculationVersionGuard,
   buildSummaryCardComparisonText,
   summaryCardDebatePlan,
   buildSummaryCards,
+  selectSummaryCardTopics,
   CALCULATION_5_BENCHMARK_KEYS,
   CALCULATION_6_BENCHMARK_KEYS,
   countPriorCalculationMatches,
@@ -56,11 +57,11 @@ import {
   normalizeSummaryCardFinal,
   type SummaryCard,
 } from "@/lib/pubg-analysis/aiSummaryCards";
-import { buildSummaryCardEvidence, MIN_USER_RATE_EVENTS } from "@/lib/pubg-analysis/aiSummaryCardEvidence";
+import { MIN_USER_RATE_EVENTS } from "@/lib/pubg-analysis/aiSummaryCardEvidence";
 import { blockPrivatePlayer } from "@/lib/pubg/privatePlayerGuard";
 import { createAiRouteTimer, formatAiRouteReasons } from "@/lib/pubg-analysis/aiRouteTiming";
 import { AI_GENERATION_DISABLED_ERROR_CODE, AI_GENERATION_DISABLED_MESSAGE, isAiGenerationDisabled } from "@/lib/pubg-analysis/aiGenerationSwitch";
-import { aggregateMatches, firstObservedNonNegative, isCompetitiveMatch, normalizedMatchMode, readObservedNonNegative } from "@/lib/pubg-analysis/matchAggregate";
+import { aggregateMatches, isCompetitiveMatch, normalizedMatchMode, readObservedNonNegative } from "@/lib/pubg-analysis/matchAggregate";
 
 export const maxDuration = 60;
 
@@ -146,13 +147,6 @@ async function awaitWithAbort<T>(promise: PromiseLike<T>, signal: AbortSignal): 
   } finally {
     abortPromise.cleanup();
   }
-}
-
-function hasCurrentResultVersion(fullResult: any): boolean {
-  return typeof fullResult?.v === "number"
-    && Number.isFinite(fullResult.v)
-    && fullResult.v === RESULT_VERSION
-    && hasSupportedCalculation(fullResult);
 }
 
 type SummaryDependencyFailure = "unavailable" | "timeout";
@@ -316,58 +310,6 @@ function mergeEvidenceCollection(...values: unknown[]): unknown {
 }
 
 /**
- * Rows written before the population evidence marker are not safe to use for
- * multi-match selection: RESULT_VERSION 73 alone cannot distinguish them
- * from pre-preservation rows that look official/squad-fpp. New canonical
- * route/engine results carry the marker; unmarked rows are rehydrated and
- * fail closed if that canonical source is unavailable.
- */
-function hasCompatiblePopulationEvidence(
-  fullResult: Record<string, unknown>,
-): boolean {
-  // The canonical fullResult is the only authority.  A processed/R2 wrapper
-  // can be stale, copied, or populated by a newer ingestion layer and must
-  // never bless an unmarked v73 result into the multi-match population.
-  return Number(fullResult.populationEvidenceVersion) === POPULATION_EVIDENCE_VERSION;
-}
-
-/**
- * 비교 기준을 경기별 구간으로 합칠 때 쓰는 경기 하나의 구간과 가중치.
- * 비율 지표는 사용자 값이 전체 성공/전체 기회라 같은 기회 수로 가중한다. 같은 정의를 쓰려고 aggregateMatches를 한 경기씩 돌린다.
- */
-function matchBenchmarkBand(match: any): MatchBand {
-  const s = aggregateMatches([match]);
-  const contributions = s.killContribFinal ? s.killContribFinal.solo + s.killContribFinal.cleanup + s.killContribFinal.assist : 0;
-  return {
-    tier: estimateUserTier(normalizeBenchmarkScore(match?.benchmark?.score)),
-    weights: {
-      avg_initiative_rate: s.totalInitiativeAttempts,
-      avg_duel_win_rate: s.totalDuelWins + s.totalDuelLosses,
-      avg_trade_rate: s.totalTeammateKnocks,
-      avg_smoke_rate: s.totalTeammateKnocks,
-      avg_solo_kill_rate: contributions,
-      avg_eligible_counter_failure_rate: s.counterObservedMatches,
-      // 시간 지표의 사용자 값은 시간이 관측된 경기마다 한 번씩 평균한다.
-      avg_trade_latency_ms: s.avgBackupLatency === "측정 불가" ? 0 : 1,
-      avg_eligible_first_reply_latency_ms: s.avgMeasuredReactionLatency === "측정 불가" ? 0 : 1,
-    },
-  };
-}
-
-function dominantRawMatchMode(matches: readonly any[], fallback: string): string {
-  const counts = new Map<string, number>();
-  matches.forEach((match) => {
-    const mode = normalizedMatchMode(match);
-    if (mode) counts.set(mode, (counts.get(mode) || 0) + 1);
-  });
-  const dominant = Array.from(counts.entries())
-    .sort(([aMode, aCount], [bMode, bCount]) =>
-      bCount - aCount || (aMode < bMode ? -1 : aMode > bMode ? 1 : 0))
-    .at(0)?.[0];
-  return dominant || fallback;
-}
-
-/**
  * Serialize the values that actually affect an AI summary without exposing
  * the underlying match payload. Object keys are sorted so equivalent
  * effective inputs produce the same cache identity regardless of insertion
@@ -424,16 +366,6 @@ function buildSummaryCacheHash(input: {
     .update(`\nrole-reference:${ROLE_REFERENCE_VERSION}\n`)
     .update(serializedInput)
     .digest("hex");
-}
-
-function calculateBoundedRate(numerator: unknown, denominator: unknown): number | null {
-  // Missing numerator/denominator values are not an observed zero.  Keep an
-  // explicit numeric 0, but do not manufacture a 0% rate from absent
-  // telemetry (for example, a match with no duel opportunities).
-  const safeNumerator = readObservedNonNegative(numerator);
-  const safeDenominator = readObservedNonNegative(denominator);
-  if (safeNumerator === null || safeDenominator === null || safeDenominator <= 0) return null;
-  return Math.max(0, Math.min(100, Math.round((safeNumerator / safeDenominator) * 100)));
 }
 
 function formatBoundedRate(numerator: unknown, denominator: unknown): string {
@@ -1182,19 +1114,11 @@ export async function POST(request: Request) {
       totalInitiativeAttempts, totalInitiativeSuccess, totalSmokeRescues
     } = masteryStats;
 
-    const groups: Record<string, any[]> = { solo: [], duo: [], squad: [], 'solo-duo': [], 'solo-squad': [] };
     bestMatches.forEach((m: any) => {
       if (!m.matchId && m.id) m.matchId = m.id;
       if (!m.matchId && m.match_id) m.matchId = m.match_id;
-
-      const gm = normalizedMatchMode(m) || "squad";
-      if (gm === 'solo-squad') groups['solo-squad'].push(m);
-      else if (gm === 'solo-duo') groups['solo-duo'].push(m);
-      else if (gm.includes('solo')) groups.solo.push(m);
-      else if (gm.includes('duo')) groups.duo.push(m);
-      else groups.squad.push(m);
     });
-    const mainModeName = Object.keys(groups).sort((a, b) => groups[b].length - groups[a].length)[0];
+    const { groups, mainModeName } = groupSummaryMatchesByMode(bestMatches);
     const mainModeCount = groups[mainModeName].length;
     // Best-match analysis has a hard ceiling of five games. Keep confidence
     // thresholds meaningful for that population instead of retaining the old
@@ -1401,8 +1325,7 @@ export async function POST(request: Request) {
     // 모드별 조회는 독립적이다. 동시 조회는 두 개로 제한하고 결과 조립 순서는 유지한다.
     for (let offset = 0; offset < modeGroups.length; offset += 2) {
       await Promise.all(modeGroups.slice(offset, offset + 2).map(async ([mode, matches]) => {
-        const gameMode = dominantRawMatchMode(matches, mode);
-        const matchType = matches.filter(isCompetitiveMatch).length >= matches.length / 2 ? "competitive" : "official";
+        const { gameMode, matchType } = summaryBenchContext(matches, mode);
         // 경기마다 그 경기 점수 구간과 비교한다. 평균 점수 구간 하나로 비교하면 섞인 경기들이 낮은 구간과 비교돼 차이가 부풀려진다.
         // 카드는 이 모드·유형 경기만 쓰므로 구간도 같은 경기로만 만든다.
         const row = await awaitWithAbort(fetchMatchBandBenchmarkStats(supabase, {
@@ -1444,9 +1367,7 @@ export async function POST(request: Request) {
 
       const avgScore = validScores.length > 0 ? validScores.reduce((a, b) => a + b, 0) / validScores.length : 0;
 
-      const compCount = gMatches.filter(isCompetitiveMatch).length;
-      const dominantMatchType = compCount >= gMatches.length / 2 ? "competitive" : "official";
-      const benchmarkGameMode = dominantRawMatchMode(gMatches, mode);
+      const { gameMode: benchmarkGameMode, matchType: dominantMatchType } = summaryBenchContext(gMatches, mode);
 
       const userTier = estimateUserTier(avgScore);
       const rawTierStats = groupBenchmarks.get(mode);
@@ -1584,12 +1505,15 @@ export async function POST(request: Request) {
     const legacyBench = mainBenchContext && mainModeMatches.every(inBenchContext) ? mainBench : null;
     const cardStats = cardMatches === mainModeMatches ? mainModeStats : aggregateMatches(cardMatches);
     // 이전 계산 경기가 섞인 계산 5 비교 지표는 비교 평균을 보류한다. 주제 순위도 같은 기준을 써서
-    // 계산 정의가 다른 값의 차이로 비교 주제를 고르지 않게 한다.
-    const cardPriorCount = countPriorCalculationMatches(cardMatches);
+    // 계산 정의가 다른 값의 차이로 비교 주제를 고르지 않게 한다(ID 카드는 buildSummaryCardEvidenceForMatches가 같은 보호를 한다).
     const topicBench = useIdCards
       ? withoutRedefinedMetricBenchmark(cardBenchmark, cardMatches)
       : withoutRedefinedMetricBenchmark(legacyBench, mainModeMatches);
-    const autoTopics = selectDebateTopics(useIdCards ? cardStats : mainModeStats, topicBench);
+    // ID 카드는 카드 근거를 먼저 만들고 그 근거로 주제를 고른다(선택과 카드 판정이 같은 기준을 쓴다). 이전 형식은 기존 선택을 유지한다.
+    const cardEvidence = useIdCards ? buildSummaryCardEvidenceForMatches(cardMatches, cardBenchmark, cardStats) : [];
+    const autoTopics = useIdCards
+      ? selectSummaryCardTopics(cardEvidence, cardMatches.length)
+      : selectDebateTopics(mainModeStats, topicBench);
     userPrompt += `\n### [분석 집중 영역 (Debate Issues)]\n반드시 아래 3개 주제를 순서대로 다루어 주십시오:\n${autoTopics.map((t, i) => `${i + 1}. ${t}`).join(', ')}\n`;
 
     const canonicalDebateEvidence: Record<string, { user: { label: string; value: string }; benchmark: { label: string; value: string } }> = {};
@@ -1647,20 +1571,9 @@ export async function POST(request: Request) {
     let serverCards: SummaryCard[] = [];
     const idCanonicalEvidence: Record<string, { user: { label: string; value: string; numericValue?: number }; benchmark: { label: string; value: string; numericValue?: number } }> = {};
     if (useIdCards) {
-      // Legacy aggregates default missing damage to zero. Evidence must use
-      // observed matches only, including a real recorded zero-damage match.
-      const observedDamage = cardMatches
-        .map((match) => firstObservedNonNegative(match.stats?.processedDamageDealt, match.stats?.damageDealt))
-        .filter((damage): damage is number => damage !== null);
-      const evidence = applyCalculationVersionGuard(buildSummaryCardEvidence({
-        ...cardStats,
-        totalSmokeRescues: cardStats.totalObservedSmokeRescues,
-        totalTeammateKnocks: cardStats.totalObservedTeammateKnocks,
-        totalTradeKills: cardStats.totalObservedTradeKills,
-        avgDamage: observedDamage.length > 0
-          ? observedDamage.reduce((sum, damage) => sum + damage, 0) / observedDamage.length
-          : null,
-      }, cardBenchmark), cardPriorCount, countPriorPositionCalculationMatches(cardMatches));
+      // Legacy aggregates default missing damage to zero. Evidence uses
+      // observed matches only, including a real recorded zero-damage match (cardEvidence above).
+      const evidence = cardEvidence;
       const rawModes = Array.from(new Set(cardMatches.map(normalizedMatchMode))).sort();
       const matchTypes = Array.from(new Set(cardMatches.map((match) => isCompetitiveMatch(match) ? "competitive" : "official"))).sort();
       const contextInput = {

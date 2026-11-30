@@ -9,8 +9,9 @@ function metric(metricId: string, label: string, user: number, average: number, 
 }
 
 // 화력만 보이는 단순한 카드 묶음. 첫 카드(화력)의 대사를 검사한다.
+// damage는 비교 평균 대비 백분율이다. 비교 평균을 400으로 둬서 차이가 최소 의미 차이(20)를 넘게 한다.
 function run(damage: number, cell: { spicyOpinion?: string; kindCounter?: string }) {
-  const cards = buildSummaryCards({ topics: ["화력", "교전 주도권", "포지셔닝"], context, evidence: [metric("damage_average", "평균 화력", damage, 100)] });
+  const cards = buildSummaryCards({ topics: ["화력", "교전 주도권", "포지셔닝"], context, evidence: [metric("damage_average", "평균 화력", damage * 4, 400)] });
   const provider = {
     signature: "화력",
     debateIssues: cards.map((card, index) => ({
