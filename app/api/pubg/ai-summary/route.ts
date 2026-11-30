@@ -12,7 +12,7 @@ import {
   formatBenchmarkProvenance,
   type ObservedBenchmark,
 } from "@/lib/pubg-analysis/benchmarkAdapter";
-import { BENCHMARK_FILTER_VERSION, fetchTierBenchmarkStats } from "@/lib/pubg-analysis/benchmarkLookup";
+import { BENCHMARK_FILTER_VERSION, fetchMatchBandBenchmarkStats } from "@/lib/pubg-analysis/benchmarkLookup";
 import { hasSupportedCalculation, getValidFullResultForMatch, isFullResultForPlayerPlatform, normalizePlatform } from "@/lib/pubg-analysis/cacheIdentity";
 import { buildBackupCoachingContext } from "@/lib/pubg-analysis/backupCoaching";
 import { selectSummaryDebateTopics } from "@/lib/pubg-analysis/aiSummaryTopics";
@@ -1372,16 +1372,16 @@ export async function POST(request: Request) {
     const overallGroupScores: any[] = [];
 
     const modeGroups = Object.entries(groups).filter(([, matches]) => matches.length > 0);
-    const groupBenchmarks = new Map<string, Awaited<ReturnType<typeof fetchTierBenchmarkStats>>>();
+    const groupBenchmarks = new Map<string, Awaited<ReturnType<typeof fetchMatchBandBenchmarkStats>>>();
     const benchmarkFetchStartedAt = Date.now();
     // 모드별 조회는 독립적이다. 동시 조회는 두 개로 제한하고 결과 조립 순서는 유지한다.
     for (let offset = 0; offset < modeGroups.length; offset += 2) {
       await Promise.all(modeGroups.slice(offset, offset + 2).map(async ([mode, matches]) => {
-        const score = matches.reduce((sum, match) => sum + normalizeBenchmarkScore(match?.benchmark?.score), 0) / matches.length;
-        const row = await awaitWithAbort(fetchTierBenchmarkStats(supabase, {
+        // 경기마다 그 경기 점수 구간과 비교한다. 평균 점수 구간 하나로 비교하면 섞인 경기들이 낮은 구간과 비교돼 차이가 부풀려진다.
+        const row = await awaitWithAbort(fetchMatchBandBenchmarkStats(supabase, {
           gameMode: dominantRawMatchMode(matches, mode),
           matchType: matches.filter(isCompetitiveMatch).length >= matches.length / 2 ? "competitive" : "official",
-          tier: estimateUserTier(score),
+          matchTiers: matches.map((match) => estimateUserTier(normalizeBenchmarkScore(match?.benchmark?.score))),
           signal: routeSignal.signal,
         }), routeSignal.signal);
         groupBenchmarks.set(mode, row);
