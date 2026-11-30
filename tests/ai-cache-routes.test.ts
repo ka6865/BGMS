@@ -51,7 +51,7 @@ const {
   mockGenerateContentStream,
   mockGenerateContent,
   MockGoogleGenerativeAI,
-  mockCreateGoogleGenerativeAI,
+  mockCreateGoogle,
   mockStreamText,
 } = vi.hoisted(() => {
   const mockWithAuthGuard = vi.fn();
@@ -77,7 +77,7 @@ const {
 
   // ai-summary는 AI SDK를 쓰고 다른 route는 구형 SDK를 쓴다. 기존 Gemini 목 시나리오를 그대로
   // 재사용하도록 AI SDK 호출을 구형 SDK 호출 형태로 번역해 같은 목에 전달한다.
-  const mockCreateGoogleGenerativeAI = vi.fn((options: { apiKey?: string } = {}) =>
+  const mockCreateGoogle = vi.fn((options: { apiKey?: string } = {}) =>
     (modelName: string) => ({ modelName, apiKey: options.apiKey }));
   const mockStreamText = vi.fn((options: any): any => {
     const model = (mockGetGenerativeModel as any)({
@@ -120,7 +120,7 @@ const {
     }
     const generator = parts();
     // 대기 중인 제너레이터의 return은 안쪽 스트림에 전달되지 않으므로 provider iterator를 직접 닫는다.
-    const fullStream = {
+    const stream = {
       [Symbol.asyncIterator]() {
         return {
           next: () => generator.next(),
@@ -132,7 +132,7 @@ const {
         };
       },
     };
-    return { fullStream, usage };
+    return { stream, usage };
   });
 
   return {
@@ -143,7 +143,7 @@ const {
     mockGenerateContentStream,
     mockGenerateContent,
     MockGoogleGenerativeAI,
-    mockCreateGoogleGenerativeAI,
+    mockCreateGoogle,
     mockStreamText,
   };
 });
@@ -163,7 +163,7 @@ vi.mock("ai", async (importOriginal) => {
 });
 
 vi.mock("@ai-sdk/google", () => ({
-  createGoogleGenerativeAI: mockCreateGoogleGenerativeAI,
+  createGoogle: mockCreateGoogle,
 }));
 
 vi.mock("@/utils/supabase/guard", () => ({
@@ -1703,7 +1703,7 @@ describe("AI cache route stabilization", () => {
 
     function sdkResult(parts: unknown[], usage: { inputTokens?: number; outputTokens?: number } = {}) {
       return {
-        fullStream: (async function* () {
+        stream: (async function* () {
           yield* parts;
         })(),
         usage: Promise.resolve(usage),
@@ -1795,7 +1795,7 @@ describe("AI cache route stabilization", () => {
       const validFinal = JSON.stringify(createValidSummaryFinal({ finalVerdict: "thrown stream fallback summary" }));
       mockStreamText
         .mockImplementationOnce(() => ({
-          fullStream: (async function* () {
+          stream: (async function* () {
             yield { type: "start-step" };
             throw new Error("stream reset");
           })(),
@@ -1915,7 +1915,7 @@ describe("AI cache route stabilization", () => {
       const response = await aiSummaryPOST(createRequest({ matchIds: ["sdk-options"], nickname: "Player_A", platform: "kakao", force: true }));
       await response.text();
 
-      expect(mockCreateGoogleGenerativeAI).toHaveBeenCalledWith({ apiKey: "test-gemini-key" });
+      expect(mockCreateGoogle).toHaveBeenCalledWith({ apiKey: "test-gemini-key" });
       const options = mockStreamText.mock.calls[0][0];
       expect(options).toMatchObject({ temperature: 0.75, maxOutputTokens: 2500, maxRetries: 0, output: { type: "json" } });
       expect(options.timeout).toBeUndefined();
@@ -4498,7 +4498,7 @@ describe("AI cache route stabilization", () => {
       const result = defaultStreamText(options);
       let usage: Promise<never> | undefined;
       return {
-        fullStream: result.fullStream,
+        stream: result.stream,
         get usage() {
           usage ??= Promise.reject(usageRejection);
           return usage;

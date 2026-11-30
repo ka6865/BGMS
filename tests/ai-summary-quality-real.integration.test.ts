@@ -70,8 +70,8 @@ vi.mock('ai', async (importOriginal) => {
         usage.catch((error: unknown) => { entry.usageError = error instanceof Error ? error.name : 'usage unavailable'; });
         return {
           ...result,
-          fullStream: (async function* () {
-            for await (const part of result.fullStream) {
+          stream: (async function* () {
+            for await (const part of result.stream) {
               if (part.type === 'text-delta') entry.raw += part.text;
               if (part.type === 'finish') entry.durationMs = Date.now() - started;
               yield part;
@@ -97,7 +97,7 @@ vi.mock('ai', async (importOriginal) => {
         }
       })();
       return {
-        fullStream: (async function* () {
+        stream: (async function* () {
           yield { type: 'start-step' };
           await generation;
           entry.durationMs = Date.now() - started;

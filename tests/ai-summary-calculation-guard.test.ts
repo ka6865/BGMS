@@ -33,7 +33,7 @@ vi.mock("ai", async (importOriginal) => ({
 }));
 
 vi.mock("@ai-sdk/google", () => ({
-  createGoogleGenerativeAI: () => (modelName: string) => ({ modelName }),
+  createGoogle: () => (modelName: string) => ({ modelName }),
 }));
 
 vi.mock("@/utils/supabase/guard", () => ({
@@ -355,7 +355,7 @@ describe("계산 5 비교 지표의 이전 계산 경기 가드", () => {
       vi.stubEnv("GOOGLE_GEMINI_API_KEY", "test-gemini-key");
       mocks.streamText.mockImplementation((options: { prompt: string }) => {
         mocks.prompts.push(options.prompt);
-        return { fullStream: providerStream(providerText(options.prompt)), usage: Promise.resolve({ inputTokens: 1, outputTokens: 1 }) };
+        return { stream: providerStream(providerText(options.prompt)), usage: Promise.resolve({ inputTokens: 1, outputTokens: 1 }) };
       });
     });
 
