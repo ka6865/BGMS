@@ -27,6 +27,16 @@ function positionSetup(createdAt=190000, players:readonly (readonly [string,numb
   const sample=(name:string,x:number,ts:number)=>handler.handleEvent({_T:'LogPlayerPosition',character:{name,accountId:`account.${name}`,location:{x,y:10000,z:0}}},ts,ts);
   return {state,sample};
 }
+// 엔진에서는 CombatHandler가 PositionHandler보다 먼저 내 생존 상태를 바꾼다(기절 groggy, 사망 false, 소생·재투입 true).
+function lifeAwareHandler(state:any) {
+  const handler=new PositionHandler(state);
+  const next:Record<string,unknown>={LogPlayerMakeGroggy:'groggy',LogPlayerMakeDBNO:'groggy',LogPlayerKill:false,LogPlayerKillV2:false,LogPlayerRevive:true,LogPlayerCreate:true};
+  return {handleEvent:(e:any,ts:number,elapsed:number)=>{
+    const actor=e.victim ?? e.character;
+    if (actor?.name==='me' && e._T in next) state.playerAliveStatus.set('me',next[e._T]);
+    handler.handleEvent(e,ts,elapsed);
+  }};
+}
 describe('telemetry formula audit regressions',()=>{
   it('measures each teammate identity, not the first account in a shared roster',()=>{
     const {state,sample}=positionSetup();sample('me',10000,200000);
@@ -69,7 +79,7 @@ describe('telemetry formula audit regressions',()=>{
   });
   it('records isolation at each own knock, skips the confirming kill and restarts after a revive',()=>{
     const {state,sample}=positionSetup();
-    const handler=new PositionHandler(state);
+    const handler=lifeAwareHandler(state);
     const me={name:'me',accountId:'account.me',location:{x:10000,y:10000,z:0}};
     const enemy={name:'enemy',accountId:'account.enemy',location:{x:20000,y:10000,z:0}};
     sample('me',10000,200000);
@@ -97,7 +107,7 @@ describe('telemetry formula audit regressions',()=>{
   });
   it('counts each life once across knock aliases and duplicate kill events, and restarts after a redeploy',()=>{
     const {state,sample}=positionSetup();
-    const handler=new PositionHandler(state);
+    const handler=lifeAwareHandler(state);
     const me={name:'me',accountId:'account.me',location:{x:10000,y:10000,z:0}};
     const enemy={name:'enemy',accountId:'account.enemy',location:{x:20000,y:10000,z:0}};
     sample('me',10000,200000);
@@ -126,6 +136,34 @@ describe('telemetry formula audit regressions',()=>{
     sample('me',10000,200000);
     combat.handleEvent({_T:'LogPlayerTakeDamage',attacker:{name:'me',accountId:'account.me'},victim:{name:'enemy',accountId:'account.enemy'},damage:10,damageTypeCategory:'Damage_Gun'},260000,260000);
     expect(state.combatIsolationCount).toBe(0);
+  });
+  it.each([
+    ['LogPlayerCreate',{character:{name:'me',accountId:'account.me',location:{x:10000,y:10000,z:0}}}],
+    ['LogPlayerRedeploy',{character:{name:'me',accountId:'account.me',location:{x:10000,y:10000,z:0}}}],
+    ['LogPlayerRedeployBRStart',{character:{name:'me',accountId:'account.me',location:{x:10000,y:10000,z:0}}}],
+    ['LogPlayerRevive',{reviveType:'BR',victim:{name:'me',accountId:'account.me',location:{x:10000,y:10000,z:0}}}],
+  ] as const)('starts a new life for down isolation after %s following a death',(type,body)=>{
+    const participant=(id:string,name:string)=>({id,type:'participant',attributes:{stats:{name,playerId:`account.${name}`}}});
+    const participants=[participant('p-me','me'),participant('p-alpha','alpha'),participant('p-enemy','enemy')];
+    const roster=(id:string,ids:string[])=>({id,type:'roster',relationships:{participants:{data:ids.map(pid=>({id:pid,type:'participant'}))}}});
+    const rosters=[roster('ours',['p-me','p-alpha']),roster('enemy-roster',['p-enemy'])];
+    const at=(seconds:number)=>new Date(Date.UTC(2026,11,1,0,0,seconds)).toISOString();
+    const char=(name:string,x:number)=>({name,accountId:`account.${name}`,location:{x,y:10000,z:0}});
+    const telemetry=[
+      {_T:'LogMatchStart',_D:at(0)},
+      ...['me','alpha','enemy'].map((name,i)=>({_T:'LogPlayerCreate',_D:at(1),character:char(name,[10000,30000,20000][i])})),
+      {_T:'LogParachuteLanding',_D:at(5),character:char('me',10000)},
+      {_T:'LogPlayerKillV2',_D:at(10),victim:char('me',10000),killer:char('enemy',20000)},
+      {_T:type,_D:at(30),...body},
+      {_T:'LogPlayerPosition',_D:at(31),character:char('alpha',12000)},
+      {_T:'LogPlayerPosition',_D:at(31),character:char('enemy',20000)},
+      {_T:'LogPlayerMakeGroggy',_D:at(32),victim:char('me',10000),attacker:char('enemy',20000)},
+      {_T:'LogMatchEnd',_D:at(40)},
+    ];
+    const engine=new AnalysisEngine('me','account.me',new Set(['me','alpha']),new Set(['account.me','account.alpha']),new Set(),new Set(),'ours');
+    const result:any=engine.run(telemetry as any,{id:'redeploy',createdAt:at(0),gameMode:'squad',matchType:'official'},rosters,participants,{name:'me',damageDealt:0,kills:0,winPlace:10,timeSurvived:40},[],{});
+    // 첫 사망 2 × 200 / 100 = 4, 복귀 뒤 기절 2 × 20 / 100 = 0.4
+    expect(result.isolationData.deathIsolation).toBeCloseTo(2.2);
   });
   it('reports death isolation even when the knock precedes the first periodic position sample',()=>{
     const participant=(id:string,name:string)=>({id,type:'participant',attributes:{stats:{name,playerId:`account.${name}`}}});

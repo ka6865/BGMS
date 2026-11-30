@@ -1726,7 +1726,8 @@ export async function POST(request: Request) {
       || totalCrossfireCount > 0
     ) ? {
       ...(isolationCountFinal > 0 ? {
-        isolationIndex: Number((totalIsolationIndexFinal / isolationCountFinal).toFixed(1)),
+        // 판정(배지·경계)은 원값으로 하고 화면이 표시할 때만 반올림한다(3.54를 3.5로 낮추지 않음).
+        isolationIndex: totalIsolationIndexFinal / isolationCountFinal,
       } : {}),
       ...(combatIsolationCountFinal > 0 ? {
         combatIsolation: Number((totalCombatIso / combatIsolationCountFinal).toFixed(2)),

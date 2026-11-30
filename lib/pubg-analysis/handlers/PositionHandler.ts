@@ -10,6 +10,7 @@ export class PositionHandler extends BaseHandler {
   // 현재 생명의 상태. 기절 별칭(Groggy·DBNO)과 사망 별칭(Kill·KillV2)이 함께 와도 한 번만 센다.
   private myLifeState: "alive" | "down" | "dead" = "alive";
   handleEvent(e: any, ts: number, elapsed: number): void {
+    this.syncMyLifeState();
     switch (e._T) {
       case "LogPlayerPosition":
         this.handlePosition(e, ts, elapsed);
@@ -108,8 +109,6 @@ export class PositionHandler extends BaseHandler {
 
   private handlePlayerCreate(e: any, ts: number) {
     const pName = normalizeName(e.character?.name || "");
-    // 재투입으로 새 생명이 시작되면 다음 기절·사망을 새로 센다. 기절 상태의 Create는 새 생명이 아니다.
-    if (this.isMe(e.character) && this.myLifeState === "dead") this.myLifeState = "alive";
     if (pName) {
       // [계산 5] 기절 상태의 Create는 새 생명이 아니므로 기절 상태를 덮어쓰지 않는다.
       // 사망 뒤 Create(재투입 완료)의 생명 번호·roster 복구는 CombatHandler가 먼저 처리한다.
@@ -153,13 +152,18 @@ export class PositionHandler extends BaseHandler {
     return at !== undefined && ts - at >= 0 && ts - at <= DEATH_CONTEXT_MAX_LOCATION_AGE_MS;
   }
 
+  // 소생·재투입(Create, Redeploy, BR 소생 등)은 CombatHandler가 내 생존 상태를 true로 되돌린다.
+  // 그 전이를 따라가야 복귀 뒤 기절·사망을 새 생명으로 센다.
+  private syncMyLifeState() {
+    if (this.myLifeState === "alive") return;
+    const status = this.state.playerAliveStatus.get(this.state.lowerNickname) ?? this.state.playerAliveStatus.get(this.state.myAccountId);
+    if (status === true) this.myLifeState = "alive";
+  }
+
   // [계산 7] 내가 기절한 순간, 또는 기절 없이 사망한 순간의 고립 지수를 기록한다. 소생되면 다음 기절을 새로 센다.
   private recordMyDownIsolation(e: any, ts: number) {
     if (!this.isMe(e.victim)) return;
-    if (e._T === "LogPlayerRevive") {
-      if (this.myLifeState === "down") this.myLifeState = "alive";
-      return;
-    }
+    if (e._T === "LogPlayerRevive") return;
     const isKill = e._T === "LogPlayerKill" || e._T === "LogPlayerKillV2";
     if (this.myLifeState === "alive") {
       const iso = this.calculateIsolationData(ts, true);

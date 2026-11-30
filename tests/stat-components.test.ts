@@ -161,6 +161,17 @@ describe("server-owned stat components", () => {
     expect(screen.queryByText("최근접 아군 거리")).not.toBeInTheDocument();
   });
 
+  it.each([
+    [1.98, "공간 안정성: 우수", "2.0"],
+    [2, "거리 유지: 주의", "2.0"],
+    [3.5, "거리 유지: 주의", "3.5"],
+    [3.54, "전술적 고립: 위험", "3.5"],
+  ])("IsolationRadar judges %s by the raw value and only rounds the display", (isolationIndex, badge, shown) => {
+    render(createElement(IsolationRadar, { data: { isolationIndex, isCrossfire: false } }));
+    expect(screen.getByText(badge)).toBeInTheDocument();
+    expect(document.body.textContent).toContain(shown);
+  });
+
   it("IsolationRadar finite-normalizes malformed user values and hides invalid benchmarks", () => {
     render(createElement(IsolationRadar, {
       data: {
