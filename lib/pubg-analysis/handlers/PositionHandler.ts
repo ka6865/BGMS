@@ -123,8 +123,11 @@ export class PositionHandler extends BaseHandler {
   private updateParticipantLocations(e: any, ts: number) {
     const update = (char: any) => {
       const loc = normalizeTelemetryLocation(char?.location ?? char?.loc);
-      if (char?.name && loc) {
-        const name = normalizeName(char.name);
+      // 이름 없이 계정 ID만 온 사건도 같은 선수의 현재 위치다. 명단(roster)으로 이름을 찾아 함께 갱신한다.
+      const name = char?.name ? normalizeName(char.name)
+        : char?.accountId === this.state.myAccountId ? this.state.lowerNickname
+        : (char?.accountId ? this.state.actorNamesById.get(char.accountId) : undefined);
+      if (name && loc) {
         this.state.playerLocations.set(name, { x: loc.x, y: loc.y, z: loc.z || 0 });
         this.state.playerLocationTs.set(name, ts);
         if (char.accountId) {

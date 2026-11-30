@@ -176,16 +176,17 @@ describe('telemetry formula audit regressions',()=>{
       {_T:'LogMatchStart',_D:at(0)},
       ...['me','alpha','enemy'].map((name,i)=>({_T:'LogPlayerCreate',_D:at(1),character:char(name,[10000,30000,20000][i])})),
       {_T:'LogParachuteLanding',_D:at(5),character:char('me',10000)},
-      {_T:'LogPlayerMakeGroggy',_D:at(10),victim:{accountId:'account.me',location:{x:10000,y:10000,z:0}},attacker:char('enemy',20000)},
-      {_T:'LogPlayerPosition',_D:at(12),character:char('alpha',12000)},
+      // 기절 좌표는 생성 위치(100m)와 달리 280m다. 아군 300m, 적 200m라 2 × 20 / 80 = 0.5
+      {_T:'LogPlayerMakeGroggy',_D:at(10),victim:{accountId:'account.me',location:{x:28000,y:10000,z:0}},attacker:char('enemy',20000)},
+      {_T:'LogPlayerPosition',_D:at(12),character:char('alpha',26000)},
       {_T:'LogPlayerPosition',_D:at(12),character:char('enemy',20000)},
-      {_T:'LogPlayerKillV2',_D:at(14),victim:char('me',10000),killer:char('enemy',20000)},
+      {_T:'LogPlayerKillV2',_D:at(14),victim:char('me',28000),killer:char('enemy',20000)},
       {_T:'LogMatchEnd',_D:at(20)},
     ];
     const engine=new AnalysisEngine('me','account.me',new Set(['me','alpha']),new Set(['account.me','account.alpha']),new Set(),new Set(),'ours');
     const result:any=engine.run(telemetry as any,{id:'id-only-knock',createdAt:at(0),gameMode:'squad',matchType:'official'},rosters,participants,{name:'me',damageDealt:0,kills:0,winPlace:10,timeSurvived:14},[],{});
-    // 기절 순간 2 × 200 / 100 = 4만 남고, 같은 생명의 확정 사망(0.4)은 세지 않는다.
-    expect(result.isolationData.deathIsolation).toBe(4);
+    // 계정 ID만 있는 기절 좌표로 잰 0.5만 남고, 같은 생명의 확정 사망(아군 20m)은 세지 않는다.
+    expect(result.isolationData.deathIsolation).toBe(0.5);
   });
   it('reports death isolation even when the knock precedes the first periodic position sample',()=>{
     const participant=(id:string,name:string)=>({id,type:'participant',attributes:{stats:{name,playerId:`account.${name}`}}});
