@@ -13,7 +13,7 @@ import {
   type ObservedBenchmark,
 } from "@/lib/pubg-analysis/benchmarkAdapter";
 import { BENCHMARK_FILTER_VERSION, fetchMatchBandBenchmarkStats } from "@/lib/pubg-analysis/benchmarkLookup";
-import { buildSummaryCardEvidenceForMatches, matchBenchmarkBand } from "@/lib/pubg-analysis/summaryCardInputs";
+import { buildSummaryCardEvidenceForMatches, calculateBoundedRate, groupSummaryMatchesByMode, hasCompatiblePopulationEvidence, hasCurrentResultVersion, matchBenchmarkBand, summaryBenchContext } from "@/lib/pubg-analysis/summaryCardInputs";
 import { hasSupportedCalculation, getValidFullResultForMatch, isFullResultForPlayerPlatform, normalizePlatform } from "@/lib/pubg-analysis/cacheIdentity";
 import { buildBackupCoachingContext } from "@/lib/pubg-analysis/backupCoaching";
 import { selectSummaryDebateTopics } from "@/lib/pubg-analysis/aiSummaryTopics";
@@ -147,13 +147,6 @@ async function awaitWithAbort<T>(promise: PromiseLike<T>, signal: AbortSignal): 
   } finally {
     abortPromise.cleanup();
   }
-}
-
-function hasCurrentResultVersion(fullResult: any): boolean {
-  return typeof fullResult?.v === "number"
-    && Number.isFinite(fullResult.v)
-    && fullResult.v === RESULT_VERSION
-    && hasSupportedCalculation(fullResult);
 }
 
 type SummaryDependencyFailure = "unavailable" | "timeout";
@@ -317,35 +310,6 @@ function mergeEvidenceCollection(...values: unknown[]): unknown {
 }
 
 /**
- * Rows written before the population evidence marker are not safe to use for
- * multi-match selection: RESULT_VERSION 73 alone cannot distinguish them
- * from pre-preservation rows that look official/squad-fpp. New canonical
- * route/engine results carry the marker; unmarked rows are rehydrated and
- * fail closed if that canonical source is unavailable.
- */
-function hasCompatiblePopulationEvidence(
-  fullResult: Record<string, unknown>,
-): boolean {
-  // The canonical fullResult is the only authority.  A processed/R2 wrapper
-  // can be stale, copied, or populated by a newer ingestion layer and must
-  // never bless an unmarked v73 result into the multi-match population.
-  return Number(fullResult.populationEvidenceVersion) === POPULATION_EVIDENCE_VERSION;
-}
-
-function dominantRawMatchMode(matches: readonly any[], fallback: string): string {
-  const counts = new Map<string, number>();
-  matches.forEach((match) => {
-    const mode = normalizedMatchMode(match);
-    if (mode) counts.set(mode, (counts.get(mode) || 0) + 1);
-  });
-  const dominant = Array.from(counts.entries())
-    .sort(([aMode, aCount], [bMode, bCount]) =>
-      bCount - aCount || (aMode < bMode ? -1 : aMode > bMode ? 1 : 0))
-    .at(0)?.[0];
-  return dominant || fallback;
-}
-
-/**
  * Serialize the values that actually affect an AI summary without exposing
  * the underlying match payload. Object keys are sorted so equivalent
  * effective inputs produce the same cache identity regardless of insertion
@@ -402,16 +366,6 @@ function buildSummaryCacheHash(input: {
     .update(`\nrole-reference:${ROLE_REFERENCE_VERSION}\n`)
     .update(serializedInput)
     .digest("hex");
-}
-
-function calculateBoundedRate(numerator: unknown, denominator: unknown): number | null {
-  // Missing numerator/denominator values are not an observed zero.  Keep an
-  // explicit numeric 0, but do not manufacture a 0% rate from absent
-  // telemetry (for example, a match with no duel opportunities).
-  const safeNumerator = readObservedNonNegative(numerator);
-  const safeDenominator = readObservedNonNegative(denominator);
-  if (safeNumerator === null || safeDenominator === null || safeDenominator <= 0) return null;
-  return Math.max(0, Math.min(100, Math.round((safeNumerator / safeDenominator) * 100)));
 }
 
 function formatBoundedRate(numerator: unknown, denominator: unknown): string {
@@ -1160,19 +1114,11 @@ export async function POST(request: Request) {
       totalInitiativeAttempts, totalInitiativeSuccess, totalSmokeRescues
     } = masteryStats;
 
-    const groups: Record<string, any[]> = { solo: [], duo: [], squad: [], 'solo-duo': [], 'solo-squad': [] };
     bestMatches.forEach((m: any) => {
       if (!m.matchId && m.id) m.matchId = m.id;
       if (!m.matchId && m.match_id) m.matchId = m.match_id;
-
-      const gm = normalizedMatchMode(m) || "squad";
-      if (gm === 'solo-squad') groups['solo-squad'].push(m);
-      else if (gm === 'solo-duo') groups['solo-duo'].push(m);
-      else if (gm.includes('solo')) groups.solo.push(m);
-      else if (gm.includes('duo')) groups.duo.push(m);
-      else groups.squad.push(m);
     });
-    const mainModeName = Object.keys(groups).sort((a, b) => groups[b].length - groups[a].length)[0];
+    const { groups, mainModeName } = groupSummaryMatchesByMode(bestMatches);
     const mainModeCount = groups[mainModeName].length;
     // Best-match analysis has a hard ceiling of five games. Keep confidence
     // thresholds meaningful for that population instead of retaining the old
@@ -1379,8 +1325,7 @@ export async function POST(request: Request) {
     // 모드별 조회는 독립적이다. 동시 조회는 두 개로 제한하고 결과 조립 순서는 유지한다.
     for (let offset = 0; offset < modeGroups.length; offset += 2) {
       await Promise.all(modeGroups.slice(offset, offset + 2).map(async ([mode, matches]) => {
-        const gameMode = dominantRawMatchMode(matches, mode);
-        const matchType = matches.filter(isCompetitiveMatch).length >= matches.length / 2 ? "competitive" : "official";
+        const { gameMode, matchType } = summaryBenchContext(matches, mode);
         // 경기마다 그 경기 점수 구간과 비교한다. 평균 점수 구간 하나로 비교하면 섞인 경기들이 낮은 구간과 비교돼 차이가 부풀려진다.
         // 카드는 이 모드·유형 경기만 쓰므로 구간도 같은 경기로만 만든다.
         const row = await awaitWithAbort(fetchMatchBandBenchmarkStats(supabase, {
@@ -1422,9 +1367,7 @@ export async function POST(request: Request) {
 
       const avgScore = validScores.length > 0 ? validScores.reduce((a, b) => a + b, 0) / validScores.length : 0;
 
-      const compCount = gMatches.filter(isCompetitiveMatch).length;
-      const dominantMatchType = compCount >= gMatches.length / 2 ? "competitive" : "official";
-      const benchmarkGameMode = dominantRawMatchMode(gMatches, mode);
+      const { gameMode: benchmarkGameMode, matchType: dominantMatchType } = summaryBenchContext(gMatches, mode);
 
       const userTier = estimateUserTier(avgScore);
       const rawTierStats = groupBenchmarks.get(mode);

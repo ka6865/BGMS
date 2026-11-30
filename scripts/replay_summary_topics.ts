@@ -4,8 +4,13 @@
 // 입력 계약
 // - player_ai_summary_cache에서 --since ~ --until(updated_at) 행을 읽는다. 기본은 최근 2일이다.
 // - 각 행의 사용자 처리 경기(processed_match_telemetry, created_at <= 요약 updated_at)를 최신순으로 최대 40개 읽고,
-//   요약 route와 같은 선택기(isAiSummaryEligibleMatch → selectRecentMatches 10 → selectBestMatches 5)를 쓴다.
-// - 카드 경기는 상위 경기의 주 모드(원시 모드 최다)와 다수 매치 유형 경기다. route의 모드 그룹 집계를 단순화했으므로 실제 요약과 일부 다를 수 있다.
+//   route와 같은 canonical 검사(hasCurrentResultVersion·hasCompatiblePopulationEvidence)와 선택기
+//   (isAiSummaryEligibleMatch → selectRecentMatches 10 → selectBestMatches 5)를 쓴다.
+// - route는 검사에 걸린 행을 원본에서 다시 만들어 쓸 수 있지만 재생은 그럴 수 없다. 걸린 행이 최근 선택 구간 안에 있으면
+//   그 요약은 운영과 다를 수 있으므로 rehydrationRisk로 따로 세고 분포 통계에서 뺀다.
+// - 카드 경기는 route와 같은 groupSummaryMatchesByMode(계열 먼저) → summaryBenchContext(세부 모드·유형)로 정한다.
+// - 이전 선택(v41)은 route처럼 정수로 반올림한 복수율(calculateBoundedRate)을 쓴다.
+// - reproducible은 같은 근거로 새 선택을 두 번 돌린 결정성 수치이며 운영 일치를 뜻하지 않는다.
 // - 비교 기준은 route와 같은 fetchMatchBandBenchmarkStats(경기별 구간)이고, 카드 근거는 buildSummaryCardEvidenceForMatches다.
 // 쓰기·외부 AI 호출은 없다. 사용: npm run ai:replay:summary-topics -- --since 2026-11-28T23:21:00Z [--verbose]
 import { createClient } from "@supabase/supabase-js";
@@ -18,7 +23,7 @@ import { fetchMatchBandBenchmarkStats } from "../lib/pubg-analysis/benchmarkLook
 import { aggregateMatches, isCompetitiveMatch, normalizedMatchMode } from "../lib/pubg-analysis/matchAggregate";
 import { isAiSummaryEligibleMatch } from "../lib/pubg-analysis/matchEligibility";
 import { selectBestMatches, selectRecentMatches } from "../lib/pubg-analysis/recentMatchSelection";
-import { buildSummaryCardEvidenceForMatches, matchBenchmarkBand } from "../lib/pubg-analysis/summaryCardInputs";
+import { buildSummaryCardEvidenceForMatches, calculateBoundedRate, groupSummaryMatchesByMode, hasCompatiblePopulationEvidence, hasCurrentResultVersion, matchBenchmarkBand, summaryBenchContext } from "../lib/pubg-analysis/summaryCardInputs";
 
 dotenv.config({ path: path.resolve(process.cwd(), ".env.local") });
 dotenv.config();
@@ -42,28 +47,36 @@ async function main() {
   const { data: summaries, error } = await supabase.from("player_ai_summary_cache").select("player_id,platform,updated_at").gte("updated_at", since).lt("updated_at", until);
   if (error) throw error;
   const count = (map: Record<string, number>, key: string) => { map[key] = (map[key] ?? 0) + 1; };
-  const result = { since, until, summaries: 0, legacy: {} as Record<string, number>, evidence: {} as Record<string, number>, legacyWinners: {} as Record<string, number>, evidenceWinners: {} as Record<string, number>, legacyCombos: new Set<string>(), evidenceCombos: new Set<string>(), changed: 0, reproducible: 0, unavailableCards: 0 };
+  const result = { since, until, summaries: 0, legacy: {} as Record<string, number>, evidence: {} as Record<string, number>, legacyWinners: {} as Record<string, number>, evidenceWinners: {} as Record<string, number>, legacyCombos: new Set<string>(), evidenceCombos: new Set<string>(), changed: 0, reproducible: 0, unavailableCards: 0, rehydrationRisk: 0 };
   for (const summary of summaries ?? []) {
     const { data: rows, error: rowError } = await supabase.from("processed_match_telemetry").select("match_id,data,created_at")
       .eq("player_id", summary.player_id).eq("platform", summary.platform).lte("created_at", summary.updated_at).order("created_at", { ascending: false }).limit(40);
     if (rowError) throw rowError;
-    const candidates = (rows ?? []).map((row: any, index: number) => ({ id: row.match_id, createdAt: row.data?.fullResult?.createdAt ?? row.created_at, sourceIndex: index, value: row.data?.fullResult }))
+    const loaded = (rows ?? []).map((row: any, index: number) => ({ id: row.match_id, createdAt: row.data?.fullResult?.createdAt ?? row.created_at, sourceIndex: index, value: row.data?.fullResult }))
       .filter((candidate) => candidate.value && isAiSummaryEligibleMatch(candidate.value));
+    const isCanonical = (value: any) => hasCurrentResultVersion(value) && hasCompatiblePopulationEvidence(value);
+    const candidates = loaded.filter((candidate) => isCanonical(candidate.value));
     const selected = selectRecentMatches(candidates as any, { limit: 10 }).selected;
     const best = selectBestMatches(selected).map(({ value }: any) => value);
     if (best.length === 0) continue;
-    const modeCounts = new Map<string, number>();
-    best.forEach((match: any) => modeCounts.set(normalizedMatchMode(match), (modeCounts.get(normalizedMatchMode(match)) ?? 0) + 1));
-    const gameMode = [...modeCounts].sort((a, b) => b[1] - a[1])[0][0];
-    const inMode = best.filter((match: any) => normalizedMatchMode(match) === gameMode);
-    const matchType = inMode.filter(isCompetitiveMatch).length >= inMode.length / 2 ? "competitive" : "official";
-    const cardMatches = inMode.filter((match: any) => (isCompetitiveMatch(match) ? "competitive" : "official") === matchType);
-    const raw = await fetchMatchBandBenchmarkStats(supabase, { gameMode, matchType, matches: cardMatches.map(matchBenchmarkBand) });
-    const benchmark = adaptObservedBenchmark(raw);
+    // 검사에 걸린 행이 최근 10경기 구간(가장 오래된 선택 경기 이후)에 있으면 route는 그 행을 다시 만들어 넣었을 수 있다.
+    const oldestSelected = Math.min(...selected.map((candidate: any) => Date.parse(candidate.createdAt) || 0));
+    if (loaded.some((candidate) => !isCanonical(candidate.value) && (selected.length < 10 || (Date.parse(candidate.createdAt) || 0) >= oldestSelected))) {
+      result.rehydrationRisk++;
+      continue;
+    }
+    const { groups, mainModeName } = groupSummaryMatchesByMode(best);
+    const mainModeMatches = groups[mainModeName];
+    const { gameMode, matchType } = summaryBenchContext(mainModeMatches, mainModeName);
+    const inContext = (match: any) => normalizedMatchMode(match) === gameMode && (isCompetitiveMatch(match) ? "competitive" : "official") === matchType;
+    const contextMatches = mainModeMatches.filter(inContext);
+    const cardMatches = contextMatches.length > 0 ? contextMatches : mainModeMatches;
+    const raw = await fetchMatchBandBenchmarkStats(supabase, { gameMode, matchType, matches: contextMatches.map(matchBenchmarkBand) });
+    const benchmark = contextMatches.length > 0 ? adaptObservedBenchmark(raw) : null;
     const stats = aggregateMatches(cardMatches);
     const evidence = buildSummaryCardEvidenceForMatches(cardMatches, benchmark, stats);
     const legacyTopics = selectSummaryDebateTopics(stats, withoutRedefined(benchmark, cardMatches), {
-      userTradeRate: stats.totalTeammateKnocks > 0 ? Math.min(100, stats.totalTradeKills / stats.totalTeammateKnocks * 100) : null,
+      userTradeRate: calculateBoundedRate(stats.totalTradeKills, stats.totalTeammateKnocks),
     });
     const evidenceTopics = selectSummaryCardTopics(evidence, cardMatches.length);
     const context = { contextId: "replay", gameMode, matchType, tier: raw?.tier ?? null, userMatchCount: cardMatches.length, benchmarkSampleCount: benchmark?.sampleCount ?? null, filterVersion: 8, populationVersion: 1 };

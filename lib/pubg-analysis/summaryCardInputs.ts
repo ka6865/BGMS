@@ -4,10 +4,71 @@ import { buildBackupCoachingContext } from "./backupCoaching";
 import type { ObservedBenchmark } from "./benchmarkAdapter";
 import type { MatchBand } from "./benchmarkLookup";
 import { estimateUserTier } from "./benchmarkScore";
-import { aggregateMatches, firstObservedNonNegative } from "./matchAggregate";
+import { hasSupportedCalculation } from "./cacheIdentity";
+import { POPULATION_EVIDENCE_VERSION, RESULT_VERSION } from "./constants";
+import { aggregateMatches, firstObservedNonNegative, isCompetitiveMatch, normalizedMatchMode, readObservedNonNegative } from "./matchAggregate";
 import { normalizeBenchmarkScore } from "./recentMatchSelection";
 
-// 최근 요약 카드의 입력(경기별 비교 구간, 카드 근거)을 route와 재생 스크립트가 같은 코드로 만든다.
+// 최근 요약 카드의 입력(경기 적격성, 모드 묶음, 비교 구간, 카드 근거)을 route와 재생 스크립트가 같은 코드로 만든다.
+
+export function hasCurrentResultVersion(fullResult: any): boolean {
+  return typeof fullResult?.v === "number"
+    && Number.isFinite(fullResult.v)
+    && fullResult.v === RESULT_VERSION
+    && hasSupportedCalculation(fullResult);
+}
+
+/**
+ * 모집단 근거 표시 이전 행은 여러 경기 선택에 쓰지 않는다. RESULT_VERSION 73만으로는 보존 이전 행과 구분되지 않는다.
+ * canonical fullResult만 근거로 삼는다(처리 행·R2 래퍼의 표시는 믿지 않는다).
+ */
+export function hasCompatiblePopulationEvidence(fullResult: Record<string, unknown>): boolean {
+  return Number(fullResult.populationEvidenceVersion) === POPULATION_EVIDENCE_VERSION;
+}
+
+/** 값이 없으면 0%를 만들지 않는다. 기록된 0은 유지한다. 정수 %로 반올림한다. */
+export function calculateBoundedRate(numerator: unknown, denominator: unknown): number | null {
+  const safeNumerator = readObservedNonNegative(numerator);
+  const safeDenominator = readObservedNonNegative(denominator);
+  if (safeNumerator === null || safeDenominator === null || safeDenominator <= 0) return null;
+  return Math.max(0, Math.min(100, Math.round((safeNumerator / safeDenominator) * 100)));
+}
+
+export function dominantRawMatchMode(matches: readonly any[], fallback: string): string {
+  const counts = new Map<string, number>();
+  matches.forEach((match) => {
+    const mode = normalizedMatchMode(match);
+    if (mode) counts.set(mode, (counts.get(mode) || 0) + 1);
+  });
+  const dominant = Array.from(counts.entries())
+    .sort(([aMode, aCount], [bMode, bCount]) =>
+      bCount - aCount || (aMode < bMode ? -1 : aMode > bMode ? 1 : 0))
+    .at(0)?.[0];
+  return dominant || fallback;
+}
+
+/** 상위 경기를 solo/duo/squad 계열로 묶고 경기가 가장 많은 계열을 주 모드로 고른다(동률은 묶음 순서). */
+export function groupSummaryMatchesByMode<T>(matches: readonly T[]): { groups: Record<string, T[]>; mainModeName: string } {
+  const groups: Record<string, T[]> = { solo: [], duo: [], squad: [], "solo-duo": [], "solo-squad": [] };
+  matches.forEach((m) => {
+    const gm = normalizedMatchMode(m) || "squad";
+    if (gm === "solo-squad") groups["solo-squad"].push(m);
+    else if (gm === "solo-duo") groups["solo-duo"].push(m);
+    else if (gm.includes("solo")) groups.solo.push(m);
+    else if (gm.includes("duo")) groups.duo.push(m);
+    else groups.squad.push(m);
+  });
+  const mainModeName = Object.keys(groups).sort((a, b) => groups[b].length - groups[a].length)[0];
+  return { groups, mainModeName };
+}
+
+/** 모드 묶음의 비교 기준 세부 모드(원시 모드 최다)와 매치 유형(과반)을 정한다. */
+export function summaryBenchContext(matches: readonly any[], fallbackMode: string): { gameMode: string; matchType: "competitive" | "official" } {
+  return {
+    gameMode: dominantRawMatchMode(matches, fallbackMode),
+    matchType: matches.filter(isCompetitiveMatch).length >= matches.length / 2 ? "competitive" : "official",
+  };
+}
 
 /**
  * 비교 기준을 경기별 구간으로 합칠 때 쓰는 경기 하나의 구간과 가중치.
