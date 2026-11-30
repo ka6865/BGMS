@@ -1,7 +1,7 @@
 import { after, NextResponse } from "next/server";
 import { APICallError, streamText, Output } from "ai";
 import { createGoogle } from "@ai-sdk/google";
-import { AI_SUMMARY_CACHE_VERSION, GEMINI_MODELS_TO_TRY, MAP_NAMES, POPULATION_EVIDENCE_VERSION, POSITION_FRESHNESS_CALCULATION_VERSION, RESULT_VERSION } from "@/lib/pubg-analysis/constants";
+import { AI_SUMMARY_CACHE_VERSION, GEMINI_MODELS_TO_TRY, MAP_NAMES, POPULATION_EVIDENCE_VERSION, RESULT_VERSION } from "@/lib/pubg-analysis/constants";
 import { estimateUserTier } from "@/lib/pubg-analysis/benchmarkScore";
 import { dominantTierScope, tierScopeOfMode, type TierScope } from "@/lib/pubg-analysis/tierAveraging";
 import { classifyRole, countRoleEvidenceMatches } from "@/lib/pubg-analysis/roleClassifier";
@@ -50,11 +50,8 @@ import {
   summaryCardDebatePlan,
   buildSummaryCards,
   selectSummaryCardTopics,
-  CALCULATION_5_BENCHMARK_KEYS,
-  CALCULATION_6_BENCHMARK_KEYS,
-  CALCULATION_7_BENCHMARK_KEYS,
   countPriorCalculationMatches,
-  countPriorPositionCalculationMatches,
+  redefinedBenchmarkKeysForMatches,
   normalizeSummaryCardFinal,
   type SummaryCard,
 } from "@/lib/pubg-analysis/aiSummaryCards";
@@ -401,12 +398,7 @@ function observedVisualValue(value: unknown, round = false): number | string {
  * 계산 5 지표 평균은 계산 5 이상, 위치 지표 평균은 계산 6 행만 쓰므로 개인 값도 같은 계산 경기만으로 집계돼야 비교할 수 있다.
  */
 function withoutRedefinedMetricBenchmark(bench: ObservedBenchmark | null, matches: readonly unknown[]): ObservedBenchmark | null {
-  const gatedKeys = [
-    ...(countPriorCalculationMatches(matches) > 0 ? CALCULATION_5_BENCHMARK_KEYS : []),
-    // 최소 아군 거리 비교 평균은 계산 6 이상, 고립 지수 비교 평균은 계산 7 행만 쓰므로 이전 계산 경기가 섞이면 뗀다.
-    ...(countPriorCalculationMatches(matches, POSITION_FRESHNESS_CALCULATION_VERSION) > 0 ? CALCULATION_6_BENCHMARK_KEYS : []),
-    ...(countPriorPositionCalculationMatches(matches) > 0 ? CALCULATION_7_BENCHMARK_KEYS : []),
-  ];
+  const gatedKeys = redefinedBenchmarkKeysForMatches(matches);
   if (!bench || gatedKeys.length === 0) return bench;
   const gated: Record<string, any> = { ...bench };
   for (const key of gatedKeys) delete gated[key];

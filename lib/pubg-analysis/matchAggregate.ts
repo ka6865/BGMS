@@ -4,7 +4,7 @@
  * AI 전적 요약 라우트와 칭호 기준 재산출 스크립트(scripts/recalibrate_role_reference.ts)가 같은 함수를 쓴다.
  * 라우트에서 옮긴 동작 불변 이동이며, 집계 규칙을 바꾸면 두 소비자가 함께 바뀐다.
  */
-import { COMBAT_ATTRIBUTION_CALCULATION_VERSION, WEAPON_NAMES } from "./constants";
+import { COMBAT_ATTRIBUTION_CALCULATION_VERSION, ISOLATION_NEAREST_CALCULATION_VERSION, WEAPON_NAMES } from "./constants";
 import { firstReplyFailureRate, firstReplyLatencyMs } from "./firstReply";
 
 /** 경기의 모드 문자열(소문자, 공백 제거). 라우트의 모드 분류와 같은 필드 순서를 쓴다. */
@@ -242,8 +242,10 @@ export function aggregateMatches(matches: any[]) {
     if (m.isolationData) {
       if (m.isolationData.isCrossfire) totalCrossfireCount++;
       const isolationIndex = readIsolationMeasurement(m.isolationData.isolationIndex);
-      const combatIsolation = readIsolationMeasurement(m.isolationData.combatIsolation);
-      const deathIsolation = readIsolationMeasurement(m.isolationData.deathIsolation);
+      // 계산 6까지의 교전 고립은 명중 횟수로 가중됐고 사망 고립은 경기 평균을 복사한 값이라 계산 7 경기만 집계한다.
+      const hasMomentIsolation = Number(m.calculationVersion) >= ISOLATION_NEAREST_CALCULATION_VERSION;
+      const combatIsolation = hasMomentIsolation ? readIsolationMeasurement(m.isolationData.combatIsolation) : null;
+      const deathIsolation = hasMomentIsolation ? readIsolationMeasurement(m.isolationData.deathIsolation) : null;
       const minDist = readIsolationMeasurement(m.isolationData.minDist);
       const heightDiff = readIsolationMeasurement(m.isolationData.heightDiff);
       const teammateCount = readIsolationMeasurement(m.isolationData.teammateCount);

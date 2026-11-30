@@ -74,11 +74,12 @@ describe('telemetry formula audit regressions',()=>{
     const enemy={name:'enemy',accountId:'account.enemy',location:{x:20000,y:10000,z:0}};
     sample('me',10000,200000);
     handler.handleEvent({_T:'LogPlayerMakeGroggy',victim:me,attacker:enemy},201000,201000);
-    handler.handleEvent({_T:'LogPlayerKillV2',victim:me,killer:enemy},202000,202000);
     expect(state.dbnoIsolationSamples).toEqual([4]);
     handler.handleEvent({_T:'LogPlayerRevive',victim:me,reviver:{name:'alpha',accountId:'account.alpha',location:{x:12000,y:10000,z:0}}},203000,203000);
     handler.handleEvent({_T:'LogPlayerMakeGroggy',victim:me,attacker:enemy},204000,204000);
     // 소생한 아군이 20m 옆에 있으므로 2 × 20 / 100 = 0.4
+    expect(state.dbnoIsolationSamples).toEqual([4,0.4]);
+    handler.handleEvent({_T:'LogPlayerKillV2',victim:me,killer:enemy},205000,205000);
     expect(state.dbnoIsolationSamples).toEqual([4,0.4]);
   });
   it('counts combat isolation once per position sample window, not once per hit',()=>{
@@ -93,6 +94,58 @@ describe('telemetry formula audit regressions',()=>{
     hit(206000);
     expect(state.combatIsolationCount).toBe(2);
     expect(state.totalCombatIsolationSum).toBe(8);
+  });
+  it('counts each life once across knock aliases and duplicate kill events, and restarts after a redeploy',()=>{
+    const {state,sample}=positionSetup();
+    const handler=new PositionHandler(state);
+    const me={name:'me',accountId:'account.me',location:{x:10000,y:10000,z:0}};
+    const enemy={name:'enemy',accountId:'account.enemy',location:{x:20000,y:10000,z:0}};
+    sample('me',10000,200000);
+    handler.handleEvent({_T:'LogPlayerMakeDBNO',victim:me,attacker:enemy},201000,201000);
+    handler.handleEvent({_T:'LogPlayerMakeGroggy',victim:me,attacker:enemy},201000,201000);
+    handler.handleEvent({_T:'LogPlayerKill',victim:me,killer:enemy},202000,202000);
+    handler.handleEvent({_T:'LogPlayerKillV2',victim:me,killer:enemy},202000,202000);
+    expect(state.dbnoIsolationSamples).toEqual([4]);
+    handler.handleEvent({_T:'LogPlayerCreate',character:me},203000,203000);
+    handler.handleEvent({_T:'LogPlayerKillV2',victim:me,killer:enemy},204000,204000);
+    expect(state.dbnoIsolationSamples).toEqual([4,4]);
+  });
+  it('does not measure a down from an own position older than 15 seconds',()=>{
+    const {state,sample}=positionSetup();
+    const handler=new PositionHandler(state);
+    const enemy={name:'enemy',accountId:'account.enemy',location:{x:20000,y:10000,z:0}};
+    sample('me',10000,200000);
+    for (const name of ['alpha','beta','enemy']) sample(name,name==='alpha'?30000:name==='beta'?50000:20000,259000);
+    handler.handleEvent({_T:'LogPlayerMakeGroggy',victim:{name:'me',accountId:'account.me'},attacker:enemy},260000,260000);
+    expect(state.dbnoIsolationSamples).toEqual([]);
+  });
+  it('does not count a stale isolation sample for a hit long after it',()=>{
+    const {state,sample}=positionSetup();
+    state.gameMode='squad';
+    const combat=new CombatHandler(state);
+    sample('me',10000,200000);
+    combat.handleEvent({_T:'LogPlayerTakeDamage',attacker:{name:'me',accountId:'account.me'},victim:{name:'enemy',accountId:'account.enemy'},damage:10,damageTypeCategory:'Damage_Gun'},260000,260000);
+    expect(state.combatIsolationCount).toBe(0);
+  });
+  it('reports death isolation even when the knock precedes the first periodic position sample',()=>{
+    const participant=(id:string,name:string)=>({id,type:'participant',attributes:{stats:{name,playerId:`account.${name}`}}});
+    const participants=[participant('p-me','me'),participant('p-alpha','alpha'),participant('p-enemy','enemy')];
+    const roster=(id:string,ids:string[])=>({id,type:'roster',relationships:{participants:{data:ids.map(pid=>({id:pid,type:'participant'}))}}});
+    const rosters=[roster('ours',['p-me','p-alpha']),roster('enemy-roster',['p-enemy'])];
+    const at=(seconds:number)=>new Date(Date.UTC(2026,11,1,0,0,seconds)).toISOString();
+    const char=(name:string,x:number)=>({name,accountId:`account.${name}`,location:{x,y:10000,z:0}});
+    const telemetry=[
+      {_T:'LogMatchStart',_D:at(0)},
+      ...['me','alpha','enemy'].map((name,i)=>({_T:'LogPlayerCreate',_D:at(1),character:char(name,[10000,30000,20000][i])})),
+      {_T:'LogParachuteLanding',_D:at(5),character:char('me',10000)},
+      {_T:'LogPlayerMakeGroggy',_D:at(10),victim:char('me',10000),attacker:char('enemy',20000)},
+      {_T:'LogPlayerKillV2',_D:at(12),victim:char('me',10000),killer:char('enemy',20000)},
+      {_T:'LogMatchEnd',_D:at(20)},
+    ];
+    const engine=new AnalysisEngine('me','account.me',new Set(['me','alpha']),new Set(['account.me','account.alpha']),new Set(),new Set(),'ours');
+    const result:any=engine.run(telemetry as any,{id:'early-knock',createdAt:at(0),gameMode:'squad',matchType:'official'},rosters,participants,{name:'me',damageDealt:0,kills:0,winPlace:10,timeSurvived:12},[],{});
+    expect(result.isolationData.isolationIndex).toBeUndefined();
+    expect(result.isolationData.deathIsolation).toBe(4);
   });
   it('records a direct kill without a knock and leaves a down without a living teammate unmeasured',()=>{
     const {state,sample}=positionSetup();

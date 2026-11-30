@@ -2,7 +2,7 @@ import { summaryCardSpicyJab, SUMMARY_STRONG_JAB_PATTERN, toSummarySpicyBanmal }
 import { AI_SUMMARY_HIGHER_IS_BETTER, summaryComparisonHoldReason, isSummaryComparisonSimilar, summaryMinMeaningfulGap } from "./aiSummaryDebate";
 import { hasUnsupportedSummaryInference, sanitizeSummaryInferenceText, hasUnsupportedSummaryAdvice, sanitizeSummaryAdviceText, summaryAdviceRuleId, summaryInferenceRuleId } from "./aiSummaryJudgment";
 import { COACHING_JUDGMENT_WITHHELD, findDisallowedLatinWords, requiresRescueOpportunityEvidence } from "./aiCoachingQuality";
-import { COMBAT_ATTRIBUTION_CALCULATION_VERSION, ISOLATION_NEAREST_CALCULATION_VERSION } from "./constants";
+import { COMBAT_ATTRIBUTION_CALCULATION_VERSION, ISOLATION_NEAREST_CALCULATION_VERSION, POSITION_FRESHNESS_CALCULATION_VERSION } from "./constants";
 import type { SummaryCardScene } from "./aiSummaryScenes";
 
 /**
@@ -218,6 +218,18 @@ export function countPriorCalculationMatches(
 /** 위치 지표(고립 지수) 기준의 이전 계산 경기 수. 계산 7부터 고립 지수 정의가 같다. */
 export function countPriorPositionCalculationMatches(matches: readonly unknown[]): number {
   return countPriorCalculationMatches(matches, ISOLATION_NEAREST_CALCULATION_VERSION);
+}
+
+/**
+ * 입력 경기에 정의가 바뀌기 전 계산이 섞였을 때 떼야 하는 비교 평균 키.
+ * 계산 5 지표는 계산 5 미만, 최소 아군 거리는 계산 6 미만, 고립 지수는 계산 7 미만 경기가 섞이면 뗀다.
+ */
+export function redefinedBenchmarkKeysForMatches(matches: readonly unknown[]): string[] {
+  return [
+    ...(countPriorCalculationMatches(matches) > 0 ? CALCULATION_5_BENCHMARK_KEYS : []),
+    ...(countPriorCalculationMatches(matches, POSITION_FRESHNESS_CALCULATION_VERSION) > 0 ? CALCULATION_6_BENCHMARK_KEYS : []),
+    ...(countPriorPositionCalculationMatches(matches) > 0 ? CALCULATION_7_BENCHMARK_KEYS : []),
+  ];
 }
 
 /**

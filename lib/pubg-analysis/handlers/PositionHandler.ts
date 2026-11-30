@@ -7,8 +7,8 @@ import { TACTICAL_THRESHOLDS } from '../constants';
 export class PositionHandler extends BaseHandler {
   private readonly accountIdsByName = new Map<string, string>();
   private readonly accountAliases = new Set<string>();
-  // 현재 생명에서 기절 순간 고립을 이미 기록했는지. 기절 뒤 확정 사망을 중복으로 세지 않는다.
-  private myDownRecorded = false;
+  // 현재 생명의 상태. 기절 별칭(Groggy·DBNO)과 사망 별칭(Kill·KillV2)이 함께 와도 한 번만 센다.
+  private myLifeState: "alive" | "down" | "dead" = "alive";
   handleEvent(e: any, ts: number, elapsed: number): void {
     switch (e._T) {
       case "LogPlayerPosition":
@@ -21,9 +21,9 @@ export class PositionHandler extends BaseHandler {
         this.handlePlayerCreate(e, ts);
         break;
       case "LogPlayerTakeDamage":
-      case "LogPlayerMakeDBNO":
         this.updateParticipantLocations(e, ts);
         break;
+      case "LogPlayerMakeDBNO":
       case "LogPlayerKill":
       case "LogPlayerKillV2":
       case "LogPlayerMakeGroggy":
@@ -108,6 +108,8 @@ export class PositionHandler extends BaseHandler {
 
   private handlePlayerCreate(e: any, ts: number) {
     const pName = normalizeName(e.character?.name || "");
+    // 재투입으로 새 생명이 시작되면 다음 기절·사망을 새로 센다. 기절 상태의 Create는 새 생명이 아니다.
+    if (this.isMe(e.character) && this.myLifeState === "dead") this.myLifeState = "alive";
     if (pName) {
       // [계산 5] 기절 상태의 Create는 새 생명이 아니므로 기절 상태를 덮어쓰지 않는다.
       // 사망 뒤 Create(재투입 완료)의 생명 번호·roster 복구는 CombatHandler가 먼저 처리한다.
@@ -155,19 +157,23 @@ export class PositionHandler extends BaseHandler {
   private recordMyDownIsolation(e: any, ts: number) {
     if (!this.isMe(e.victim)) return;
     if (e._T === "LogPlayerRevive") {
-      this.myDownRecorded = false;
+      if (this.myLifeState === "down") this.myLifeState = "alive";
       return;
     }
-    const isKill = e._T !== "LogPlayerMakeGroggy";
-    if (!(isKill && this.myDownRecorded)) {
+    const isKill = e._T === "LogPlayerKill" || e._T === "LogPlayerKillV2";
+    if (this.myLifeState === "alive") {
       const iso = this.calculateIsolationData(ts, true);
       if (iso) this.state.dbnoIsolationSamples.push(iso.isolationIndex);
     }
-    this.myDownRecorded = !isKill;
+    if (isKill) this.myLifeState = "dead";
+    else if (this.myLifeState === "alive") this.myLifeState = "down";
   }
 
   private calculateIsolationData(ts: number, atMyDown = false) {
-    const charLoc = this.state.playerLocations.get(this.state.lowerNickname) || this.state.playerLocations.get(this.state.myAccountId);
+    const myKey = this.state.playerLocations.has(this.state.lowerNickname) ? this.state.lowerNickname : this.state.myAccountId;
+    const charLoc = this.state.playerLocations.get(myKey);
+    // 내 위치도 팀원·적과 같은 15초 기준으로 본다. 사건에 내 좌표가 없으면 오래된 위치로 재지 않는다.
+    if (!this.isFreshLocation(myKey, ts)) return null;
     // 기절·사망 순간 기록은 CombatHandler가 내 상태를 먼저 바꾼 뒤에 오므로 내 생존 여부를 보지 않는다.
     if (!charLoc || (!atMyDown && this.state.playerAliveStatus.get(this.state.lowerNickname) === false && this.state.playerAliveStatus.get(this.state.myAccountId) === false)) return null;
 

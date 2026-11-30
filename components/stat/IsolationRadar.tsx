@@ -110,7 +110,7 @@ export const IsolationRadar = ({ data, loading, isMobile }: IsolationRadarProps)
         ? `${benchmarkLabel}: 고립지수 ${benchmarkIsolationIndex}`
         : "점유 중인 위치의 전술적 안전도",
       formula: "100 - (고립 지수 * 20)",
-      detail: "고립 지수 = 2 × 가장 가까운 아군 거리 / 가장 가까운 적 거리(0~5). 2 미만이면 대열 유지, 3.5를 넘으면 전술 점수 감점 구간입니다."
+      detail: "고립 지수는 적이 아군보다 얼마나 가까웠는지를 5초마다 잰 평균입니다(계산 7부터 가장 가까운 아군 기준, 0~5). 2 미만이면 대열 유지, 3.5를 넘으면 전술 점수 감점 구간입니다."
     },
     { 
       label: "교전 지원 가능성", 

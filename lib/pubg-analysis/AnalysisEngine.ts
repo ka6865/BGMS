@@ -542,12 +542,13 @@ export class AnalysisEngine {
           ...(this.state.combatIsolationCount > 0 ? {
             combatIsolation: this.state.totalCombatIsolationSum / this.state.combatIsolationCount,
           } : {}),
-          ...(this.state.dbnoIsolationSamples.length > 0 ? {
-            deathIsolation: this.state.dbnoIsolationSamples.reduce((sum, value) => sum + value, 0) / this.state.dbnoIsolationSamples.length,
-          } : {}),
           minDist: avgMinDist,
           heightDiff: avgHeightDiff,
           teammateCount: avgTeammateCount,
+        } : {}),
+        // 기절·사망 순간 표본은 정기 위치 표본과 별개로 측정된다(첫 정기 표본 전에 기절해도 남긴다).
+        ...(this.state.dbnoIsolationSamples.length > 0 ? {
+          deathIsolation: this.state.dbnoIsolationSamples.reduce((sum, value) => sum + value, 0) / this.state.dbnoIsolationSamples.length,
         } : {}),
         // The empty isolation object is kept for handler access, but an
         // unobserved position sample is not evidence of "no crossfire".

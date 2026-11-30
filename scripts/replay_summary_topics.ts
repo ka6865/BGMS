@@ -16,7 +16,7 @@
 import { createClient } from "@supabase/supabase-js";
 import dotenv from "dotenv";
 import path from "node:path";
-import { buildSummaryCards, CALCULATION_5_BENCHMARK_KEYS, CALCULATION_6_BENCHMARK_KEYS, countPriorCalculationMatches, countPriorPositionCalculationMatches, selectSummaryCardTopics, summaryCardDebatePlan } from "../lib/pubg-analysis/aiSummaryCards";
+import { buildSummaryCards, redefinedBenchmarkKeysForMatches, selectSummaryCardTopics, summaryCardDebatePlan } from "../lib/pubg-analysis/aiSummaryCards";
 import { selectSummaryDebateTopics } from "../lib/pubg-analysis/aiSummaryTopics";
 import { adaptObservedBenchmark } from "../lib/pubg-analysis/benchmarkAdapter";
 import { fetchMatchBandBenchmarkStats } from "../lib/pubg-analysis/benchmarkLookup";
@@ -34,7 +34,7 @@ const until = arg("until") ?? new Date().toISOString();
 const verbose = process.argv.includes("--verbose");
 
 function withoutRedefined(bench: any, matches: readonly unknown[]) {
-  const keys = [...(countPriorCalculationMatches(matches) > 0 ? CALCULATION_5_BENCHMARK_KEYS : []), ...(countPriorPositionCalculationMatches(matches) > 0 ? CALCULATION_6_BENCHMARK_KEYS : [])];
+  const keys = redefinedBenchmarkKeysForMatches(matches);
   if (!bench || keys.length === 0) return bench;
   const gated: any = { ...bench };
   for (const key of keys) delete gated[key];
