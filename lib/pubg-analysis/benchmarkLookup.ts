@@ -440,11 +440,22 @@ export function combineMatchBandBenchmarkRows(bands: ReadonlyArray<BandRow>): an
  */
 export async function fetchMatchBandBenchmarkStats(
   supabase: any,
-  options: { gameMode: string; matchType?: string | null; matches: readonly MatchBand[]; signal?: AbortSignal },
+  options: {
+    gameMode: string; matchType?: string | null; matches: readonly MatchBand[]; signal?: AbortSignal;
+    /** 한 요청 안에서 같은 모드·유형·구간 조회를 재사용한다. */
+    tierCache?: Map<string, Promise<any | null>>;
+  },
 ): Promise<any | null> {
-  const fetchTier = (tier: string) => fetchTierBenchmarkStats(supabase, {
-    gameMode: options.gameMode, matchType: options.matchType, tier, signal: options.signal,
-  });
+  const fetchTier = (tier: string) => {
+    const key = `${options.gameMode}:${options.matchType ?? ""}:${tier}`;
+    const cached = options.tierCache?.get(key);
+    if (cached) return cached;
+    const pending = fetchTierBenchmarkStats(supabase, {
+      gameMode: options.gameMode, matchType: options.matchType, tier, signal: options.signal,
+    });
+    options.tierCache?.set(key, pending);
+    return pending;
+  };
   const tiers = [...new Set(options.matches.map((match) => match.tier))];
   const fetched = await Promise.all(tiers.map(fetchTier));
   const rowByTier = new Map(tiers.map((tier, index) => [tier, fetched[index]]));
