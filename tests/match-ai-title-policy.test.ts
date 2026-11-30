@@ -160,6 +160,7 @@ describe("단일 경기 칭호 하나·문장 정리(운영 출력 사례)", () 
       "킬 하위 41%니 더 쌓아야지, 팀 딜 비중 9%밖에 안 됐어.",
       "단독 킬 비중 18%밖에 기록하지 못했어.",
       "3:00 교전에서 적 4명을 쓰러뜨렸고, 팀 내 딜량 비중 42%로 화력을 확실하게 부었잖아.",
+      "팀 딜 비중 32%를 기록했고, 첫 피격 후 3초 안에 반격하지 못했어.",
     ] }, match);
     expect(out.briefFeedback).toEqual([
       // 모델이 쓴 수치가 아니라 실측 팀 비중(31.6 → 32)을 쓴다.
@@ -172,13 +173,16 @@ describe("단일 경기 칭호 하나·문장 정리(운영 출력 사례)", () 
       "BGMS 기록 기준 킬은 하위 41%로 중간 수준이었습니다. 팀 내 딜량 비중은 32%였습니다.",
       "단독 킬 비중 18%밖에 기록하지 못했어.",
       "3:00 교전에서 적 4명을 쓰러뜨렸고, 팀 내 딜량 비중 42%로 화력을 확실하게 부었잖아.",
+      // 다른 사건의 부정어는 비중 비난이 아니다.
+      "팀 딜 비중 32%를 기록했고, 첫 피격 후 3초 안에 반격하지 못했어.",
     ]);
     // 새 응답의 첫 출력과 캐시 재적용 결과가 같다.
     expect(JSON.parse(applyMatchAiTitlePolicy(JSON.stringify(out), match, "spicy")).briefFeedback).toEqual(out.briefFeedback);
   });
 
-  it("실측 팀 비중이 없으면 모델 수치를 실측값처럼 바꾸지 않고 원문을 둔다", () => {
-    const lines = ["팀 딜 비중 9%로 존재감이 미미했어.", "1:05 교전에서 맞교환이 났고, 팀 딜 비중 9%밖에 안 됐어."];
-    expect(run({ briefFeedback: lines }).briefFeedback).toEqual(lines);
+  it("실측 팀 비중이 없으면 모델 수치와 조롱을 모두 빼고 남는 사실만 둔다", () => {
+    const out = run({ briefFeedback: ["팀 딜 비중 9%로 존재감이 미미했어.", "1:05 교전에서 맞교환이 났고, 팀 딜 비중 9%밖에 안 됐어."] });
+    expect(out.briefFeedback).toEqual(["팀 내 비중은 측정 기록이 없어 평가하지 않았습니다.", "1:05 교전에서 맞교환이 났어."]);
+    expect(JSON.parse(applyMatchAiTitlePolicy(JSON.stringify(out), baseMatch(), "spicy")).briefFeedback).toEqual(out.briefFeedback);
   });
 });

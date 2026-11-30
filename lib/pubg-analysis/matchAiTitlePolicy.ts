@@ -214,16 +214,29 @@ function teamShareFacts(match: MatchRecord): ShareFacts {
   return { damage: share(impact.teamDamageShare), kill: share(impact.teamKillShare) };
 }
 
+// 비중 절에 걸리지 않은 조롱 절(같은 문장의 "존재감은 돋보기로…")도 비중 비난으로 본다. 다른 사건의 부정어("반격하지 못했어")는 건드리지 않는다.
+const SHARE_MOCKERY = /미미|초라|돋보기|존재감/u;
+// 남는 절이 연결 어미로 끝나면 과거형 종결로 닫는다("났고" → "났어"). 그 밖의 어미는 닫을 수 없어 쓰지 않는다.
+function closeClause(clause: string): string | null {
+  const match = clause.match(/([가-힣])고$/u);
+  if (!match) return TERMINAL.test(clause) ? clause : null;
+  const code = match[1].charCodeAt(0) - 0xac00;
+  return code >= 0 && code % 28 === 20 ? `${clause.slice(0, -1)}어` : null;
+}
+
 function neutralizeShareBlame(sentence: string, facts: ShareFacts): string {
   const clauses = clausesOf(sentence);
   const shareIndex = clauses.findIndex((clause) => SHARE.test(clause));
-  if (shareIndex < 0 || !clauses.some((clause) => SHARE_BLAME.test(clause))) return sentence;
+  if (shareIndex < 0) return sentence;
+  const mockery = clauses.map((clause, index) => index !== shareIndex && SHARE_MOCKERY.test(clause));
+  if (!SHARE_BLAME.test(clauses[shareIndex]) && !mockery.some(Boolean)) return sentence;
   const kill = clauses[shareIndex].match(SHARE)![1] === "킬";
   const actual = kill ? facts.kill : facts.damage;
-  // 실측 팀 비중이 없으면(팀 기록이 없는 경기) 수치를 새로 쓰지 않고 원문을 둔다. 절만 떼면 "났고."처럼 문장이 끊긴다.
-  if (actual === null) return sentence;
-  const kept = clauses.filter((clause, index) => index !== shareIndex && !SHARE_BLAME.test(clause));
-  return joinClauses([...kept, `팀 내 ${kill ? "킬" : "딜량"} 비중은 ${actual}%였습니다`]);
+  const kept = clauses.filter((_clause, index) => index !== shareIndex && !mockery[index]);
+  if (actual !== null) return joinClauses([...kept, `팀 내 ${kill ? "킬" : "딜량"} 비중은 ${actual}%였습니다`]);
+  // 실측 팀 비중이 없으면 모델 수치와 조롱을 모두 빼고 남는 사실만 둔다. 닫을 수 없으면 평가 보류 문장으로 바꾼다.
+  const last = kept.length ? closeClause(kept[kept.length - 1]) : null;
+  return last ? joinClauses([...kept.slice(0, -1), last]) : "팀 내 비중은 측정 기록이 없어 평가하지 않았습니다.";
 }
 
 // 비중 비난을 먼저 정리하고, 그 결과의 문장마다 같은 호출 안에서 백분위 규칙까지 적용한다.
