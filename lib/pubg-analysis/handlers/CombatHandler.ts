@@ -360,11 +360,13 @@ export class CombatHandler extends BaseHandler {
 
       if (isMeAttacker) {
         this.state.myActionTimestamps.push(ts);
-        // A combat event without a valid position sample has no isolation
-        // measurement. Do not turn that missing observation into a synthetic
-        // zero; an explicit measured zero still contributes normally.
+        // [계산 7] 피해를 준 5초 샘플 구간마다 그 구간의 유효 표본을 한 번만 센다(연사 횟수로 가중하지 않음).
+        // 가장 최근 샘플이 측정 불가였으면 이전 구간 값을 다시 쓰지 않는다.
         const isolationIndex = this.state.isolationData?.isolationIndex;
-        if (this.state.isolationSampleCount > 0 && typeof isolationIndex === "number" && Number.isFinite(isolationIndex)) {
+        if (this.state.lastValidIsolationSampleTime === this.state.lastIsolationSampleTime
+          && this.state.lastCombatIsolationSampleTime !== this.state.lastValidIsolationSampleTime
+          && typeof isolationIndex === "number" && Number.isFinite(isolationIndex)) {
+          this.state.lastCombatIsolationSampleTime = this.state.lastValidIsolationSampleTime;
           this.state.totalCombatIsolationSum += isolationIndex;
           this.state.combatIsolationCount++;
         }

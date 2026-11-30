@@ -1,3 +1,5 @@
+import { TACTICAL_THRESHOLDS } from "./constants";
+
 export interface MatchTierInput {
   rankPct: number;           // 딜량 순위 백분율 (낮을수록 좋음)
   survivalTime: number;      // 생존 시간 (초)
@@ -216,7 +218,7 @@ function getImpactAnalysis(input: MatchTierInput, isSolo: boolean, score: number
   if (!isSolo && (revives >= 1 || smokeRescues >= 1 || safeRevives > 0)) actionEvidenceCount += 1;
   let riskManagementEvidenceCount = 0;
   if (input.myDeathCount === 0) riskManagementEvidenceCount += 1;
-  if (hasMeasuredIsolation && input.isolationIndex! < 2) riskManagementEvidenceCount += 1;
+  if (hasMeasuredIsolation && input.isolationIndex! < TACTICAL_THRESHOLDS.ISOLATION_CAUTION_INDEX) riskManagementEvidenceCount += 1;
   const winEvidenceCount = actionEvidenceCount > 0
     ? actionEvidenceCount + Math.min(1, riskManagementEvidenceCount)
     : 0;
@@ -322,8 +324,8 @@ export function calcBenchmarkScoreDetails(input: MatchTierInput, isSolo: boolean
     const rawTactical = pressureScore + utilityScore + teamScore + reversalScore;
 
     // [V68.0] 스쿼드 모드 고립 지수 페널티 차감 (솔로 제외)
-    const isolationPenalty = isolationIndex >= 3.5
-      ? Math.min(3, (isolationIndex - 3.5) * 2) : 0;
+    const isolationPenalty = isolationIndex > TACTICAL_THRESHOLDS.ISOLATION_PENALTY_INDEX
+      ? Math.min(3, (isolationIndex - TACTICAL_THRESHOLDS.ISOLATION_PENALTY_INDEX) * 2) : 0;
     
     tacticalScore = Number(Math.max(0, rawTactical - isolationPenalty).toFixed(1));
 

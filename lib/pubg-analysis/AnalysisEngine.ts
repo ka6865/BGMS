@@ -71,8 +71,9 @@ export class AnalysisEngine {
       totalHeightDiffSum: 0,
       totalNearbyTeammatesSum: 0,
       lastIsolationSampleTime: 0,
+      lastValidIsolationSampleTime: -1,
+      lastCombatIsolationSampleTime: -1,
       dbnoIsolationSamples: [],
-      deathIsolation: undefined,
       totalCombatIsolationSum: 0,
       combatIsolationCount: 0,
       hasLanded: false,
@@ -537,11 +538,13 @@ export class AnalysisEngine {
       isolationData: {
         ...(hasIsolationSamples ? {
           isolationIndex: avgIsolation,
-          combatIsolation: this.state.combatIsolationCount > 0
-            ? this.state.totalCombatIsolationSum / this.state.combatIsolationCount
-            : avgIsolation,
-          // Nullish coalescing preserves an explicitly measured zero.
-          deathIsolation: this.state.deathIsolation ?? avgIsolation,
+          // [계산 7] 교전·기절 순간을 측정하지 못했으면 경기 평균으로 대신하지 않고 비워 둔다.
+          ...(this.state.combatIsolationCount > 0 ? {
+            combatIsolation: this.state.totalCombatIsolationSum / this.state.combatIsolationCount,
+          } : {}),
+          ...(this.state.dbnoIsolationSamples.length > 0 ? {
+            deathIsolation: this.state.dbnoIsolationSamples.reduce((sum, value) => sum + value, 0) / this.state.dbnoIsolationSamples.length,
+          } : {}),
           minDist: avgMinDist,
           heightDiff: avgHeightDiff,
           teammateCount: avgTeammateCount,

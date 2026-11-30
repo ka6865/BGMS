@@ -14,8 +14,8 @@ BEGIN
   next_benchmark := old_benchmark||'{"calculation_version":6,"isolation_index":-1}';
   BEGIN
     PERFORM public.upgrade_analysis_calculation('calc-v6-paired','steam','player_a',old_data,old_benchmark,
-      jsonb_set(next_result,'{calculationVersion}','7'),jsonb_set(next_benchmark,'{calculation_version}','7'));
-    RAISE EXCEPTION 'FAIL: unsupported calculation 7 accepted';
+      jsonb_set(next_result,'{calculationVersion}','8'),jsonb_set(next_benchmark,'{calculation_version}','8'));
+    RAISE EXCEPTION 'FAIL: unsupported calculation 8 accepted';
   EXCEPTION WHEN SQLSTATE '22023' THEN NULL; END;
   IF NOT public.upgrade_analysis_calculation('calc-v6-paired','steam','player_a',old_data,old_benchmark,next_result,next_benchmark)
   THEN RAISE EXCEPTION 'FAIL: paired 5 to 6 rejected'; END IF;
@@ -68,7 +68,7 @@ END $$;
 -- 3. 텔레메트리 복구 provenance에 계산 6이 포함됐고 함수 권한 경계가 그대로다.
 DO $$
 BEGIN
-  IF position($p$IN ('2'::jsonb,'3'::jsonb,'4'::jsonb,'5'::jsonb,'6'::jsonb) AND v_benchmark.calculation_version::text$p$ IN (
+  IF position($p$IN ('2'::jsonb,'3'::jsonb,'4'::jsonb,'5'::jsonb,'6'::jsonb$p$ IN (
     SELECT pg_get_functiondef(p.oid) FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
     WHERE n.nspname='public' AND p.proname='finalize_telemetry_cache_recovery')) = 0
   THEN RAISE EXCEPTION 'FAIL: recovery provenance missing calculation 6'; END IF;

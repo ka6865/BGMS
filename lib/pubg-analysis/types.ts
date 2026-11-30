@@ -361,8 +361,11 @@ export interface AnalysisState {
   totalHeightDiffSum: number;
   totalNearbyTeammatesSum: number;
   lastIsolationSampleTime: number;
+  /** 마지막으로 유효한 고립 표본을 얻은 5초 샘플 시각. 교전 고립은 이 표본을 구간당 한 번만 센다. */
+  lastValidIsolationSampleTime: number;
+  lastCombatIsolationSampleTime: number;
+  /** [계산 7] 내가 기절하거나 기절 없이 사망한 순간의 고립 지수. 기절 뒤 확정 사망은 다시 세지 않는다. */
   dbnoIsolationSamples: number[];
-  deathIsolation?: number;
   totalCombatIsolationSum: number;
   combatIsolationCount: number;
   hasLanded: boolean;

@@ -6,6 +6,7 @@ import { UtilityHandler } from '@/lib/pubg-analysis/handlers/UtilityHandler';
 import { MapReplayHandler } from '@/lib/pubg-analysis/handlers/MapReplayHandler';
 import { extractSquadCauseScenes } from '@/lib/pubg-analysis/squadCauseScenes';
 import { PositionHandler } from '@/lib/pubg-analysis/handlers/PositionHandler';
+import { CombatHandler } from '@/lib/pubg-analysis/handlers/CombatHandler';
 import { calcBenchmarkScoreDetails, type MatchTierInput } from '@/lib/pubg-analysis/benchmarkScore';
 import { deriveSquadRecoveryStatsFromTimeline } from '@/lib/pubg-analysis/squadRecoveryStats';
 import type { TimelineEvent } from '@/lib/pubg-analysis/types';
@@ -30,7 +31,8 @@ describe('telemetry formula audit regressions',()=>{
   it('measures each teammate identity, not the first account in a shared roster',()=>{
     const {state,sample}=positionSetup();sample('me',10000,200000);
     expect(state.isolationData.minDist).toBe(200);
-    expect(state.isolationData.isolationIndex).toBe(6);
+    // 계산 7: 가장 가까운 아군(200m) 기준이다. 아군 평균(300m)이면 6이었다.
+    expect(state.isolationData.isolationIndex).toBe(4);
   });
   it('uses the latest position across account/name aliases and excludes a dead teammate',()=>{
     const {state,sample}=positionSetup();
@@ -39,7 +41,8 @@ describe('telemetry formula audit regressions',()=>{
     sample('me',10000,200000);
     expect(state.playerLocations.get('account.alpha').x).toBe(60000);
     expect(state.isolationData.minDist).toBe(500);
-    expect(state.isolationData.isolationIndex).toBe(10);
+    // 계산 7 상한은 5다(2 × 500 / 100 = 10).
+    expect(state.isolationData.isolationIndex).toBe(5);
   });
   it('does not measure isolation from teammate positions older than 15 seconds',()=>{
     const {state,sample}=positionSetup(0);
@@ -62,7 +65,46 @@ describe('telemetry formula audit regressions',()=>{
     sample('enemy',20000,203000);
     sample('me',10000,206000);
     expect(state.isolationSampleCount).toBe(1);
-    expect(state.isolationData.isolationIndex).toBe(6);
+    expect(state.isolationData.isolationIndex).toBe(4);
+  });
+  it('records isolation at each own knock, skips the confirming kill and restarts after a revive',()=>{
+    const {state,sample}=positionSetup();
+    const handler=new PositionHandler(state);
+    const me={name:'me',accountId:'account.me',location:{x:10000,y:10000,z:0}};
+    const enemy={name:'enemy',accountId:'account.enemy',location:{x:20000,y:10000,z:0}};
+    sample('me',10000,200000);
+    handler.handleEvent({_T:'LogPlayerMakeGroggy',victim:me,attacker:enemy},201000,201000);
+    handler.handleEvent({_T:'LogPlayerKillV2',victim:me,killer:enemy},202000,202000);
+    expect(state.dbnoIsolationSamples).toEqual([4]);
+    handler.handleEvent({_T:'LogPlayerRevive',victim:me,reviver:{name:'alpha',accountId:'account.alpha',location:{x:12000,y:10000,z:0}}},203000,203000);
+    handler.handleEvent({_T:'LogPlayerMakeGroggy',victim:me,attacker:enemy},204000,204000);
+    // 소생한 아군이 20m 옆에 있으므로 2 × 20 / 100 = 0.4
+    expect(state.dbnoIsolationSamples).toEqual([4,0.4]);
+  });
+  it('counts combat isolation once per position sample window, not once per hit',()=>{
+    const {state,sample}=positionSetup();
+    state.gameMode='squad';
+    const combat=new CombatHandler(state);
+    const hit=(ts:number)=>combat.handleEvent({_T:'LogPlayerTakeDamage',attacker:{name:'me',accountId:'account.me',location:{x:10000,y:10000,z:0}},victim:{name:'enemy',accountId:'account.enemy',location:{x:20000,y:10000,z:0}},damage:10,damageTypeCategory:'Damage_Gun'},ts,ts);
+    sample('me',10000,200000);
+    hit(201000);hit(202000);hit(203000);
+    expect(state.combatIsolationCount).toBe(1);
+    sample('me',10000,205000);
+    hit(206000);
+    expect(state.combatIsolationCount).toBe(2);
+    expect(state.totalCombatIsolationSum).toBe(8);
+  });
+  it('records a direct kill without a knock and leaves a down without a living teammate unmeasured',()=>{
+    const {state,sample}=positionSetup();
+    const handler=new PositionHandler(state);
+    const me={name:'me',accountId:'account.me',location:{x:10000,y:10000,z:0}};
+    const enemy={name:'enemy',accountId:'account.enemy',location:{x:20000,y:10000,z:0}};
+    sample('me',10000,200000);
+    handler.handleEvent({_T:'LogPlayerKillV2',victim:me,killer:enemy},201000,201000);
+    expect(state.dbnoIsolationSamples).toEqual([4]);
+    state.playerAliveStatus.set('alpha',false);state.playerAliveStatus.set('beta','groggy');
+    handler.handleEvent({_T:'LogPlayerMakeGroggy',victim:me,attacker:enemy},202000,202000);
+    expect(state.dbnoIsolationSamples).toEqual([4]);
   });
   it('does not penalize a measured zero-ms response more than a one-ms response',()=>{
     const input={survivalTime:1200,rankPct:.3,initiativeRate:0,counterLatencyMs:0} as MatchTierInput;

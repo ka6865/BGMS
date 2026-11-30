@@ -12,15 +12,18 @@
  *   파일 수준의 캐시 무효화를 수행합니다. (R2 파일명 기반, ISR 무관)
  */
 
-export const ANALYSIS_CALCULATION_VERSION = 6; // 딜량 동점 순위를 입력 순서와 무관하게 정하고, 오래된 위치·미관측 적으로 고립 지수를 만들지 않는다.
+export const ANALYSIS_CALCULATION_VERSION = 7; // 고립 지수를 가장 가까운 아군 기준(0~5)으로 재고, 교전·기절 순간 고립을 실제 시점 값으로 기록한다.
 // 계산 2→3은 캐리 보정만, 3→4는 기회 없음 대체값만 바꾼다(비교 지표 원본 관측값은 같다).
 // 4→5는 일부 비교 지표의 의미가 바뀐다. 해당 지표는 계산 5 이상끼리만 비교한다(benchmarkLookup.ts CALCULATION_5_REDEFINED_METRICS).
 // 5→6은 고립 지수·최소 아군 거리의 의미가 바뀐다. 해당 지표는 계산 6끼리만 비교한다(benchmarkLookup.ts CALCULATION_6_REDEFINED_METRICS).
-export const SUPPORTED_ANALYSIS_CALCULATION_VERSIONS = [2, 3, 4, 5, ANALYSIS_CALCULATION_VERSION] as const;
+// 6→7은 고립 지수의 의미가 다시 바뀐다(아군 평균→최근접 거리, 상한 10→5). 고립 지수는 계산 7끼리만 비교한다(CALCULATION_7_REDEFINED_METRICS).
+export const SUPPORTED_ANALYSIS_CALCULATION_VERSIONS = [2, 3, 4, 5, 6, ANALYSIS_CALCULATION_VERSION] as const;
 // 계산 5에서 의미가 바뀐 교전·전멸·소생 지표를 같은 정의로 비교할 수 있는 최소 계산 버전.
 export const COMBAT_ATTRIBUTION_CALCULATION_VERSION = 5;
 // 계산 6에서 의미가 바뀐 위치 지표(고립 지수·최소 아군 거리)를 같은 정의로 비교할 수 있는 최소 계산 버전.
 export const POSITION_FRESHNESS_CALCULATION_VERSION = 6;
+// 계산 7에서 의미가 바뀐 고립 지수를 같은 정의로 비교할 수 있는 최소 계산 버전.
+export const ISOLATION_NEAREST_CALCULATION_VERSION = 7;
 export function isSupportedAnalysisCalculationVersion(value: unknown): value is number {
   return SUPPORTED_ANALYSIS_CALCULATION_VERSIONS.some(version => value === version);
 }
@@ -84,6 +87,8 @@ export const MAP_SIZES: Record<string, number> = {
 // 전술 지표 임계값
 export const TACTICAL_THRESHOLDS = {
   ISOLATION_MAX_RATIO: 5,        // 고립 지수 최대값 클램핑
+  ISOLATION_CAUTION_INDEX: 2,    // 이 값 이상이면 주의(미만은 대열 유지로 본다)
+  ISOLATION_PENALTY_INDEX: 3.5,  // 이 값을 넘으면 전술 점수 감점이 생기는 위험 구간
   STANDARD_ENGAGEMENT_DIST: 100, // 표준 교전 거리 (m)
   VERTICAL_ISOLATION_Z: 5,       // 수직 고립 판정 기준 (m)
   REACTION_WINDOW_MS: 5000,      // 반응 속도 측정 유효 시간

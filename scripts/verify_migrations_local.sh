@@ -164,6 +164,7 @@ MIGRATIONS=(
   "20261111200100_analysis_calculation_v6"
   "20261114120000_pubg_benchmark_percentiles"
   "20261116120000_pubg_team_benchmarks_tradeable_knocks"
+  "20261201000000_analysis_calculation_v7"
 )
 
 cleanup() {
@@ -485,6 +486,7 @@ fi
 "${PSQL[@]}" -f tests/fixtures/migration-check/calculation-v4-scenarios.sql
 "${PSQL[@]}" -f tests/fixtures/migration-check/calculation-v5-scenarios.sql
 "${PSQL[@]}" -f tests/fixtures/migration-check/calculation-v6-scenarios.sql
+"${PSQL[@]}" -f tests/fixtures/migration-check/calculation-v7-scenarios.sql
 "${PSQL[@]}" -f tests/fixtures/migration-check/benchmark-percentiles-scenarios.sql
 "${PSQL[@]}" -f tests/fixtures/migration-check/counter-latency-split-scenarios.sql
 "${PSQL[@]}" -f tests/fixtures/migration-check/first-reply-evidence-scenarios.sql

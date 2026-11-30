@@ -45,7 +45,7 @@ describe('성과 근거의 결측과 실제 0', () => {
     }
   });
 
-  it.each([undefined, null, NaN, 0, 3.5])('고립 지수 %s를 미적용과 구분한다', (isolationIndex) => {
+  it.each([undefined, null, NaN, 0, 3.5, 3.6])('고립 지수 %s를 미적용과 구분한다', (isolationIndex) => {
     const matchData = structuredClone(detailReady) as unknown as MatchData;
     Object.assign(matchData.isolationData!, { isolationIndex });
     render(createElement(MatchPerformancePanel, {
@@ -53,7 +53,8 @@ describe('성과 근거의 결측과 실제 0', () => {
     }));
     const row = screen.getByText('고립 페널티').parentElement!;
     expect(row).toHaveTextContent(isolationIndex == null || Number.isNaN(isolationIndex)
-      ? '기록 없음' : isolationIndex === 0 ? '미적용고립 지수 0.0' : '적용 가능고립 지수 3.5');
+      // 3.5에서는 감점식 값이 0이므로 감점은 3.5를 넘을 때부터 적용된다.
+      ? '기록 없음' : isolationIndex === 3.6 ? '적용고립 지수 3.6' : `미적용고립 지수 ${isolationIndex.toFixed(1)}`);
   });
 });
 

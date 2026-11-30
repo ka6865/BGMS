@@ -6,6 +6,7 @@ import { getNextTierInfo } from "@/lib/pubg-analysis/benchmarkScore";
 import { firstReplyLatencyMs } from "@/lib/pubg-analysis/firstReply";
 import { getObservedBasicMatchStat, type MatchSummaryData } from "@/lib/pubg-analysis/matchSummary";
 import { getMatchScoreMax } from "@/lib/pubg-analysis/matchVerdict";
+import { TACTICAL_THRESHOLDS } from "@/lib/pubg-analysis/constants";
 import type { MatchData } from "@/types/stat";
 
 const ScoreBar = ({ label, score, max, color, compact = false }: { label: string, score: number, max: number, color: string, compact?: boolean }) => (
@@ -261,7 +262,7 @@ export const buildTierEvidence = (matchData: MatchSummaryData) => {
         },
         {
           label: "고립 페널티",
-          value: isFiniteNumber(isolationIndex) ? isolationIndex >= 3.5 ? "적용 가능" : "미적용" : "기록 없음",
+          value: isFiniteNumber(isolationIndex) ? isolationIndex > TACTICAL_THRESHOLDS.ISOLATION_PENALTY_INDEX ? "적용" : "미적용" : "기록 없음",
           note: isFiniteNumber(isolationIndex)
             ? `고립 지수 ${isolationIndex.toFixed(1)}`
             : undefined

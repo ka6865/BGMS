@@ -2,10 +2,13 @@ import { BaseHandler } from './BaseHandler';
 import { normalizeName, calcDist3D } from '../utils';
 import { normalizeTelemetryLocation } from '../telemetryContract';
 import { DEATH_CONTEXT_MAX_LOCATION_AGE_MS } from '../deathContext';
+import { TACTICAL_THRESHOLDS } from '../constants';
 
 export class PositionHandler extends BaseHandler {
   private readonly accountIdsByName = new Map<string, string>();
   private readonly accountAliases = new Set<string>();
+  // 현재 생명에서 기절 순간 고립을 이미 기록했는지. 기절 뒤 확정 사망을 중복으로 세지 않는다.
+  private myDownRecorded = false;
   handleEvent(e: any, ts: number, elapsed: number): void {
     switch (e._T) {
       case "LogPlayerPosition":
@@ -18,12 +21,15 @@ export class PositionHandler extends BaseHandler {
         this.handlePlayerCreate(e, ts);
         break;
       case "LogPlayerTakeDamage":
+      case "LogPlayerMakeDBNO":
+        this.updateParticipantLocations(e, ts);
+        break;
       case "LogPlayerKill":
       case "LogPlayerKillV2":
-      case "LogPlayerMakeDBNO":
-      case "LogPlayerRevive":
       case "LogPlayerMakeGroggy":
+      case "LogPlayerRevive":
         this.updateParticipantLocations(e, ts);
+        this.recordMyDownIsolation(e, ts);
         break;
     }
   }
@@ -87,6 +93,7 @@ export class PositionHandler extends BaseHandler {
           this.state.totalNearbyTeammatesSum += iso.teammateCount;
           this.state.totalIsolationSum += iso.isolationIndex;
           this.state.isolationSampleCount++;
+          this.state.lastValidIsolationSampleTime = ts;
         }
       }
     }
@@ -144,12 +151,27 @@ export class PositionHandler extends BaseHandler {
     return at !== undefined && ts - at >= 0 && ts - at <= DEATH_CONTEXT_MAX_LOCATION_AGE_MS;
   }
 
-  private calculateIsolationData(ts: number) {
+  // [계산 7] 내가 기절한 순간, 또는 기절 없이 사망한 순간의 고립 지수를 기록한다. 소생되면 다음 기절을 새로 센다.
+  private recordMyDownIsolation(e: any, ts: number) {
+    if (!this.isMe(e.victim)) return;
+    if (e._T === "LogPlayerRevive") {
+      this.myDownRecorded = false;
+      return;
+    }
+    const isKill = e._T !== "LogPlayerMakeGroggy";
+    if (!(isKill && this.myDownRecorded)) {
+      const iso = this.calculateIsolationData(ts, true);
+      if (iso) this.state.dbnoIsolationSamples.push(iso.isolationIndex);
+    }
+    this.myDownRecorded = !isKill;
+  }
+
+  private calculateIsolationData(ts: number, atMyDown = false) {
     const charLoc = this.state.playerLocations.get(this.state.lowerNickname) || this.state.playerLocations.get(this.state.myAccountId);
-    if (!charLoc || (this.state.playerAliveStatus.get(this.state.lowerNickname) === false && this.state.playerAliveStatus.get(this.state.myAccountId) === false)) return null;
+    // 기절·사망 순간 기록은 CombatHandler가 내 상태를 먼저 바꾼 뒤에 오므로 내 생존 여부를 보지 않는다.
+    if (!charLoc || (!atMyDown && this.state.playerAliveStatus.get(this.state.lowerNickname) === false && this.state.playerAliveStatus.get(this.state.myAccountId) === false)) return null;
 
     let minDist = 999999, minEnemyDist = 999999, hDiff = 0, nearbyTeammates = 0;
-    let totalDistToTeammates = 0;
     let aliveTeammateCount = 0;
 
     this.state.teamNames.forEach(tName => {
@@ -162,7 +184,6 @@ export class PositionHandler extends BaseHandler {
         if (tLoc && this.isFreshLocation(tKey, ts)) {
           const d = calcDist3D(charLoc, tLoc) / 100; // [V47.0] cm -> m 변환
           if (d > 0.01) {
-            totalDistToTeammates += d;
             aliveTeammateCount++;
             if (d < minDist) { 
               minDist = d; 
@@ -189,14 +210,10 @@ export class PositionHandler extends BaseHandler {
     // [계산 6] 최근 관측된 적 위치가 없으면 고립 지수를 잴 수 없다. 먼 적(낮은 고립)으로 간주해 0을 만들지 않는다.
     if (minEnemyDist === 999999) return null;
 
-    // 고립 지수 산출 (v18): 아군과의 평균 거리 / 적과의 최소 거리
-    // 적이 멀리 있으면(안전하면) 고립도가 낮아지고, 적이 가까운데 아군이 멀면 고립도가 급증함
-    const effectiveDist = (totalDistToTeammates / aliveTeammateCount);
-    const safeMinEnemyDist = Math.max(30, minEnemyDist); // 최소 30m 기준
-
-    // 지수 산출: (아군 거리 / 적 거리) 기반으로 하되, 0~10 사이로 스케일링
-    const distRatio = (effectiveDist / safeMinEnemyDist);
-    const isolationIndex = Math.min(10, Number((distRatio * 2.0).toFixed(2)));
+    // [계산 7] 고립 지수 = 2 × 가장 가까운 생존 아군 거리 / max(30m, 가장 가까운 적 거리), 0~5.
+    // 받쳐 줄 수 있는 아군 한 명까지의 거리를 본다. 평균 거리는 한 명만 멀리 있어도 붙어 있는 대열을 고립으로 부풀렸다.
+    const safeMinEnemyDist = Math.max(30, minEnemyDist);
+    const isolationIndex = Math.min(TACTICAL_THRESHOLDS.ISOLATION_MAX_RATIO, Number((2 * minDist / safeMinEnemyDist).toFixed(2)));
 
     return {
       isolationIndex,

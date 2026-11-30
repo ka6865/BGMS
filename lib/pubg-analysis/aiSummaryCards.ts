@@ -2,7 +2,7 @@ import { summaryCardSpicyJab, SUMMARY_STRONG_JAB_PATTERN, toSummarySpicyBanmal }
 import { AI_SUMMARY_HIGHER_IS_BETTER, summaryComparisonHoldReason, isSummaryComparisonSimilar, summaryMinMeaningfulGap } from "./aiSummaryDebate";
 import { hasUnsupportedSummaryInference, sanitizeSummaryInferenceText, hasUnsupportedSummaryAdvice, sanitizeSummaryAdviceText, summaryAdviceRuleId, summaryInferenceRuleId } from "./aiSummaryJudgment";
 import { COACHING_JUDGMENT_WITHHELD, findDisallowedLatinWords, requiresRescueOpportunityEvidence } from "./aiCoachingQuality";
-import { COMBAT_ATTRIBUTION_CALCULATION_VERSION, POSITION_FRESHNESS_CALCULATION_VERSION } from "./constants";
+import { COMBAT_ATTRIBUTION_CALCULATION_VERSION, ISOLATION_NEAREST_CALCULATION_VERSION } from "./constants";
 import type { SummaryCardScene } from "./aiSummaryScenes";
 
 /**
@@ -184,15 +184,19 @@ export const CALCULATION_5_BENCHMARK_KEYS: readonly string[] = [
   "avgCounterLatency",
 ];
 
-/** 계산 6에서 의미가 바뀐 위치 지표(benchmarkLookup.ts CALCULATION_6_REDEFINED_METRICS)에 대응하는 카드 지표. */
+/** 계산 7에서 의미가 바뀐 위치 지표(benchmarkLookup.ts CALCULATION_7_REDEFINED_METRICS)에 대응하는 카드 지표. */
 export const CALCULATION_6_COMPARISON_METRIC_IDS: ReadonlySet<string> = new Set([
   "isolation_average",
 ]);
 
-/** 위 지표의 비교 평균 키. 비교 평균은 계산 6 행만 쓴다. */
+/** 계산 6에서 의미가 바뀐 최소 아군 거리의 비교 평균 키. 비교 평균은 계산 6 이상 행만 쓴다. */
 export const CALCULATION_6_BENCHMARK_KEYS: readonly string[] = [
-  "avgIsolationIndex",
   "avgMinDist",
+];
+
+/** 계산 7에서 의미가 바뀐 고립 지수의 비교 평균 키. 비교 평균은 계산 7 행만 쓴다. */
+export const CALCULATION_7_BENCHMARK_KEYS: readonly string[] = [
+  "avgIsolationIndex",
 ];
 
 /** 계산 버전에 따라 비교 평균을 막을 수 있는 카드 지표인지. */
@@ -202,7 +206,7 @@ export function isCalculationGatedMetric(metricId: string): boolean {
 
 /**
  * 개인 입력 경기 중 지표 정의가 바뀌기 전 계산(minimum 미만) 경기 수. 버전이 없는 경기도 이전 계산으로 본다(보수적 처리).
- * 기본값은 계산 5 지표 기준이다. 위치 지표는 POSITION_FRESHNESS_CALCULATION_VERSION을 넘긴다.
+ * 기본값은 계산 5 지표 기준이다. 고립 지수는 ISOLATION_NEAREST_CALCULATION_VERSION을 넘긴다.
  */
 export function countPriorCalculationMatches(
   matches: readonly unknown[],
@@ -211,9 +215,9 @@ export function countPriorCalculationMatches(
   return matches.filter((match) => !isRecord(match) || !(Number(match.calculationVersion) >= minimum)).length;
 }
 
-/** 위치 지표(고립 지수) 기준의 이전 계산 경기 수. */
+/** 위치 지표(고립 지수) 기준의 이전 계산 경기 수. 계산 7부터 고립 지수 정의가 같다. */
 export function countPriorPositionCalculationMatches(matches: readonly unknown[]): number {
-  return countPriorCalculationMatches(matches, POSITION_FRESHNESS_CALCULATION_VERSION);
+  return countPriorCalculationMatches(matches, ISOLATION_NEAREST_CALCULATION_VERSION);
 }
 
 /**
