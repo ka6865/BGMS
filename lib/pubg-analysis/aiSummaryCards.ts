@@ -1,5 +1,5 @@
 import { summaryCardSpicyJab, SUMMARY_STRONG_JAB_PATTERN, toSummarySpicyBanmal } from "./spicyPunchlines";
-import { AI_SUMMARY_HIGHER_IS_BETTER, summaryComparisonHoldReason, isSummaryComparisonSimilar } from "./aiSummaryDebate";
+import { AI_SUMMARY_HIGHER_IS_BETTER, summaryComparisonHoldReason, isSummaryComparisonSimilar, summaryMinMeaningfulGap } from "./aiSummaryDebate";
 import { hasUnsupportedSummaryInference, sanitizeSummaryInferenceText, hasUnsupportedSummaryAdvice, sanitizeSummaryAdviceText, summaryAdviceRuleId, summaryInferenceRuleId } from "./aiSummaryJudgment";
 import { COACHING_JUDGMENT_WITHHELD, findDisallowedLatinWords, requiresRescueOpportunityEvidence } from "./aiCoachingQuality";
 import { COMBAT_ATTRIBUTION_CALCULATION_VERSION, POSITION_FRESHNESS_CALCULATION_VERSION } from "./constants";
@@ -95,13 +95,13 @@ export const SUMMARY_TOPIC_DEFINITIONS: Readonly<Record<SummaryTopicId, {
   metricIds: readonly string[];
   defaultQuestion: string;
 }>> = {
-  firepower: { topic: "화력", metricIds: ["damage_average"], defaultQuestion: "화력에 대한 두 코치의 평가는?" },
+  firepower: { topic: "화력", metricIds: ["damage_average", "kills_average"], defaultQuestion: "화력에 대한 두 코치의 평가는?" },
   initiative: { topic: "교전 주도권", metricIds: ["initiative_rate", "pressure_index", "reaction_latency", "counter_failure_rate"], defaultQuestion: "교전 주도권에 대한 두 코치의 평가는?" },
   duel: { topic: "1:1 결정력", metricIds: ["duel_win_rate", "solo_kill_share"], defaultQuestion: "1:1 결정력에 대한 두 코치의 평가는?" },
-  trade_backup: { topic: "복수 성공률 및 백업", metricIds: ["trade_success_rate", "backup_latency"], defaultQuestion: "복수 성공률 및 백업에 대한 두 코치의 평가는?" },
+  trade_backup: { topic: "복수 성공률 및 백업", metricIds: ["trade_success_rate", "backup_latency", "revive_rate"], defaultQuestion: "복수 성공률 및 백업에 대한 두 코치의 평가는?" },
   utility: { topic: "유틸리티 활용", metricIds: ["utility_throws", "utility_smokes", "utility_lethal_throws", "smoke_rescue_attempts", "smoke_opportunity_rate"], defaultQuestion: "유틸리티 활용에 대한 두 코치의 평가는?" },
   positioning: { topic: "포지셔닝", metricIds: ["isolation_average"], defaultQuestion: "포지셔닝에 대한 두 코치의 평가는?" },
-  survival: { topic: "생존 운영", metricIds: ["death_phase"], defaultQuestion: "생존 운영에 대한 두 코치의 평가는?" },
+  survival: { topic: "생존 운영", metricIds: ["death_phase", "survival_time"], defaultQuestion: "생존 운영에 대한 두 코치의 평가는?" },
 };
 
 type MetricDefinition = {
@@ -116,6 +116,7 @@ type MetricDefinition = {
  */
 const METRIC_DEFINITIONS: Readonly<Record<string, MetricDefinition>> = {
   damage_average: { topicId: "firepower", unit: "" },
+  kills_average: { topicId: "firepower", unit: "" },
   initiative_rate: { topicId: "initiative", unit: "%" },
   pressure_index: { topicId: "initiative", unit: "" },
   reaction_latency: { topicId: "initiative", unit: "s" },
@@ -124,6 +125,7 @@ const METRIC_DEFINITIONS: Readonly<Record<string, MetricDefinition>> = {
   solo_kill_share: { topicId: "duel", unit: "%" },
   trade_success_rate: { topicId: "trade_backup", unit: "%" },
   backup_latency: { topicId: "trade_backup", unit: "s" },
+  revive_rate: { topicId: "trade_backup", unit: "%" },
   utility_throws: { topicId: "utility", unit: "회" },
   utility_smokes: { topicId: "utility", unit: "회" },
   utility_lethal_throws: { topicId: "utility", unit: "회" },
@@ -131,7 +133,18 @@ const METRIC_DEFINITIONS: Readonly<Record<string, MetricDefinition>> = {
   smoke_opportunity_rate: { topicId: "utility", unit: "%" },
   isolation_average: { topicId: "positioning", unit: "" },
   death_phase: { topicId: "survival", unit: "" },
+  survival_time: { topicId: "survival", unit: "" },
 };
+
+/** 대표 지표를 보조하는 지표. 카드 근거에 함께 보이지만 주제 선택·승자·강도·칭호에는 쓰지 않는다. */
+export const AUXILIARY_METRIC_IDS: ReadonlySet<string> = new Set(["kills_average", "survival_time", "revive_rate"]);
+
+/**
+ * 비교 평균과 견주지 않는 관측 카드. 1:1 결정력은 개인 합산 승률과 비교 평균의 산식이 달라 판정을 보류하고,
+ * 솔로 킬 비중도 이 카드에서는 비교하지 않는다. 승자는 없고 관측값·확인 질문만 보인다.
+ */
+export const OBSERVATION_ONLY_TOPICS: ReadonlySet<SummaryTopicId> = new Set(["duel"]);
+const OBSERVATION_ONLY_REASON = "관측 카드라 비교 평균과 견주지 않습니다.";
 
 const TOPIC_ID_BY_LABEL: Readonly<Record<string, SummaryTopicId>> = Object.fromEntries(
   Object.entries(SUMMARY_TOPIC_DEFINITIONS).map(([topicId, definition]) => [definition.topic, topicId as SummaryTopicId]),
@@ -150,6 +163,7 @@ export const CALCULATION_5_COMPARISON_METRIC_IDS: ReadonlySet<string> = new Set(
   "solo_kill_share",
   "trade_success_rate",
   "backup_latency",
+  "revive_rate",
   "smoke_opportunity_rate",
 ]);
 
@@ -760,7 +774,7 @@ function hasContradictedIsolationClaim(text: string, row: SummaryEvidence): bool
   const user = evidenceNumericValue(row, "user");
   const benchmark = evidenceNumericValue(row, "benchmark");
   if (user === null || benchmark === null) return false;
-  const equal = isSummaryComparisonSimilar(user, benchmark, row.unit) || isDisplayedEqual(row);
+  const equal = isSummaryComparisonSimilar(user, benchmark, row.unit, row.metricId) || isDisplayedEqual(row);
   for (const sentence of text.split(/(?<=[.!?。！？])\s+|\n+/u)) {
     if (!/고립\s*지수/u.test(sentence) || !/(?:비교\s*평균|평균보다|평균\s*대비|동일\s*티어)/u.test(sentence)) continue;
     const claimsHigher = /(?:높(?:습니다|다|아|고|게|은)|상회|초과)/u.test(sentence);
@@ -944,7 +958,8 @@ export function buildSummaryCards(input: {
     const topicEvidence = definition.metricIds
       .map((metricId) => evidenceByMetric.get(metricId))
       .filter((item): item is SummaryEvidence => Boolean(item))
-      .map(cloneEvidence);
+      .map(cloneEvidence)
+      .map((row) => OBSERVATION_ONLY_TOPICS.has(topicId) ? observationOnlyEvidence(row) : row);
     const dataStatus = dataStatusForEvidence(topicEvidence);
     const observedIds = topicEvidence.filter(isObservedEvidence).map((item) => item.id);
     const analysisStatus: SummaryAnalysisStatus = dataStatus === "unavailable" ? "unavailable" : "pending";
@@ -965,6 +980,15 @@ export function buildSummaryCards(input: {
       winner: null,
     } satisfies SummaryCard;
   });
+}
+
+/** 관측 카드의 근거는 비교값을 지우고 관측값만 남긴다. 승자·강도·칭호 계산이 이 행을 비교 근거로 쓰지 않는다. */
+function observationOnlyEvidence(row: SummaryEvidence): SummaryEvidence {
+  if (row.status !== "comparable") return row;
+  return {
+    ...row, benchmarkValue: null, sampleCount: null, status: "user_only", unavailableReason: OBSERVATION_ONLY_REASON,
+    ...(row.benchmarkNumericValue !== undefined ? { benchmarkNumericValue: null } : {}),
+  };
 }
 
 function evidenceNumericValue(row: SummaryEvidence, side: "user" | "benchmark"): number | null {
@@ -989,7 +1013,7 @@ export function buildSummaryCardComparisonText(card: SummaryCard): string {
     if (isDisplayedEqual(row) && Math.abs(user - benchmark) > 1e-9) {
       return [`${row.label}${particle} 표시 기준으로 비교 평균과 같습니다.`];
     }
-    if (isSummaryComparisonSimilar(user, benchmark, row.unit) && Math.abs(user - benchmark) > 1e-9) return [`${row.label}${particle} 비교 평균과 비슷한 수준입니다.`];
+    if (isSummaryComparisonSimilar(user, benchmark, row.unit, row.metricId) && Math.abs(user - benchmark) > 1e-9) return [`${row.label}${particle} 비교 평균과 비슷한 수준입니다.`];
     const equal = Math.abs(user - benchmark) <= 1e-9;
     const relation = row.unit === "s" ? user < benchmark ? "빠릅니다" : "느립니다" : user > benchmark ? "높습니다" : "낮습니다";
     return [`${row.label}${particle} 비교 평균${equal ? "과 같습니다" : `보다 ${relation}`}.`];
@@ -1028,7 +1052,7 @@ function isUnfavorable(row: SummaryEvidence): boolean | null {
   if (row.status !== "comparable" || higherIsBetter === undefined || summaryComparisonHoldReason(row.metricId, row.unit, row.userMatchCount, row.denominator)) return null;
   const user = evidenceNumericValue(row, "user");
   const benchmark = evidenceNumericValue(row, "benchmark");
-  if (user === null || benchmark === null || isSummaryComparisonSimilar(user, benchmark, row.unit) || isDisplayedEqual(row)) return null;
+  if (user === null || benchmark === null || isSummaryComparisonSimilar(user, benchmark, row.unit, row.metricId) || isDisplayedEqual(row)) return null;
   // 2.0 미만은 평균보다 높아도 양호한 대열로 해석한다(LOW ISOLATION LOGIC).
   if (isolation && user > benchmark && user < ISOLATION_GOOD_FORMATION_MAX) return null;
   return higherIsBetter ? user < benchmark : user > benchmark;
@@ -1056,7 +1080,7 @@ function intensityFor(size: number): SummaryIntensity {
 
 /** 카드의 가장 큰 불리 차이와 가장 큰 유리 차이로 놀림·칭찬 강도를 정한다. */
 export function summaryCardIntensity(card: Pick<SummaryCard, "evidence">): { roast: SummaryIntensity | null; praise: SummaryIntensity | null } {
-  const gaps = card.evidence.map(favorableGap).filter((gap): gap is number => gap !== null);
+  const gaps = card.evidence.filter((row) => !AUXILIARY_METRIC_IDS.has(row.metricId)).map(favorableGap).filter((gap): gap is number => gap !== null);
   const worst = Math.max(0, ...gaps.filter(gap => gap < 0).map(gap => -gap));
   const best = Math.max(0, ...gaps.filter(gap => gap > 0));
   return { roast: worst > 0 ? intensityFor(worst) : null, praise: best > 0 ? intensityFor(best) : null };
@@ -1083,7 +1107,7 @@ export function buildSummaryCardFactText(card: SummaryCard): string {
     if (Math.abs(user - benchmark) <= 1e-9) return [`${row.label}: ${row.userValue}${counts}, 비교 평균 ${row.benchmarkValue}과 같습니다.`];
     // 화면에 같은 값으로 보이면 내부 정밀도의 작은 차이로 높고 낮음을 말하지 않는다.
     if (isDisplayedEqual(row)) return [`${row.label}: ${row.userValue}${counts}, 표시 기준으로 비교 평균과 같습니다.`];
-    if (isSummaryComparisonSimilar(user, benchmark, row.unit)) return [`${row.label}: ${row.userValue}${counts}, 비교 평균 ${row.benchmarkValue}과 비슷한 수준입니다.`];
+    if (isSummaryComparisonSimilar(user, benchmark, row.unit, row.metricId)) return [`${row.label}: ${row.userValue}${counts}, 비교 평균 ${row.benchmarkValue}과 비슷한 수준입니다.`];
     const relation = row.unit === "s" ? user < benchmark ? "빠릅니다" : "느립니다" : user > benchmark ? "높습니다" : "낮습니다";
     const gap = row.unit === "%" ? `${Math.abs(user - benchmark).toFixed(1)}%p`
       : benchmark > 0 ? `약 ${Math.round(Math.abs(user - benchmark) / benchmark * 100)}%` : "";
@@ -1141,7 +1165,7 @@ function actionItemTopics(text: string): SummaryTopicId[] {
 function isActionableTopic(readyCards: readonly SummaryCard[], topicId: SummaryTopicId): boolean {
   const card = readyCards.find((candidate) => candidate.topicId === topicId);
   if (!card) return true;
-  return card.evidence.some((row) => isUnfavorable(row) === true);
+  return card.evidence.some((row) => isUnfavorable(row) === true && !AUXILIARY_METRIC_IDS.has(row.metricId));
 }
 
 // 약점을 전제한 제안 표현. 보완점이 없는 카드에는 쓰지 않는다.
@@ -1151,7 +1175,7 @@ const MAINTENANCE_CHECK = "다음 경기에서도 같은 기록이 이어지는�
 // 비교 평균보다 유리한 지표 중 차이가 가장 큰 지표(비율은 %p, 그 밖은 상대 차이).
 // 고립 지수는 평균이 작아 상대 차이가 크게 나오므로 대표 강점(칭호·결론)에서는 뺀다.
 function strongestMetric(cards: readonly SummaryCard[]): SummaryEvidence | null {
-  const strong = cards.flatMap(card => card.evidence.filter(row => isUnfavorable(row) === false && row.metricId !== "isolation_average"));
+  const strong = cards.flatMap(card => card.evidence.filter(row => isUnfavorable(row) === false && row.metricId !== "isolation_average" && !AUXILIARY_METRIC_IDS.has(row.metricId)));
   if (!strong.length) return null;
   const gap = (row: SummaryEvidence) => {
     const user = evidenceNumericValue(row, "user") ?? 0, benchmark = evidenceNumericValue(row, "benchmark") ?? 0;
@@ -1168,7 +1192,8 @@ export function summaryCardDebatePlan(card: SummaryCard): { serverWinner: Summar
 
 // 유리·불리 지표가 섞이면 차이 크기의 합으로 승자를 정하고, 합이 drawMax 이내로 비등할 때만 무승부다.
 function serverWinner(card: SummaryCard): SummaryCard["winner"] {
-  const gaps = card.evidence.map(favorableGap).filter((gap): gap is number => gap !== null);
+  // 보조 지표는 대표 지표의 판정을 뒤집지 않는다.
+  const gaps = card.evidence.filter((row) => !AUXILIARY_METRIC_IDS.has(row.metricId)).map(favorableGap).filter((gap): gap is number => gap !== null);
   if (!gaps.length) return null;
   if (gaps.every(gap => gap > 0)) return "kind";
   if (gaps.every(gap => gap < 0)) return "spicy";
@@ -1573,7 +1598,7 @@ export function normalizeSummaryCardFinal(input: unknown, cards: readonly Summar
     const text = `${item.title} ${desc}`;
     const namedRows = readyCards.flatMap(card => card.evidence).filter(row => text.includes(row.label.replace(/^평균 /u, "")));
     if (namedRows.some(row => summaryComparisonHoldReason(row.metricId, row.unit, row.userMatchCount, row.denominator)
-      || (row.status === "comparable" && isSummaryComparisonSimilar(evidenceNumericValue(row, "user")!, evidenceNumericValue(row, "benchmark")!, row.unit)))) return [];
+      || (row.status === "comparable" && isSummaryComparisonSimilar(evidenceNumericValue(row, "user")!, evidenceNumericValue(row, "benchmark")!, row.unit, row.metricId)))) return [];
     const topics = actionItemTopics(text);
     if (topics.length > 0 && topics.every(topicId => {
       const card = readyCards.find(candidate => candidate.topicId === topicId);
@@ -1650,6 +1675,98 @@ export function normalizeSummaryCardFinal(input: unknown, cards: readonly Summar
     actionItems: normalizedActionItems,
   } as Record<string, unknown> & { schemaVersion: 2; cards: SummaryCard[]; analysisStatus: "complete" | "partial" };
   return { final, cacheable, usable, rejectReasons, actionDropReasons, dialogueAdoption };
+}
+
+// ---- 토론 주제 선택 ----
+// 주제마다 대표 지표 하나만 순위에 쓴다. 점수 = |차이| / 최소 의미 차이(카드 판정과 같은 기준), 상한 5.
+// 지표 여러 개 중 최댓값을 쓰면 지표가 많은 주제(교전 주도권)가 늘 유리해진다. 편집 우선순위이며 유의성 검정이 아니다.
+const SELECTION_SCORE_CAP = 5;
+// 셋째 칸은 다음 비교 후보의 점수가 이 값 이상일 때만 비교 주제를 쓰고, 아니면 관측 주제에 자리를 준다.
+const OBSERVATION_SLOT_MIN_SCORE = 2;
+// 1:1 관측 카드는 1:1 교전이 이만큼 관측돼야 후보다.
+const DUEL_OBSERVATION_MIN_EVENTS = 5;
+const TOPIC_ORDER: readonly SummaryTopicId[] = ["firepower", "initiative", "trade_backup", "positioning", "survival", "duel", "utility"];
+// 비교·관측 후보로 세 칸을 못 채울 때의 순서. 개인 관측만으로 설명할 수 있는 주제를 먼저 두고, 비교가 핵심인 화력·주도권은 뒤로 둔다(이전 선택과 같다).
+const FILL_ORDER: readonly SummaryTopicId[] = ["positioning", "survival", "utility", "trade_backup", "initiative", "firepower", "duel"];
+const TOPIC_REPRESENTATIVES: Partial<Record<SummaryTopicId, readonly string[]>> = {
+  firepower: ["damage_average"],
+  initiative: ["initiative_rate", "pressure_index"],
+  trade_backup: ["trade_success_rate", "backup_latency"],
+  positioning: ["isolation_average"],
+  survival: ["death_phase"],
+};
+
+/** 같은 문자열이면 같은 값(FNV-1a). 관측 주제를 사용자마다 고르게 돌리는 데만 쓴다. */
+function seededRank(value: string): number {
+  let hash = 0x811c9dc5;
+  for (let index = 0; index < value.length; index += 1) {
+    hash = (hash ^ value.charCodeAt(index)) >>> 0;
+    hash = Math.imul(hash, 0x01000193) >>> 0;
+  }
+  return hash;
+}
+
+type TopicCandidate = { topicId: SummaryTopicId; score: number; favorable: boolean | null; observed: number; evidenceCount: number };
+
+/**
+ * 카드 근거(서버 지표)로 토론 주제 3개를 고른다. 같은 근거면 같은 결과다(사용자 이력은 쓰지 않는다).
+ * ① 점수 1위 ② 반대 방향(강점↔약점) 중 1위, 없으면 다음 순위 ③ 다음 비교 후보가 충분히 크면 비교, 아니면 관측 주제.
+ * 비교 후보가 0~1개면 관측 주제가 빈 칸을 채우고, 그래도 모자라면 근거 부족 카드가 될 주제를 고정 순서로 채운다.
+ */
+export function selectSummaryCardTopics(evidence: readonly SummaryEvidenceInput[], userMatchCount: number): string[] {
+  const rows = new Map<string, SummaryEvidence>();
+  for (const raw of evidence) {
+    if (!isRecord(raw as unknown)) continue;
+    const normalized = normalizeEvidenceInput({ ...raw, userMatchCount: raw.userMatchCount ?? userMatchCount }, "topic-selection");
+    if (normalized && !rows.has(normalized.metricId)) rows.set(normalized.metricId, normalized);
+  }
+  const order = (topicId: SummaryTopicId) => TOPIC_ORDER.indexOf(topicId);
+  const observedOf = (row: SummaryEvidence) => row.unit === "%" ? row.denominator ?? 0 : row.userMatchCount ?? userMatchCount;
+
+  const comparisons: TopicCandidate[] = [];
+  for (const topicId of TOPIC_ORDER) {
+    for (const metricId of TOPIC_REPRESENTATIVES[topicId] ?? []) {
+      const row = rows.get(metricId);
+      const unfavorable = row ? isUnfavorable(row) : null;
+      if (!row || unfavorable === null) continue;
+      const user = evidenceNumericValue(row, "user")!, benchmark = evidenceNumericValue(row, "benchmark")!;
+      const score = Math.min(SELECTION_SCORE_CAP, Math.abs(user - benchmark) / summaryMinMeaningfulGap(benchmark, row.unit, row.metricId));
+      comparisons.push({ topicId, score, favorable: !unfavorable, observed: observedOf(row), evidenceCount: 1 });
+      break;
+    }
+  }
+  comparisons.sort((a, b) => b.score - a.score || b.observed - a.observed || order(a.topicId) - order(b.topicId));
+
+  const observedRows = (topicId: SummaryTopicId) => SUMMARY_TOPIC_DEFINITIONS[topicId].metricIds
+    .map((metricId) => rows.get(metricId)).filter((row): row is SummaryEvidence => Boolean(row && row.userValue !== null));
+  const observations: TopicCandidate[] = [];
+  const duelRow = rows.get("duel_win_rate");
+  if (duelRow && duelRow.userValue !== null && (duelRow.denominator ?? 0) >= DUEL_OBSERVATION_MIN_EVENTS) {
+    observations.push({ topicId: "duel", score: 0, favorable: null, observed: (duelRow.userMatchCount ?? userMatchCount) / Math.max(userMatchCount, 1), evidenceCount: observedRows("duel").length });
+  }
+  const utilityRows = observedRows("utility");
+  if (utilityRows.length > 0) {
+    observations.push({ topicId: "utility", score: 0, favorable: null, observed: Math.max(...utilityRows.map((row) => row.userMatchCount ?? userMatchCount)) / Math.max(userMatchCount, 1), evidenceCount: utilityRows.length });
+  }
+  // 관측 경기 비율이 같으면 근거 행 수로 고르지 않는다. 행이 많은 유틸리티가 늘 이겨 1:1 카드가 한 번도 안 나왔다(운영 재생 29건 중 0건).
+  // 대신 이 사용자의 관측값으로 만든 시드로 고른다. 같은 입력이면 같은 결과이고, 사용자마다 관측 주제가 고르게 돈다.
+  const seed = [...rows.values()].map((row) => `${row.metricId}=${row.userValue ?? ""}`).join("|");
+  const rotation = (topicId: SummaryTopicId) => seededRank(`${seed}#${topicId}`);
+  observations.sort((a, b) => b.observed - a.observed || rotation(a.topicId) - rotation(b.topicId) || order(a.topicId) - order(b.topicId));
+
+  const picked: TopicCandidate[] = [];
+  const isPicked = (candidate: TopicCandidate) => picked.some((item) => item.topicId === candidate.topicId);
+  const take = (candidate: TopicCandidate | undefined) => { if (candidate && !isPicked(candidate) && picked.length < 3) picked.push(candidate); };
+  if (comparisons.length >= 2) {
+    take(comparisons[0]);
+    take(comparisons.find((candidate) => !isPicked(candidate) && candidate.favorable !== picked[0].favorable) ?? comparisons.find((candidate) => !isPicked(candidate)));
+    const nextComparison = comparisons.find((candidate) => !isPicked(candidate));
+    const observation = observations.find((candidate) => !isPicked(candidate));
+    take(nextComparison && (nextComparison.score >= OBSERVATION_SLOT_MIN_SCORE || !observation) ? nextComparison : observation);
+  }
+  [...comparisons, ...observations].forEach(take);
+  FILL_ORDER.forEach((topicId) => take({ topicId, score: 0, favorable: null, observed: 0, evidenceCount: 0 }));
+  return picked.map((candidate) => SUMMARY_TOPIC_DEFINITIONS[candidate.topicId].topic);
 }
 
 export function parseSummaryCards(input: unknown): SummaryCard[] | null {

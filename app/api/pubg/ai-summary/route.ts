@@ -49,6 +49,7 @@ import {
   buildSummaryCardComparisonText,
   summaryCardDebatePlan,
   buildSummaryCards,
+  selectSummaryCardTopics,
   CALCULATION_5_BENCHMARK_KEYS,
   CALCULATION_6_BENCHMARK_KEYS,
   countPriorCalculationMatches,
@@ -1589,7 +1590,22 @@ export async function POST(request: Request) {
     const topicBench = useIdCards
       ? withoutRedefinedMetricBenchmark(cardBenchmark, cardMatches)
       : withoutRedefinedMetricBenchmark(legacyBench, mainModeMatches);
-    const autoTopics = selectDebateTopics(useIdCards ? cardStats : mainModeStats, topicBench);
+    // ID 카드는 카드 근거를 먼저 만들고 그 근거로 주제를 고른다(선택과 카드 판정이 같은 기준을 쓴다). 이전 형식은 기존 선택을 유지한다.
+    const observedCardDamage = cardMatches
+      .map((match) => firstObservedNonNegative(match.stats?.processedDamageDealt, match.stats?.damageDealt))
+      .filter((damage): damage is number => damage !== null);
+    const cardEvidence = useIdCards ? applyCalculationVersionGuard(buildSummaryCardEvidence({
+      ...cardStats,
+      totalSmokeRescues: cardStats.totalObservedSmokeRescues,
+      totalTeammateKnocks: cardStats.totalObservedTeammateKnocks,
+      totalTradeKills: cardStats.totalObservedTradeKills,
+      avgDamage: observedCardDamage.length > 0
+        ? observedCardDamage.reduce((sum, damage) => sum + damage, 0) / observedCardDamage.length
+        : null,
+    }, cardBenchmark), cardPriorCount, countPriorPositionCalculationMatches(cardMatches)) : [];
+    const autoTopics = useIdCards
+      ? selectSummaryCardTopics(cardEvidence, cardMatches.length)
+      : selectDebateTopics(mainModeStats, topicBench);
     userPrompt += `\n### [분석 집중 영역 (Debate Issues)]\n반드시 아래 3개 주제를 순서대로 다루어 주십시오:\n${autoTopics.map((t, i) => `${i + 1}. ${t}`).join(', ')}\n`;
 
     const canonicalDebateEvidence: Record<string, { user: { label: string; value: string }; benchmark: { label: string; value: string } }> = {};
@@ -1647,20 +1663,9 @@ export async function POST(request: Request) {
     let serverCards: SummaryCard[] = [];
     const idCanonicalEvidence: Record<string, { user: { label: string; value: string; numericValue?: number }; benchmark: { label: string; value: string; numericValue?: number } }> = {};
     if (useIdCards) {
-      // Legacy aggregates default missing damage to zero. Evidence must use
-      // observed matches only, including a real recorded zero-damage match.
-      const observedDamage = cardMatches
-        .map((match) => firstObservedNonNegative(match.stats?.processedDamageDealt, match.stats?.damageDealt))
-        .filter((damage): damage is number => damage !== null);
-      const evidence = applyCalculationVersionGuard(buildSummaryCardEvidence({
-        ...cardStats,
-        totalSmokeRescues: cardStats.totalObservedSmokeRescues,
-        totalTeammateKnocks: cardStats.totalObservedTeammateKnocks,
-        totalTradeKills: cardStats.totalObservedTradeKills,
-        avgDamage: observedDamage.length > 0
-          ? observedDamage.reduce((sum, damage) => sum + damage, 0) / observedDamage.length
-          : null,
-      }, cardBenchmark), cardPriorCount, countPriorPositionCalculationMatches(cardMatches));
+      // Legacy aggregates default missing damage to zero. Evidence uses
+      // observed matches only, including a real recorded zero-damage match (cardEvidence above).
+      const evidence = cardEvidence;
       const rawModes = Array.from(new Set(cardMatches.map(normalizedMatchMode))).sort();
       const matchTypes = Array.from(new Set(cardMatches.map((match) => isCompetitiveMatch(match) ? "competitive" : "official"))).sort();
       const contextInput = {
