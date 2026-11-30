@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { buildSquadAiCoachingPrompt } from "@/lib/pubg-analysis/squadAiCoachingPrompt";
-import { formatSquadPunchlineBlock, toSpicySquadFact, selectSquadMemberPunchlines, selectSquadPunchlines, SQUAD_PUNCHLINE_KIND_LIMIT, SQUAD_PUNCHLINE_LIMIT } from "@/lib/pubg-analysis/squadPunchlines";
+import { formatSquadPunchlineBlock, toSpicySquadFact, selectSquadMemberPunchlines, squadMemberPraise, selectSquadPunchlines, SQUAD_PUNCHLINE_KIND_LIMIT, SQUAD_PUNCHLINE_LIMIT } from "@/lib/pubg-analysis/squadPunchlines";
 
 // 테스트 입력은 필요한 값만 바꿔 쓰므로 느슨한 타입을 쓴다.
 type LooseInput = Record<string, any>;
@@ -210,11 +210,23 @@ describe("squad punchline team facts", () => {
 });
 
 describe("squad punchline member facts", () => {
-  it("gives the duo carry a hype and the other member the steady bookkeeping line", () => {
+  it("gives the duo carry a hype and leaves the below-fair-share member without a praise line", () => {
     const members = selectSquadMemberPunchlines({ roleProfiles: duoProfiles });
+    // 듀오 공정 분담 50%의 80%(40%)에 못 미친 27%는 칭찬 칸에 쓰지 않는다.
     expect(members).toEqual([
       { name: "KangHeeSung_", id: "member_damage_carry", kind: "hype", metric: "damageShare", fact: "팀 딜 비중이 73%입니다." },
-      { name: "MiaeQ_Q", id: "member_steady", kind: "hype", metric: "damageShare,killShare", fact: "팀 딜 비중 27%, 팀 킬 비중 33%입니다." },
+    ]);
+  });
+
+  it("keeps the steady line near fair share and drops it far below (4인 23% 유지, 13% 생략, 18%는 킬 25%로 킬만)", () => {
+    const members = selectSquadMemberPunchlines({ roleProfiles: [
+      { name: "A", totalKills: 6, shares: { damage: 46, kill: 40 } },
+      { name: "B", totalKills: 4, shares: { damage: 23, kill: 27 } },
+      { name: "C", totalKills: 3, shares: { damage: 18, kill: 25 } },
+      { name: "D", totalKills: 1, shares: { damage: 13, kill: 8 } },
+    ] });
+    expect(members.map((item) => [item.name, item.id, item.metric])).toEqual([
+      ["A", "member_damage_carry", "damageShare"], ["B", "member_steady", "damageShare,killShare"], ["C", "member_steady", "killShare"],
     ]);
   });
 
@@ -403,5 +415,42 @@ describe("복수 한마디의 관측 범위", () => {
     expect(block).not.toMatch(/얼굴|봤|쫓아|추격|시야/);
     expect(block).toContain("복수 기록은 한참 모자라네.");
     expect(block).toContain("30초 안에 갚은 기록은 평균을 넘겼네.");
+  });
+});
+
+describe("squad steady praise uses only the chosen share", () => {
+  it("딜 비중은 낮고 킬 비중이 공정 분담 이상이면 킬 기록만 칭찬한다", () => {
+    const members = selectSquadMemberPunchlines({ roleProfiles: [
+      { name: "A", totalKills: 4, shares: { damage: 39, kill: 33 } },
+      { name: "B", totalKills: 1, shares: { damage: 20, kill: 8 } },
+      { name: "C", totalKills: 4, shares: { damage: 13, kill: 33 } },
+      { name: "D", totalKills: 3, shares: { damage: 27, kill: 25 } },
+    ] });
+    const c = members.find((item) => item.name === "C")!;
+    expect(c.metric).toBe("killShare");
+    expect(squadMemberPraise(c, "spicy", { damage: 13, kill: 33 })).toBe("팀 킬 33%를 기록했네.");
+    expect(squadMemberPraise(members.find((item) => item.name === "B")!, "spicy", { damage: 20, kill: 8 })).toBe("팀 딜 20%와 킬 8%를 기록했네.");
+  });
+});
+
+describe("squad praise when damage share is very low", () => {
+  const four = (target: { damage: number; kill: number }) => selectSquadMemberPunchlines({ roleProfiles: [
+    { name: "T", totalKills: 4, shares: target },
+    { name: "U", totalKills: 4, shares: { damage: 40, kill: 25 } },
+    { name: "V", totalKills: 4, shares: { damage: 30, kill: 25 } },
+    { name: "W", totalKills: 4, shares: { damage: 20, kill: 25 } },
+  ] }).find((item) => item.name === "T");
+
+  it("딜 10%여도 킬이 공정 분담 이상이면 킬 기록만 칭찬한다", () => {
+    const pick = four({ damage: 10, kill: 25 })!;
+    expect(pick).toMatchObject({ id: "member_steady", metric: "killShare" });
+    expect(squadMemberPraise(pick, "spicy", { damage: 10, kill: 25 })).toBe("팀 킬 25%를 기록했네.");
+  });
+
+  it("딜 10%에 킬 몫이 크면 킬 칭찬에 낮은 딜 비중을 붙이지 않는다", () => {
+    const pick = four({ damage: 10, kill: 50 })!;
+    expect(pick).toMatchObject({ id: "member_kill_share", metric: "killShare" });
+    expect(squadMemberPraise(pick, "spicy", { damage: 10, kill: 50 })).not.toMatch(/딜 10%/u);
+    expect(squadMemberPraise(pick, "spicy", { damage: 10, kill: 50 })).toMatch(/^팀 킬 50%, /u);
   });
 });

@@ -228,7 +228,8 @@ describe("서버가 쓰는 개인 못한 점과 조언", () => {
     const once: any = applySquadEvidencePolicy(modelResult, stats, "B", undefined, roleProfiles, { coachingStyle: "spicy" });
     expect(once.memberFeedbacks[0].fault).toContain("같은 판에 아군이 있었는데 기록은 개인전이었네.");
     expect(once.memberFeedbacks[0].fault).toContain("첫 퇴장 상습 1위라는 기록은 변명할 여지가 없네.");
-    expect(once.memberFeedbacks[0].fault).toContain("성공보다 실패가 더 많았고 선제권은 상대가 더 자주 챙겨 갔어.");
+    // 지적은 우선순위가 높은 두 가지(거리·첫 사망)까지만 쓴다. 선제 타격은 잘린다.
+    expect(once.memberFeedbacks[0].fault).not.toContain("성공보다 실패가 더 많았고");
     expect(applySquadEvidencePolicy(once, stats, "B", undefined, roleProfiles, { coachingStyle: "spicy" })).toEqual(once);
   });
 

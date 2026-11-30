@@ -183,8 +183,8 @@ export function buildMatchAiCoachingPrompt({ matchData, coachingStyle = "spicy",
 - 전술 지원: 아군 처치 지원 ${formatCount(tradeStats.suppCount)}회 / 아군 처치 ${formatCount(tradeStats.teammateKills)}회 중 지원 비율 ${formatPercent(tradeStats.suppRate)} (비교 자료 없음)
 - 위기 관리: 내가 한 소생률 ${formatPercent(personalReviveRate)} (아군 기절 ${formatCount(tradeStats.teammateKnocks)}회 중 내 소생 ${formatCount(tradeStats.revCount)}회, 비슷한 성적 경기 평균: ${formatBenchmarkPercent("avgReviveRate")}) / 내 연막 구출률 ${formatPercent(smokeOpportunityRate)} (아군 기절 대비 성공, 비슷한 성적 경기 평균: ${formatBenchmarkPercent("avgSmokeRate")}) / 구출 연막 시도 성공률 ${formatPercent(smokeAttemptSuccessRate)} (시도 ${formatCount(tradeStats.smokeCount)}회, 성공 ${formatCount(tradeStats.smokeRescues)}회)
 - 공간 전술: 고립 지수 ${finiteNonNegative(isolationData?.isolationIndex) === null ? "데이터 부족" : formatNumber(isolationData.isolationIndex)} (비슷한 성적 경기 평균: ${formatBenchmarkNumber("avgIsolationIndex")}) / 가장 가까운 아군까지의 평균 거리: ${formatNumber(isolationData?.minDist, "m")} / 고도차 ${formatNumber(isolationData?.heightDiff, "m")} / 십자포화 노출: ${isCrossfireText}
-- 유틸리티 정밀: 총 투척 ${formatCount(totalThrows)}회 / 피해형 투척 ${formatCount(lethalThrows)}회 / 피해 적중 ${formatCount(utilityHits)}회 / 피해형 투척 적중률 ${formatPercent(utilityAccuracy)} / 피해형 투척당 평균 딜 ${formatNumber(avgDamagePerLethalThrow)}
-- 유틸리티 해석: ${utilityInterpretation}
+- 투척 기록: 총 투척 ${formatCount(totalThrows)}회 / 피해형 투척 ${formatCount(lethalThrows)}회 / 피해 적중 ${formatCount(utilityHits)}회 / 피해형 투척 적중률 ${formatPercent(utilityAccuracy)} / 피해형 투척당 평균 딜 ${formatNumber(avgDamagePerLethalThrow)}
+- 투척 기록 해석: ${utilityInterpretation}
 - 교전 압박: 압박 지수 ${formatNumber(combatPressure.pressureIndex)} (비슷한 성적 경기 평균: ${formatBenchmarkNumber("avgPressureIndex")}) / 투척물 딜량 ${formatDamage(combatPressure.utilityDamage ?? combatPressure.utilityStats?.totalDamage)}
 - 운영 패턴: 사망 페이즈 ${(() => {
   // 구버전 저장 행은 첫 자기장 전 사망을 경기 종료 시점 페이즈로 기록할 수 있다. 생존 시간과 맞지 않는 값은 쓰지 않는다.

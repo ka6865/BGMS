@@ -21,14 +21,14 @@ const MATCH_JABS = {
   early_exit: ["자기장 구경도 제대로 못 하고 일찍 로비로 퇴근했네.", "낙하산 접고 짐 풀자마자 귀가한 판이었어."],
   duel_losing: ["1:1만 붙으면 상대 킬로그에 이름을 성실하게 올려 줬네.", "1:1 성적표는 거의 상대 하이라이트 영상 재료야."],
   quiet_gun: ["오래 살아남긴 했는데 총구는 끝까지 얌전했네.", "생존 시간은 긴데 딜량 칸은 관광 기록 수준이야."],
-  share_tiny: ["팀 딜 그래프에서 네 몫은 돋보기로 찾아야 보여."],
   far_from_team: ["팀원이랑 거리가 거의 장거리 연애 수준이었어."],
 } as const;
 
 const MATCH_HYPES = {
   chicken: ["치킨은 치킨이지. 이건 인정.", "치킨 챙긴 판이네. 이건 인정.", "결국 치킨은 네 몫이었네. 이 판은 인정."],
   recall_chicken: ["일찍 눕고도 블루칩으로 돌아와서 치킨까지 챙겼네. 팀원한테 고맙다고 해.", "한 번 로비 갈 뻔했는데 블루칩 타고 돌아와서 치킨이라니, 이건 인정."],
-  duel_winning: ["1:1 붙는 족족 상대를 로비로 돌려보냈네. 이건 인정."],
+  // 조건은 3회 이상·승률 75% 이상이라 3승 1패도 걸린다. "붙는 족족"처럼 전승을 뜻하는 말은 쓰지 않는다.
+  duel_winning: ["1:1은 진 것보다 이긴 게 훨씬 많았네. 이건 인정.", "1:1 성적표는 자랑해도 되겠어. 이건 인정.", "1:1에선 상대를 로비로 꽤 돌려보냈네. 이건 인정."],
   damage_carry: ["팀 딜 절반을 혼자 짊어진 화력 엔진이었어. 이건 인정."],
 } as const;
 
@@ -60,7 +60,6 @@ export function matchSpicyJab(match: any): string | null {
   const roast = early === true && !chicken && !recalled ? "early_exit"
     : duels !== null && wins !== null && duels >= 3 && wins / duels <= 1 / 3 ? "duel_losing"
     : damage !== null && survived !== null && damage < 100 && survived >= 900 ? "quiet_gun"
-    : teamDamage !== null && damageShare !== null && teamDamage >= 300 && damageShare <= 15 ? "share_tiny"
     : isolation !== null && isolation >= 2.5 ? "far_from_team"
     : null;
   if (roast) return pickVariant(MATCH_JABS[roast], seed);
@@ -71,10 +70,26 @@ export function matchSpicyJab(match: any): string | null {
   return hype ? pickVariant(MATCH_HYPES[hype], seed) : null;
 }
 
-const ALL_MATCH_LINES: readonly string[] = [...Object.values(MATCH_JABS), ...Object.values(MATCH_HYPES)].flat();
+// 더 쓰지 않는 한마디. 캐시에 남아 있으면 다시 읽을 때 지운다.
+// 팀 딜 비중으로 깎아내리는 말(share_tiny)은 비중으로 비난하지 않는다는 방침에 맞지 않아 뺐다.
+const RETIRED_MATCH_LINES: readonly string[] = [
+  "1:1 붙는 족족 상대를 로비로 돌려보냈네. 이건 인정.",
+  "팀 딜 그래프에서 네 몫은 돋보기로 찾아야 보여.",
+];
+const ALL_MATCH_LINES: readonly string[] = [...Object.values(MATCH_JABS), ...Object.values(MATCH_HYPES), RETIRED_MATCH_LINES].flat();
+
+// 결론이 "다음 판엔 …"처럼 조언으로 끝나면 한마디를 조언 앞에 넣어 조언으로 끝나게 한다.
+const ADVICE_SENTENCE = /다음\s*(?:판|경기|교전)/u;
+function insertJab(verdict: string, jab: string): string {
+  const sentences = verdict.split(/(?<=[.!?])\s+/u).filter(Boolean);
+  if (sentences.length >= 1 && ADVICE_SENTENCE.test(sentences[sentences.length - 1])) {
+    return [...sentences.slice(0, -1), jab, sentences[sentences.length - 1]].join(" ");
+  }
+  return `${verdict} ${jab}`.trim();
+}
 
 /**
- * 매운맛 단일 경기 응답의 finalVerdict 끝에 한마디를 붙인다. 이미 붙어 있으면 그대로 둔다(캐시 재적용).
+ * 매운맛 단일 경기 응답의 finalVerdict에 한마디를 붙인다. 조언으로 끝나면 조언 앞에, 아니면 끝에 둔다. 이미 붙어 있으면 그대로 둔다(캐시 재적용).
  * 캐시에 예전 규칙으로 붙은 다른 한마디가 있으면 지우고 지금 규칙의 한마디로 바꾼다.
  */
 export function applyMatchSpicyJab(text: string, match: any): string {
@@ -87,10 +102,12 @@ export function applyMatchSpicyJab(text: string, match: any): string {
     const stale = ALL_MATCH_LINES.filter((line) => line !== jab && parsed.finalVerdict.includes(line)
       && !(chicken && (MATCH_HYPES.chicken as readonly string[]).includes(line)));
     const verdict = stale.reduce((current: string, line) => current.replace(line, ""), parsed.finalVerdict).replace(/\s{2,}/gu, " ").trim();
-    const withJab = !jab || verdict.includes(jab) || (chicken && (
+    // 캐시에 예전 위치(조언 뒤)로 붙은 같은 한마디는 떼었다가 지금 규칙의 위치에 다시 넣는다.
+    const placed = jab && verdict.includes(jab) ? insertJab(verdict.replace(jab, "").replace(/\s{2,}/gu, " ").trim(), jab) : null;
+    const withJab = placed ?? (!jab || (chicken && (
       MATCH_HYPES.chicken.some((variant) => verdict.includes(variant))
       || (MATCH_HYPES.chicken as readonly string[]).includes(jab) && /우승|치킨/u.test(verdict)
-    )) ? verdict : `${verdict} ${jab}`.trim();
+    )) ? verdict : insertJab(verdict, jab));
     return withJab === parsed.finalVerdict ? text : JSON.stringify({ ...parsed, finalVerdict: withJab });
   } catch {
     return text;

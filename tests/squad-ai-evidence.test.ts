@@ -89,12 +89,12 @@ describe("스쿼드 서버 응답 품질", () => {
 
   it("킬 비중만 있으면 기록으로 쓰고 유효한 비중이 없으면 모델 칭찬을 남기지 않는다", () => {
     const profiles = [
-      { name: "Kill", totalKills: 5, shares: { damage: null, kill: 25 } },
+      { name: "Kill", totalKills: 5, shares: { damage: null, kill: 50 } },
       { name: "Missing", totalKills: 0, shares: { damage: 101, kill: Number.NaN } },
     ];
     const input = { ...source, memberFeedbacks: profiles.map(({ name }) => ({ name, praise: "팀 화력의 중심이야", fault: "", advice: "" })) };
     const once = applySquadEvidencePolicy(input, {}, null, undefined, profiles, { coachingStyle: "spicy" });
-    expect(once.memberFeedbacks[0].praise).toBe("팀 킬 25%를 기록했네.");
+    expect(once.memberFeedbacks[0].praise).toBe("팀 킬 50%를 기록했네.");
     expect(once.memberFeedbacks[1].praise).toBe("");
     expect(applySquadEvidencePolicy(once, {}, null, undefined, profiles, { coachingStyle: "spicy" })).toEqual(once);
   });

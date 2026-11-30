@@ -10,7 +10,6 @@ const cases: Array<[string, any]> = [
   ["early_exit", { ...base, stats: { ...base.stats, timeSurvived: 120 }, deathPhase: 1 }],
   ["duel_losing", { ...base, duelStats: { totalDuels: 6, wins: 1 } }],
   ["quiet_gun", { ...base, stats: { ...base.stats, processedDamageDealt: 40 } }],
-  ["share_tiny", { ...base, teamImpact: { totalTeamDamage: 900, teamDamageShare: 10 } }],
   ["far_from_team", { ...base, isolationData: { isolationIndex: 3 } }],
   ["chicken", { ...base, stats: { ...base.stats, winPlace: 1, deathType: "alive" } }],
   ["duel_winning", { ...base, duelStats: { totalDuels: 4, wins: 4 } }],
@@ -45,6 +44,28 @@ describe("spicy punchlines", () => {
     const reread = applyMatchSpicyJab(applyMatchAiEvidencePolicy(sanitizeAiCoachingLanguageText(once), match), match);
     expect(JSON.parse(reread).finalVerdict).toBe(`경기 기록을 확인했습니다. ${jab}`);
     expect(findAiCoachingQualityFindings(jab!, { blockingOnly: true })).toEqual([]);
+  });
+
+  it("1:1 인정 한마디는 전승을 뜻하지 않고, 조언으로 끝나는 결론에서는 조언 앞에 들어간다", () => {
+    const duel = { ...base, duelStats: { totalDuels: 4, wins: 3 } };
+    const jab = matchSpicyJab(duel)!;
+    expect(jab).not.toMatch(/족족/u);
+    const text = JSON.stringify({ finalVerdict: "초반 교전은 잘 풀었어. 다음 판엔 이동 전에 멈출 지점부터 정해 봐." });
+    const once = applyMatchSpicyJab(text, duel);
+    expect(JSON.parse(once).finalVerdict).toBe(`초반 교전은 잘 풀었어. ${jab} 다음 판엔 이동 전에 멈출 지점부터 정해 봐.`);
+    expect(applyMatchSpicyJab(once, duel)).toBe(once);
+    // 조언 한 문장뿐인 결론도 조언으로 끝난다.
+    const adviceOnly = applyMatchSpicyJab(JSON.stringify({ finalVerdict: "다음 판엔 교전 중 연막 활용부터 챙겨 봐." }), duel);
+    expect(JSON.parse(adviceOnly).finalVerdict).toBe(`${jab} 다음 판엔 교전 중 연막 활용부터 챙겨 봐.`);
+  });
+
+  it("캐시에 남은 은퇴 한마디(붙는 족족·팀 딜 돋보기)는 다시 읽을 때 지운다", () => {
+    const cached = JSON.stringify({ finalVerdict: "기록을 확인했어. 1:1 붙는 족족 상대를 로비로 돌려보냈네. 이건 인정. 팀 딜 그래프에서 네 몫은 돋보기로 찾아야 보여." });
+    const plain = { ...base, matchId: "retired" };
+    expect(matchSpicyJab(plain)).toBeNull();
+    expect(JSON.parse(applyMatchSpicyJab(cached, plain)).finalVerdict).toBe("기록을 확인했어.");
+    // 팀 딜 비중이 낮아도 비중으로 깎아내리는 한마디는 만들지 않는다.
+    expect(matchSpicyJab({ ...base, teamImpact: { totalTeamDamage: 900, teamDamageShare: 10 } })).toBeNull();
   });
 
   it("일찍 쓰러졌어도 블루칩으로 돌아와 우승한 판은 조기 퇴근으로 놀리지 않는다", () => {
