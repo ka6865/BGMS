@@ -12,7 +12,7 @@ import {
   formatBenchmarkProvenance,
   type ObservedBenchmark,
 } from "@/lib/pubg-analysis/benchmarkAdapter";
-import { BENCHMARK_FILTER_VERSION, fetchTierBenchmarkStats } from "@/lib/pubg-analysis/benchmarkLookup";
+import { BENCHMARK_FILTER_VERSION, fetchMatchBandBenchmarkStats, type MatchBand } from "@/lib/pubg-analysis/benchmarkLookup";
 import { hasSupportedCalculation, getValidFullResultForMatch, isFullResultForPlayerPlatform, normalizePlatform } from "@/lib/pubg-analysis/cacheIdentity";
 import { buildBackupCoachingContext } from "@/lib/pubg-analysis/backupCoaching";
 import { selectSummaryDebateTopics } from "@/lib/pubg-analysis/aiSummaryTopics";
@@ -329,6 +329,29 @@ function hasCompatiblePopulationEvidence(
   // can be stale, copied, or populated by a newer ingestion layer and must
   // never bless an unmarked v73 result into the multi-match population.
   return Number(fullResult.populationEvidenceVersion) === POPULATION_EVIDENCE_VERSION;
+}
+
+/**
+ * 비교 기준을 경기별 구간으로 합칠 때 쓰는 경기 하나의 구간과 가중치.
+ * 비율 지표는 사용자 값이 전체 성공/전체 기회라 같은 기회 수로 가중한다. 같은 정의를 쓰려고 aggregateMatches를 한 경기씩 돌린다.
+ */
+function matchBenchmarkBand(match: any): MatchBand {
+  const s = aggregateMatches([match]);
+  const contributions = s.killContribFinal ? s.killContribFinal.solo + s.killContribFinal.cleanup + s.killContribFinal.assist : 0;
+  return {
+    tier: estimateUserTier(normalizeBenchmarkScore(match?.benchmark?.score)),
+    weights: {
+      avg_initiative_rate: s.totalInitiativeAttempts,
+      avg_duel_win_rate: s.totalDuelWins + s.totalDuelLosses,
+      avg_trade_rate: s.totalTeammateKnocks,
+      avg_smoke_rate: s.totalTeammateKnocks,
+      avg_solo_kill_rate: contributions,
+      avg_eligible_counter_failure_rate: s.counterObservedMatches,
+      // 시간 지표의 사용자 값은 시간이 관측된 경기마다 한 번씩 평균한다.
+      avg_trade_latency_ms: s.avgBackupLatency === "측정 불가" ? 0 : 1,
+      avg_eligible_first_reply_latency_ms: s.avgMeasuredReactionLatency === "측정 불가" ? 0 : 1,
+    },
+  };
 }
 
 function dominantRawMatchMode(matches: readonly any[], fallback: string): string {
@@ -1372,17 +1395,23 @@ export async function POST(request: Request) {
     const overallGroupScores: any[] = [];
 
     const modeGroups = Object.entries(groups).filter(([, matches]) => matches.length > 0);
-    const groupBenchmarks = new Map<string, Awaited<ReturnType<typeof fetchTierBenchmarkStats>>>();
+    const groupBenchmarks = new Map<string, Awaited<ReturnType<typeof fetchMatchBandBenchmarkStats>>>();
+    const benchmarkTierCache = new Map<string, Promise<any>>();
     const benchmarkFetchStartedAt = Date.now();
     // 모드별 조회는 독립적이다. 동시 조회는 두 개로 제한하고 결과 조립 순서는 유지한다.
     for (let offset = 0; offset < modeGroups.length; offset += 2) {
       await Promise.all(modeGroups.slice(offset, offset + 2).map(async ([mode, matches]) => {
-        const score = matches.reduce((sum, match) => sum + normalizeBenchmarkScore(match?.benchmark?.score), 0) / matches.length;
-        const row = await awaitWithAbort(fetchTierBenchmarkStats(supabase, {
-          gameMode: dominantRawMatchMode(matches, mode),
-          matchType: matches.filter(isCompetitiveMatch).length >= matches.length / 2 ? "competitive" : "official",
-          tier: estimateUserTier(score),
+        const gameMode = dominantRawMatchMode(matches, mode);
+        const matchType = matches.filter(isCompetitiveMatch).length >= matches.length / 2 ? "competitive" : "official";
+        // 경기마다 그 경기 점수 구간과 비교한다. 평균 점수 구간 하나로 비교하면 섞인 경기들이 낮은 구간과 비교돼 차이가 부풀려진다.
+        // 카드는 이 모드·유형 경기만 쓰므로 구간도 같은 경기로만 만든다.
+        const row = await awaitWithAbort(fetchMatchBandBenchmarkStats(supabase, {
+          gameMode, matchType,
+          matches: matches
+            .filter((match) => normalizedMatchMode(match) === gameMode && (isCompetitiveMatch(match) ? "competitive" : "official") === matchType)
+            .map(matchBenchmarkBand),
           signal: routeSignal.signal,
+          tierCache: benchmarkTierCache,
         }), routeSignal.signal);
         groupBenchmarks.set(mode, row);
       }));
@@ -1428,7 +1457,10 @@ export async function POST(request: Request) {
       const tierBench = adaptObservedBenchmark(rawTierStats);
       // 이 모드 경기에 이전 계산 경기가 있으면 계산 5 비교 지표는 비교 평균을 붙이지 않는다. 개인 값은 그대로 쓴다.
       const groupPriorCount = countPriorCalculationMatches(gMatches);
-      const bench = withoutRedefinedMetricBenchmark(tierBench, gMatches);
+      // 비교 구간은 이 모드의 대표 시점·유형 경기로만 만든다. 그룹에 다른 유형 경기가 섞이면 개인 값과 모집단이 어긋나므로 이 프롬프트에는 붙이지 않는다.
+      const groupInBenchContext = gMatches.every((match: any) => normalizedMatchMode(match) === benchmarkGameMode
+        && (isCompetitiveMatch(match) ? "competitive" : "official") === dominantMatchType);
+      const bench = groupInBenchContext ? withoutRedefinedMetricBenchmark(tierBench, gMatches) : null;
       const benchmarkContext = {
         gameMode: benchmarkGameMode,
         matchType: dominantMatchType,
@@ -1548,13 +1580,15 @@ export async function POST(request: Request) {
       .map((matchId, index) => [matchId, index + 1]));
     const sameComparisonContext = Boolean(mainBenchContext) && cardMatches.every(inBenchContext);
     const cardBenchmark = sameComparisonContext ? mainBench : null;
+    // 이전 형식(ID 카드 아님)은 대표 모드 경기 전체를 쓰므로, 비교 구간 경기와 같을 때만 비교 평균을 쓴다.
+    const legacyBench = mainBenchContext && mainModeMatches.every(inBenchContext) ? mainBench : null;
     const cardStats = cardMatches === mainModeMatches ? mainModeStats : aggregateMatches(cardMatches);
     // 이전 계산 경기가 섞인 계산 5 비교 지표는 비교 평균을 보류한다. 주제 순위도 같은 기준을 써서
     // 계산 정의가 다른 값의 차이로 비교 주제를 고르지 않게 한다.
     const cardPriorCount = countPriorCalculationMatches(cardMatches);
     const topicBench = useIdCards
       ? withoutRedefinedMetricBenchmark(cardBenchmark, cardMatches)
-      : withoutRedefinedMetricBenchmark(mainBench, mainModeMatches);
+      : withoutRedefinedMetricBenchmark(legacyBench, mainModeMatches);
     const autoTopics = selectDebateTopics(useIdCards ? cardStats : mainModeStats, topicBench);
     userPrompt += `\n### [분석 집중 영역 (Debate Issues)]\n반드시 아래 3개 주제를 순서대로 다루어 주십시오:\n${autoTopics.map((t, i) => `${i + 1}. ${t}`).join(', ')}\n`;
 
@@ -1566,7 +1600,7 @@ export async function POST(request: Request) {
       benchmarkLabel: string,
       benchmarkValue: unknown,
     ) => {
-      if (!mainBench || benchmarkValue === undefined || benchmarkValue === null) return;
+      if (!(useIdCards ? cardBenchmark : legacyBench) || benchmarkValue === undefined || benchmarkValue === null) return;
       if (typeof benchmarkValue === "number" && !Number.isFinite(benchmarkValue)) return;
       const benchmarkText = String(benchmarkValue).trim();
       if (!benchmarkText) return;
@@ -1578,7 +1612,7 @@ export async function POST(request: Request) {
       };
     };
     const canonicalStats = useIdCards ? cardStats : mainModeStats;
-    const canonicalBench = withoutRedefinedMetricBenchmark(mainBench, useIdCards ? cardMatches : mainModeMatches);
+    const canonicalBench = withoutRedefinedMetricBenchmark(useIdCards ? cardBenchmark : legacyBench, useIdCards ? cardMatches : mainModeMatches);
     const mainTradeRate = calculateBoundedRate(canonicalStats.totalTradeKills, canonicalStats.totalTeammateKnocks);
     const mainSmokeOpportunityRate = calculateBoundedRate(canonicalStats.totalSmokeRescues, canonicalStats.totalTeammateKnocks);
     addCanonicalEvidence("damage_average", "평균 화력", canonicalStats.avgDamage, "동일 티어 평균 화력", canonicalBench?.avgDamage);
@@ -1751,8 +1785,20 @@ export async function POST(request: Request) {
     }
 
     const reactionTier = (lat: string) => lat === "측정 불가" ? "측정 불가" : "평가 보류";
-    // 시각화의 백업 판정과 비교 표본 수도 카드·프롬프트와 같은 기준을 쓴다. 개인 값은 최근 10판(selectedMatches) 기준이다.
-    const visualBench = withoutRedefinedMetricBenchmark(mainBench, selectedMatches);
+    // 시각화의 개인 값은 최근 선택 경기(selectedMatches) 기준이라 비교군도 그 경기들의 구간으로 따로 만든다.
+    // 대표 시점·유형 밖 경기가 섞이면 개인 값과 모집단이 어긋나므로 비교하지 않는다.
+    const visualRaw = mainBenchContext && selectedMatches.length > 0 && selectedMatches.every(inBenchContext)
+      ? await awaitWithAbort(fetchMatchBandBenchmarkStats(supabase, {
+        gameMode: mainBenchContext.gameMode,
+        matchType: mainBenchContext.matchType,
+        matches: selectedMatches.map(matchBenchmarkBand),
+        signal: routeSignal.signal,
+        tierCache: benchmarkTierCache,
+      }), routeSignal.signal)
+      : null;
+    if (isRouteAborted()) return abortResponse();
+    const visualBench = withoutRedefinedMetricBenchmark(adaptObservedBenchmark(visualRaw), selectedMatches);
+    const visualTier = typeof visualRaw?.tier === "string" ? visualRaw.tier : null;
     const backupContextForVisuals = buildBackupCoachingContext({
       avgBackupLatency,
       totalTradeKills,
@@ -1798,7 +1844,7 @@ export async function POST(request: Request) {
         benchmarkScope: {
           gameMode: mainBenchContext.gameMode,
           matchType: mainBenchContext.matchType,
-          tier: mainBenchContext.tier,
+          tier: visualTier ?? mainBenchContext.tier,
           sampleCount: visualBench.sampleCount,
           ...(visualBench.metricSampleCounts ? { metricSampleCounts: visualBench.metricSampleCounts } : {}),
         },
@@ -1818,7 +1864,7 @@ export async function POST(request: Request) {
         benchmarkScope: {
           gameMode: mainBenchContext.gameMode,
           matchType: mainBenchContext.matchType,
-          tier: mainBenchContext.tier,
+          tier: visualTier ?? mainBenchContext.tier,
           sampleCount: visualBench.sampleCount,
           ...(visualBench.metricSampleCounts ? { metricSampleCounts: visualBench.metricSampleCounts } : {}),
         },
