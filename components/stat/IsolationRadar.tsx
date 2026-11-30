@@ -3,6 +3,7 @@
 import React, { useState, useRef, useEffect } from "react";
 import { ShieldAlert, Zap, ArrowUpCircle, Users, HelpCircle, X } from "lucide-react";
 import { formatBenchmarkDisplayLabel } from "@/lib/pubg-analysis/benchmarkAdapter";
+import { TACTICAL_THRESHOLDS } from "@/lib/pubg-analysis/constants";
 
 interface IsolationData {
   isolationIndex?: unknown;
@@ -109,7 +110,7 @@ export const IsolationRadar = ({ data, loading, isMobile }: IsolationRadarProps)
         ? `${benchmarkLabel}: 고립지수 ${benchmarkIsolationIndex}`
         : "점유 중인 위치의 전술적 안전도",
       formula: "100 - (고립 지수 * 20)",
-      detail: "고립 지수 = (아군 거리 / 적군 거리). 1.0 이하면 매우 안전한 포지셔닝입니다."
+      detail: "고립 지수는 적이 아군보다 얼마나 가까웠는지를 5초마다 잰 평균입니다(계산 7부터 가장 가까운 아군 기준, 0~5). 2 미만이면 대열 유지, 3.5를 넘으면 전술 점수 감점 구간입니다."
     },
     { 
       label: "교전 지원 가능성", 
@@ -164,13 +165,14 @@ export const IsolationRadar = ({ data, loading, isMobile }: IsolationRadarProps)
         </div>
         <div className={`w-fit px-4 py-1.5 rounded-xl border text-[11px] sm:text-xs font-black transition-all ${
           isolationIndex === null ? "bg-white/5 border-white/10 text-white/50" :
-          isolationIndex > 2 ? "bg-red-500/20 border-red-500/30 text-red-400" :
-          isolationIndex > 1.2 ? "bg-orange-500/20 border-orange-500/30 text-orange-400" :
+          isolationIndex > TACTICAL_THRESHOLDS.ISOLATION_PENALTY_INDEX ? "bg-red-500/20 border-red-500/30 text-red-400" :
+          isolationIndex >= TACTICAL_THRESHOLDS.ISOLATION_CAUTION_INDEX ? "bg-orange-500/20 border-orange-500/30 text-orange-400" :
           "bg-emerald-500/20 border-emerald-500/30 text-emerald-400"
         }`}>
           {isolationIndex === null
             ? "공간 안정성: 측정 불가"
-            : isolationIndex > 2 ? "전술적 고립: 위험" : isolationIndex > 1.2 ? "거리 유지: 주의" : "공간 안정성: 우수"}
+            : isolationIndex > TACTICAL_THRESHOLDS.ISOLATION_PENALTY_INDEX ? "전술적 고립: 위험"
+              : isolationIndex >= TACTICAL_THRESHOLDS.ISOLATION_CAUTION_INDEX ? "거리 유지: 주의" : "공간 안정성: 우수"}
         </div>
       </div>
 

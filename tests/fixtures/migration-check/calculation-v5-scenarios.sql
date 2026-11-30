@@ -14,8 +14,8 @@ BEGIN
   next_benchmark := old_benchmark||'{"calculation_version":5,"team_wipes":1}';
   BEGIN
     PERFORM public.upgrade_analysis_calculation('calc-v5-paired','steam','player_a',old_data,old_benchmark,
-      jsonb_set(next_result,'{calculationVersion}','7'),jsonb_set(next_benchmark,'{calculation_version}','7'));
-    RAISE EXCEPTION 'FAIL: unsupported calculation 7 accepted';
+      jsonb_set(next_result,'{calculationVersion}','8'),jsonb_set(next_benchmark,'{calculation_version}','8'));
+    RAISE EXCEPTION 'FAIL: unsupported calculation 8 accepted';
   EXCEPTION WHEN SQLSTATE '22023' THEN NULL; END;
   IF NOT public.upgrade_analysis_calculation('calc-v5-paired','steam','player_a',old_data,old_benchmark,next_result,next_benchmark)
   THEN RAISE EXCEPTION 'FAIL: paired 4 to 5 rejected'; END IF;
@@ -46,8 +46,8 @@ BEGIN
   THEN RAISE EXCEPTION 'FAIL: canonical v5 to v4 downgrade accepted'; END IF;
   BEGIN
     PERFORM public.upgrade_analysis_calculation_canonical('calc-v5-canonical','steam','player_a',actual,
-      jsonb_set(next_result,'{calculationVersion}','7'));
-    RAISE EXCEPTION 'FAIL: canonical calculation 7 accepted';
+      jsonb_set(next_result,'{calculationVersion}','8'));
+    RAISE EXCEPTION 'FAIL: canonical calculation 8 accepted';
   EXCEPTION WHEN SQLSTATE '22023' THEN NULL; END;
   RAISE NOTICE 'PASS: paired and canonical 4 to 5, unsupported version and downgrade rejected';
 END $$;

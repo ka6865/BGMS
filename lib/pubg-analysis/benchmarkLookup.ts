@@ -2,6 +2,7 @@ import {
   ANALYSIS_CALCULATION_VERSION,
   COMBAT_ATTRIBUTION_CALCULATION_VERSION,
   POSITION_FRESHNESS_CALCULATION_VERSION,
+  ISOLATION_NEAREST_CALCULATION_VERSION,
   SUPPORTED_ANALYSIS_CALCULATION_VERSIONS,
   isSupportedAnalysisCalculationVersion,
 } from "./constants";
@@ -314,12 +315,20 @@ export const CALCULATION_5_REDEFINED_METRICS: ReadonlySet<(typeof AVERAGE_FIELDS
  * 계산 6에서 의미가 바뀐 위치 지표. 오래된(15초 초과) 위치와 미관측 적으로 만든 표본을 빼므로 계산 6 행끼리만 평균을 낸다.
  */
 export const CALCULATION_6_REDEFINED_METRICS: ReadonlySet<(typeof AVERAGE_FIELDS)[number]> = new Set([
-  "avg_isolation_index",
   "avg_min_dist",
+]);
+
+/**
+ * 계산 7에서 의미가 바뀐 위치 지표. 고립 지수를 가장 가까운 아군 기준(0~5)으로 재므로 계산 7 행끼리만 평균을 낸다.
+ * 계산 6에서 함께 바뀐 고립 지수는 이 목록으로 옮겼다.
+ */
+export const CALCULATION_7_REDEFINED_METRICS: ReadonlySet<(typeof AVERAGE_FIELDS)[number]> = new Set([
+  "avg_isolation_index",
 ]);
 
 /** 지표별로 같은 정의를 쓰는 최소 계산 버전. 목록에 없는 지표는 지원 버전 전체를 함께 쓴다. */
 function minimumCalculationForMetric(field: (typeof AVERAGE_FIELDS)[number]): number | null {
+  if (CALCULATION_7_REDEFINED_METRICS.has(field)) return ISOLATION_NEAREST_CALCULATION_VERSION;
   if (CALCULATION_6_REDEFINED_METRICS.has(field)) return POSITION_FRESHNESS_CALCULATION_VERSION;
   if (CALCULATION_5_REDEFINED_METRICS.has(field)) return COMBAT_ATTRIBUTION_CALCULATION_VERSION;
   return null;

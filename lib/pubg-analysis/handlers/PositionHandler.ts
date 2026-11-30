@@ -2,11 +2,15 @@ import { BaseHandler } from './BaseHandler';
 import { normalizeName, calcDist3D } from '../utils';
 import { normalizeTelemetryLocation } from '../telemetryContract';
 import { DEATH_CONTEXT_MAX_LOCATION_AGE_MS } from '../deathContext';
+import { TACTICAL_THRESHOLDS } from '../constants';
 
 export class PositionHandler extends BaseHandler {
   private readonly accountIdsByName = new Map<string, string>();
   private readonly accountAliases = new Set<string>();
+  // 현재 생명의 상태. 기절 별칭(Groggy·DBNO)과 사망 별칭(Kill·KillV2)이 함께 와도 한 번만 센다.
+  private myLifeState: "alive" | "down" | "dead" = "alive";
   handleEvent(e: any, ts: number, elapsed: number): void {
+    this.syncMyLifeState();
     switch (e._T) {
       case "LogPlayerPosition":
         this.handlePosition(e, ts, elapsed);
@@ -18,12 +22,15 @@ export class PositionHandler extends BaseHandler {
         this.handlePlayerCreate(e, ts);
         break;
       case "LogPlayerTakeDamage":
+        this.updateParticipantLocations(e, ts);
+        break;
+      case "LogPlayerMakeDBNO":
       case "LogPlayerKill":
       case "LogPlayerKillV2":
-      case "LogPlayerMakeDBNO":
-      case "LogPlayerRevive":
       case "LogPlayerMakeGroggy":
+      case "LogPlayerRevive":
         this.updateParticipantLocations(e, ts);
+        this.recordMyDownIsolation(e, ts);
         break;
     }
   }
@@ -87,6 +94,7 @@ export class PositionHandler extends BaseHandler {
           this.state.totalNearbyTeammatesSum += iso.teammateCount;
           this.state.totalIsolationSum += iso.isolationIndex;
           this.state.isolationSampleCount++;
+          this.state.lastValidIsolationSampleTime = ts;
         }
       }
     }
@@ -115,8 +123,11 @@ export class PositionHandler extends BaseHandler {
   private updateParticipantLocations(e: any, ts: number) {
     const update = (char: any) => {
       const loc = normalizeTelemetryLocation(char?.location ?? char?.loc);
-      if (char?.name && loc) {
-        const name = normalizeName(char.name);
+      // 이름 없이 계정 ID만 온 사건도 같은 선수의 현재 위치다. 명단(roster)으로 이름을 찾아 함께 갱신한다.
+      const name = char?.name ? normalizeName(char.name)
+        : char?.accountId === this.state.myAccountId ? this.state.lowerNickname
+        : (char?.accountId ? this.state.actorNamesById.get(char.accountId) : undefined);
+      if (name && loc) {
         this.state.playerLocations.set(name, { x: loc.x, y: loc.y, z: loc.z || 0 });
         this.state.playerLocationTs.set(name, ts);
         if (char.accountId) {
@@ -144,12 +155,36 @@ export class PositionHandler extends BaseHandler {
     return at !== undefined && ts - at >= 0 && ts - at <= DEATH_CONTEXT_MAX_LOCATION_AGE_MS;
   }
 
-  private calculateIsolationData(ts: number) {
-    const charLoc = this.state.playerLocations.get(this.state.lowerNickname) || this.state.playerLocations.get(this.state.myAccountId);
-    if (!charLoc || (this.state.playerAliveStatus.get(this.state.lowerNickname) === false && this.state.playerAliveStatus.get(this.state.myAccountId) === false)) return null;
+  // 소생·재투입(Create, Redeploy, BR 소생 등)은 CombatHandler가 내 생존 상태를 true로 되돌린다.
+  // 그 전이를 따라가야 복귀 뒤 기절·사망을 새 생명으로 센다.
+  private syncMyLifeState() {
+    if (this.myLifeState === "alive") return;
+    const status = this.state.playerAliveStatus.get(this.state.lowerNickname) ?? this.state.playerAliveStatus.get(this.state.myAccountId);
+    if (status === true) this.myLifeState = "alive";
+  }
+
+  // [계산 7] 내가 기절한 순간, 또는 기절 없이 사망한 순간의 고립 지수를 기록한다. 소생되면 다음 기절을 새로 센다.
+  private recordMyDownIsolation(e: any, ts: number) {
+    if (!this.isMe(e.victim)) return;
+    if (e._T === "LogPlayerRevive") return;
+    const isKill = e._T === "LogPlayerKill" || e._T === "LogPlayerKillV2";
+    if (this.myLifeState === "alive") {
+      const iso = this.calculateIsolationData(ts, true);
+      if (iso) this.state.dbnoIsolationSamples.push(iso.isolationIndex);
+    }
+    if (isKill) this.myLifeState = "dead";
+    else if (this.myLifeState === "alive") this.myLifeState = "down";
+  }
+
+  private calculateIsolationData(ts: number, atMyDown = false) {
+    const myKey = this.state.playerLocations.has(this.state.lowerNickname) ? this.state.lowerNickname : this.state.myAccountId;
+    const charLoc = this.state.playerLocations.get(myKey);
+    // 내 위치도 팀원·적과 같은 15초 기준으로 본다. 사건에 내 좌표가 없으면 오래된 위치로 재지 않는다.
+    if (!this.isFreshLocation(myKey, ts)) return null;
+    // 기절·사망 순간 기록은 CombatHandler가 내 상태를 먼저 바꾼 뒤에 오므로 내 생존 여부를 보지 않는다.
+    if (!charLoc || (!atMyDown && this.state.playerAliveStatus.get(this.state.lowerNickname) === false && this.state.playerAliveStatus.get(this.state.myAccountId) === false)) return null;
 
     let minDist = 999999, minEnemyDist = 999999, hDiff = 0, nearbyTeammates = 0;
-    let totalDistToTeammates = 0;
     let aliveTeammateCount = 0;
 
     this.state.teamNames.forEach(tName => {
@@ -162,7 +197,6 @@ export class PositionHandler extends BaseHandler {
         if (tLoc && this.isFreshLocation(tKey, ts)) {
           const d = calcDist3D(charLoc, tLoc) / 100; // [V47.0] cm -> m 변환
           if (d > 0.01) {
-            totalDistToTeammates += d;
             aliveTeammateCount++;
             if (d < minDist) { 
               minDist = d; 
@@ -189,14 +223,10 @@ export class PositionHandler extends BaseHandler {
     // [계산 6] 최근 관측된 적 위치가 없으면 고립 지수를 잴 수 없다. 먼 적(낮은 고립)으로 간주해 0을 만들지 않는다.
     if (minEnemyDist === 999999) return null;
 
-    // 고립 지수 산출 (v18): 아군과의 평균 거리 / 적과의 최소 거리
-    // 적이 멀리 있으면(안전하면) 고립도가 낮아지고, 적이 가까운데 아군이 멀면 고립도가 급증함
-    const effectiveDist = (totalDistToTeammates / aliveTeammateCount);
-    const safeMinEnemyDist = Math.max(30, minEnemyDist); // 최소 30m 기준
-
-    // 지수 산출: (아군 거리 / 적 거리) 기반으로 하되, 0~10 사이로 스케일링
-    const distRatio = (effectiveDist / safeMinEnemyDist);
-    const isolationIndex = Math.min(10, Number((distRatio * 2.0).toFixed(2)));
+    // [계산 7] 고립 지수 = 2 × 가장 가까운 생존 아군 거리 / max(30m, 가장 가까운 적 거리), 0~5.
+    // 받쳐 줄 수 있는 아군 한 명까지의 거리를 본다. 평균 거리는 한 명만 멀리 있어도 붙어 있는 대열을 고립으로 부풀렸다.
+    const safeMinEnemyDist = Math.max(30, minEnemyDist);
+    const isolationIndex = Math.min(TACTICAL_THRESHOLDS.ISOLATION_MAX_RATIO, Number((2 * minDist / safeMinEnemyDist).toFixed(2)));
 
     return {
       isolationIndex,

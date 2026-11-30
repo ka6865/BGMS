@@ -50,10 +50,8 @@ import {
   summaryCardDebatePlan,
   buildSummaryCards,
   selectSummaryCardTopics,
-  CALCULATION_5_BENCHMARK_KEYS,
-  CALCULATION_6_BENCHMARK_KEYS,
   countPriorCalculationMatches,
-  countPriorPositionCalculationMatches,
+  redefinedBenchmarkKeysForMatches,
   normalizeSummaryCardFinal,
   type SummaryCard,
 } from "@/lib/pubg-analysis/aiSummaryCards";
@@ -400,11 +398,7 @@ function observedVisualValue(value: unknown, round = false): number | string {
  * 계산 5 지표 평균은 계산 5 이상, 위치 지표 평균은 계산 6 행만 쓰므로 개인 값도 같은 계산 경기만으로 집계돼야 비교할 수 있다.
  */
 function withoutRedefinedMetricBenchmark(bench: ObservedBenchmark | null, matches: readonly unknown[]): ObservedBenchmark | null {
-  const gatedKeys = [
-    ...(countPriorCalculationMatches(matches) > 0 ? CALCULATION_5_BENCHMARK_KEYS : []),
-    // 고립 지수·최소 아군 거리 비교 평균은 계산 6 행만 쓰므로 계산 6 이전 경기가 섞이면 같이 뗀다.
-    ...(countPriorPositionCalculationMatches(matches) > 0 ? CALCULATION_6_BENCHMARK_KEYS : []),
-  ];
+  const gatedKeys = redefinedBenchmarkKeysForMatches(matches);
   if (!bench || gatedKeys.length === 0) return bench;
   const gated: Record<string, any> = { ...bench };
   for (const key of gatedKeys) delete gated[key];
@@ -1732,7 +1726,8 @@ export async function POST(request: Request) {
       || totalCrossfireCount > 0
     ) ? {
       ...(isolationCountFinal > 0 ? {
-        isolationIndex: Number((totalIsolationIndexFinal / isolationCountFinal).toFixed(1)),
+        // 판정(배지·경계)은 원값으로 하고 화면이 표시할 때만 반올림한다(3.54를 3.5로 낮추지 않음).
+        isolationIndex: totalIsolationIndexFinal / isolationCountFinal,
       } : {}),
       ...(combatIsolationCountFinal > 0 ? {
         combatIsolation: Number((totalCombatIso / combatIsolationCountFinal).toFixed(2)),
