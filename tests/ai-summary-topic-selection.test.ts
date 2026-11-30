@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { buildSummaryCards, selectSummaryCardTopics, summaryCardDebatePlan, type SummaryEvidenceInput } from "@/lib/pubg-analysis/aiSummaryCards";
+import { buildSummaryCardComparisonText, buildSummaryCardFactText, buildSummaryCards, selectSummaryCardTopics, summaryCardDebatePlan, type SummaryEvidenceInput } from "@/lib/pubg-analysis/aiSummaryCards";
+import { buildSummaryCardEvidenceForMatches } from "@/lib/pubg-analysis/summaryCardInputs";
 
 const row = (metricId: string, label: string, user: number | null, average: number | null, unit = "", extra: Partial<SummaryEvidenceInput> = {}): SummaryEvidenceInput => ({
   metricId, label, unit,
@@ -10,15 +11,20 @@ const row = (metricId: string, label: string, user: number | null, average: numb
 const context = { contextId: "sel", gameMode: "squad", matchType: "official", tier: "B", userMatchCount: 5, benchmarkSampleCount: 200, filterVersion: 8, populationVersion: 1 };
 
 describe("근거 기반 토론 주제 선택", () => {
-  it("대표 지표 하나로 점수를 매기고 ② 칸은 ①과 반대 방향을 고른다", () => {
+  it("순위는 대표 지표로 매기고 ②칸의 반대 방향은 최종 카드 판정으로 정한다", () => {
     const evidence = [
-      row("damage_average", "평균 화력", 500, 300),                      // 강점, 점수 상한 5
-      row("initiative_rate", "선제 타격 성공률", 60, 70, "%", { numerator: 12, denominator: 20 }), // 약점 10%p → 3.3
-      row("pressure_index", "평균 압박 지수", 9, 3),                      // 대표 지표가 아니라 점수에 쓰지 않는다
-      row("death_phase", "평균 사망 페이즈", 6, 4),                       // 강점 2 → 4
-      row("isolation_average", "평균 고립 지수", 1.2, 1.3),               // 최소 의미 차이 이하
+      row("damage_average", "평균 화력", 500, 300),                                                // 강점, 점수 상한 5
+      // 대표 지표(선제)는 약점이지만 압박이 크게 앞서 카드 판정은 kind다. 반대 방향 후보가 아니다.
+      row("initiative_rate", "선제 타격 성공률", 60, 70, "%", { numerator: 12, denominator: 20 }),
+      row("pressure_index", "평균 압박 지수", 9, 3),
+      row("trade_success_rate", "복수 성공률", 20, 30, "%", { numerator: 2, denominator: 10 }),    // 약점 → spicy
+      row("death_phase", "평균 사망 페이즈", 3, 4),                                                // 약점 → spicy, 점수 2
+      row("isolation_average", "평균 고립 지수", 1.2, 1.3),                                        // 최소 의미 차이 이하
     ];
-    expect(selectSummaryCardTopics(evidence, 5)).toEqual(["화력", "교전 주도권", "생존 운영"]);
+    const topics = selectSummaryCardTopics(evidence, 5);
+    expect(topics).toEqual(["화력", "복수 성공률 및 백업", "교전 주도권"]);
+    const winners = buildSummaryCards({ topics, evidence, context }).map((card) => summaryCardDebatePlan(card).serverWinner);
+    expect(winners).toEqual(["kind", "spicy", "kind"]);
   });
 
   it("최소 의미 차이 이하인 지표는 후보가 아니고 셋째 칸은 큰 비교가 없으면 관측 주제에 준다", () => {
@@ -46,14 +52,16 @@ describe("근거 기반 토론 주제 선택", () => {
     expect(selectSummaryCardTopics([row("duel_win_rate", "1:1 교전 승률", 50, 50, "%", { numerator: 2, denominator: 4 })], 5)).not.toContain("1:1 결정력");
   });
 
-  it("보조 지표는 대표 지표의 승자를 뒤집지 않는다", () => {
+  it("보조 지표는 승자·강도를 뒤집지 않고 근거 문장에서는 수치만 보인다", () => {
     const evidence = [
       row("damage_average", "평균 화력", 400, 300),
       row("kills_average", "평균 킬", 0.5, 3),
     ];
     const [card] = buildSummaryCards({ topics: ["화력", "교전 주도권", "포지셔닝"], evidence, context });
     expect(card.evidence.map((item) => item.metricId)).toEqual(["damage_average", "kills_average"]);
-    expect(summaryCardDebatePlan(card).serverWinner).toBe("kind");
+    expect(summaryCardDebatePlan(card)).toMatchObject({ serverWinner: "kind", roastIntensity: null });
+    expect(buildSummaryCardFactText(card)).toContain("평균 킬: 0.5, 비교 평균 3.");
+    expect(buildSummaryCardComparisonText(card)).not.toContain("평균 킬");
   });
 
   it("비교 근거가 없으면 이전과 같이 포지셔닝·생존 운영부터 채우고, 같은 입력은 같은 결과다", () => {
@@ -61,5 +69,15 @@ describe("근거 기반 토론 주제 선택", () => {
     const topics = selectSummaryCardTopics(evidence, 5);
     expect(topics).toEqual(["포지셔닝", "생존 운영", "유틸리티 활용"]);
     expect(selectSummaryCardTopics(evidence, 5)).toEqual(topics);
+  });
+
+  it("복수 처치와 구출이 함께 있으면 느린 백업 시간만으로 약점 후보가 되지 않는다", () => {
+    const match = (id: string) => ({ matchId: id, calculationVersion: 6, stats: { damageDealt: 300, kills: 2, timeSurvived: 1500 },
+      tradeStats: { tradeKills: 2, teammateKnocks: 4, revCount: 2, smokeRescues: 0, tradeLatencyMs: 24000, enemyTeamWipes: 1 } });
+    const benchmark = { sampleCount: 200, avgTradeLatency: 12, metricSampleCounts: { avgTradeLatency: 200 } } as any;
+    const evidence = buildSummaryCardEvidenceForMatches([match("a"), match("b"), match("c")], benchmark);
+    const backup = evidence.find((item) => item.metricId === "backup_latency")!;
+    expect(backup).toMatchObject({ benchmarkValue: null, unavailableReason: "복수 처치와 구출이 함께 있어 시간만으로 비교하지 않습니다." });
+    expect(selectSummaryCardTopics(evidence, 3)).not.toContain("복수 성공률 및 백업");
   });
 });

@@ -1003,6 +1003,7 @@ function evidenceNumericValue(row: SummaryEvidence, side: "user" | "benchmark"):
 
 export function buildSummaryCardComparisonText(card: SummaryCard): string {
   return card.evidence.flatMap((row) => {
+    if (AUXILIARY_METRIC_IDS.has(row.metricId)) return [];
     if (row.status !== "comparable" || row.userValue === null || row.benchmarkValue === null || !row.sampleCount
       || summaryComparisonHoldReason(row.metricId, row.unit, row.userMatchCount, row.denominator)) return [];
     const user = evidenceNumericValue(row, "user");
@@ -1046,6 +1047,8 @@ function cardCheck(topicId: SummaryTopicId): string {
 
 // 비교 가능한 지표 중 비교 평균보다 불리한 방향이면 true, 유리하면 false, 판단할 수 없으면 null.
 function isUnfavorable(row: SummaryEvidence): boolean | null {
+  // 보조 지표는 수치만 보여 주고 유리·불리를 판정하지 않는다. 승자·강도·대사·행동·칭호가 모두 이 판정을 거치므로 여기서 막는다.
+  if (AUXILIARY_METRIC_IDS.has(row.metricId)) return null;
   const isolation = row.metricId === "isolation_average";
   // 고립 지수는 낮을수록 팀과 붙어 다닌 것이다. 프롬프트와 다른 검증 규칙은 방향이 없는 지표로 다루므로 카드 판정에서만 쓴다.
   const higherIsBetter = isolation ? false : AI_SUMMARY_HIGHER_IS_BETTER[row.metricId];
@@ -1080,7 +1083,7 @@ function intensityFor(size: number): SummaryIntensity {
 
 /** 카드의 가장 큰 불리 차이와 가장 큰 유리 차이로 놀림·칭찬 강도를 정한다. */
 export function summaryCardIntensity(card: Pick<SummaryCard, "evidence">): { roast: SummaryIntensity | null; praise: SummaryIntensity | null } {
-  const gaps = card.evidence.filter((row) => !AUXILIARY_METRIC_IDS.has(row.metricId)).map(favorableGap).filter((gap): gap is number => gap !== null);
+  const gaps = card.evidence.map(favorableGap).filter((gap): gap is number => gap !== null);
   const worst = Math.max(0, ...gaps.filter(gap => gap < 0).map(gap => -gap));
   const best = Math.max(0, ...gaps.filter(gap => gap > 0));
   return { roast: worst > 0 ? intensityFor(worst) : null, praise: best > 0 ? intensityFor(best) : null };
@@ -1101,6 +1104,8 @@ export function buildSummaryCardFactText(card: SummaryCard): string {
     const holdReason = summaryComparisonHoldReason(row.metricId, row.unit, row.userMatchCount, row.denominator);
     if (holdReason) return [`${row.label}: ${row.userValue}${counts}. ${holdReason}`];
     if (row.status !== "comparable" || row.benchmarkValue === null) return [row.unavailableReason ? `${row.label}: ${row.userValue}${counts}. ${row.unavailableReason}` : `${row.label}: ${row.userValue}${counts}, 비교 자료 없음.`];
+    // 보조 지표는 수치만 나란히 보여 주고 높고 낮음을 말하지 않는다(소생률은 개인 합산과 경기별 평균의 산식도 다르다).
+    if (AUXILIARY_METRIC_IDS.has(row.metricId)) return [`${row.label}: ${row.userValue}${counts}, 비교 평균 ${row.benchmarkValue}.`];
     const user = evidenceNumericValue(row, "user");
     const benchmark = evidenceNumericValue(row, "benchmark");
     if (user === null || benchmark === null) return [];
@@ -1165,7 +1170,7 @@ function actionItemTopics(text: string): SummaryTopicId[] {
 function isActionableTopic(readyCards: readonly SummaryCard[], topicId: SummaryTopicId): boolean {
   const card = readyCards.find((candidate) => candidate.topicId === topicId);
   if (!card) return true;
-  return card.evidence.some((row) => isUnfavorable(row) === true && !AUXILIARY_METRIC_IDS.has(row.metricId));
+  return card.evidence.some((row) => isUnfavorable(row) === true);
 }
 
 // 약점을 전제한 제안 표현. 보완점이 없는 카드에는 쓰지 않는다.
@@ -1175,7 +1180,7 @@ const MAINTENANCE_CHECK = "다음 경기에서도 같은 기록이 이어지는�
 // 비교 평균보다 유리한 지표 중 차이가 가장 큰 지표(비율은 %p, 그 밖은 상대 차이).
 // 고립 지수는 평균이 작아 상대 차이가 크게 나오므로 대표 강점(칭호·결론)에서는 뺀다.
 function strongestMetric(cards: readonly SummaryCard[]): SummaryEvidence | null {
-  const strong = cards.flatMap(card => card.evidence.filter(row => isUnfavorable(row) === false && row.metricId !== "isolation_average" && !AUXILIARY_METRIC_IDS.has(row.metricId)));
+  const strong = cards.flatMap(card => card.evidence.filter(row => isUnfavorable(row) === false && row.metricId !== "isolation_average"));
   if (!strong.length) return null;
   const gap = (row: SummaryEvidence) => {
     const user = evidenceNumericValue(row, "user") ?? 0, benchmark = evidenceNumericValue(row, "benchmark") ?? 0;
@@ -1192,8 +1197,8 @@ export function summaryCardDebatePlan(card: SummaryCard): { serverWinner: Summar
 
 // 유리·불리 지표가 섞이면 차이 크기의 합으로 승자를 정하고, 합이 drawMax 이내로 비등할 때만 무승부다.
 function serverWinner(card: SummaryCard): SummaryCard["winner"] {
-  // 보조 지표는 대표 지표의 판정을 뒤집지 않는다.
-  const gaps = card.evidence.filter((row) => !AUXILIARY_METRIC_IDS.has(row.metricId)).map(favorableGap).filter((gap): gap is number => gap !== null);
+  // 보조 지표는 isUnfavorable이 판정하지 않으므로 대표 지표의 판정을 뒤집지 않는다.
+  const gaps = card.evidence.map(favorableGap).filter((gap): gap is number => gap !== null);
   if (!gaps.length) return null;
   if (gaps.every(gap => gap > 0)) return "kind";
   if (gaps.every(gap => gap < 0)) return "spicy";
@@ -1731,7 +1736,10 @@ export function selectSummaryCardTopics(evidence: readonly SummaryEvidenceInput[
       if (!row || unfavorable === null) continue;
       const user = evidenceNumericValue(row, "user")!, benchmark = evidenceNumericValue(row, "benchmark")!;
       const score = Math.min(SELECTION_SCORE_CAP, Math.abs(user - benchmark) / summaryMinMeaningfulGap(benchmark, row.unit, row.metricId));
-      comparisons.push({ topicId, score, favorable: !unfavorable, observed: observedOf(row), evidenceCount: 1 });
+      // 순위는 대표 지표로 매기지만 방향(②칸의 반대 방향)은 카드의 최종 승자로 정한다. 주제 안 다른 지표가 승자를 바꿀 수 있다.
+      const winner = serverWinner({ evidence: SUMMARY_TOPIC_DEFINITIONS[topicId].metricIds.map((id) => rows.get(id)).filter((item): item is SummaryEvidence => Boolean(item)) } as SummaryCard);
+      const favorable = winner === "kind" ? true : winner === "spicy" ? false : null;
+      comparisons.push({ topicId, score, favorable, observed: observedOf(row), evidenceCount: 1 });
       break;
     }
   }
@@ -1759,7 +1767,8 @@ export function selectSummaryCardTopics(evidence: readonly SummaryEvidenceInput[
   const take = (candidate: TopicCandidate | undefined) => { if (candidate && !isPicked(candidate) && picked.length < 3) picked.push(candidate); };
   if (comparisons.length >= 2) {
     take(comparisons[0]);
-    take(comparisons.find((candidate) => !isPicked(candidate) && candidate.favorable !== picked[0].favorable) ?? comparisons.find((candidate) => !isPicked(candidate)));
+    const first = picked[0].favorable;
+    take(comparisons.find((candidate) => !isPicked(candidate) && first !== null && candidate.favorable === !first) ?? comparisons.find((candidate) => !isPicked(candidate)));
     const nextComparison = comparisons.find((candidate) => !isPicked(candidate));
     const observation = observations.find((candidate) => !isPicked(candidate));
     take(nextComparison && (nextComparison.score >= OBSERVATION_SLOT_MIN_SCORE || !observation) ? nextComparison : observation);

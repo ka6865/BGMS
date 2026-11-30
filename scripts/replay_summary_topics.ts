@@ -1,0 +1,87 @@
+// 최근 요약 토론 주제 선택 재생(읽기 전용). 운영 요약 캐시 행의 사용자 경기를 다시 읽어 같은 입력에
+// 이전 선택(selectSummaryDebateTopics, 이전 형식·v41 선택)과 근거 기반 선택(selectSummaryCardTopics, v42)을 적용해 분포를 비교한다.
+//
+// 입력 계약
+// - player_ai_summary_cache에서 --since ~ --until(updated_at) 행을 읽는다. 기본은 최근 2일이다.
+// - 각 행의 사용자 처리 경기(processed_match_telemetry, created_at <= 요약 updated_at)를 최신순으로 최대 40개 읽고,
+//   요약 route와 같은 선택기(isAiSummaryEligibleMatch → selectRecentMatches 10 → selectBestMatches 5)를 쓴다.
+// - 카드 경기는 상위 경기의 주 모드(원시 모드 최다)와 다수 매치 유형 경기다. route의 모드 그룹 집계를 단순화했으므로 실제 요약과 일부 다를 수 있다.
+// - 비교 기준은 route와 같은 fetchMatchBandBenchmarkStats(경기별 구간)이고, 카드 근거는 buildSummaryCardEvidenceForMatches다.
+// 쓰기·외부 AI 호출은 없다. 사용: npm run ai:replay:summary-topics -- --since 2026-11-28T23:21:00Z [--verbose]
+import { createClient } from "@supabase/supabase-js";
+import dotenv from "dotenv";
+import path from "node:path";
+import { buildSummaryCards, CALCULATION_5_BENCHMARK_KEYS, CALCULATION_6_BENCHMARK_KEYS, countPriorCalculationMatches, countPriorPositionCalculationMatches, selectSummaryCardTopics, summaryCardDebatePlan } from "../lib/pubg-analysis/aiSummaryCards";
+import { selectSummaryDebateTopics } from "../lib/pubg-analysis/aiSummaryTopics";
+import { adaptObservedBenchmark } from "../lib/pubg-analysis/benchmarkAdapter";
+import { fetchMatchBandBenchmarkStats } from "../lib/pubg-analysis/benchmarkLookup";
+import { aggregateMatches, isCompetitiveMatch, normalizedMatchMode } from "../lib/pubg-analysis/matchAggregate";
+import { isAiSummaryEligibleMatch } from "../lib/pubg-analysis/matchEligibility";
+import { selectBestMatches, selectRecentMatches } from "../lib/pubg-analysis/recentMatchSelection";
+import { buildSummaryCardEvidenceForMatches, matchBenchmarkBand } from "../lib/pubg-analysis/summaryCardInputs";
+
+dotenv.config({ path: path.resolve(process.cwd(), ".env.local") });
+dotenv.config();
+
+const arg = (name: string) => { const index = process.argv.indexOf(`--${name}`); return index >= 0 ? process.argv[index + 1] : undefined; };
+const since = arg("since") ?? new Date(Date.now() - 2 * 86_400_000).toISOString();
+const until = arg("until") ?? new Date().toISOString();
+const verbose = process.argv.includes("--verbose");
+
+function withoutRedefined(bench: any, matches: readonly unknown[]) {
+  const keys = [...(countPriorCalculationMatches(matches) > 0 ? CALCULATION_5_BENCHMARK_KEYS : []), ...(countPriorPositionCalculationMatches(matches) > 0 ? CALCULATION_6_BENCHMARK_KEYS : [])];
+  if (!bench || keys.length === 0) return bench;
+  const gated: any = { ...bench };
+  for (const key of keys) delete gated[key];
+  for (const field of ["metricSampleCounts", "rawMetricValues"]) if (gated[field]) { gated[field] = { ...gated[field] }; for (const key of keys) delete gated[field][key]; }
+  return gated;
+}
+
+async function main() {
+  const supabase = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!);
+  const { data: summaries, error } = await supabase.from("player_ai_summary_cache").select("player_id,platform,updated_at").gte("updated_at", since).lt("updated_at", until);
+  if (error) throw error;
+  const count = (map: Record<string, number>, key: string) => { map[key] = (map[key] ?? 0) + 1; };
+  const result = { since, until, summaries: 0, legacy: {} as Record<string, number>, evidence: {} as Record<string, number>, legacyWinners: {} as Record<string, number>, evidenceWinners: {} as Record<string, number>, legacyCombos: new Set<string>(), evidenceCombos: new Set<string>(), changed: 0, reproducible: 0, unavailableCards: 0 };
+  for (const summary of summaries ?? []) {
+    const { data: rows, error: rowError } = await supabase.from("processed_match_telemetry").select("match_id,data,created_at")
+      .eq("player_id", summary.player_id).eq("platform", summary.platform).lte("created_at", summary.updated_at).order("created_at", { ascending: false }).limit(40);
+    if (rowError) throw rowError;
+    const candidates = (rows ?? []).map((row: any, index: number) => ({ id: row.match_id, createdAt: row.data?.fullResult?.createdAt ?? row.created_at, sourceIndex: index, value: row.data?.fullResult }))
+      .filter((candidate) => candidate.value && isAiSummaryEligibleMatch(candidate.value));
+    const selected = selectRecentMatches(candidates as any, { limit: 10 }).selected;
+    const best = selectBestMatches(selected).map(({ value }: any) => value);
+    if (best.length === 0) continue;
+    const modeCounts = new Map<string, number>();
+    best.forEach((match: any) => modeCounts.set(normalizedMatchMode(match), (modeCounts.get(normalizedMatchMode(match)) ?? 0) + 1));
+    const gameMode = [...modeCounts].sort((a, b) => b[1] - a[1])[0][0];
+    const inMode = best.filter((match: any) => normalizedMatchMode(match) === gameMode);
+    const matchType = inMode.filter(isCompetitiveMatch).length >= inMode.length / 2 ? "competitive" : "official";
+    const cardMatches = inMode.filter((match: any) => (isCompetitiveMatch(match) ? "competitive" : "official") === matchType);
+    const raw = await fetchMatchBandBenchmarkStats(supabase, { gameMode, matchType, matches: cardMatches.map(matchBenchmarkBand) });
+    const benchmark = adaptObservedBenchmark(raw);
+    const stats = aggregateMatches(cardMatches);
+    const evidence = buildSummaryCardEvidenceForMatches(cardMatches, benchmark, stats);
+    const legacyTopics = selectSummaryDebateTopics(stats, withoutRedefined(benchmark, cardMatches), {
+      userTradeRate: stats.totalTeammateKnocks > 0 ? Math.min(100, stats.totalTradeKills / stats.totalTeammateKnocks * 100) : null,
+    });
+    const evidenceTopics = selectSummaryCardTopics(evidence, cardMatches.length);
+    const context = { contextId: "replay", gameMode, matchType, tier: raw?.tier ?? null, userMatchCount: cardMatches.length, benchmarkSampleCount: benchmark?.sampleCount ?? null, filterVersion: 8, populationVersion: 1 };
+    result.summaries++;
+    if (JSON.stringify(selectSummaryCardTopics(evidence, cardMatches.length)) === JSON.stringify(evidenceTopics)) result.reproducible++;
+    if (JSON.stringify(legacyTopics) !== JSON.stringify(evidenceTopics)) result.changed++;
+    result.legacyCombos.add([...legacyTopics].sort().join("+"));
+    result.evidenceCombos.add([...evidenceTopics].sort().join("+"));
+    for (const [topics, tally, winners] of [[legacyTopics, result.legacy, result.legacyWinners], [evidenceTopics, result.evidence, result.evidenceWinners]] as const) {
+      buildSummaryCards({ topics, evidence, context }).forEach((card) => {
+        count(tally, card.topic);
+        count(winners, card.dataStatus === "comparable" ? summaryCardDebatePlan(card).serverWinner ?? "none" : card.dataStatus);
+        if (tally === result.evidence && card.dataStatus === "unavailable") result.unavailableCards++;
+      });
+    }
+    if (verbose) console.log(`${legacyTopics.join(",")} -> ${evidenceTopics.join(",")}`);
+  }
+  console.log(JSON.stringify({ ...result, legacyCombos: result.legacyCombos.size, evidenceCombos: result.evidenceCombos.size }, null, 2));
+}
+
+main().catch((error) => { console.error(error); process.exit(1); });

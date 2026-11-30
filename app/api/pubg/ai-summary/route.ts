@@ -12,7 +12,8 @@ import {
   formatBenchmarkProvenance,
   type ObservedBenchmark,
 } from "@/lib/pubg-analysis/benchmarkAdapter";
-import { BENCHMARK_FILTER_VERSION, fetchMatchBandBenchmarkStats, type MatchBand } from "@/lib/pubg-analysis/benchmarkLookup";
+import { BENCHMARK_FILTER_VERSION, fetchMatchBandBenchmarkStats } from "@/lib/pubg-analysis/benchmarkLookup";
+import { buildSummaryCardEvidenceForMatches, matchBenchmarkBand } from "@/lib/pubg-analysis/summaryCardInputs";
 import { hasSupportedCalculation, getValidFullResultForMatch, isFullResultForPlayerPlatform, normalizePlatform } from "@/lib/pubg-analysis/cacheIdentity";
 import { buildBackupCoachingContext } from "@/lib/pubg-analysis/backupCoaching";
 import { selectSummaryDebateTopics } from "@/lib/pubg-analysis/aiSummaryTopics";
@@ -45,7 +46,6 @@ import {
 import crypto from "crypto";
 import { pickSummaryCardScene } from "@/lib/pubg-analysis/aiSummaryScenes";
 import {
-  applyCalculationVersionGuard,
   buildSummaryCardComparisonText,
   summaryCardDebatePlan,
   buildSummaryCards,
@@ -57,11 +57,11 @@ import {
   normalizeSummaryCardFinal,
   type SummaryCard,
 } from "@/lib/pubg-analysis/aiSummaryCards";
-import { buildSummaryCardEvidence, MIN_USER_RATE_EVENTS } from "@/lib/pubg-analysis/aiSummaryCardEvidence";
+import { MIN_USER_RATE_EVENTS } from "@/lib/pubg-analysis/aiSummaryCardEvidence";
 import { blockPrivatePlayer } from "@/lib/pubg/privatePlayerGuard";
 import { createAiRouteTimer, formatAiRouteReasons } from "@/lib/pubg-analysis/aiRouteTiming";
 import { AI_GENERATION_DISABLED_ERROR_CODE, AI_GENERATION_DISABLED_MESSAGE, isAiGenerationDisabled } from "@/lib/pubg-analysis/aiGenerationSwitch";
-import { aggregateMatches, firstObservedNonNegative, isCompetitiveMatch, normalizedMatchMode, readObservedNonNegative } from "@/lib/pubg-analysis/matchAggregate";
+import { aggregateMatches, isCompetitiveMatch, normalizedMatchMode, readObservedNonNegative } from "@/lib/pubg-analysis/matchAggregate";
 
 export const maxDuration = 60;
 
@@ -330,29 +330,6 @@ function hasCompatiblePopulationEvidence(
   // can be stale, copied, or populated by a newer ingestion layer and must
   // never bless an unmarked v73 result into the multi-match population.
   return Number(fullResult.populationEvidenceVersion) === POPULATION_EVIDENCE_VERSION;
-}
-
-/**
- * 비교 기준을 경기별 구간으로 합칠 때 쓰는 경기 하나의 구간과 가중치.
- * 비율 지표는 사용자 값이 전체 성공/전체 기회라 같은 기회 수로 가중한다. 같은 정의를 쓰려고 aggregateMatches를 한 경기씩 돌린다.
- */
-function matchBenchmarkBand(match: any): MatchBand {
-  const s = aggregateMatches([match]);
-  const contributions = s.killContribFinal ? s.killContribFinal.solo + s.killContribFinal.cleanup + s.killContribFinal.assist : 0;
-  return {
-    tier: estimateUserTier(normalizeBenchmarkScore(match?.benchmark?.score)),
-    weights: {
-      avg_initiative_rate: s.totalInitiativeAttempts,
-      avg_duel_win_rate: s.totalDuelWins + s.totalDuelLosses,
-      avg_trade_rate: s.totalTeammateKnocks,
-      avg_smoke_rate: s.totalTeammateKnocks,
-      avg_solo_kill_rate: contributions,
-      avg_eligible_counter_failure_rate: s.counterObservedMatches,
-      // 시간 지표의 사용자 값은 시간이 관측된 경기마다 한 번씩 평균한다.
-      avg_trade_latency_ms: s.avgBackupLatency === "측정 불가" ? 0 : 1,
-      avg_eligible_first_reply_latency_ms: s.avgMeasuredReactionLatency === "측정 불가" ? 0 : 1,
-    },
-  };
 }
 
 function dominantRawMatchMode(matches: readonly any[], fallback: string): string {
@@ -1585,24 +1562,12 @@ export async function POST(request: Request) {
     const legacyBench = mainBenchContext && mainModeMatches.every(inBenchContext) ? mainBench : null;
     const cardStats = cardMatches === mainModeMatches ? mainModeStats : aggregateMatches(cardMatches);
     // 이전 계산 경기가 섞인 계산 5 비교 지표는 비교 평균을 보류한다. 주제 순위도 같은 기준을 써서
-    // 계산 정의가 다른 값의 차이로 비교 주제를 고르지 않게 한다.
-    const cardPriorCount = countPriorCalculationMatches(cardMatches);
+    // 계산 정의가 다른 값의 차이로 비교 주제를 고르지 않게 한다(ID 카드는 buildSummaryCardEvidenceForMatches가 같은 보호를 한다).
     const topicBench = useIdCards
       ? withoutRedefinedMetricBenchmark(cardBenchmark, cardMatches)
       : withoutRedefinedMetricBenchmark(legacyBench, mainModeMatches);
     // ID 카드는 카드 근거를 먼저 만들고 그 근거로 주제를 고른다(선택과 카드 판정이 같은 기준을 쓴다). 이전 형식은 기존 선택을 유지한다.
-    const observedCardDamage = cardMatches
-      .map((match) => firstObservedNonNegative(match.stats?.processedDamageDealt, match.stats?.damageDealt))
-      .filter((damage): damage is number => damage !== null);
-    const cardEvidence = useIdCards ? applyCalculationVersionGuard(buildSummaryCardEvidence({
-      ...cardStats,
-      totalSmokeRescues: cardStats.totalObservedSmokeRescues,
-      totalTeammateKnocks: cardStats.totalObservedTeammateKnocks,
-      totalTradeKills: cardStats.totalObservedTradeKills,
-      avgDamage: observedCardDamage.length > 0
-        ? observedCardDamage.reduce((sum, damage) => sum + damage, 0) / observedCardDamage.length
-        : null,
-    }, cardBenchmark), cardPriorCount, countPriorPositionCalculationMatches(cardMatches)) : [];
+    const cardEvidence = useIdCards ? buildSummaryCardEvidenceForMatches(cardMatches, cardBenchmark, cardStats) : [];
     const autoTopics = useIdCards
       ? selectSummaryCardTopics(cardEvidence, cardMatches.length)
       : selectDebateTopics(mainModeStats, topicBench);
