@@ -165,6 +165,28 @@ describe('telemetry formula audit regressions',()=>{
     // 첫 사망 2 × 200 / 100 = 4, 복귀 뒤 기절 2 × 20 / 100 = 0.4
     expect(result.isolationData.deathIsolation).toBeCloseTo(2.2);
   });
+  it('does not split one life when my knock event carries only my account ID',()=>{
+    const participant=(id:string,name:string)=>({id,type:'participant',attributes:{stats:{name,playerId:`account.${name}`}}});
+    const participants=[participant('p-me','me'),participant('p-alpha','alpha'),participant('p-enemy','enemy')];
+    const roster=(id:string,ids:string[])=>({id,type:'roster',relationships:{participants:{data:ids.map(pid=>({id:pid,type:'participant'}))}}});
+    const rosters=[roster('ours',['p-me','p-alpha']),roster('enemy-roster',['p-enemy'])];
+    const at=(seconds:number)=>new Date(Date.UTC(2026,11,1,0,0,seconds)).toISOString();
+    const char=(name:string,x:number)=>({name,accountId:`account.${name}`,location:{x,y:10000,z:0}});
+    const telemetry=[
+      {_T:'LogMatchStart',_D:at(0)},
+      ...['me','alpha','enemy'].map((name,i)=>({_T:'LogPlayerCreate',_D:at(1),character:char(name,[10000,30000,20000][i])})),
+      {_T:'LogParachuteLanding',_D:at(5),character:char('me',10000)},
+      {_T:'LogPlayerMakeGroggy',_D:at(10),victim:{accountId:'account.me',location:{x:10000,y:10000,z:0}},attacker:char('enemy',20000)},
+      {_T:'LogPlayerPosition',_D:at(12),character:char('alpha',12000)},
+      {_T:'LogPlayerPosition',_D:at(12),character:char('enemy',20000)},
+      {_T:'LogPlayerKillV2',_D:at(14),victim:char('me',10000),killer:char('enemy',20000)},
+      {_T:'LogMatchEnd',_D:at(20)},
+    ];
+    const engine=new AnalysisEngine('me','account.me',new Set(['me','alpha']),new Set(['account.me','account.alpha']),new Set(),new Set(),'ours');
+    const result:any=engine.run(telemetry as any,{id:'id-only-knock',createdAt:at(0),gameMode:'squad',matchType:'official'},rosters,participants,{name:'me',damageDealt:0,kills:0,winPlace:10,timeSurvived:14},[],{});
+    // 기절 순간 2 × 200 / 100 = 4만 남고, 같은 생명의 확정 사망(0.4)은 세지 않는다.
+    expect(result.isolationData.deathIsolation).toBe(4);
+  });
   it('reports death isolation even when the knock precedes the first periodic position sample',()=>{
     const participant=(id:string,name:string)=>({id,type:'participant',attributes:{stats:{name,playerId:`account.${name}`}}});
     const participants=[participant('p-me','me'),participant('p-alpha','alpha'),participant('p-enemy','enemy')];

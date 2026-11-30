@@ -646,8 +646,10 @@ export class CombatHandler extends BaseHandler {
       });
     }
 
-    if (victimName === this.state.lowerNickname) {
-      this.state.playerAliveStatus.set(victimName, "groggy");
+    // 내 기절은 이름·계정 ID 어느 쪽으로 와도 두 키를 함께 groggy로 바꾼다(사망 전이와 같은 방식).
+    if (isMeVictim) {
+      this.state.playerAliveStatus.set(this.state.lowerNickname, "groggy");
+      this.state.playerAliveStatus.set(this.state.myAccountId, "groggy");
     }
   }
 
