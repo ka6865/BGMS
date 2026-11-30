@@ -224,19 +224,53 @@ function closeClause(clause: string): string | null {
   return code >= 0 && code % 28 === 20 ? `${clause.slice(0, -1)}어` : null;
 }
 
+// 비중 정리용 절 나누기. 쉼표와 연결 어미(-고·-며·-지만·-는데·-면서) 뒤 공백을 절 경계로 보고, 원래 구분자를 함께 둔다.
+const CLAUSE_BOUNDARY = /,\s*|(?<=[가-힣](?:고|며|지만|는데|면서))\s+/gu;
+function splitClauses(sentence: string): Array<{ text: string; sep: string }> {
+  const body = sentence.replace(/[.!?]$/u, "");
+  const parts: Array<{ text: string; sep: string }> = [];
+  let last = 0;
+  for (const match of body.matchAll(CLAUSE_BOUNDARY)) {
+    parts.push({ text: body.slice(last, match.index), sep: match[0] });
+    last = match.index! + match[0].length;
+  }
+  parts.push({ text: body.slice(last), sep: "" });
+  return parts.filter((part) => part.text.trim());
+}
+
 function neutralizeShareBlame(sentence: string, facts: ShareFacts): string {
-  const clauses = clausesOf(sentence);
-  const shareIndex = clauses.findIndex((clause) => SHARE.test(clause));
-  if (shareIndex < 0) return sentence;
-  const mockery = clauses.map((clause, index) => index !== shareIndex && SHARE_MOCKERY.test(clause));
-  if (!SHARE_BLAME.test(clauses[shareIndex]) && !mockery.some(Boolean)) return sentence;
-  const kill = clauses[shareIndex].match(SHARE)![1] === "킬";
-  const actual = kill ? facts.kill : facts.damage;
-  const kept = clauses.filter((_clause, index) => index !== shareIndex && !mockery[index]);
-  if (actual !== null) return joinClauses([...kept, `팀 내 ${kill ? "킬" : "딜량"} 비중은 ${actual}%였습니다`]);
-  // 실측 팀 비중이 없으면 모델 수치와 조롱을 모두 빼고 남는 사실만 둔다. 닫을 수 없으면 평가 보류 문장으로 바꾼다.
-  const last = kept.length ? closeClause(kept[kept.length - 1]) : null;
-  return last ? joinClauses([...kept.slice(0, -1), last]) : "팀 내 비중은 측정 기록이 없어 평가하지 않았습니다.";
+  const parts = splitClauses(sentence);
+  const isShare = parts.map((part) => SHARE.test(part.text));
+  if (!isShare.some(Boolean)) return sentence;
+  const mockery = parts.map((part, index) => !isShare[index] && SHARE_MOCKERY.test(part.text));
+  const blamed = parts.some((part, index) => isShare[index] && SHARE_BLAME.test(part.text)) || mockery.some(Boolean);
+  if (!blamed) return sentence;
+  // 문장의 팀 비중 절은 모두 각자의 실측 지표로 바꾼다(실측값이 없으면 뺀다). 조롱 절은 뺀다. 다른 사건 절은 원래 구분자로 그대로 둔다.
+  const pieces: Array<{ text: string; sep: string; terminal: boolean }> = [];
+  parts.forEach((part, index) => {
+    if (mockery[index]) return;
+    if (!isShare[index]) return pieces.push({ ...part, terminal: false });
+    const kill = part.text.match(SHARE)![1] === "킬";
+    const actual = kill ? facts.kill : facts.damage;
+    if (actual !== null) pieces.push({ text: `팀 내 ${kill ? "킬" : "딜량"} 비중은 ${actual}%였습니다`, sep: "", terminal: true });
+  });
+  if (pieces.length === 0) return "팀 내 비중은 측정 기록이 없어 평가하지 않았습니다.";
+  const tail = pieces[pieces.length - 1];
+  if (!tail.terminal) {
+    const closed = closeClause(tail.text.trim());
+    if (!closed) return pieces.some((piece) => piece.terminal) ? sentencesFromPieces(pieces.filter((piece) => piece.terminal)) : "팀 내 비중은 측정 기록이 없어 평가하지 않았습니다.";
+    pieces[pieces.length - 1] = { text: closed, sep: "", terminal: true };
+  }
+  return sentencesFromPieces(pieces);
+}
+
+// 종결된 조각 뒤는 문장을 끊고, 아니면 원래 구분자로 잇는다.
+function sentencesFromPieces(pieces: Array<{ text: string; sep: string; terminal: boolean }>): string {
+  return pieces.map((piece, index) => {
+    const last = index === pieces.length - 1;
+    if (piece.terminal || TERMINAL.test(piece.text.trim()) && !piece.sep.trim()) return `${piece.text.trim()}${last ? "." : ". "}`;
+    return `${piece.text}${last ? "." : piece.sep || " "}`;
+  }).join("").replace(/\s+\./gu, ".").trim();
 }
 
 // 비중 비난을 먼저 정리하고, 그 결과의 문장마다 같은 호출 안에서 백분위 규칙까지 적용한다.
