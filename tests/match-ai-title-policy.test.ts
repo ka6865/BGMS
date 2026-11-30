@@ -106,3 +106,54 @@ describe("단일 경기 프롬프트 입력", () => {
     expect(fullPrompt).toMatch(/근거 확인:[^\n]*폭파/u);
   });
 });
+
+describe("단일 경기 칭호 하나·문장 정리(운영 출력 사례)", () => {
+  const multi = baseMatch({
+    stats: { kills: 2, DBNOs: 2, damageDealt: 320, longestKill: 12, winPlace: 2, timeSurvived: 1564, deathType: "byplayer" },
+    badges: [{ id: "survivor", name: "생존왕", desc: "자기장에서 100 HP 이상의 피해를 버티며 생존" }],
+    timeline: [
+      { ts: 1000, type: "KILL", weapon: "M416", distance: 8, isMe: true },
+      { ts: 2000, type: "KNOCK", weapon: "M416", distance: 12, isMe: true },
+    ],
+    combatPressure: { utilityStats: { throwCount: 7, lethalThrowCount: 2, hitCount: 1, accuracyStatus: "observed" } },
+  });
+
+  it("근거 있는 칭호 단어가 여럿이면 하나로 줄이고 부제를 그 근거에 맞춘다", () => {
+    const out = run({ signature: "폭파·투척 백병전 생존왕", signatureSub: "획득한 생존왕 배지와 피해형 투척 적중률, 근접 교전 기록을 바탕으로 선정했어." }, multi);
+    expect(out.signature).toBe("폭파 전문가");
+    expect(out.signatureSub).toBe("피해형 투척 2회 중 1회를 맞혔어.");
+    // 다시 적용해도 같다.
+    expect(JSON.parse(applyMatchAiTitlePolicy(JSON.stringify(out), multi, "spicy"))).toEqual(out);
+  });
+
+  it("단어 하나짜리 칭호는 그대로 둔다", () => {
+    expect(run({ signature: "생존왕" }, multi).signature).toBe("생존왕");
+  });
+
+  it("중간 백분위는 숫자를 남기고 중간 수준임을 밝히며 과장 부사를 뺀다", () => {
+    const out = run({ briefFeedback: [
+      "12:40 교전에서는 634의 피해를 줬고, BGMS 기록 기준 공식 피해량 상위 50%의 화력을 확실히 보여줬어.",
+      "BGMS 기록 기준 공식 피해량 하위 41%, 킬 하위 34%를 기록했잖아, 딜과 킬을 더 쌓아야지.",
+      "BGMS 기록 기준 공식 피해량 상위 12%, 생존 시간 상위 5%를 찍었어.",
+    ] });
+    expect(out.briefFeedback).toEqual([
+      "12:40 교전에서는 634의 피해를 줬고, BGMS 기록 기준 공식 피해량 중간 수준인 상위 50%의 화력을 보여줬어.",
+      "BGMS 기록 기준 공식 피해량 중간 수준인 하위 41%, 킬 중간 수준인 하위 34%를 기록했잖아, 딜과 킬을 더 쌓아야지.",
+      "BGMS 기록 기준 공식 피해량 상위 12%, 생존 시간 상위 5%를 찍었어.",
+    ]);
+    expect(JSON.parse(applyMatchAiTitlePolicy(JSON.stringify(out), baseMatch(), "spicy")).briefFeedback).toEqual(out.briefFeedback);
+  });
+
+  it("팀 딜 비중으로 깎아내리는 말과 내부 항목 이름을 정리한다", () => {
+    const out = run({ briefFeedback: [
+      "사망 페이즈 1에 조기 탈락하면서 팀 내 딜량 비중 18%만 남기고 너무 일찍 끝났잖아.",
+      "28:56 교전에서 사망했는데, 유틸리티 정밀에서 총 투척 14회 중 피해형 투척 6회의 피해 적중이 0회였잖아.",
+      "팀 내 딜량 비중 9%에 그쳤어, 존재감은 돋보기로 찾아야 해.",
+    ] });
+    expect(out.briefFeedback).toEqual([
+      "사망 페이즈 1에 조기 탈락하면서 팀 내 딜량 비중 18% 남기고 너무 일찍 끝났잖아.",
+      "28:56 교전에서 사망했는데, 투척 기록에서 총 투척 14회 중 피해형 투척 6회의 피해 적중이 0회였잖아.",
+      "팀 내 딜량 비중 9%를 기록했어.",
+    ]);
+  });
+});

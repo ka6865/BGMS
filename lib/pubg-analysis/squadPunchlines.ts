@@ -63,6 +63,7 @@ const SHARE_HIGH_FAIR_RATIO = 1.4;
 // 개인 딜 비중이 20% 미만이거나 균등 비중의 절반 미만이면 칭찬 재료를 만들지 않는다. 비중은 다른 팀원 몫에 따라 낮아지므로 놀림 재료도 아니다.
 const DAMAGE_LOW_CEILING = 20;
 const DAMAGE_LOW_FAIR_RATIO = 0.5;
+const STEADY_FAIR_RATIO = 0.8;
 
 type Candidate = SquadPunchline & { weight: number };
 
@@ -288,13 +289,20 @@ export function selectSquadMemberPunchlines(input: Pick<SquadPunchlineInput, "ro
     if (kill !== null && kill >= highFloor) {
       return [make("member_kill_share", "hype", "killShare", `팀 킬 비중이 ${kill}%입니다.`)];
     }
+    // 공정 분담(100 / 인원 수)의 80%에 못 미친 비중은 칭찬 칸에 쓰지 않는다. 4인 13%처럼 "팀 딜 13%와 킬 8%를 기록했네"는 칭찬으로 읽히지 않는다.
+    // 측정된 팀원이 한 명뿐이면 실제 인원 수를 알 수 없어 이 기준을 쓰지 않는다.
+    const steadyFloor = members.length >= 2 ? fairShare * STEADY_FAIR_RATIO : 0;
+    // 딜 비중이 낮아도 킬 비중이 공정 분담 이상이면 킬 기록만 남긴다.
+    if (damage !== null && damage < steadyFloor) {
+      return kill !== null && kill >= fairShare ? [make("member_steady", "hype", "killShare", `팀 킬 비중 ${kill}%입니다.`)] : [];
+    }
     if (damage !== null && kill !== null) {
       return [make("member_steady", "hype", "damageShare,killShare", `팀 딜 비중 ${damage}%, 팀 킬 비중 ${kill}%입니다.`)];
     }
     if (damage !== null) {
       return [make("member_steady", "hype", "damageShare", `팀 딜 비중 ${damage}%입니다.`)];
     }
-    if (kill !== null) {
+    if (kill !== null && kill >= steadyFloor) {
       return [make("member_steady", "hype", "killShare", `팀 킬 비중 ${kill}%입니다.`)];
     }
     return [];
@@ -374,14 +382,16 @@ export function squadSpicyCloser(team: readonly { kind: SquadPunchlineKind | "me
 
 /** 두 맛 모두 같은 실측 비중을 쓰고, 높은 기여 분류에만 평가어를 붙인다. */
 export function squadMemberPraise(
-  punchline: Pick<SquadMemberPunchline, "name" | "id" | "kind" | "fact">,
+  punchline: Pick<SquadMemberPunchline, "name" | "id" | "kind" | "fact"> & { metric?: string },
   coachingStyle?: string,
   shares?: Record<string, number | null>,
 ): string {
   const damage = shareOf(shares?.damage);
   const kill = shareOf(shares?.kill);
   // 0%는 칭찬 문장에 넣지 않는다. "킬 0%를 기록했네"는 칭찬처럼 읽히지 않는다.
-  const measured = [damage ? `딜 ${damage}%` : null, kill ? `킬 ${kill}%` : null].filter(Boolean);
+  // 딜 비중이 낮아 킬 기록만 고른 팀원(member_steady, killShare)에게는 낮은 딜 비중을 붙이지 않는다.
+  const killOnly = punchline.id === "member_steady" && punchline.metric === "killShare";
+  const measured = [damage && !killOnly ? `딜 ${damage}%` : null, kill ? `킬 ${kill}%` : null].filter(Boolean);
   const spicy = coachingStyle !== "mild";
   const fact = measured.length ? `팀 ${measured.join("와 ")}` : punchline.fact.replace(/입니다\.$/u, "");
   const high = punchline.id === "member_damage_carry" || punchline.id === "member_kill_share";

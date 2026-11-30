@@ -826,7 +826,8 @@ describe("AI cache route stabilization", () => {
       const hint = buildMatchAiActionHints(row.data.fullResult)[0];
       expect(result.actionItems).toEqual([{ icon: "🎯", title: hint.title, desc: hint.text, actionCandidateId: hint.id, sceneId: "DIED-790000" }]);
     } else {
-      expect(result.actionItems).toEqual([{ title: "점검", desc: "공식 피해량 320의 교전별 분포를 다음 경기에도 점검한다" }]);
+      // 행동 후보가 없으면 모델이 만든 행동 제안은 수치를 인용해도 비운다.
+      expect(result.actionItems).toEqual([]);
     }
     if (winner) {
       if (/우승|치킨/u.test(finalVerdict)) expect(result.finalVerdict).toBe(finalVerdict);
@@ -856,7 +857,8 @@ describe("AI cache route stabilization", () => {
     const chunk = (await response.text()).split("\n").map((line) => line && JSON.parse(line)).find((line) => line?.type === "chunk");
     const parsed = JSON.parse(chunk.data);
     expect(parsed.briefFeedbackSceneIds).toEqual(["KNOCK-312450", null]);
-    expect(parsed.actionItems[0]).not.toHaveProperty("sceneId");
+    // 행동 후보가 없는 경기라 모델 행동 제안(가짜 장면 포함)은 비운다.
+    expect(parsed.actionItems).toEqual([]);
     expect(mockGenerateContentStream).not.toHaveBeenCalled();
   });
 
@@ -885,9 +887,8 @@ describe("AI cache route stabilization", () => {
     const parsed = JSON.parse(chunk.data);
     // 장면 시각이 있는 문장이 앞으로 온다.
     expect(parsed.briefFeedbackSceneIds).toEqual(["DOWNED-900000", null]);
-    // 근거 정책이 바꾼 항목은 이 경기 수치가 없는 일반 문장이 되므로 행동 후보가 없는 경기에서는 빠진다.
-    expect(parsed.actionItems.map((item: { title: string }) => item.title)).toEqual(["남길 항목"]);
-    expect(parsed.actionItems[0].sceneId).toBe("DOWNED-900000");
+    // 행동 후보가 없는 경기는 모델이 만든 행동 제안을 모두 비운다.
+    expect(parsed.actionItems).toEqual([]);
   });
 
   it("ai-analyze는 신규 Gemini 단일 경기 코칭도 순화한 뒤 캐시에 저장한다", async () => {

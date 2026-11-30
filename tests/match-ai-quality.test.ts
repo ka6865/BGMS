@@ -201,20 +201,21 @@ describe("행동 후보", () => {
     expect(hints[1].sceneId).toBeNull();
   });
 
-  it("후보가 없으면 관측 지표 점검을 남기고 가짜 후보·시각·장면은 만들지 않는다", () => {
+  it("후보가 없으면 수치를 인용한 모델 행동 제안도 비우고 가짜 후보·시각·장면은 만들지 않는다", () => {
     const data = { stats: { damageDealt: 606, processedDamageDealt: 585 }, timeline: [] };
     const once = finalize(JSON.stringify({ actionItems: [{ title: "피해 기록 점검", desc: "7:15 공식 피해량 606과 유효 딜량 585의 차이를 다음 경기에도 점검한다", actionCandidateId: "invented", sceneId: "DIED-1" }] }), data);
-    expect(JSON.parse(once).actionItems).toEqual([{ title: "피해 기록 점검", desc: "공식 피해량 606과 유효 딜량 585의 차이를 다음 경기에도 점검한다" }]);
+    // 운영 사례: "1:1 교전 승률 60%인 상황이 오면 → 엄폐를 먼저 확보" 같은 항목이 수치만 인용해 통과했다.
+    expect(JSON.parse(once).actionItems).toEqual([]);
     expect(finalize(once, data)).toBe(once);
     expect(buildMatchAiActionHints(data)).toEqual([]);
   });
 
-  it("행동 후보가 없는 경기는 이 경기 수치·시각 없는 일반론 제안을 빼고 멱등이다", () => {
+  it("행동 후보가 없는 경기는 일반론과 수치 인용 제안을 모두 빼고 멱등이다", () => {
     const data = { stats: { damageDealt: 606, processedDamageDealt: 585 }, timeline: [] };
     const generic = { title: "투척물 활용 유지", desc: "엄폐물 뒤의 적이 보이면 → 피해형 투척물을 먼저 던져서 각을 벌린 뒤 사격한다" };
     const grounded = { title: "피해 기록 점검", desc: "공식 피해량 606을 다음 경기에도 확인한다" };
     const once = finalize(JSON.stringify({ actionItems: [generic, grounded] }), data);
-    expect(JSON.parse(once).actionItems).toEqual([grounded]);
+    expect(JSON.parse(once).actionItems).toEqual([]);
     expect(finalize(once, data)).toBe(once);
     expect(JSON.parse(finalize(JSON.stringify({ actionItems: [generic] }), data)).actionItems).toEqual([]);
   });

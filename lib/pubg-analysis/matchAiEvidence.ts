@@ -14,14 +14,9 @@ export function applyMatchAiActionPolicy(text: string, match: unknown): string {
     if (!record || typeof record !== 'object' || Array.isArray(record)) return text;
     const hints = buildMatchAiActionHints(match);
     if (hints.length === 0) {
-      if (!Array.isArray(record.actionItems)) return text;
-      // 후보가 없으면 이 경기의 시각이나 수치를 인용한 제안만 남긴다. 근거 없는 일반론은 빈 칸이 낫다.
-      record.actionItems = record.actionItems.flatMap((item: unknown) => {
-        if (!item || typeof item !== 'object' || Array.isArray(item)) return [];
-        const rest = { ...item } as Record<string, unknown>;
-        delete rest.actionCandidateId;
-        return typeof rest.desc === 'string' && /\d/.test(rest.desc) ? [rest] : [];
-      });
+      if (!Array.isArray(record.actionItems) || record.actionItems.length === 0) return text;
+      // 후보가 없으면 행동 제안을 비운다. 수치를 인용해도 모델이 만든 조건·행동은 근거가 없다("1:1 승률 60%인 상황이 오면 → 엄폐 확보").
+      record.actionItems = [];
     } else {
       const selected = Array.isArray(record.actionItems)
         ? record.actionItems.find((item: any) => hints.some((hint) => hint.id === item?.actionCandidateId)) : null;

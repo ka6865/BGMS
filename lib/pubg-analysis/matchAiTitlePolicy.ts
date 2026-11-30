@@ -118,12 +118,58 @@ function factSentence(match: MatchRecord): string {
   return `이번 경기에서 ${kills}킬, 공식 피해량 ${Math.round(damage)}를 기록했습니다.`;
 }
 
+// 근거 있는 칭호 단어가 여럿 섞이면("폭파·투척 백병전 생존왕") 서버가 이 순서로 하나만 고른다. 드문 근거를 앞에 둔다.
+const TITLE_PRIORITY: readonly TitleRule["id"][] = ["slayer", "perfect", "sniper", "explosive", "melee", "survivor"];
+const SINGLE_TITLE: Record<TitleRule["id"], string> = {
+  slayer: "슬레이어", perfect: "백발백중", sniper: "저격수", explosive: "폭파 전문가", melee: "백병전 전문가", survivor: "생존왕",
+};
+
+/** 고른 칭호의 근거 문장. 부제가 다른 칭호 근거만 말하면 이 문장으로 바꾼다. */
+function titleFactSentence(id: TitleRule["id"], match: MatchRecord, percentiles: unknown): string {
+  const stats = match.stats ?? {};
+  const utility = match.combatPressure?.utilityStats ?? {};
+  const lethal = finite(utility.lethalThrowCount);
+  const hits = utility.accuracyStatus === "missing" ? null : finite(utility.hitCount);
+  const events = (Array.isArray(match.timeline) ? match.timeline : [])
+    .filter((event: any) => (event?.type === "KILL" || event?.type === "KNOCK") && event?.isMe !== false);
+  const distances = events.map((event: any) => finite(event.distance)).filter((value: number | null): value is number => value !== null);
+  if (id === "slayer") return `이번 경기에서 ${finite(stats.kills) ?? 0}킬을 기록했습니다.`;
+  if ((id === "explosive" || id === "perfect") && lethal !== null && lethal > 0 && hits !== null) {
+    return `피해형 투척 ${lethal}회 중 ${Math.min(hits, lethal)}회를 맞혔습니다.`;
+  }
+  if (id === "sniper") {
+    const longest = Math.max(finite(stats.longestKill) ?? 0, ...distances, 0);
+    if (longest > 0) return `가장 먼 처치·기절 거리는 ${Math.round(longest)}m였습니다.`;
+  }
+  if (id === "melee") return `${CLOSE_RANGE_M}m 안에서 처치·기절을 ${distances.filter((value: number) => value <= CLOSE_RANGE_M).length}회 기록했습니다.`;
+  if (id === "survivor") {
+    const top = (Array.isArray(percentiles) ? percentiles : []).find((item: any) => item?.metric === "survival_time" && item?.direction === "top");
+    if (top && Number(top.percent) <= SURVIVOR_TOP_PCT) return `BGMS 기록 기준 생존 시간 상위 ${top.percent}%를 기록했습니다.`;
+  }
+  return factSentence(match);
+}
+
+/** 근거 있는 칭호 단어가 둘 이상이면 하나로 줄이고, 부제도 그 칭호 근거에 맞춘다. */
+function singleTitle(record: MatchRecord, match: MatchRecord): void {
+  if (typeof record.signature !== "string") return;
+  const hits = TITLE_RULES.filter((rule) => rule.pattern.test(record.signature));
+  if (hits.length < 2) return;
+  const chosen = TITLE_PRIORITY.find((id) => hits.some((rule) => rule.id === id))!;
+  const chosenRule = TITLE_RULES.find((rule) => rule.id === chosen)!;
+  const others = hits.filter((rule) => rule.id !== chosen);
+  record.signature = SINGLE_TITLE[chosen];
+  if (typeof record.signatureSub !== "string") return;
+  const kept = sentencesOf(record.signatureSub)
+    .filter((sentence) => chosenRule.pattern.test(sentence) && !others.some((rule) => rule.pattern.test(sentence)));
+  record.signatureSub = kept.length ? kept.join(" ") : titleFactSentence(chosen, match, record.benchmarkPercentiles);
+}
+
 /** 근거 없는 단어가 든 칭호를 고친다. 남은 단어가 근거 있는 칭호면 그것을 쓰고, 아니면 서버 칭호로 바꾼다. */
 function guardTitle(record: MatchRecord, match: MatchRecord): void {
   if (typeof record.signature !== "string") return;
   const judged = judgeMatchTitleKeywords(match, record.benchmarkPercentiles);
   const blocked = blockedRules(record.signature, judged);
-  if (!blocked.length) return;
+  if (!blocked.length) return singleTitle(record, match);
   const words = record.signature.split(/\s+/u).filter(Boolean);
   const dropped = words.filter((word: string) => blocked.some((rule) => rule.pattern.test(word)));
   const rest = words.filter((word: string) => !dropped.includes(word)).join(" ");
@@ -134,6 +180,45 @@ function guardTitle(record: MatchRecord, match: MatchRecord): void {
     const kept = sentencesOf(record.signatureSub).filter((sentence) => !dropped.some((word: string) => sentence.includes(word)));
     record.signatureSub = kept.length ? kept.join(" ") : factSentence(match);
   }
+  singleTitle(record, match);
+}
+
+// 모델이 프롬프트의 내부 항목 이름을 문장에 옮겨 쓰면 화면용 이름으로 바꾼다.
+const INTERNAL_LABELS: ReadonlyArray<readonly [RegExp, string]> = [
+  [/유틸리티\s*(?:정밀도?|해석)/gu, "투척 기록"],
+];
+// 중간 백분위(30% 초과 70% 미만)는 상위·하위라는 말만으로 강점·약점처럼 읽힌다. 숫자는 두고 중간 수준임을 밝히고 과장 부사를 뺀다.
+const MID_PERCENTILE = /(?<!중간 수준인 )(상위|하위)\s*(\d{1,3})%/gu;
+const OVERSTATED = /\s*(?:확실히|확실하게|제대로|톡톡히|화끈하게|시원하게|압도적으로)(?=\s)/gu;
+// 팀 딜·킬 비중을 깎아내리는 말("비중 18%만", "비중 18%에 그쳤")은 수치만 남긴다. 비중으로 비난하지 않는다.
+const SHARE_LIMITERS: ReadonlyArray<readonly [RegExp, string]> = [
+  [/(비중\s*\d+(?:\.\d+)?%)\s*(?:만|밖에)(?=\s|[,.!?]|$)/gu, "$1"],
+  [/(비중\s*\d+(?:\.\d+)?%)(?:에\s*그쳤|에\s*불과했)/gu, "$1를 기록했"],
+];
+const SHARE_MOCKERY = /초라|돋보기|미미|존재감/u;
+
+/** 내부 이름, 중간 백분위 과장, 비중 비난을 정리한다. 이미 정리된 문장에 다시 적용해도 같다. */
+export function tidyMatchAiProse(value: string): string {
+  const labeled = INTERNAL_LABELS.reduce((text, [pattern, replacement]) => text.replace(pattern, replacement), value);
+  const sentences = sentencesOf(labeled);
+  const tidied = sentences.map((sentence) => {
+    let out = sentence;
+    const mid = [...out.matchAll(MID_PERCENTILE)].some((match) => Number(match[2]) > 30 && Number(match[2]) < 70);
+    if (mid) {
+      out = out.replace(MID_PERCENTILE, (token, direction: string, percent: string) => (
+        Number(percent) > 30 && Number(percent) < 70 ? `중간 수준인 ${direction} ${percent}%` : token
+      )).replace(OVERSTATED, "");
+    }
+    if (/비중\s*\d/u.test(out)) {
+      out = SHARE_LIMITERS.reduce((text, [pattern, replacement]) => text.replace(pattern, replacement), out);
+      const clauses = out.split(/,\s*/u);
+      const kept = clauses.filter((clause) => !SHARE_MOCKERY.test(clause));
+      if (kept.length > 0 && kept.length < clauses.length) out = /[.!?]$/u.test(kept.join(", ")) ? kept.join(", ") : `${kept.join(", ")}.`;
+    }
+    return out;
+  });
+  // 바뀐 문장이 없으면 원문(줄바꿈 포함)을 그대로 둔다.
+  return tidied.every((sentence, index) => sentence === sentences[index]) ? labeled : tidied.join(" ");
 }
 
 // 소수점 셋째 자리 이상 숫자는 표시 규칙으로 줄인다. 피해량·딜량은 정수, 나머지는 한 자리다.
@@ -207,11 +292,15 @@ export function applyMatchAiTitlePolicy(text: string, match: unknown, coachingSt
   for (const key of PROSE_KEYS) {
     if (typeof record[key] !== "string") continue;
     const fallback = key === "signature" ? safeTitle(source) : fact;
-    record[key] = dropLatinSentences(roundLongDecimals(record[key]), names, fallback);
+    const cleaned = dropLatinSentences(roundLongDecimals(record[key]), names, fallback);
+    record[key] = key !== "signature" && typeof cleaned === "string" ? tidyMatchAiProse(cleaned) : cleaned;
   }
   if (Array.isArray(record.briefFeedback)) {
-    record.briefFeedback = record.briefFeedback.map((item: unknown) => typeof item === "string"
-      ? dropLatinSentences(roundLongDecimals(item), names, fact) : item);
+    record.briefFeedback = record.briefFeedback.map((item: unknown) => {
+      if (typeof item !== "string") return item;
+      const cleaned = dropLatinSentences(roundLongDecimals(item), names, fact);
+      return typeof cleaned === "string" ? tidyMatchAiProse(cleaned) : cleaned;
+    });
   }
   if (Array.isArray(record.actionItems)) {
     record.actionItems = record.actionItems.flatMap((item: unknown) => {
