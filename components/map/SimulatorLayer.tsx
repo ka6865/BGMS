@@ -217,10 +217,7 @@ export function SimulatorLayer({
 
     const updateHeatmap = async () => {
       // 1. 라이브러리 및 맵 인스턴스 준비
-      if (!(window as any).L?.heatLayer) {
-        await import("leaflet.heat");
-      }
-      const L = (await import("leaflet")).default;
+      const { HeatLayer } = await import("leaflet.heat");
 
       // 2. 현재 페이즈 데이터 추출 (이전 원 내부에 있는 경우만 포함)
       const heatData = matchesToRender.map(match => {
@@ -256,7 +253,7 @@ export function SimulatorLayer({
       } else {
         const dynamicMax = Math.max(0.5, Math.min(1.5, heatData.length / 15));
         // 처음 생성할 때만 설정 적용
-        heatLayerRef.current = (L as any).heatLayer(heatData, {
+        heatLayerRef.current = new HeatLayer(heatData, {
           radius: 50, // 45 -> 50으로 살짝 키움
           blur: 20, // 번짐 정도 최적화
           minOpacity: 0.4, // 최소 불투명도 상향하여 잘 보이게 함
@@ -269,7 +266,8 @@ export function SimulatorLayer({
             0.8: "yellow",
             1.0: "red"
           }
-        }).addTo(map);
+        });
+        heatLayerRef.current.addTo(map);
       }
     };
 

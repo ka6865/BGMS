@@ -24,6 +24,7 @@ interface HotDropLayerProps {
 
 export default function HotDropLayer({ mapName, visible }: HotDropLayerProps) {
   const map = useMap();
+  // leaflet.heat 1.x 타입은 Leaflet 2 기준이라 @types/leaflet 1.9의 Layer와 맞지 않는다.
   const heatLayerRef = useRef<any>(null);
   const [status, setStatus] = useState<"idle" | "loading" | "done" | "empty" | "error">("idle");
   const [season, setSeason] = useState<string | null>(null);
@@ -38,10 +39,7 @@ export default function HotDropLayer({ mapName, visible }: HotDropLayerProps) {
     const init = async () => {
       try {
         // 1. leaflet.heat 동적 로드 (SSR 안전)
-        if (!(window as any).L?.heatLayer) {
-          await import("leaflet.heat");
-        }
-        const L = (await import("leaflet")).default;
+        const { HeatLayer } = await import("leaflet.heat");
 
         // 2. API에서 히트맵 데이터 조회
         const res = await fetch(`/api/pubg/hotdrop?mapName=${encodeURIComponent(mapName)}`);
@@ -71,7 +69,7 @@ export default function HotDropLayer({ mapName, visible }: HotDropLayerProps) {
           map.removeLayer(heatLayerRef.current);
         }
 
-        heatLayerRef.current = (L as any).heatLayer(heatData, {
+        heatLayerRef.current = new HeatLayer(heatData, {
           radius: dynamicRadius, 
           blur: dynamicBlur,
           maxZoom: 18,
@@ -84,7 +82,8 @@ export default function HotDropLayer({ mapName, visible }: HotDropLayerProps) {
             0.8: "#ff8800",
             1.0: "#ff0000",
           },
-        }).addTo(map);
+        });
+        heatLayerRef.current.addTo(map);
 
         setStatus("done");
       } catch {
