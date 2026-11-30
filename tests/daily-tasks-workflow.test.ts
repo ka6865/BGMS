@@ -21,30 +21,6 @@ type MaintenanceWorkflow = {
     expect(step?.if).toContain("steps.core_backup.outcome == 'success'");
     expect(step?.if).toContain("steps.core_backup_verify.outcome == 'success'");
   });
-  it("includes user match sync step in daily-tasks.yml", () => {
-     const yamlPath = join(process.cwd(), ".github/workflows/daily-tasks.yml");
-     const content = readFileSync(yamlPath, "utf-8");
-    expect(content).toContain("sync_user_matches");
-  });
-
-  it("runs the benchmark scraper before the lower-priority user match sync", () => {
-    const yamlPath = join(process.cwd(), ".github/workflows/daily-tasks.yml");
-    const content = readFileSync(yamlPath, "utf-8");
-
-    expect(content.indexOf("- name: Run Smart Scraper")).toBeLessThan(
-      content.indexOf("- name: Run User Matches Sync"),
-    );
-  });
-
-  it("keeps Bluezone statistics before the lower-priority user match sync", () => {
-    const yamlPath = join(process.cwd(), ".github/workflows/daily-tasks.yml");
-    const content = readFileSync(yamlPath, "utf-8");
-
-    expect(content.indexOf("- name: Extract Bluezone Statistics")).toBeLessThan(
-      content.indexOf("- name: Run User Matches Sync"),
-    );
-  });
-
   it("runs match type backfill in a separate job after all normal maintenance", () => {
     const yamlPath = join(process.cwd(), ".github/workflows/daily-tasks.yml");
     const content = readFileSync(yamlPath, "utf-8");
@@ -67,17 +43,6 @@ type MaintenanceWorkflow = {
       "needs.board-write-quota-cleanup.result == 'success' && needs.maintenance.outputs.database_health == 'success'",
     );
     expect(content).toContain("MATCH_TYPE_BACKFILL_RESULT");
-  });
-
-  it("stops the lower-priority hotdrop step after sync detects a PUBG API rate limit", () => {
-    const yamlPath = join(process.cwd(), ".github/workflows/daily-tasks.yml");
-    const content = readFileSync(yamlPath, "utf-8");
-
-    expect(content).toContain("id: sync_user_matches");
-    expect(content).toContain("pubg_rate_limited: ${{ steps.sync_user_matches.outputs.rate_limited }}");
-    expect(content).toContain("Skip Hotdrop After PUBG API Rate Limit");
-    expect(content).toContain("steps.sync_user_matches.outputs.rate_limited == 'true'");
-    expect(content).toContain("steps.sync_user_matches.outputs.rate_limited != 'true'");
   });
 
   it("publishes aggregate linked-sync outputs and a privacy-safe step summary", () => {

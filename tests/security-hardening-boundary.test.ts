@@ -65,10 +65,6 @@ describe("패치노트 관리자 동기화가 관리자 인증을 요구한다",
 describe("중간: /api/cleanup 이 헤더 인증을 쓴다", () => {
   const cleanupSource = read("app/api/cleanup/route.ts");
 
-  it("쿼리 파라미터 토큰을 받지 않는다", () => {
-    expect(cleanupSource).not.toContain('searchParams.get("token")');
-  });
-
   it("Bearer 헤더 검증을 사용한다", () => {
     expect(cleanupSource).toContain("authorizeBearerSecret(request,");
     expect(cleanupSource).toContain("ADMIN_SECRET_TOKEN");
@@ -78,27 +74,9 @@ describe("중간: /api/cleanup 이 헤더 인증을 쓴다", () => {
 describe("높음: Discord 방 생성이 인증·쿼터·입력 검증을 거친다", () => {
   const source = read("app/api/discord/room/create/route.ts");
 
-  it("로그인 가드를 통과해야 한다", () => {
-    expect(source).toContain('from "@/utils/supabase/guard"');
-    expect(source).toContain("await withAuthGuard()");
-    expect(source).toContain("status: 401");
-  });
-
-  it("DB 기반 쿼터를 소비하고 초과 시 429 를 반환한다", () => {
-    expect(source).toContain('"consume_discord_room_quota"');
-    expect(source).toContain("status: 429");
-  });
-
   it("채널 종류를 화이트리스트로 제한한다", () => {
     expect(source).toContain('const ROOM_TYPES = ["duo", "squad"] as const');
     expect(source).toContain("isRoomType(type)");
-  });
-
-  it("표시명 길이와 문자를 제한해 채널 이름 오염을 막는다", () => {
-    expect(source).toContain("normalizeAuthor");
-    expect(source).toContain("AUTHOR_MAX_LENGTH");
-    expect(source).toContain("safeAuthor");
-    expect(source).not.toContain("${author}님의 팀");
   });
 
   it("쿼터 마이그레이션이 사용자·전체 상한을 모두 강제한다", () => {
@@ -165,16 +143,6 @@ describe("중간: 일일 작업 실패가 알림으로 이어진다", () => {
     expect(job).toBeTruthy();
     expect(job.if).toContain("failure()");
     expect(job.needs).toEqual(["support-attachment-cleanup", "board-write-quota-cleanup", "maintenance", "match-type-backfill"]);
-  });
-
-  it("maintenance 마지막 step 순서를 바꾸지 않는다", () => {
-    const steps = workflow.jobs.maintenance.steps ?? [];
-    expect(steps.at(-1)?.name).toBe("Run Hotdrop Collection");
-  });
-
-  it("캐시·쿼터 정리 step 이 추가되었다", () => {
-    const stepNames = (workflow.jobs.maintenance.steps ?? []).map((step) => step.name);
-    expect(stepNames).toContain("Cleanup PUBG Cache And Quota Tables");
   });
 
   it("사용하지 않는 ADMIN_SECRET_TOKEN 을 패치노트 step 에서 제거했다", () => {

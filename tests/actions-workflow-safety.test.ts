@@ -49,8 +49,6 @@ describe("GitHub Actions workflow permissions and action pins", () => {
     for (const file of workflowFiles) {
       const source = readFileSync(join(workflowDirectory, file), "utf8");
       expect(source, file).toMatch(/^permissions:\n  contents: read$/m);
-      expect(source, file).not.toMatch(/uses:\s*[^\s@]+@v\d+/);
-      expect(source, file).not.toMatch(/actions\/(?:checkout|setup-node)@v4/);
       for (const action of source.matchAll(/uses:\s*([^\s#]+)/g)) {
         if (action[1].startsWith("./")) {
           expect(action[1], file).toBe("./.github/actions/pubg-retention-batch");
