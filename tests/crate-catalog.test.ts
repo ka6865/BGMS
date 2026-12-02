@@ -3,6 +3,7 @@ import catalog431 from "../data/crates/pubg-43-1.json";
 import catalog432 from "../data/crates/pubg-43-2.json";
 import catalog441 from "../data/crates/pubg-44-1.json";
 import catalog442 from "../data/crates/pubg-44-2.json";
+import { shouldShowcaseCard } from "../app/crates/CrateCards";
 import { buildCatalogSql, buildCraftingSql, itemKey, validateCatalog, verifyOfficialHtml, type CrateCatalog } from "../scripts/sync_crates";
 import { drawSingleItem } from "../lib/crateUtils";
 import type { CrateItem } from "../types/crates";
@@ -19,6 +20,18 @@ it("44.2의 확률, 전용 재화, 종료 상자와 제작 목록을 반영한�
   expect(sql).toContain("'the_squad_ticket', 1, 10, 'the_squad_token', 15, 150");
   expect(sql).toContain("UPDATE public.crate_templates SET active=false");
   expect(buildCraftingSql(next, "data/crates/pubg-44-2.json")).toContain("'2026_the_squad'");
+});
+
+it("THE SQUAD 화물은 멤버 세트 도안 6종에 축하 화면을 띄운다", () => {
+  const cargo = catalog442.crates.find(crate => crate.name === "THE SQUAD 화물")!;
+  expect(cargo.items.filter(shouldShowcaseCard).map(item => item.name)).toEqual([
+    "THE SQUAD 안유진 세트 도안",
+    "THE SQUAD 가을 세트 도안",
+    "THE SQUAD 레이 세트 도안",
+    "THE SQUAD 장원영 세트 도안",
+    "THE SQUAD 리즈 세트 도안",
+    "THE SQUAD 이서 세트 도안",
+  ]);
 });
 
 describe("PUBG #43.1 crate catalog", () => {
