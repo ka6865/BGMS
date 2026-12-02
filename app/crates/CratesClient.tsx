@@ -46,6 +46,7 @@ const CRAFTING_SEASON_BY_TOKEN: Record<string, string> = {
   blackmarket_token: "2026_blackmarket",
   bentley_token: "2026_bentley",
   ive_token: "2026_ive",
+  the_squad_token: "2026_the_squad",
 };
 
 // 좁은 배지에 들어가는 보유 개수는 "10억"처럼 줄여 표시한다.
@@ -236,7 +237,7 @@ export default function CratesClient({ initialCrates, exchangeRate = 1500 }: Cra
     };
   }, [craftingSeasonKey]);
   // 티켓 화폐가 따로 없는 보급고는 상자별 화물 티켓(보관 수량)으로 연다.
-  const isTicketCrate = activeCrate?.type === "loot_crate" && !activeCrate.ticket_currency_code;
+  const isTicketCrate = activeCrate?.type === "loot_crate" && activeCrate.ticket_currency_code !== "blackmarket_ticket";
   const crateTickets = activeCrate ? inventoryCrates[activeCrate.id] || 0 : 0;
   const crateTicketsBought = activeCrate ? crateTicketBuyCounts[activeCrate.id] || 0 : 0;
 
@@ -676,8 +677,8 @@ export default function CratesClient({ initialCrates, exchangeRate = 1500 }: Cra
                   확률표 보기
                 </button>
               </div>
-              <a href="https://pubg.com/ko/game-info/probability/pc/11366" target="_blank" rel="noopener noreferrer" className="hidden sm:inline-flex items-center justify-center min-h-11 text-xs text-slate-500 underline underline-offset-4 hover:text-slate-300">
-                공식 확률표 #44.1
+              <a href="https://pubg.com/ko/game-info/probability/pc/11461" target="_blank" rel="noopener noreferrer" className="hidden sm:inline-flex items-center justify-center min-h-11 text-xs text-slate-500 underline underline-offset-4 hover:text-slate-300">
+                공식 확률표 #44.2
               </a>
             </div>
 
@@ -870,7 +871,7 @@ export default function CratesClient({ initialCrates, exchangeRate = 1500 }: Cra
                       )}
 
                       {/* 화물 상자 티켓으로 이어서 열기 (티켓이 1장 이상 있는 경우 대안 노출) */}
-                      {areAllCardsRevealed && activeCrate?.type === "loot_crate" && blackmarketTickets >= (activeCrate.ticket_price_single || 1) && (
+                      {areAllCardsRevealed && activeCrate?.ticket_currency_code === "blackmarket_ticket" && blackmarketTickets >= (activeCrate.ticket_price_single || 1) && (
                         <button
                           onClick={() => {
                             collectRemainingCards();
@@ -1016,7 +1017,7 @@ export default function CratesClient({ initialCrates, exchangeRate = 1500 }: Cra
                         </div>
                       ) : (
                         /* 전리품 상자용 제어부 */
-                        activeCrate.ticket_currency_code ? (
+                        activeCrate.ticket_currency_code === "blackmarket_ticket" ? (
                           /* [고도화] 즉시 개봉 및 티켓 병행 결제 UI (블랙 마켓 전리품 상자) */
                           <div className="space-y-4">
                             <div className="grid grid-cols-2 gap-2 sm:gap-3">

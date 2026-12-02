@@ -893,12 +893,12 @@ export function DetailModal({
               </div>
 
               <a
-                href="https://pubg.com/ko/game-info/probability/pc/11366"
+                href="https://pubg.com/ko/game-info/probability/pc/11461"
                 target="_blank"
                 rel="noopener noreferrer"
                 className="inline-flex items-center min-h-11 text-xs font-bold text-slate-300 underline underline-offset-4 hover:text-white"
               >
-                공식 확률표 #44.1 원문 보기
+                공식 확률표 #44.2 원문 보기
               </a>
               <div className="bg-slate-950/20 border border-slate-850 p-4 rounded-xl flex items-start gap-2.5 text-[11px] text-slate-400 leading-relaxed">
                 <AlertTriangle className="w-4 h-4 text-amber-500 shrink-0 mt-0.5" />
