@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Check } from "lucide-react";
 
-export type ChecklistItem = { id: string; title: string; subtitle?: string; badge?: string; detail?: string };
+export type ChecklistItem = { id: string; anchor?: string; title: string; subtitle?: string; badge?: string; detail?: string };
 export type ChecklistGroup = { title: string | null; items: ChecklistItem[] };
 
 // 지도 방문 기록과 같은 방식으로 이 브라우저에만 저장한다.
@@ -58,7 +58,7 @@ export default function GtaChecklist({ list, groups, unit }: { list: string; gro
         <ul className="divide-y divide-white/5 border-y border-white/10">
           {items.map(item => {
             const checked = done.has(item.id);
-            return <li key={item.id}>
+            return <li key={item.id} id={item.anchor} className={item.anchor ? "scroll-mt-24 target:bg-zinc-900" : undefined}>
               <label className="flex min-h-14 cursor-pointer items-start gap-3 px-1 py-3 hover:bg-zinc-900 has-focus-visible:outline-2 has-focus-visible:outline-amber-300">
                 <input type="checkbox" className="sr-only" checked={checked} onChange={() => toggle(item.id)} />
                 <span aria-hidden className={`mt-0.5 grid size-6 shrink-0 place-items-center rounded-md border ${checked ? "border-emerald-300 bg-emerald-300 text-zinc-950" : "border-zinc-600"}`}>{checked && <Check size={15} strokeWidth={3} />}</span>

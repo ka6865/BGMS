@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import raw from "@/public/gta6/landmarks.json";
 import manifest from "@/public/gta6/manifest.json";
 import { readdirSync, existsSync } from "node:fs";
-import { filterLandmarks, inferCategory, mapToWorld, MAP_BOUNDS, MAP_REGIONS, parseLandmarks, parseProgress, tileCropRight, TILE_BOUNDS, worldToMap } from "@/lib/gta6/map";
+import { filterLandmarks, inferCategory, isLandmarkId, mapToWorld, MAP_BOUNDS, MAP_REGIONS, parseLandmarks, parseProgress, STUNT_JUMPS, tileCropRight, TILE_BOUNDS, worldToMap } from "@/lib/gta6/map";
 
 describe("GTA6 지도 데이터", () => {
   it("고정 원본의 좌표 있는 장소만 불러오고 한국어·영어·ID로 검색한다", () => {
@@ -41,6 +41,16 @@ describe("GTA6 지도 데이터", () => {
     });
     expect(filterLandmarks(places, "와일드 호그 비행장 관제탑", "all").map(place => place.id)).toContain("L3764");
     expect(filterLandmarks(places, "Wild Hog Airfield ATC Tower", "all").map(place => place.id)).toContain("L3764");
+    expect(places.find(place => place.id === "L17")).toMatchObject({ name: "크리스털 비치 클럽", originalName: "Crystal Beach Club" });
+    expect(filterLandmarks(places, "위베르마흐트", "all").map(place => place.id)).toContain("L4781");
+  });
+
+  it("은신처와 장물 매입처 태그는 기본 분류를 유지하며 태그 이름으로 찾을 수 있다", () => {
+    const places = parseLandmarks(raw);
+    expect(places.find(place => place.id === "L266")).toMatchObject({ category: "residential", placeType: "safehouse" });
+    expect(places.find(place => place.id === "L539")).toMatchObject({ category: "retail", placeType: "fence" });
+    expect(filterLandmarks(places, "은신처", "all").filter(place => place.placeType === "safehouse")).toHaveLength(4);
+    expect(filterLandmarks(places, "장물 매입처", "all").filter(place => place.placeType === "fence")).toHaveLength(7);
   });
 
   it("잘못된 JSON·좌표·태그를 거부하고 좌표가 없는 행은 제외한다", () => {
@@ -115,6 +125,22 @@ describe("GTA6 지도 데이터", () => {
     expect(parseProgress("잘못된 JSON")).toEqual({ version: 1, favorites: [], visited: [] });
     expect(parseProgress(JSON.stringify({ version: 1, favorites: ["L25", "L25", "../x", 25], visited: ["L1"] })))
       .toEqual({ version: 1, favorites: ["L25"], visited: ["L1"] });
+  });
+
+  it("스턴트 130곳의 공유 ID와 저장 ID를 보존하고 모든 좌표에 지도가 있다", () => {
+    expect(new Set(STUNT_JUMPS.map(place => place.id)).size).toBe(130);
+    expect(STUNT_JUMPS.every(place => isLandmarkId(place.id))).toBe(true);
+    expect(STUNT_JUMPS.find(place => place.id === "stunt-jump-001")?.coordinates).toEqual([
+      expect.closeTo(-2777.6), expect.closeTo(-4643.2),
+    ]);
+    expect(filterLandmarks(STUNT_JUMPS, "스턴트 bonanza", "stunt").map(place => place.id)).toContain("stunt-jump-002");
+    for (const place of STUNT_JUMPS) {
+      const [lat, lng] = worldToMap(place.coordinates);
+      expect(lng).toBeLessThan(MAP_BOUNDS[1][1]);
+      expect(existsSync(`public/gta6/tiles/yanis-18/5/5,${Math.floor(-lat / 256)},${Math.floor(lng / 256)}.jpg`)).toBe(true);
+    }
+    expect(parseProgress('{"version":1,"visited":["L25","stunt-jump-001","stunt-jump/002"]}').visited)
+      .toEqual(["L25", "stunt-jump-001"]);
   });
 });
 

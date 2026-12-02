@@ -1,5 +1,5 @@
 {
- "checkedAt": "2026-11-29",
+ "checkedAt": "2026-12-02",
  "items": [
   {
    "code": "0420",
@@ -27,6 +27,75 @@
     "https://www.gtabase.com/gta-6/missions/lab-fees",
     "https://beebom.com/gta-6-safe-codes/",
     "https://roonby.com/2026/11/19/gta-6-safe-codes-all-known-combinations-and-how-to-find-them/amp/"
+   ],
+   "landmarkId": "L4395"
+  },
+  {
+   "code": "2008",
+   "name": "딜라이츠 사무실 금고",
+   "nameEn": "Delights office safe",
+   "mission": "Afternoon Delight",
+   "location": "포트 겔혼",
+   "howToFind": "딜라이츠 뒤쪽 사무실 금고에 입력합니다. 춤을 도와주는 선택과 건너뛰는 선택 모두 같습니다.",
+   "confirmed": true,
+   "sources": [
+    "https://www.gtabase.com/gta-6/missions/afternoon-delight",
+    "https://www.powerpyx.com/gta-6-afternoon-delight-rob-vickis-boss-walkthrough/"
+   ],
+   "landmarkId": "L629"
+  },
+  {
+   "code": "1680",
+   "name": "카사 데 엠페뇨 금고",
+   "nameEn": "Casa de Empeño safe",
+   "mission": "Yasmani's Jewelry Jobs",
+   "location": "오션 비치",
+   "howToFind": "야스마니의 의뢰 문자에서 확인합니다. 가게 뒤쪽 작은 사무실에 금고가 있습니다.",
+   "confirmed": true,
+   "sources": [
+    "https://www.powerpyx.com/gta-6-yasmanis-jewelry-jobs-walkthrough/",
+    "https://www.theleonida.com/guides/gta-6-yasmanis-jewelry-jobs-walkthrough"
+   ],
+   "landmarkId": "L5073"
+  },
+  {
+   "code": "6815",
+   "name": "리처드슨 주얼리 금고",
+   "nameEn": "Richardson Jewelry safe",
+   "mission": "Yasmani's Jewelry Jobs",
+   "location": "바이스 시티 다운타운",
+   "howToFind": "야스마니의 의뢰 문자에서 확인합니다. 중앙 방 북동쪽 구석에 금고가 있습니다.",
+   "confirmed": true,
+   "sources": [
+    "https://www.powerpyx.com/gta-6-yasmanis-jewelry-jobs-walkthrough/",
+    "https://www.theleonida.com/guides/gta-6-yasmanis-jewelry-jobs-walkthrough"
+   ]
+  },
+  {
+   "code": "0104",
+   "name": "도노반 뱅크스 앤 코 금고",
+   "nameEn": "Donovan Banks & Co. safe",
+   "mission": "Yasmani's Jewelry Jobs",
+   "location": "피콕 베이",
+   "howToFind": "야스마니의 의뢰 문자에서 확인합니다. 뒤쪽 복도에 있는 금고에 맨 앞 0을 포함해 입력합니다.",
+   "confirmed": true,
+   "sources": [
+    "https://www.powerpyx.com/gta-6-yasmanis-jewelry-jobs-walkthrough/",
+    "https://www.theleonida.com/guides/gta-6-yasmanis-jewelry-jobs-walkthrough"
+   ],
+   "landmarkId": "L1909"
+  },
+  {
+   "code": "2404",
+   "name": "왁스먼 섬 차고",
+   "nameEn": "Waxman Island garage",
+   "mission": "First Impressions",
+   "location": "왁스먼 섬",
+   "howToFind": "Car Service 이후 라울이 연락합니다. 제이슨과 루시아가 함께 차고에 도착해 벽의 키패드에 입력합니다.",
+   "confirmed": true,
+   "sources": [
+    "https://www.gtabase.com/gta-6/missions/first-impressions",
+    "https://www.powerpyx.com/gta-6-first-impressions-meeting-with-raul-walkthrough/"
    ]
   },
   {
@@ -79,7 +148,8 @@
    "sources": [
     "https://www.theclick.gg/?p=118536",
     "https://beatcopgame.com/?p=76106"
-   ]
+   ],
+   "landmarkId": "L806"
   },
   {
    "code": "0300",
@@ -94,5 +164,6 @@
     "https://beatcopgame.com/?p=76106"
    ]
   }
- ]
+ ],
+ "randomCodeSource": "https://www.pcgamer.com/games/grand-theft-auto/gta-6-safe-codes-combinations/"
 }

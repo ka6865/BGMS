@@ -1,9 +1,11 @@
 import { KOREAN_NAMES_BY_ID, KOREAN_NAMES_BY_TEXT, MAP_REGIONS, REGION_TRANSLATIONS } from "@/lib/gta6/ko";
+import stuntJumps from "@/lib/gta6/data/stunt-jumps.json";
 
 export { MAP_REGIONS };
 
 export const CATEGORIES = {
   all: { label: "전체 장소", color: "#efb64b" },
+  stunt: { label: "스턴트 점프", color: "#f9a76c" },
   hotel: { label: "호텔", color: "#de9fba" },
   residential: { label: "주거", color: "#bdabdf" },
   retail: { label: "상점", color: "#efb64b" },
@@ -25,6 +27,8 @@ export const CATEGORIES = {
 } as const;
 
 export type Category = keyof typeof CATEGORIES;
+export const PLACE_TYPES = { safehouse: "은신처", fence: "장물 매입처" } as const;
+export type PlaceType = keyof typeof PLACE_TYPES;
 export type Landmark = {
   id: string;
   name: string;
@@ -34,6 +38,7 @@ export type Landmark = {
   coordinates: [number, number];
   realAddress: string;
   category: Category;
+  placeType?: PlaceType;
   unconfirmed: boolean;
   search: string;
 };
@@ -41,7 +46,18 @@ export type Progress = { version: 1; favorites: string[]; visited: string[] };
 export const STORAGE_KEY = "bgms:gta6:progress:v1";
 export const TILE_BOUNDS: [[number, number], [number, number]] = [[-25600, 5376], [-5376, 26624]];
 export const MAP_BOUNDS: [[number, number], [number, number]] = [TILE_BOUNDS[0], [-5376, 19884]];
-const validId = /^L[1-9]\d*$/;
+const gtadbId = /^L[1-9]\d*$/;
+const stuntId = /^stunt-jump-\d{3}$/;
+export const isLandmarkId = (id: string) => gtadbId.test(id) || stuntId.test(id);
+export const STUNT_SOURCE = "https://github.com/fbritoferreira/gta6/tree/a1eda8d82b21e452be02196f0f26a7b120d72d6d";
+export const STUNT_JUMPS: Landmark[] = stuntJumps.map(({ id, name, x, y }) => ({
+  id, name, originalName: name, address: "", displayAddress: "", realAddress: "",
+  // 원본은 가로 1024 단위·Y 아래 방향, BGMS world는 가로 32768 단위·Y 위 방향이다.
+  coordinates: [32 * x - 16384, 16384 - 32 * y],
+  category: "stunt",
+  unconfirmed: false,
+  search: `${id} ${name} 스턴트 점프`.toLocaleLowerCase("ko-KR"),
+}));
 
 // 원본에 분류 태그가 없는 장소는 원본의 '#종류' 메모와 이름(게임·현실)에 분명한 단어가 있을 때만 분류한다.
 // 오분류가 미분류보다 나쁘므로 '타워·센터·클럽'처럼 뜻이 넓은 단어는 쓰지 않는다.
@@ -68,7 +84,7 @@ const NAME_RULES: [Category, RegExp][] = [
 ];
 
 export function inferCategory(tags: string[], originalName: string, realAddress: string): Category {
-  const tagged = tags.find((tag): tag is Category => tag !== "all" && tag !== "unknown" && Object.hasOwn(CATEGORIES, tag));
+  const tagged = tags.find((tag): tag is Category => tag !== "all" && tag !== "unknown" && tag !== "stunt" && Object.hasOwn(CATEGORIES, tag));
   if (tagged) return tagged;
   for (const tag of tags) {
     const hash = tag.match(/#([^.#]+)$/)?.[1];
@@ -86,7 +102,7 @@ export function inferCategory(tags: string[], originalName: string, realAddress:
 export function parseLandmarks(input: unknown): Landmark[] {
   if (!input || typeof input !== "object" || Array.isArray(input)) throw new Error("장소 데이터 형식 오류");
   return Object.entries(input).flatMap(([id, row]) => {
-    if (!validId.test(id) || !Array.isArray(row) || typeof row[0] !== "string" ||
+    if (!gtadbId.test(id) || !Array.isArray(row) || typeof row[0] !== "string" ||
       !Array.isArray(row[1]) || typeof row[3] !== "string" || !Array.isArray(row[6]) ||
       !row[6].every((tag: unknown) => typeof tag === "string")) throw new Error(`장소 데이터 오류: ${id}`);
     if (row[1].length === 0) return [];
@@ -94,6 +110,7 @@ export function parseLandmarks(input: unknown): Landmark[] {
       throw new Error(`장소 좌표 오류: ${id}`);
     }
     const tags: string[] = row[6];
+    const placeType = tags.includes("#safehouse") ? "safehouse" : tags.includes("#fence") ? "fence" : undefined;
     const originalName = row[0].split(",")[0].trim();
     const category = inferCategory(tags, originalName, row[3]);
     const translatedName = KOREAN_NAMES_BY_ID[id] ?? (Object.hasOwn(KOREAN_NAMES_BY_TEXT, originalName) ? KOREAN_NAMES_BY_TEXT[originalName] : undefined);
@@ -102,9 +119,9 @@ export function parseLandmarks(input: unknown): Landmark[] {
     const addressParts = row[0].split(",").map(part => Object.hasOwn(REGION_TRANSLATIONS, part.trim()) ? REGION_TRANSLATIONS[part.trim()] : part.trim());
     if (translatedName) addressParts[0] = translatedName;
     const displayAddress = addressParts.join(", ");
-    return [{ id, name, originalName, address: row[0], displayAddress, coordinates: row[1] as [number, number], realAddress: row[3], category,
+    return [{ id, name, originalName, address: row[0], displayAddress, coordinates: row[1] as [number, number], realAddress: row[3], category, placeType,
       unconfirmed: tags.includes("unconfirmed"),
-      search: [id, name, originalName, row[0], displayAddress, CATEGORIES[category].label].join(" ").toLocaleLowerCase("ko-KR") }];
+      search: [id, name, originalName, row[0], displayAddress, CATEGORIES[category].label, placeType && PLACE_TYPES[placeType]].join(" ").toLocaleLowerCase("ko-KR") }];
   });
 }
 
@@ -134,7 +151,7 @@ export function parseProgress(raw: string | null): Progress {
     const value = JSON.parse(raw);
     if (!value || value.version !== 1) return empty;
     const ids = (input: unknown) => Array.isArray(input)
-      ? [...new Set(input.filter((id): id is string => typeof id === "string" && validId.test(id)))] : [];
+      ? [...new Set(input.filter((id): id is string => typeof id === "string" && isLandmarkId(id)))] : [];
     return { version: 1, favorites: ids(value.favorites), visited: ids(value.visited) };
   } catch { return empty; }
 }
