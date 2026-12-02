@@ -41,6 +41,13 @@ export function isSpecialFlipEffectItem(itemName: string): boolean {
     "아이브 안유진 세트 도안",
     "아이브 이서 세트 도안",
     "아이브 리즈 세트 도안",
+    // THE SQUAD 화물 계열
+    "THE SQUAD 안유진 세트 도안",
+    "THE SQUAD 가을 세트 도안",
+    "THE SQUAD 레이 세트 도안",
+    "THE SQUAD 장원영 세트 도안",
+    "THE SQUAD 리즈 세트 도안",
+    "THE SQUAD 이서 세트 도안",
     // 양면 스쿠나 / 주술회전 계열
     "양면 스쿠나 - 베릴 M762",
     "고죠 사토루 - M24 도안",
