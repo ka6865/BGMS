@@ -82,9 +82,16 @@ describe("stats route layout boundary", () => {
     });
   });
 
-  it("wrapper 제거 후에도 landing title과 dynamic canonical/OG metadata를 보존한다", async () => {
-    const landingMetadata = await generateStatsMetadata();
-    expect(landingMetadata.title).toBe("AI 전적 검색");
+  it("검색 진입점 메타데이터는 스팀·카카오 전적 조회를 안내하고 플레이어 공유 주소를 보존한다", async () => {
+    const landingMetadata = generateStatsMetadata();
+    const title = "배그 전적 검색 – 스팀·카카오 | BGMS";
+    expect(landingMetadata.title).toEqual({ absolute: title });
+    expect(landingMetadata.description).toMatch(/^스팀·카카오.*시즌 전적.*AI 경기 코칭/);
+    expect(landingMetadata.alternates?.canonical).toBe("https://bgms.kr/stats");
+    expect(landingMetadata.openGraph).toMatchObject({
+      title, description: landingMetadata.description, url: "https://bgms.kr/stats",
+    });
+    expect(landingMetadata.twitter).toMatchObject({ title, description: landingMetadata.description });
 
     const dynamicMetadata = await generatePlayerStatsMetadata({
       params: Promise.resolve({ platform: "steam", nickname: "Fixture%20Player" }),
@@ -119,6 +126,8 @@ describe("stats route layout boundary", () => {
     ));
 
     expect(view.container.querySelectorAll("main")).toHaveLength(1);
+    expect(screen.getByRole("heading", { level: 1, name: "배그 전적 검색" })).toBeInTheDocument();
+    expect(screen.getByText("스팀 또는 카카오를 선택하고 배그 닉네임을 입력하세요.")).toBeInTheDocument();
     const boundary = screen.getByTestId("stats-auto-ads-boundary");
     expect(["SECTION", "DIV"]).toContain(boundary.tagName);
     expect(boundary).toHaveClass("stats-page", "stats-auto-ads-excluded", "pb-safe-nav");
@@ -146,6 +155,8 @@ describe("stats route layout boundary", () => {
     ));
 
     expect(await screen.findByRole("heading", { name: "FixturePlayer" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 1, name: "AI 전적 검색" })).toBeInTheDocument();
+    expect(screen.queryByText("스팀 또는 카카오를 선택하고 배그 닉네임을 입력하세요.")).not.toBeInTheDocument();
     await waitFor(() => {
       expect(fetchMock.mock.calls.filter(([input]) => String(input).startsWith("/api/pubg/player?"))).toHaveLength(1);
     });

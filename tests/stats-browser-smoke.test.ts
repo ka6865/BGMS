@@ -1069,17 +1069,32 @@ describeBrowser("stats browser smoke", () => {
     }
   }, 90_000);
 
-  it("dev-server readiness gate captures landing screenshot and clean document boundary", async () => {
+  it.each(LAYOUT_VIEWPORTS)("landing metadata and search guidance at $width x $height", async (viewport) => {
     await withStatsBrowserPage({
       browser,
       baseUrl,
       scenarioName: "ready",
       clock,
-      viewport: { width: 1440, height: 900 },
+      viewport,
       run: async ({ page, dispatcher }) => {
         const log = attachRuntimeLog(page);
         await goToLanding(page, dispatcher, baseUrl);
-        await page.screenshot({ path: join(process.cwd(), "tmp", "stats-browser-qa", "dev-server-check.png"), fullPage: true });
+        expect(await page.title()).toBe("배그 전적 검색 – 스팀·카카오 | BGMS");
+        expect(await page.$eval(".stats-page h1", (heading) => heading.textContent?.trim())).toBe("배그 전적 검색");
+        const guidance = await page.$eval(".stats-page h1 + p", (element) => {
+          const bounds = element.getBoundingClientRect();
+          return {
+            text: element.textContent?.trim(),
+            visible: bounds.width > 0 && bounds.height > 0,
+            fits: bounds.left >= 0 && bounds.right <= innerWidth && element.scrollWidth <= element.clientWidth,
+            bottom: bounds.bottom,
+          };
+        });
+        expect(guidance.text).toBe("스팀 또는 카카오를 선택하고 배그 닉네임을 입력하세요.");
+        expect(guidance.visible && guidance.fits).toBe(true);
+        const platformTop = await page.$eval('select[name="platform"]', (element) => element.getBoundingClientRect().top);
+        expect(platformTop).toBeGreaterThanOrEqual(guidance.bottom);
+        await page.screenshot({ path: screenshotPath("landing-search", viewport), fullPage: true });
         const bodyText = await page.$eval("body", (body) => body.innerText.trim());
         expect(bodyText.length).toBeGreaterThan(30);
         await assertNoOverlay(page);
