@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { createElement } from 'react';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import WeaponMetaDashboard from '../components/meta/WeaponMetaDashboard';
 const metric={match_count:100,pick_share:25,avg_damage:100,sustained_hits:2,burst_sample_count:30,burst_available:true,kill_efficiency:10};
@@ -12,6 +12,7 @@ it('shows saved metrics directly with patch selection and no provenance controls
  await screen.findByLabelText('패치 선택');
  expect(screen.queryByLabelText('패치 전 자료')).toBeNull();
  expect(screen.queryByText(/현재 검증/)).toBeNull();
+ fireEvent.click(screen.getByText('집계 기준과 수집 현황'));
  expect(screen.getByText('4500 / 5000경기 (90%)')).toBeTruthy();
 
 });
@@ -21,7 +22,7 @@ it('requests the selected historical patch',async()=>{
  render(createElement(WeaponMetaDashboard));
  await screen.findByLabelText('패치 선택');
  fireEvent.change(screen.getByLabelText('패치 선택'),{target:{value:'42.3'}});
- await screen.findByText('PUBG 42.3 패치 전후 총기 메타 리포트');
+ await screen.findByRole('heading', { name: 'PUBG 42.3 무기 메타' });
  expect(fetchMock.mock.calls[1][0]).toContain('patch=42.3');
 });
 it('offers retry on a failed request instead of silently showing zero',async()=>{
@@ -44,7 +45,8 @@ it('keeps rare measured damage when rounded pick share is zero',async()=>{
  vi.stubGlobal('fetch',vi.fn().mockResolvedValue(Response.json({...data,weapons:[{...data.weapons[0],pre_patch:rare,post_patch:rare}]})));
  render(createElement(WeaponMetaDashboard));
  await screen.findByLabelText('패치 선택');
- expect(screen.getByText('123 HP')).toBeTruthy();
+ const list = screen.getByLabelText('무기별 모바일 비교');
+ expect(within(list).getAllByText('123 HP')).toHaveLength(2);
  expect(screen.queryAllByText('기록 없음')).toHaveLength(0);
 });
 
@@ -54,9 +56,12 @@ it('falls back to available weapons when a patch no longer contains the selected
  const next={...data,patchVersion:'42.3',weapons:[{...data.weapons[0],weapon_name:'M249',weapon_category:'LMG'}],dailyWeaponTrend:[{...point,weapon_name:'LMG',weapon_category:'LMG'}]};
  vi.stubGlobal('fetch',vi.fn().mockResolvedValueOnce(Response.json(initial)).mockResolvedValueOnce(Response.json(next)));
  render(createElement(WeaponMetaDashboard));
- fireEvent.change(await screen.findByLabelText('추세 총기'),{target:{value:'AKM'}});
+ fireEvent.change(await screen.findByLabelText('무기 분류'),{target:{value:'AR'}});
+ fireEvent.change(screen.getByLabelText('차트 무기'),{target:{value:'AKM'}});
  fireEvent.change(screen.getByLabelText('패치 선택'),{target:{value:'42.3'}});
- await screen.findByText('PUBG 42.3 패치 전후 총기 메타 리포트');
- expect((screen.getByLabelText('추세 총기') as HTMLSelectElement).value).toBe('ALL');
- expect((screen.getByLabelText('추세 카테고리') as HTMLSelectElement).value).toBe('LMG');
+ await screen.findByRole('heading', { name: 'PUBG 42.3 무기 메타' });
+ expect((screen.getByLabelText('차트 무기') as HTMLSelectElement).value).toBe('ALL');
+ expect((screen.getByLabelText('무기 분류') as HTMLSelectElement).value).toBe('ALL');
+ expect(screen.getByText('선택한 범위의 일별 자료가 없습니다.')).toBeTruthy();
+ expect(within(screen.getByLabelText('무기별 모바일 비교')).getByRole('heading', { name: 'M249' })).toBeTruthy();
 });

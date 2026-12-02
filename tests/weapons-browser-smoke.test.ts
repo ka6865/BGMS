@@ -264,14 +264,23 @@ describe.skipIf(process.env.RUN_WEAPONS_BROWSER_SMOKE !== "true")("도감 실제
       await page.waitForSelector(`${list} button`);
       await button(page, "메타", 'nav[aria-label="도감 분류"] button');
       await page.waitForFunction(() => document.querySelector('[aria-label="패치 선택"]')?.textContent?.includes("44.2"));
-      await page.select('select[aria-label="추세 카테고리"]', "CROSSBOW");
-      expect(await page.$$eval('select[aria-label="추세 총기"] option', (options) => options.map((option) => option.textContent)))
-        .toEqual(["총기 전체", "석궁", "연발 석궁"]);
-      await page.select('select[aria-label="추세 총기"]', "연발 석궁");
-      await page.waitForFunction(() => document.body.innerText.includes("유저 선호도 · 연발 석궁"));
-      await button(page, "석궁류", "button");
-      expect(await page.$$eval("table tbody tr td:first-child", (cells) => cells.map((cell) => cell.textContent)))
+      await page.select("#weapon-meta-category", "CROSSBOW");
+      expect(await page.$$eval("#weapon-meta-chart-weapon option", (options) => options.map((option) => option.textContent)))
+        .toEqual(["분류 전체", "석궁", "연발 석궁"]);
+      await page.waitForFunction(() => document.querySelector("#weapon-meta-trend-title")?.textContent === "일별 채용률 · 석궁류");
+      await page.select("#weapon-meta-chart-weapon", "연발 석궁");
+      await page.waitForFunction(() => document.querySelector("#weapon-meta-trend-title")?.textContent === "일별 채용률 · 연발 석궁");
+      expect(await page.$eval(".weapon-meta-chart", (chart) => chart.textContent)).toContain("축 범위 0–10%");
+      const rowNames = viewport.width < 1024 ? '[aria-label="무기별 모바일 비교"] h4' : "table tbody th";
+      expect(await page.$$eval(rowNames, (cells) => cells.map((cell) => cell.firstChild?.textContent)))
         .toEqual(["석궁", "연발 석궁"]);
+      if (viewport.width < 1024) {
+        const mobileRow = '[aria-label="무기별 모바일 비교"] li:nth-child(2)';
+        expect(await page.$eval(mobileRow, (row) => row.scrollWidth <= row.clientWidth)).toBe(true);
+        expect(await page.$eval(`${mobileRow} details`, (details) => (details as HTMLDetailsElement).open)).toBe(false);
+        await page.click(`${mobileRow} summary`);
+        expect(await page.$eval(`${mobileRow} details`, (details) => (details as HTMLDetailsElement).open)).toBe(true);
+      }
       await checkLayout(page);
     } finally { await page.close(); }
   });
