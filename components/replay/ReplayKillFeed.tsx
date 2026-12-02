@@ -1,6 +1,7 @@
 import React from "react";
 import { Crosshair, Skull } from "lucide-react";
 import { PlayerTrajectory } from "@/types/replay3d";
+import { getWeaponDisplayName } from "@/lib/pubg-analysis/constants";
 
 interface ReplayKillFeedProps {
   activeKillLogs: any[];
@@ -42,7 +43,7 @@ export default function ReplayKillFeed({ activeKillLogs, players }: ReplayKillFe
             </span>
             {ev.weapon && (
               <span className="hidden sm:inline text-[9px] text-[#8b949e] bg-[#21262d] px-1.5 py-0.5 rounded border border-[#30363d] ml-1">
-                {ev.weapon.replace("Weap", "").replace("_C", "")}
+                {getWeaponDisplayName(ev.weapon)}
               </span>
             )}
           </div>

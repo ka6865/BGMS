@@ -35,6 +35,23 @@ describe("Weapon Meta Integration Verification", () => {
     expect(m249Stat?.firstSecHits).toBe(1);
     expect(m249Stat?.sustainedHits).toBe(1);
   });
+
+  it("석궁과 연발 석궁의 유효 타격을 별도 무기로 집계한다", () => {
+    const events = ["WeapCrossbow_1_C", "WeapRevo7_C"].map((damageCauserName) => ({
+      _T: "LogPlayerTakeDamage",
+      _D: "2026-12-02T08:00:00.000Z",
+      attacker: { accountId: "player-1", teamId: 1 },
+      victim: { accountId: "enemy-1", teamId: 2 },
+      damageCauserName,
+      damage: 45,
+    }));
+    const result = calculateWeaponBurstStats(events, "player-1");
+    expect([...result.keys()]).toEqual(["석궁", "연발 석궁"]);
+    expect([...result.values()]).toEqual([
+      expect.objectContaining({ category: "CROSSBOW", totalDamage: 45, firstSecHits: 1 }),
+      expect.objectContaining({ category: "CROSSBOW", totalDamage: 45, firstSecHits: 1 }),
+    ]);
+  });
 });
 
  it.each(["BP_Baltic_GasPump_C", "BP_NE_GasPump_C", "BP_Tiger_GasStationB_Gaspump_C", "BP_VK_GasPump_C"])("does not classify environmental %s as UMP", name => {
@@ -49,6 +66,8 @@ it.each([
   ["WeapWin94_C", "SR"], ["WeapL6_C", "SR"], ["WeapSaiga12_C", "SG"],
   ["WeapBerreta686_C", "SG"], ["WeapWinchester_C", "SG"],
   ["WeapTommyGun_C", "SMG"], ["WeapP90_C", "SMG"], ["WeapMP9_C", "SMG"],
+  ["Crossbow_1", "CROSSBOW"], ["Item_Weapon_Crossbow_C", "CROSSBOW"],
+  ["Revo7", "CROSSBOW"], ["Item_Weapon_Revo7_C", "CROSSBOW"],
 ])("classifies known weapon %s as %s", (weapon, category) => {
   expect(categorizeWeapon(weapon)).toBe(category);
 });

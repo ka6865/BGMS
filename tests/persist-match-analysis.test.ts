@@ -776,6 +776,23 @@ describe("persistMatchAnalysis", () => {
     );
   });
 
+  it("석궁 두 종류를 별도 메타 표본으로 저장한다", () => {
+    vi.stubEnv("PUBG_META_PATCH_VERSION", "44.2");
+    vi.stubEnv("PUBG_META_PATCH_STARTED_AT", "2026-12-02T07:16:00.000Z");
+    const finalResult = {
+      ...input.finalResult,
+      createdAt: "2026-12-02T08:00:00.000Z",
+      weaponStats: {
+        Crossbow_1: { damage: 35, kills: 1 },
+        Revo7: { damage: 55, kills: 0, dbnos: 1 },
+      },
+    };
+    expect(buildWeaponMetaMatchSamples({ ...input, finalResult })).toEqual([
+      expect.objectContaining({ weapon_name: "석궁", weapon_category: "CROSSBOW", active_pick: true, total_damage: 35, total_kills: 1 }),
+      expect.objectContaining({ weapon_name: "연발 석궁", weapon_category: "CROSSBOW", active_pick: true, total_damage: 55, total_kills: 0, total_dbnos: 1 }),
+    ]);
+  });
+
   it("secondary ranked evidence는 benchmark match_type을 competitive로 정규화한다", async () => {
     await persistMatchAnalysis(supabase, {
       ...input,

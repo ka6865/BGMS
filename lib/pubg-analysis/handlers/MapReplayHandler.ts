@@ -178,7 +178,7 @@ export class MapReplayHandler extends BaseHandler {
   }
 
   private handleCombatStatus(e: any, elapsed: number, isKill: boolean, isGroggy: boolean, isRevive: boolean) {
-    const attackerObj = e.finisher || e.attacker || e.killer || e.reviver || null;
+    const attackerObj = (isKill && e.killer) || e.finisher || e.attacker || e.killer || e.reviver || null;
     const victimObj = e.victim;
     const isEnvKill = !attackerObj || attackerObj.accountId === victimObj?.accountId;
     const attackerName = isEnvKill ? (isRevive ? "자가부활" : "환경/자연사") : (attackerObj?.name || "알 수 없음");
@@ -208,6 +208,8 @@ export class MapReplayHandler extends BaseHandler {
     const attackerLoc = actorLocation(attackerObj);
     const charLoc = victimLoc ?? attackerLoc ?? { x: 0, y: 0 };
     const isSystemName = ["환경/자연사", "알 수 없음", "자가부활", "자연사"].includes(attackerName);
+    // V2에서 킬을 올린 플레이어가 있으면 해당 플레이어의 피해 기록을 사용한다.
+    const killDamage = e.killer ? e.killerDamageInfo : e.finishDamageInfo;
     
     this.state.mapEvents.push({
       type: isKill ? "kill" : (isGroggy ? "groggy" : "revive"),
@@ -226,7 +228,7 @@ export class MapReplayHandler extends BaseHandler {
       victimY: this.scaleY(victimLoc?.y ?? 0),
       vX: vX, 
       vY: vY,
-      weapon: e.damageCauserName || e.damageReason || "",
+      weapon: (isKill ? killDamage?.damageCauserName : undefined) || e.damageCauserName || e.damageReason || "",
       isTeamAttacker: !!isAttackerTeam,
       isTeamVictim: !!isVictimTeam,
       isTeamKill: !!isTeamKill,

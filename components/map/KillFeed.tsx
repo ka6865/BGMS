@@ -4,6 +4,7 @@ import React, { useMemo, useState } from "react";
 import { SQUAD_COLORS } from "@/lib/replay/squadColors";
 import { BgmsIcon } from "@/components/common/BgmsIcon";
 import { InlineIconLabel } from "@/components/common/InlineIconLabel";
+import { WEAPON_NAMES } from "@/lib/pubg-analysis/constants";
 import type { TelemetryEvent } from "../../hooks/useTelemetry";
 
 interface KillFeedProps {
@@ -51,6 +52,7 @@ const WEAPON_MAP: Record<string, string> = {
   // 특수/근접
   WeapPan_C: "프라이팬",        WeapCrowbar_C: "쇠지레",    WeapMachete_C: "마체테",
   WeapSickle_C: "낫",           WeapCrossbow_C: "석궁",      WeapFlareGun_C: "조명탄",
+  WeapCrossbow_1_C: WEAPON_NAMES.WeapCrossbow_1_C, WeapRevo7_C: WEAPON_NAMES.WeapRevo7_C,
 
   // 투척물
   ProjFragGrenade_C: "수류탄",   ProjMolotov_C: "화염병",   ProjGrenade_C: "수류탄",
