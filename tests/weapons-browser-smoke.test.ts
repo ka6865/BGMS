@@ -28,7 +28,7 @@ const attachments = storedAttachments.map((part) => ({ type: "attachment", r2_ke
 const patchStartedAt = "2026-12-02T07:16:00Z";
 const pickMetrics = { match_count: 30, active_pick_count: 1, pick_share: 3.3, avg_damage: 45, sustained_hits: 0, burst_sample_count: 1, burst_available: false, kill_efficiency: 0 };
 const metaWeapons = [
-  { weapon_name: "석궁", weapon_category: "CROSSBOW", pre_patch: pickMetrics, post_patch: pickMetrics },
+  { weapon_name: "석궁", weapon_category: "CROSSBOW", pre_patch: pickMetrics, post_patch: { ...pickMetrics, pick_share: 2.3, avg_damage: 57 } },
   { weapon_name: "연발 석궁", weapon_category: "CROSSBOW", pre_patch: { ...pickMetrics, active_pick_count: 0, pick_share: 0 }, post_patch: pickMetrics },
   { weapon_name: "Kar98k", weapon_category: "SR", pre_patch: pickMetrics, post_patch: pickMetrics },
 ];
@@ -274,6 +274,12 @@ describe.skipIf(process.env.RUN_WEAPONS_BROWSER_SMOKE !== "true")("도감 실제
       const rowNames = viewport.width < 1024 ? '[aria-label="무기별 모바일 비교"] h4' : "table tbody th";
       expect(await page.$$eval(rowNames, (cells) => cells.map((cell) => cell.firstChild?.textContent)))
         .toEqual(["석궁", "연발 석궁"]);
+      const rows = viewport.width < 1024 ? '[aria-label="무기별 모바일 비교"] li' : "table tbody tr";
+      const changes = await page.$$eval(rows, (items) => items.map((row) =>
+        Array.from(row.querySelectorAll<HTMLElement>("[data-direction]"), (change) => [change.dataset.direction, change.lastChild?.textContent]),
+      ));
+      expect(changes[0]).toEqual(expect.arrayContaining([["down", "-1.0%p"], ["up", "+12 HP"]]));
+      expect(changes[1]).toEqual([["up", "+3.3%p"]]);
       if (viewport.width < 1024) {
         const mobileRow = '[aria-label="무기별 모바일 비교"] li:nth-child(2)';
         expect(await page.$eval(mobileRow, (row) => row.scrollWidth <= row.clientWidth)).toBe(true);
