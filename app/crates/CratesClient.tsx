@@ -677,8 +677,8 @@ export default function CratesClient({ initialCrates, exchangeRate = 1500 }: Cra
                   확률표 보기
                 </button>
               </div>
-              <a href="https://pubg.com/ko/game-info/probability/pc/11366" target="_blank" rel="noopener noreferrer" className="hidden sm:inline-flex items-center justify-center min-h-11 text-xs text-slate-500 underline underline-offset-4 hover:text-slate-300">
-                공식 확률표 #44.1
+              <a href="https://pubg.com/ko/game-info/probability/pc/11461" target="_blank" rel="noopener noreferrer" className="hidden sm:inline-flex items-center justify-center min-h-11 text-xs text-slate-500 underline underline-offset-4 hover:text-slate-300">
+                공식 확률표 #44.2
               </a>
             </div>
 
