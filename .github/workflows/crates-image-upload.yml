@@ -18,9 +18,11 @@ jobs:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: inputs.mode == 'upload'
-      - uses: actions/setup-node@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         if: inputs.mode == 'upload'
         with:
           node-version-file: .nvmrc
@@ -34,7 +36,8 @@ jobs:
           CLOUDFLARE_R2_ACCESS_KEY_ID: ${{ secrets.CLOUDFLARE_R2_ACCESS_KEY_ID }}
           CLOUDFLARE_R2_SECRET_ACCESS_KEY: ${{ secrets.CLOUDFLARE_R2_SECRET_ACCESS_KEY }}
           CLOUDFLARE_R2_BUCKET_NAME: ${{ secrets.CLOUDFLARE_R2_BUCKET_NAME }}
-      - run: curl --fail --silent --show-error -X POST 'https://bgms.kr/api/admin/revalidate?tag=crate-data' -H "Authorization: Bearer $ADMIN_REVALIDATE_TOKEN"
+      - run: |
+          curl --fail --silent --show-error -X POST 'https://bgms.kr/api/admin/revalidate?tag=crate-data' -H "Authorization: Bearer $ADMIN_REVALIDATE_TOKEN"
         if: inputs.mode == 'revalidate'
         env:
           ADMIN_REVALIDATE_TOKEN: ${{ secrets.ADMIN_REVALIDATE_TOKEN }}
