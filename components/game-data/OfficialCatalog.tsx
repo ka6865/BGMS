@@ -20,7 +20,13 @@ const UNKNOWN = "__unknown__";
 // 공식 원문 updateDate에 이미 "마지막 업데이트:" 접두어가 붙어 있어 라벨 중복을 막는다.
 const officialUpdated = (value: string) => value.replace(/^\s*마지막 업데이트\s*:\s*/, "").trim() || "미확인";
 export const compareKey = (item: OfficialItem) => `official:${item.key}`;
-const classification = (item: OfficialItem) => typeof item.category?.key === "string" && item.category.key.trim() && typeof item.category.name === "string" && item.category.name.trim() ? item.category : undefined;
+const LMG_KEYS = new Set(["m249", "mg3", "rpd", "dp28"]);
+const LMG_CATEGORY = { key: "lmg", name: "기관총 (LMG)" };
+
+function classification(item: OfficialItem, category: Props["category"]) {
+  if (category === "weapons" && LMG_KEYS.has(item.key)) return LMG_CATEGORY;
+  return typeof item.category?.key === "string" && item.category.key.trim() && typeof item.category.name === "string" && item.category.name.trim() ? item.category : undefined;
+}
 
 export default function OfficialCatalog({ category, onConfigureWeapon, onItemsLoaded, onLoadError, onToggleCompare, comparedKeys = [], compareFull = false }: Props) {
   const [items, setItems] = useState<OfficialItem[] | null>(null);
@@ -62,12 +68,12 @@ export default function OfficialCatalog({ category, onConfigureWeapon, onItemsLo
     return () => { live = false; };
   }, [category, retry, onItemsLoaded, onLoadError]);
   const types = new Map((items ?? []).map((item) => {
-    const type = classification(item);
+    const type = classification(item, category);
     return [type?.key ?? UNKNOWN, type?.name ?? "분류 미확인"];
   }));
   const ammunition = [...new Set((items ?? []).map((item) => item.ammunition?.trim() || UNKNOWN))];
   const visible = (items ?? []).filter((item) => item.name.toLowerCase().includes(search.trim().toLowerCase())
-    && (!typeFilter || (classification(item)?.key ?? UNKNOWN) === typeFilter)
+    && (!typeFilter || (classification(item, category)?.key ?? UNKNOWN) === typeFilter)
     && (category !== "weapons" || !ammoFilter || (item.ammunition?.trim() || UNKNOWN) === ammoFilter));
   const collectedDate = fetchedAt && !Number.isNaN(Date.parse(fetchedAt))
     ? new Date(fetchedAt).toLocaleString("ko-KR", { timeZone: "Asia/Seoul" }) : "미확인";
@@ -103,7 +109,7 @@ export default function OfficialCatalog({ category, onConfigureWeapon, onItemsLo
       </div>
       {active && <article ref={detailRef} tabIndex={-1} className={`min-w-0 scroll-mt-20 border border-zinc-800 bg-[#171717] p-5 sm:p-6 ${mobileDetail ? "block" : "hidden lg:block"}`} aria-label={`${active.name} 상세 정보`}>
         <button type="button" onClick={() => setMobileDetail(false)} className="mb-4 min-h-11 px-2 text-sm text-amber-400 underline lg:hidden">목록으로 돌아가기</button>
-        <div className="flex flex-wrap items-start justify-between gap-3"><div><p className="text-xs text-amber-400">{classification(active)?.name ?? "분류 미확인"}</p><h3 className="mt-1 text-2xl font-black text-white">{active.name}</h3></div><span className="text-right text-xs text-zinc-400">공식 항목 수정일: {officialUpdated(active.updated)}</span></div>
+        <div className="flex flex-wrap items-start justify-between gap-3"><div><p className="text-xs text-amber-400">{classification(active, category)?.name ?? "분류 미확인"}</p><h3 className="mt-1 text-2xl font-black text-white">{active.name}</h3></div><span className="text-right text-xs text-zinc-400">공식 항목 수정일: {officialUpdated(active.updated)}</span></div>
         {category === "weapons" && onConfigureWeapon && <button type="button" onClick={() => onConfigureWeapon(active)} className="mt-4 min-h-11 rounded border border-amber-400 px-4 py-2 text-sm font-bold text-amber-300 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400">이 무기로 파츠 설정</button>}
         {category === "weapons" && onToggleCompare && (() => {
           const compared = comparedKeys.includes(compareKey(active));

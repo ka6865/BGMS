@@ -51,6 +51,10 @@ function formatPatchDate(value?: string) {
   return value ? new Date(value).toLocaleString("ko-KR", { timeZone: "Asia/Seoul", month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit", hour12: false }) : "-";
 }
 
+function categoryLabel(category: string) {
+  return category === "CROSSBOW" ? "석궁류" : category;
+}
+
 export default function WeaponMetaDashboard() {
   const [data, setData] = useState<{ patches?: { version: string; startsAt: string }[]; preStartedAt?: string; preEndedAt?: string; postEndedAt?: string; timingStatus?: string; patchVersion?: string; patchStartedAt?: string; weapons?: WeaponComparisonItem[]; dailyWeaponTrend?: DailyWeaponTrendPoint[]; scopePickShares?: ScopePickShare[]; burstCollection?: { pre: { total: number; completed: number }; post: { total: number; completed: number } } | null; status?: string; message?: string } | null>(null);
   const [loading, setLoading] = useState(true);
@@ -152,7 +156,7 @@ export default function WeaponMetaDashboard() {
     <p>{loadError}</p><button className="mt-3 min-h-11 rounded-lg bg-white/10 px-4" onClick={() => setReload(value => value + 1)}>다시 불러오기</button>
   </div>;
 
-  const categories = ["ALL", "LMG", "AR", "DMR", "SR", "SG", "SMG"];
+  const categories = ["ALL", "LMG", "AR", "DMR", "SR", "SG", "SMG", "CROSSBOW"];
   const filteredWeapons = filterCategory === "ALL"
     ? weapons
     : weapons.filter((w) => w.weapon_category === filterCategory);
@@ -199,7 +203,7 @@ export default function WeaponMetaDashboard() {
           <p className="mt-1 text-[11px] text-zinc-500">카테고리 전체 또는 선택한 총기의 피해가 기록된 경기 비율입니다. 툴팁에서 일별 표본 수를 확인하세요. 패치 당일은 적용 전·후를 나누어 표시합니다.</p>
           <div className="mt-3 grid max-w-md gap-2 sm:grid-cols-2">
             <select aria-label="추세 카테고리" value={selectedTrendCategory} onChange={(event) => { setSelectedTrendCategory(event.target.value); setSelectedTrendWeapon("ALL"); }} className="min-w-0 rounded-md border border-white/10 bg-zinc-900 px-2 py-1.5 text-xs text-white">
-              {trendCategories.map((category) => <option key={category} value={category}>{category === "ALL" ? "카테고리 전체" : category}</option>)}
+              {trendCategories.map((category) => <option key={category} value={category}>{category === "ALL" ? "카테고리 전체" : categoryLabel(category)}</option>)}
             </select>
             <select aria-label="추세 총기" value={activeWeapon || "ALL"} onChange={(event) => setSelectedTrendWeapon(event.target.value)} className="min-w-0 rounded-md border border-white/10 bg-zinc-900 px-2 py-1.5 text-xs text-white">
               <option value="ALL">총기 전체</option>
@@ -216,7 +220,7 @@ export default function WeaponMetaDashboard() {
               <Tooltip
                 contentStyle={{ background: "#18181b", border: "1px solid #3f3f46", borderRadius: 8, fontSize: 12 }}
                 labelFormatter={(_, payload) => payload?.[0]?.payload?.label || ""}
-                formatter={(value, _name, item) => [`${value ?? 0}% · 표본 ${item.payload.player_match_count}경기`, `${activeWeapon || selectedTrendCategory} 채용률`]}
+                formatter={(value, _name, item) => [`${value ?? 0}% · 표본 ${item.payload.player_match_count}경기`, `${activeWeapon || categoryLabel(selectedTrendCategory)} 채용률`]}
               />
               {data?.patchStartedAt && <ReferenceLine x={dailyWeaponTrend.find(point => point.date === patchDay && point.period === "post")?.label || dailyWeaponTrend.find(point => point.date === patchDay)?.label || patchDay.slice(5).replace("-", "/")} stroke="#818cf8" strokeDasharray="4 4" />}
               <Line type="monotone" dataKey="weapon_pick_share" stroke="#34d399" strokeWidth={2} dot={{ r: 3, fill: "#34d399" }} activeDot={{ r: 5 }} />
@@ -249,7 +253,7 @@ export default function WeaponMetaDashboard() {
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
         <div className="flex flex-col justify-between rounded-xl border border-emerald-500/20 bg-emerald-500/10 p-4">
           <div className="flex items-center justify-between">
-            <span className="text-[11px] font-bold text-emerald-300">유저 선호도 · {activeWeapon || `${selectedTrendCategory} 전체`}</span>
+            <span className="text-[11px] font-bold text-emerald-300">유저 선호도 · {activeWeapon || `${categoryLabel(selectedTrendCategory)} 전체`}</span>
             <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-emerald-500/20 text-emerald-400">
               <TrendingUp className="h-4 w-4" />
             </div>
@@ -311,7 +315,7 @@ export default function WeaponMetaDashboard() {
               filterCategory === cat ? "bg-indigo-600 text-white" : "bg-white/5 text-zinc-400 hover:bg-white/10 hover:text-white"
             }`}
           >
-            {cat}
+            {categoryLabel(cat)}
           </button>
         ))}
       </div>
@@ -321,7 +325,7 @@ export default function WeaponMetaDashboard() {
         <table className="w-full text-left text-xs">
           <thead className="border-b border-white/10 bg-white/5 font-black uppercase text-zinc-400">
             <tr>
-              <th className="p-3">총기명</th>
+              <th className="p-3">무기명</th>
               <th className="p-3">카테고리</th>
               <th className="p-3">
                 <div>채용 지분율</div>
@@ -363,7 +367,7 @@ export default function WeaponMetaDashboard() {
                     <td className="p-3 font-bold text-white">{w.weapon_name}</td>
                     <td className="p-3">
                       <span className="rounded bg-white/10 px-2 py-0.5 text-[10px] font-black text-indigo-300">
-                        {w.weapon_category}
+                        {categoryLabel(w.weapon_category)}
                       </span>
                     </td>
                     <td className="p-3">

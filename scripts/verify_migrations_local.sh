@@ -165,6 +165,7 @@ MIGRATIONS=(
   "20261114120000_pubg_benchmark_percentiles"
   "20261116120000_pubg_team_benchmarks_tradeable_knocks"
   "20261201000000_analysis_calculation_v7"
+  "20261202192404_weapon_meta_44_2_crossbows"
 )
 
 cleanup() {
