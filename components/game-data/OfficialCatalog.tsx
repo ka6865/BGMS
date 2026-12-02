@@ -113,6 +113,12 @@ export default function OfficialCatalog({ category, onConfigureWeapon, onItemsLo
         {description && <p className="mb-4 text-sm leading-6 text-zinc-300">{description}</p>}
         {active.ammunition && <p className="mb-3 text-sm text-zinc-300">탄약 <strong className="ml-2 text-white">{active.ammunition}</strong></p>}
         <h4 className="border-b border-zinc-700 pb-2 text-sm font-bold text-white">성능 및 제원</h4><dl className="divide-y divide-zinc-800">{Object.entries(active.specs).map(([name,value]) => <div key={name} className="flex justify-between gap-4 py-2 text-sm"><dt className="text-zinc-400">{name}</dt><dd className="min-w-0 break-words text-right text-zinc-100">{value}</dd></div>)}</dl>
+        {category === "weapons" && active.key === "revo7" && <div className="mt-4 text-sm text-zinc-300">
+          <a href="https://pubg.com/ko/news/11419" target="_blank" rel="noreferrer" className="font-bold text-amber-400 underline">44.2 출시 제원</a>
+          <p className="mt-1">장전 7발 · 발사 속도 80 RPM · 초속 160 m/s</p>
+          <p className="mt-1">전술 개머리판만 장착 가능 · 중량형 및 탄창 장착 불가 · 조준경 최대 6배율</p>
+          <p className="mt-1 text-xs text-zinc-400">표의 연사속도와 탄속은 공식 도감의 상대 지표입니다.</p>
+        </div>}
         {groups.some((group) => group.addOns?.length) && <div className="mt-5"><h4 className="border-b border-zinc-700 pb-2 text-sm font-bold text-white">장착 가능한 부착물</h4>{groups.filter((group) => group.addOns?.length).map((group) => <div key={group.name} className="mt-3 text-sm"><strong className="text-zinc-300">{group.name}</strong><ul className="mt-1 space-y-1 text-zinc-400">{group.addOns?.map((item, index) => <li key={`${item.name}-${index}`}><span className="text-zinc-200">{item.name}</span>{item.description && <span> · {item.description}</span>}</li>)}</ul></div>)}</div>}
         {videos.some((video) => video.videoUrl?.startsWith("https://wstatic-prod.pubg.com/")) && <div className="mt-5 flex flex-wrap gap-3">{videos.filter((video) => video.videoUrl?.startsWith("https://wstatic-prod.pubg.com/")).map((video) => <a key={video.videoUrl} href={video.videoUrl} target="_blank" rel="noreferrer" className="text-xs text-amber-400 underline">{video.title || "영상 보기"}</a>)}</div>}
         {source && <a href={source} target="_blank" rel="noreferrer" className="mt-5 inline-block text-xs text-amber-400 underline">PUBG 공식 도감에서 보기</a>}

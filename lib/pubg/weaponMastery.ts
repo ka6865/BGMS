@@ -66,7 +66,7 @@ const CATEGORY_MATCHERS: Array<{
   },
   {
     category: "근접/특수",
-    ids: ["panzerfaust", "mortar", "m79", "crossbow", "sickle", "machete", "crowbar", "melee"]
+    ids: ["panzerfaust", "mortar", "m79", "crossbow", "revo7", "sickle", "machete", "crowbar", "melee"]
   }
 ];
 

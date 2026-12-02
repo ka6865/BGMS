@@ -1822,6 +1822,14 @@
     "impactReasons": ["화력 기여"]
   },
   "weaponStats": {
+    "Revo7": {
+      "kills": 0,
+      "dbnos": 1,
+      "damage": 35,
+      "hits": 1,
+      "shots": 7,
+      "accuracy": 14
+    },
     "WeapHK416_C": {
       "kills": 3,
       "dbnos": 2,

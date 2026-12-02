@@ -14,6 +14,8 @@ const items: OfficialItem[] = [m416, akm,
   ...Array.from({ length: 24 }, (_, index) => ({ ...m416, key: `fixture-${index}`, name: `연습 무기 ${index + 1}` })),
   { ...m416, key: "unlinked", name: "미연결 무기", category: { key: "etc", name: "기타" }, ammunition: null },
   { ...m416, key: "legacy", name: "분류 없는 구형 무기", category: undefined },
+  { key: "revo7", name: "연발 석궁", category: { key: "etc", name: "기타" }, ammunition: "석궁용 볼트",
+    updated: "2026-12-02", specs: { "발 당 데미지": "71" }, official: {} },
 ];
 const weaponRows = [
   { id: "ar_m416", name: "M416", type: "AR", ammo: "5.56mm", damage: 41, bullet_speed: 880, patch_version: "업데이트 42.1", patch_applied_at: "2026-07-30T12:00:00Z" },
@@ -57,7 +59,7 @@ describe.skipIf(process.env.RUN_WEAPONS_BROWSER_SMOKE !== "true")("도감 실제
     vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", `http://127.0.0.1:${address.port}`);
     vi.stubEnv("NEXT_PUBLIC_SUPABASE_ANON_KEY", "local-browser-qa-anon-key");
     server = await startOwnedStatsDevServer();
-    browser = await puppeteer.launch({ headless: true });
+    browser = await puppeteer.launch({ headless: true, pipe: true });
     await mkdir("tmp/weapons-browser-qa", { recursive: true });
   }, 180_000);
   afterAll(async () => {
@@ -82,7 +84,7 @@ describe.skipIf(process.env.RUN_WEAPONS_BROWSER_SMOKE !== "true")("도감 실제
       }
       await request.continue();
     });
-    await page.goto(`${server.baseUrl}/weapons`, { waitUntil: "domcontentloaded" });
+    await page.goto(`${server.baseUrl}/weapons`, { waitUntil: "domcontentloaded", timeout: 40_000 });
     return page;
   }
   const catalog = 'section[aria-label="무기 목록"]';
@@ -201,6 +203,28 @@ describe.skipIf(process.env.RUN_WEAPONS_BROWSER_SMOKE !== "true")("도감 실제
     } catch (error) {
       await page.screenshot({ path: `tmp/weapons-browser-qa/failure-${viewport.width}.png`, fullPage: true });
       throw error;
+    } finally { await page.close(); }
+  });
+
+  it.each(viewports)("연발 석궁 검색·공식 피해량·출시 제원 $width×$height", async (viewport) => {
+    const page = await open(viewport);
+    try {
+      await page.waitForSelector(`${list} button`);
+      await page.select(`${catalog} select`, "etc");
+      await page.select(`${catalog} label:nth-child(2) select`, "석궁용 볼트");
+      await input(page, "연발 석궁");
+      const weapon = `${list} button`;
+      await page.waitForFunction((selector) => (
+        document.querySelectorAll(selector).length === 1 && document.querySelector(selector)?.textContent?.trim() === "연발 석궁"
+      ), {}, weapon);
+      await page.$eval(weapon, (element) => element.scrollIntoView({ block: "center", behavior: "instant" }));
+      await page.click(weapon);
+      const detail = await page.waitForSelector('article[aria-label="연발 석궁 상세 정보"]', { visible: true });
+      expect(await detail!.$eval("dl", (element) => element.textContent)).toContain("발 당 데미지71");
+      const patchSpecs = await detail!.$eval('a[href="https://pubg.com/ko/news/11419"]', (element) => element.parentElement?.textContent);
+      expect(patchSpecs).toContain("장전 7발 · 발사 속도 80 RPM · 초속 160 m/s");
+      expect(patchSpecs).toContain("전술 개머리판만 장착 가능 · 중량형 및 탄창 장착 불가 · 조준경 최대 6배율");
+      await checkLayout(page);
     } finally { await page.close(); }
   });
 

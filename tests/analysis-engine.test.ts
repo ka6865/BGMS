@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { AnalysisEngine } from '../lib/pubg-analysis/AnalysisEngine';
+import { getWeaponDisplayName } from '../lib/pubg-analysis/constants';
 import { calcBenchmarkScore, calcBenchmarkScoreDetails, getBenchmarkTier, getBaseTier, getNextTierInfo } from '../lib/pubg-analysis/benchmarkScore';
 import { adaptObservedBenchmark } from '../lib/pubg-analysis/benchmarkAdapter';
 import { buildMatchAiCoachingPrompt } from '../lib/pubg-analysis/matchAiCoachingPrompt';
@@ -8,6 +9,44 @@ import path from 'path';
 
 const realDataPath = path.resolve(__dirname, '../scratch/test-data/revive-gold-match.json');
 const hasRealDataFixture = fs.existsSync(realDataPath);
+
+it.each([
+  { hasKill: false, finishWeapon: null },
+  { hasKill: true, finishWeapon: null },
+  { hasKill: true, finishWeapon: 'WeapHK416_C' },
+])('연발 석궁의 피해·기절·킬을 한 무기로 집계한다 (%j)', ({ hasKill, finishWeapon }) => {
+  const attacker = { name: 'Player', accountId: 'account.player', teamId: 1 };
+  const victim = { name: 'Enemy', accountId: 'account.enemy', teamId: 2 };
+  const damageInfo = { damageCauserName: 'WeapRevo7_C', damageTypeCategory: 'Damage_Gun', damageReason: 'TorsoShot' };
+  const events = [
+    { _T: 'LogPlayerTakeDamage', _D: '2026-12-03T00:01:00Z', attacker, victim, damage: 35, ...damageInfo },
+    { _T: 'LogPlayerMakeGroggy', _D: '2026-12-03T00:01:01Z', attacker, victim, dBNOId: 1, ...damageInfo },
+    ...(hasKill ? [{
+      _T: 'LogPlayerKillV2', _D: '2026-12-03T00:01:02Z', killer: attacker, victim,
+      dBNOId: 1, killerDamageInfo: damageInfo,
+      ...(finishWeapon ? {
+        finisher: { name: 'Teammate', accountId: 'account.teammate', teamId: 1 },
+        finishDamageInfo: { ...damageInfo, damageCauserName: finishWeapon },
+      } : {}),
+    }] : []),
+    {
+      _T: 'LogMatchEnd', _D: '2026-12-03T00:02:00Z',
+      allWeaponStats: [{ accountId: attacker.accountId, stats: [{ weapon: 'Item_Weapon_Revo7_C', shots: 7 }] }],
+    },
+  ];
+  const engine = new AnalysisEngine(attacker.name, attacker.accountId, new Set(['player']), new Set([attacker.accountId]), new Set(), new Set(), 'roster-player');
+  const result = engine.run(events, { gameMode: 'squad' }, [], [], { damageDealt: 35, kills: Number(hasKill) }, [], {});
+  expect(result.weaponStats).toMatchObject({ Revo7: { damage: 35, hits: 1, dbnos: 1, kills: Number(hasKill), shots: 7 } });
+  expect(Object.keys(result.weaponStats)).toEqual(['Revo7']);
+  expect(getWeaponDisplayName('Revo7')).toBe('연발 석궁');
+  expect(result.timeline.filter((event) => event.weapon === '연발 석궁').map((event) => event.type)).toEqual(
+    hasKill ? ['KNOCK', 'KILL'] : ['KNOCK'],
+  );
+  expect(result.mapData?.events.find((event) => event.type === 'groggy')).toMatchObject({ weapon: 'WeapRevo7_C' });
+  const replayKill = result.mapData?.events.find((event) => event.type === 'kill');
+  if (hasKill) expect(replayKill).toMatchObject({ attacker: attacker.name, weapon: 'WeapRevo7_C' });
+  else expect(replayKill).toBeUndefined();
+});
 
 // 실경기 fixture는 개인 경기 데이터라 저장소에 포함하지 않는다.
 // 파일이 없으면 테스트를 등록하지 않는 대신 skip으로 집계해 미실행 사실이 결과에 드러나게 한다.

@@ -919,6 +919,7 @@ describeBrowser("stats browser smoke", () => {
     await warmStatsRoutes(baseUrl);
     browser = await puppeteer.launch({
       headless: true,
+      pipe: true,
       args: ["--no-sandbox", "--disable-setuid-sandbox"],
     });
     console.log(JSON.stringify({ kind: "stats-browser-clock", nowIso: clock.nowIso, baseUrl, ownedPid: ownedServer?.pid ?? null }));
@@ -1609,6 +1610,24 @@ describeBrowser("stats browser smoke", () => {
         expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
         await page.screenshot({ path: screenshotPath("historical", viewport) });
         await recordScenarioEvidence("expired", viewport, dispatcher, log);
+      },
+    });
+  }, 60_000);
+
+  it.each([...LAYOUT_VIEWPORTS.slice(0, 3), FUNCTIONAL_VIEWPORTS[1]])("연발 석궁 0킬 경기 무기 기록 $width×$height", async (viewport) => {
+    await withStatsBrowserPage({
+      browser, baseUrl, scenarioName: "ready", clock, viewport,
+      run: async ({ page, dispatcher }) => {
+        await goToPlayer(page, dispatcher, baseUrl, "steam", "FixturePlayer");
+        await waitForSummarySuccess(dispatcher, "FixturePlayer", "steam");
+        await page.click('[data-compact-match-id="match-fixture-1"] button[aria-label="매치 상세 펼치기"]');
+        await waitForDetailSuccess(dispatcher, "FixturePlayer", "steam");
+        await clickButtonText(page, "무기 기록");
+        await waitForStatsText({ dispatcher, page, text: "연발 석궁" });
+        const weapon = await page.$eval('h5::-p-text(연발 석궁)', (heading) => heading.parentElement?.parentElement?.textContent);
+        expect(weapon).toContain("35 딜");
+        expect(weapon).toContain("기절 1 · 0킬");
+        expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
       },
     });
   }, 60_000);

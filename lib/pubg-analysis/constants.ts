@@ -150,6 +150,8 @@ export const WEAPON_NAMES: Record<string, string> = {
   "WeapR1895_C": "R1895", "R1895": "R1895", "WeapDesertEagle_C": "디글", "Deagle": "디글", "DEAGLE": "디글", "DesertEagle": "디글",
   
   // 근접·특수 (공식 api-assets 기준 ID)
+  "WeapRevo7_C": "연발 석궁", "Item_Weapon_Revo7_C": "연발 석궁", "Revo7": "연발 석궁", "item_weapon_revo7_c": "연발 석궁",
+  "WeapCrossbow_1_C": "석궁", "Item_Weapon_Crossbow_C": "석궁", "Crossbow_1": "석궁", "Crossbow": "석궁",
   "WeapSickle_C": "낫", "Sickle": "낫", "WeapMacheteProjectile_C": "마체테", "WeapMachete_C": "마체테", "Machete": "마체테",
   "WeapFlareGun_C": "플레어 건", "FlareGun": "플레어 건",
   "PlayerMale_A_C": "맨손", "PlayerFemale_A_C": "맨손", "Buff_FireDOT_C": "화염 피해",
