@@ -25,7 +25,8 @@ export const getActiveCrates = unstable_cache(
         .from("crate_templates")
         .select("*")
         .eq("active", true)
-        .order("created_at", { ascending: false });
+        .order("created_at", { ascending: false })
+        .order("name", { ascending: true });
 
       if (templateError || !templates) {
         throw new Error(templateError?.message || "Failed to load crate templates");
