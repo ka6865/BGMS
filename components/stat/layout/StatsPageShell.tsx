@@ -281,6 +281,7 @@ export function StatsPageShell({
   const routeBooting = !result && status === "idle" && Boolean(initialNickname?.trim());
   const routeLoading = routeBooting || navigationPending;
   const showTopAd = Boolean(result) || (!routeLoading && status === "idle");
+  const isLanding = initialNickname === undefined;
   const retryRateLimited = Boolean(retryAt && releasedRetryAt !== retryAt);
   const retryDisabled = loading || cooldown || navigationPending || retryRateLimited;
 
@@ -293,9 +294,18 @@ export function StatsPageShell({
        {result && (
          <StatsManualAdRails />
        )}
-       <h1 className="mb-5 text-center text-2xl/8 font-bold text-[#F2A900]">
-        <InlineIconLabel icon="activity" iconSize={24} className="justify-center">AI 전적 검색</InlineIconLabel>
-      </h1>
+      <div className="mb-5 text-center">
+        <h1 className="text-2xl/8 font-bold text-[#F2A900]">
+          <InlineIconLabel icon="activity" iconSize={24} className="justify-center">
+            {isLanding ? "배그 전적 검색" : "AI 전적 검색"}
+          </InlineIconLabel>
+        </h1>
+        {isLanding && (
+          <p className="mt-1 text-sm text-gray-300">
+            스팀 또는 카카오를 선택하고 배그 닉네임을 입력하세요.
+          </p>
+        )}
+      </div>
 
       <StatsSearchBar
         platform={platform}
