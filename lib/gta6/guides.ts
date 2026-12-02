@@ -16,12 +16,13 @@ export function postBasePath(category?: string | null): string {
 }
 
 // 게시글에 별도 태그 컬럼이 없어 제목 단어로 묶는다. 단어는 PostgREST or 필터에 그대로 들어가므로 쉼표·괄호·마침표를 넣지 않는다.
+export const GUIDE_NEWS_WORDS = ["패치", "공지"] as const;
 export const GUIDE_TOPICS = [
   { key: "basics", label: "초반·기본", words: ["초반", "전환", "빠른 이동", "라디오", "돈 관리", "ATM"] },
   { key: "missions", label: "미션·수배", words: ["미션", "수배", "수리", "강도"] },
   { key: "secrets", label: "이스터에그·명소", words: ["이스터에그", "UFO", "유령선", "명소", "숨은"] },
   { key: "codes", label: "치트·코드", words: ["치트", "코드", "금고"] },
-  { key: "news", label: "패치·공지", words: ["패치", "공지"] },
+  { key: "news", label: "패치·공지", words: GUIDE_NEWS_WORDS },
 ] as const;
 export type GuideTopic = (typeof GUIDE_TOPICS)[number];
 
@@ -30,5 +31,9 @@ export function findGuideTopic(key?: string | null): GuideTopic | undefined {
 }
 
 export function guideTopicFilter(topic: GuideTopic): string {
-  return topic.words.map(word => `title.ilike.%${word}%`).join(",");
+  const clauses = topic.words.map(word => `title.ilike.%${word}%`);
+  if (topic.key === "news") clauses.unshift("is_notice.is.true");
+  return clauses.join(",");
 }
+
+export const missionAnchor = (name: string) => `mission-${encodeURIComponent(name).replaceAll("%", "_")}`;

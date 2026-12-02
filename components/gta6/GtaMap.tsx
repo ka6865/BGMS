@@ -5,7 +5,7 @@ import { MapContainer, TileLayer, CircleMarker, Marker, Tooltip, useMap } from "
 import { CRS, DomEvent, divIcon, type DivIcon, type LeafletMouseEvent } from "leaflet";
 import { ArrowUpRight, Expand, Maximize, Minimize, Minus, Plus } from "lucide-react";
 import "leaflet/dist/leaflet.css";
-import { CATEGORIES, MAP_BOUNDS, MAP_REGIONS, mapToWorld, tileCropRight, worldToMap, type Category, type Landmark } from "@/lib/gta6/map";
+import { CATEGORIES, MAP_BOUNDS, MAP_REGIONS, STUNT_SOURCE, mapToWorld, tileCropRight, worldToMap, type Category, type Landmark } from "@/lib/gta6/map";
 import styles from "./gta6.module.css";
 
 const dayPreviewTileUrl = "https://raw.githubusercontent.com/rolux/gtadb.org/d406fea099e1df2bce42fd6b87eed04bce646629/maps/tiles/6/day/{z}/{z},{y},{x}.jpg";
@@ -168,9 +168,10 @@ export default function GtaMap({ places, selected, visited, onSelect }: {
       style={{ height: "100%", width: "100%", background: "transparent" }}>
       <TileLayer key={`${dayPreview}-${attempt}`} url={dayPreview ? dayPreviewTileUrl : "/gta6/tiles/yanis-18/{z}/{z},{y},{x}.jpg"} bounds={MAP_BOUNDS}
         minZoom={-7} maxZoom={2} minNativeZoom={-5} maxNativeZoom={dayPreview ? 1 : 0} zoomOffset={5} noWrap
-        attribution={dayPreview
+        attribution={(dayPreview
           ? '게임 지도 © Rockstar Games / Take-Two · <a href="https://github.com/rolux/gtadb.org/tree/d406fea099e1df2bce42fd6b87eed04bce646629/maps/tiles/6/day" target="_blank" rel="noreferrer">GTADB Day 타일</a>'
-          : '<a href="https://github.com/rolux/gtadb.org" target="_blank" rel="noreferrer">gtadb.org and all contributors</a> · <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noreferrer">CC BY 4.0</a>'}
+          : '<a href="https://github.com/rolux/gtadb.org" target="_blank" rel="noreferrer">gtadb.org and all contributors</a> · <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noreferrer">CC BY 4.0</a>')
+          + ` · <a href="${STUNT_SOURCE}" target="_blank" rel="noreferrer">스턴트 점프 출처</a>`}
         eventHandlers={{
           tileloadstart: ({ tile, coords }) => { if (!dayPreview) tile.style.clipPath = `inset(0 ${tileCropRight(coords.x, coords.z)}px 0 0)`; },
           tileerror: () => setTileError(true),
@@ -188,7 +189,7 @@ export default function GtaMap({ places, selected, visited, onSelect }: {
       </> : <p className="px-2 text-xs font-medium text-zinc-100">
         YANIS v18 <span className="ml-1 text-zinc-300">커뮤니티 추정 지도</span>
       </p>}
-      <a href={`https://map.gtadb.org/?v=6#VI${selected ? `,${selected.id}` : ""}`} target="_blank" rel="noreferrer"
+      <a href={`https://map.gtadb.org/?v=6#VI${selected && selected.category !== "stunt" ? `,${selected.id}` : ""}`} target="_blank" rel="noreferrer"
         aria-label="GTADB Day 원본 지도 (새 탭)" className={`${styles.layerButton} inline-flex items-center gap-1 underline underline-offset-4`}>
         Day 원본 <ArrowUpRight size={13} aria-hidden />
       </a>

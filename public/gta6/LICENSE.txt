@@ -18,3 +18,8 @@ BGMS clips the displayed map area to omit the original legend; game coordinates 
 Upstream license notice is preserved verbatim in LICENSE-DATA.
 Pinned notice: https://github.com/rolux/gtadb.org/blob/8b1dc4f0619d8760fd87881c396225c147f4d738/LICENSE-DATA
 The upstream license does not establish permissions for independently owned third-party game imagery, trademarks or other rights.
+
+Stunt jump data from Open GTA 6 Map (fbritoferreira), CC BY 4.0.
+Source: https://github.com/fbritoferreira/gta6/tree/a1eda8d82b21e452be02196f0f26a7b120d72d6d
+License: https://creativecommons.org/licenses/by/4.0/
+BGMS uses stunt jump IDs, names and coordinates, corrects one name typo, and converts coordinates to the BGMS map.

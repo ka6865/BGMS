@@ -27,7 +27,7 @@ export const REGION_TRANSLATIONS: Record<string, string> = {
 };
 
 export const KOREAN_NAMES_BY_ID: Record<string, string> = {
-  L16: "Y 바이스 시티", L17: "크리스털", L20: "디 아톨", L25: "도미니언 호텔",
+  L16: "Y 바이스 시티", L17: "크리스털 비치 클럽", L20: "디 아톨", L25: "도미니언 호텔",
   L172: "잭 오브 하츠", L266: "제이슨의 집",
   L308: "알파 주유소", L317: "보카마르 다리", L360: "사라의 미용실", L530: "칼라가 산",
 };
@@ -68,6 +68,9 @@ export const KOREAN_NAMES_BY_TEXT: Record<string, string> = {
   "Wild Hog Airfield ATC Tower": "와일드 호그 비행장 관제탑",
   "Mount Kalaga National Park Visitor Center": "칼라가 산 국립공원 방문자 센터",
   "Cecilia Richardson Public Library": "세실리아 리처드슨 공공도서관",
+  "Brian's Lockup": "브라이언의 창고", "Starlet Motel": "스타렛 모텔",
+  "Ubermacht Dealership": "위베르마흐트 대리점", "Delights": "딜라이츠",
+  "Casa de Empeño": "카사 데 엠페뇨", "Donovan Banks & Co.": "도노반 뱅크스 앤 코",
 };
 
 // 라벨 표시용 근사 중심일 뿐, 경계나 장소 좌표가 아니다. worldToMap 변환 전 원본 [x, y] 좌표.

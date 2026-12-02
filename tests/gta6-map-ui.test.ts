@@ -2,7 +2,7 @@
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { parseLandmarks } from "@/lib/gta6/map";
+import { parseLandmarks, STUNT_JUMPS } from "@/lib/gta6/map";
 
 const probe = vi.hoisted(() => ({ zoom: -3, east: 17000, renders: 0, options: {} as Record<string, unknown>, tileOptions: {} as Record<string, unknown>, handlers: new Set<() => void>() }));
 vi.mock("react-leaflet", async () => {
@@ -103,6 +103,10 @@ describe("GTA6 지도 마커 갱신", () => {
 
     render(places[0]);
     expect(dayLink()?.getAttribute("href")).toBe("https://map.gtadb.org/?v=6#VI,L1");
+
+    render(STUNT_JUMPS[0]);
+    expect(dayLink()?.getAttribute("href")).toBe("https://map.gtadb.org/?v=6#VI");
+    expect(probe.tileOptions.attribution).toContain("스턴트 점프 출처");
   });
 
   it("화면 밖 장소는 그리지 않고 선택한 장소는 항상 표시한다", () => {

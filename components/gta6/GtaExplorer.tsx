@@ -4,7 +4,7 @@ import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeft, ArrowUpRight, Check, CheckCheck, ChevronDown, ChevronRight, EyeOff, MapPin, Search, Share2, Star, X } from "lucide-react";
-import { CATEGORIES, MAP_REGIONS, filterLandmarks, parseLandmarks, parseProgress, STORAGE_KEY, type Category, type Landmark, type Progress } from "@/lib/gta6/map";
+import { CATEGORIES, MAP_REGIONS, PLACE_TYPES, STUNT_JUMPS, filterLandmarks, isLandmarkId, parseLandmarks, parseProgress, STORAGE_KEY, type Category, type Landmark, type PlaceType, type Progress } from "@/lib/gta6/map";
 import manifest from "@/public/gta6/manifest.json";
 import styles from "./gta6.module.css";
 
@@ -15,6 +15,7 @@ type SavedFilter = "all" | "favorites" | "visited";
 
 export default function GtaExplorer() {
   const [places, setPlaces] = useState<Landmark[] | null>(null);
+  const [placeType, setPlaceType] = useState<PlaceType | null>(null);
   const [loadError, setLoadError] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const [query, setQuery] = useState("");
@@ -39,7 +40,7 @@ export default function GtaExplorer() {
     setLoadError(false);
     fetch(`/gta6/landmarks.json?v=${manifest.commit}`, { signal: controller.signal })
       .then(response => { if (!response.ok) throw new Error("장소 요청 실패"); return response.json(); })
-      .then(value => { if (!controller.signal.aborted) setPlaces(parseLandmarks(value)); })
+      .then(value => { if (!controller.signal.aborted) setPlaces([...parseLandmarks(value), ...STUNT_JUMPS]); })
       .catch(() => { if (!controller.signal.aborted) setLoadError(true); });
     return () => controller.abort();
   }, [attempt]);
@@ -64,8 +65,9 @@ export default function GtaExplorer() {
     window.addEventListener("storage", syncProgress);
     function readHash() {
       const id = window.location.hash.slice(1);
-      setSelectedId(/^L[1-9]\d*$/.test(id) ? id : null);
-      setNotice(id && !/^L[1-9]\d*$/.test(id) ? "공유한 장소 주소를 확인해 주세요." : "");
+      const valid = isLandmarkId(id);
+      setSelectedId(valid ? id : null);
+      setNotice(id && !valid ? "공유한 장소 주소를 확인해 주세요." : "");
     }
     readHash();
     window.addEventListener("hashchange", readHash);
@@ -80,9 +82,10 @@ export default function GtaExplorer() {
   const selected = places?.find(place => place.id === selectedId) ?? null;
   const filtered = useMemo(() => filterLandmarks(places ?? [], deferredQuery, "all")
     .filter(place => !hidden.has(place.category) && !(hideVisited && visited.has(place.id)))
+    .filter(place => !placeType || place.placeType === placeType)
     .filter(place => savedFilter === "all" || (savedFilter === "favorites" ? favorites : visited).has(place.id))
     .sort((a, b) => Number(a.name.startsWith("이름 미확인")) - Number(b.name.startsWith("이름 미확인")) || a.name.localeCompare(b.name, "ko-KR")),
-  [places, deferredQuery, hidden, hideVisited, savedFilter, favorites, visited]);
+  [places, deferredQuery, hidden, hideVisited, placeType, savedFilter, favorites, visited]);
   const counts = useMemo(() => {
     const result = new Map<Category, { total: number; visited: number }>();
     for (const place of places ?? []) {
@@ -187,6 +190,11 @@ export default function GtaExplorer() {
               <EyeOff size={16} aria-hidden />방문 숨김
             </button>
           </div>
+          {places && <div className="mt-2 flex gap-2" role="group" aria-label="플레이 장소 필터">
+            {(Object.keys(PLACE_TYPES) as PlaceType[]).map(type => <button key={type} type="button" aria-pressed={placeType === type}
+              className={`${button} flex-1 ${placeType === type ? "bg-amber-300 text-zinc-950" : "bg-zinc-900 text-zinc-300"}`}
+              onClick={() => changeFilters(() => setPlaceType(placeType === type ? null : type))}>{PLACE_TYPES[type]}</button>)}
+          </div>}
           {places && <div className="mt-2 lg:mt-3">
             <div className="sr-only lg:not-sr-only lg:flex lg:items-center lg:justify-between lg:gap-2">
               <h2 id="gta6-category-title" className="text-xs font-semibold text-zinc-300">장소 분류</h2>
@@ -226,8 +234,9 @@ export default function GtaExplorer() {
               <button type="button" className="-ml-2 mb-2 inline-flex min-h-11 items-center gap-1 rounded px-2 text-xs font-semibold text-zinc-300 focus-visible:outline-2 focus-visible:outline-amber-300" onClick={() => select(null)}><ArrowLeft size={15} aria-hidden />장소 목록</button>
               <div className="mb-2 flex items-center gap-2 text-xs text-zinc-300"><span className="h-2 w-2 rounded-full" style={{ background: CATEGORIES[selected.category].color }} />{CATEGORIES[selected.category].label}<span className="text-zinc-400">{selected.id}</span></div>
               <h2 className="break-words text-xl font-bold leading-snug">{selected.name}</h2>
+              {selected.placeType && <p className="mt-1 text-xs text-zinc-400">{PLACE_TYPES[selected.placeType]} · 커뮤니티 분류</p>}
               {selected.originalName && selected.originalName !== selected.name && <p lang="en" className="mt-1 break-words text-xs leading-relaxed text-zinc-400">{selected.originalName}</p>}
-              <p className="mt-2 break-words text-sm leading-relaxed text-zinc-300">{selected.displayAddress}</p>
+              {selected.displayAddress && <p className="mt-2 break-words text-sm leading-relaxed text-zinc-300">{selected.displayAddress}</p>}
               {selected.displayAddress !== selected.address && <details className="mt-2 text-xs leading-relaxed text-zinc-400">
                 <summary className="min-h-11 w-fit cursor-pointer rounded py-3 focus-visible:outline-2 focus-visible:outline-amber-300">원문 주소</summary>
                 <p lang="en" className="break-words">{selected.address}</p>
@@ -249,12 +258,13 @@ export default function GtaExplorer() {
                   <dd><a href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(selected.realAddress)}`} target="_blank" rel="noreferrer"
                     className="inline-flex min-h-11 items-center gap-1 text-xs font-semibold text-amber-300 underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-amber-300">Google 지도에서 보기<ArrowUpRight size={13} aria-hidden /></a></dd></div>}
               </dl>
-              <a href={`https://map.gtadb.org/#VI,${selected.id}`} target="_blank" rel="noreferrer" className="mt-3 inline-flex min-h-11 items-center gap-1 text-xs font-semibold text-amber-300 underline underline-offset-4">원본 장소 확인<ArrowUpRight size={13} aria-hidden /></a>
+              <a href={selected.category === "stunt" ? `https://fbritoferreira.github.io/gta6/?id=${selected.id}` : `https://map.gtadb.org/#VI,${selected.id}`} target="_blank" rel="noreferrer"
+                className="mt-3 inline-flex min-h-11 items-center gap-1 text-xs font-semibold text-amber-300 underline underline-offset-4">{selected.category === "stunt" ? "Open GTA 6 Map에서 확인" : "원본 장소 확인"}<ArrowUpRight size={13} aria-hidden /></a>
               <p className="mt-2 text-xs leading-relaxed text-zinc-400">즐겨찾기와 방문 기록은 이 브라우저에만 저장됩니다. 게임 진행도와 자동으로 연결되지 않습니다.</p>
             </div> : <>
               <div className="flex min-h-11 items-center justify-between gap-2 px-4 text-xs text-zinc-400" role="status">
                 <span>{savedFilter === "favorites" ? "즐겨찾기" : savedFilter === "visited" ? "방문한 장소" : "검색 결과"} <strong className="font-medium tabular-nums text-zinc-200">{filtered.length.toLocaleString("ko-KR")}개</strong></span>
-                {(query || hidden.size > 0 || hideVisited || savedFilter !== "all") && <button type="button" className="min-h-11 rounded px-2 font-semibold text-amber-300 focus-visible:outline-2 focus-visible:outline-amber-300" onClick={() => changeFilters(() => { setQuery(""); setHidden(new Set()); setHideVisited(false); setSavedFilter("all"); })}>필터 초기화</button>}
+                {(query || hidden.size > 0 || hideVisited || placeType || savedFilter !== "all") && <button type="button" className="min-h-11 rounded px-2 font-semibold text-amber-300 focus-visible:outline-2 focus-visible:outline-amber-300" onClick={() => changeFilters(() => { setQuery(""); setHidden(new Set()); setHideVisited(false); setPlaceType(null); setSavedFilter("all"); })}>필터 초기화</button>}
               </div>
               {filtered.length === 0 ? <div className="px-4 pb-6 pt-3 text-sm leading-relaxed text-zinc-300">
                 {hidden.size === categories.length ? "켜진 분류가 없습니다. 위에서 보고 싶은 분류를 켜 주세요." : savedFilter === "favorites" ? "즐겨찾기한 장소가 없습니다. 장소를 선택하고 별을 눌러 보세요." : savedFilter === "visited" ? "방문 체크한 장소가 없습니다." : "일치하는 장소가 없습니다. 다른 이름이나 지역으로 검색해 보세요."}
@@ -273,7 +283,7 @@ export default function GtaExplorer() {
             </>}
           {!selected && <section aria-labelledby="gta6-about" className="border-t border-white/10 px-4 py-5 text-xs leading-relaxed text-zinc-400">
             <h2 id="gta6-about" className="text-sm font-semibold text-zinc-200">GTA6 지도 소개</h2>
-            <p className="mt-2">GTA VI의 무대인 레오니다 주를 한국어로 검색하는 커뮤니티 지도입니다. {MAP_REGIONS.map(region => region.name).join(", ")} 등 주요 지역과 장소 {manifest.locatedCount.toLocaleString("ko-KR")}곳의 추정 위치를 지도에서 찾고, 즐겨찾기와 방문 체크로 기록할 수 있습니다.</p>
+            <p className="mt-2">GTA VI의 무대인 레오니다 주를 한국어로 검색하는 커뮤니티 지도입니다. {MAP_REGIONS.map(region => region.name).join(", ")} 등 주요 지역과 장소 {manifest.locatedCount.toLocaleString("ko-KR")}곳, 스턴트 점프 {STUNT_JUMPS.length}곳의 추정 위치를 즐겨찾기와 방문 체크로 기록할 수 있습니다.</p>
             <p className="mt-2">위치는 GTADB 커뮤니티 자료를 바탕으로 한 추정이며, 데이터가 갱신되면 반영합니다. 미션 공략과 팁은 <Link href="/gta6/guides" className="font-semibold text-amber-300 underline underline-offset-2">GTA6 공략 게시판</Link>에서 나눌 수 있습니다.</p>
           </section>}
         </div>

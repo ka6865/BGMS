@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import manifest from "@/public/gta6/manifest.json";
+import { STUNT_JUMPS, STUNT_SOURCE } from "@/lib/gta6/map";
 
 export const metadata: Metadata = {
   title: { absolute: "GTA6 지도 출처 및 권리 문의 | BGMS" },
@@ -32,6 +33,10 @@ export default function Gta6SourcesPage() {
           <p>
             자료 반영일 {manifest.importedAt} · <a href={`${manifest.source}/tree/${manifest.commit}`} className={textLink}>원본 버전 {manifest.commit.slice(0, 8)}</a>
             {" · "}<a href="/gta6/LICENSE.txt" className={textLink}>BGMS 출처·라이선스 고지</a>
+          </p>
+          <p>
+            스턴트 점프 {STUNT_JUMPS.length}곳의 좌표는 <a href={STUNT_SOURCE} className={textLink}>Open GTA 6 Map (fbritoferreira)</a>의
+            {" "}<a href="https://creativecommons.org/licenses/by/4.0/" className={textLink}>CC BY 4.0</a> 커뮤니티 자료를 BGMS 지도 좌표로 변환했습니다. 게임 화면에서 위치가 다를 수 있습니다.
           </p>
         </section>
 

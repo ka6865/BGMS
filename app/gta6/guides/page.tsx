@@ -1,8 +1,9 @@
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import type { Metadata } from "next";
 import { PenLine, ThumbsUp } from "lucide-react";
 import { createClient } from "@/utils/supabase/server";
-import { findGuideTopic, GTA6_GUIDE_CATEGORY, GTA6_OG_IMAGE, GUIDE_TOPICS, guideTopicFilter } from "@/lib/gta6/guides";
+import { findGuideTopic, GTA6_GUIDE_CATEGORY, GTA6_OG_IMAGE, GUIDE_NEWS_WORDS, GUIDE_TOPICS, guideTopicFilter } from "@/lib/gta6/guides";
 
 export const metadata: Metadata = {
   title: { absolute: "GTA6 공략 게시판 · 가이드와 팁 | BGMS" },
@@ -16,23 +17,47 @@ export const metadata: Metadata = {
 };
 
 const PER_PAGE = 20;
+const totalPagesFor = (count: number | null) => Math.max(1, Math.ceil((count ?? 0) / PER_PAGE));
 const dateLabel = (value: string) => new Date(value).toLocaleDateString("ko-KR", { timeZone: "Asia/Seoul", month: "2-digit", day: "2-digit" });
 
 export default async function Gta6GuidesPage({ searchParams }: { searchParams: Promise<{ page?: string; topic?: string }> }) {
   const params = await searchParams;
-  const page = Math.max(1, Math.floor(Number(params.page)) || 1);
+  const page = typeof params.page === "string" && /^[1-9]\d*$/.test(params.page) ? Number(params.page) : 1;
   const topic = findGuideTopic(params.topic);
+  const pageHref = (target: number) => {
+    const query = new URLSearchParams();
+    if (topic) query.set("topic", topic.key);
+    if (target > 1) query.set("page", String(target));
+    return query.size ? `/gta6/guides?${query}` : "/gta6/guides";
+  };
+  const supabase = await createClient();
+  const posts = (head = false) => {
+    const query = supabase.from("posts")
+      .select("id, title, author, user_id, created_at, views, likes, is_notice, comments(id), profiles(nickname)", { count: "exact", head })
+      .eq("status", "published").eq("category", GTA6_GUIDE_CATEGORY);
+    if (topic) {
+      query.or(guideTopicFilter(topic));
+      if (topic.key !== "news") {
+        query.not("is_notice", "is", true);
+        for (const word of GUIDE_NEWS_WORDS) query.not("title", "ilike", `%${word}%`);
+      }
+    }
+    return query;
+  };
+  const pageCheck = page > 1 ? await posts(true) : null;
+  if (pageCheck && !pageCheck.error) {
+    const lastPage = totalPagesFor(pageCheck.count);
+    if (page > lastPage) redirect(pageHref(lastPage));
+  }
   const from = (page - 1) * PER_PAGE;
-  let query = (await createClient()).from("posts")
-    .select("id, title, author, user_id, created_at, views, likes, is_notice, comments(id), profiles(nickname)", { count: "exact" })
-    .eq("status", "published").eq("category", GTA6_GUIDE_CATEGORY);
-  if (topic) query = query.or(guideTopicFilter(topic));
-  const { data, count, error } = await query
-    .order("is_notice", { ascending: false }).order("created_at", { ascending: false })
+  const { data, count, error } = pageCheck?.error ? pageCheck : await posts()
+    .order("is_notice", { ascending: false }).order("created_at", { ascending: false }).order("id", { ascending: false })
     .range(from, from + PER_PAGE - 1);
+  const totalPages = totalPagesFor(count);
+  // 개수 조회 직후 글이 삭제되어 범위를 벗어났다면 다시 목록으로 보낸다.
+  if (page > 1 && error?.code === "PGRST103") redirect(pageHref(1));
+  if (!error && page > totalPages) redirect(pageHref(totalPages));
   if (error) console.error("GTA6 공략 목록 조회 오류:", error);
-  const totalPages = Math.max(1, Math.ceil((count ?? 0) / PER_PAGE));
-  const pageHref = (target: number) => `/gta6/guides?${new URLSearchParams({ ...(topic ? { topic: topic.key } : {}), page: String(target) })}`;
   const chip = "inline-flex min-h-11 shrink-0 items-center rounded-full border px-3 text-xs font-semibold focus-visible:outline-2 focus-visible:outline-amber-300";
   const pageLink = "inline-flex min-h-11 items-center rounded-lg border border-zinc-700 px-4 text-sm font-semibold text-zinc-200 hover:border-zinc-500";
 

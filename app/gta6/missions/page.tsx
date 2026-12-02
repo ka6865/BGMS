@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import GtaChecklist, { type ChecklistGroup } from "@/components/gta6/GtaChecklist";
 import GtaReferencePage from "@/components/gta6/GtaReferencePage";
-import { GTA6_OG_IMAGE } from "@/lib/gta6/guides";
+import { GTA6_OG_IMAGE, missionAnchor } from "@/lib/gta6/guides";
 import data from "@/lib/gta6/data/missions.json";
 
 const description = `GTA6 메인 스토리 미션 ${data.items.length}개를 챕터 순서대로 정리했습니다. 깬 미션을 체크해 진행도를 확인하세요.`;
@@ -18,7 +18,7 @@ export default function Gta6MissionsPage() {
   const groups: ChecklistGroup[] = [];
   // 자료 순서가 바뀌어도 체크 기록이 어긋나지 않게 미션 이름을 ID로 쓴다.
   for (const mission of data.items) {
-    const item = { id: mission.name, title: `${mission.order}. ${mission.name}`, badge: mission.character ? characterLabel[mission.character] : undefined };
+    const item = { id: mission.name, anchor: missionAnchor(mission.name), title: `${mission.order}. ${mission.name}`, badge: mission.character ? characterLabel[mission.character] : undefined };
     if (groups.at(-1)?.title === mission.chapter) groups.at(-1)!.items.push(item);
     else groups.push({ title: mission.chapter, items: [item] });
   }
