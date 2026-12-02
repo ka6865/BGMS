@@ -27,6 +27,8 @@ export interface CrateCatalog {
     bonusCurrency: string;
     bonusQuantity: number;
     bonusCurrencyCode: string;
+    ticketCurrencyCode?: string;
+    endDate?: string;
     items: CatalogItem[];
   }[];
   // 공식 확률표에서 빠져 판매가 끝난 상자. 구성품은 보존하고 노출만 끈다.
@@ -159,8 +161,8 @@ export function buildCatalogSql(catalog: CrateCatalog, catalogPath: string) {
     return `(${[crate.id, crate.name, crate.type, contraband ? 200 : 250, contraband ? 1800 : 2500,
       crate.imageId, normalizeCrateItemName(crate.name), imageKey(crate.imageId), imageUrl(crate.imageId),
       `PUBG #${catalog.patch} 공식 확률표 기준 · ${crate.items.length}종 · 개봉당 ${crate.bonusCurrency} ${crate.bonusQuantity}개`,
-      true, contraband ? "contraband_coupon" : null, contraband ? 10 : null, contraband ? 100 : null,
-      crate.bonusCurrencyCode, crate.bonusQuantity, crate.bonusQuantity * 10].map(sqlValue).join(", ")})`;
+      true, contraband ? "contraband_coupon" : crate.ticketCurrencyCode ?? null, contraband ? 10 : crate.ticketCurrencyCode ? 1 : null, contraband ? 100 : crate.ticketCurrencyCode ? 10 : null,
+      crate.bonusCurrencyCode, crate.bonusQuantity, crate.bonusQuantity * 10, crate.endDate ?? null].map(sqlValue).join(", ")})`;
   });
   const relationRows = catalog.crates.flatMap(crate => crate.items.map(item =>
     `(${sqlValue(crate.id)}::uuid, ${sqlValue(itemKey(item))}, ${item.probability.toFixed(6)})`,
@@ -182,7 +184,7 @@ ON CONFLICT (asset_key) DO UPDATE SET display_name=EXCLUDED.display_name, normal
 
 INSERT INTO public.crate_templates (id, name, type, price_gcoin, bundle_price_gcoin, asset_key, normalized_name,
   r2_key, image_url, description, active, ticket_currency_code, ticket_price_single, ticket_price_bundle,
-  bonus_currency_code, bonus_amount_single, bonus_amount_bundle) VALUES
+  bonus_currency_code, bonus_amount_single, bonus_amount_bundle, end_date) VALUES
 ${templateRows.join(",\n")}
 ON CONFLICT (id) DO UPDATE SET name=EXCLUDED.name, asset_key=EXCLUDED.asset_key,
   normalized_name=EXCLUDED.normalized_name, r2_key=EXCLUDED.r2_key, image_url=EXCLUDED.image_url,

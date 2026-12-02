@@ -1039,6 +1039,10 @@ export function useCratesState({ initialCrates, selectedCrateId }: UseCratesStat
   // 특수 제작 처리 핸들러
   const handleCraftItem = (item: CraftableItem) => {
     const { name: itemName, tokenCost } = item;
+    if (tokenCode === "the_squad_token" && Date.now() >= Date.parse(itemName === "THE SQUAD 화물 티켓" ? "2027-01-06T09:00:00+09:00" : "2027-01-11T09:00:00+09:00")) {
+      toast.error("특수 제작 기간이 종료되었습니다.");
+      return false;
+    }
     if (tokens < tokenCost) {
       toast.error(`보유한 이벤트 토큰이 부족합니다. (필요: ${tokenCost.toLocaleString()}개, 보유: ${tokens.toLocaleString()}개)`);
       return false;
@@ -1127,19 +1131,18 @@ export function useCratesState({ initialCrates, selectedCrateId }: UseCratesStat
       setGcoin((prev) => prev - price);
       setSpentGcoin((prev) => prev + price);
     } else {
-      const ticketCode = activeCrate.ticket_currency_code || "blackmarket_ticket";
-      if (ticketCode === "blackmarket_ticket") {
+      if (activeCrate.ticket_currency_code === "blackmarket_ticket") {
         if (blackmarketTickets < price) {
           toast.error("보유한 화물 티켓이 부족합니다. BP로 티켓을 구매해보세요.");
           return;
         }
         setBlackmarketTickets((prev) => prev - price);
       } else {
-        if (coupons < price) {
-          toast.error("보유한 쿠폰이 부족합니다.");
+        if ((inventoryCrates[activeCrate.id] || 0) < price) {
+          toast.error("보유한 화물 티켓이 부족합니다.");
           return;
         }
-        setCoupons((prev) => prev - price);
+        setInventoryCrates((prev) => ({ ...prev, [activeCrate.id]: prev[activeCrate.id] - price }));
       }
     }
 

@@ -1,0 +1,40 @@
+name: Upload crate catalog images
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        type: choice
+        required: true
+        options:
+          - upload
+          - revalidate
+
+permissions:
+  contents: read
+
+jobs:
+  upload:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        if: inputs.mode == 'upload'
+      - uses: actions/setup-node@v4
+        if: inputs.mode == 'upload'
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+        if: inputs.mode == 'upload'
+      - run: npx tsx scripts/sync_crates.ts --catalog data/crates/pubg-44-2.json --upload-images
+        if: inputs.mode == 'upload'
+        env:
+          CLOUDFLARE_R2_ENDPOINT: ${{ secrets.CLOUDFLARE_R2_ENDPOINT }}
+          CLOUDFLARE_R2_ACCESS_KEY_ID: ${{ secrets.CLOUDFLARE_R2_ACCESS_KEY_ID }}
+          CLOUDFLARE_R2_SECRET_ACCESS_KEY: ${{ secrets.CLOUDFLARE_R2_SECRET_ACCESS_KEY }}
+          CLOUDFLARE_R2_BUCKET_NAME: ${{ secrets.CLOUDFLARE_R2_BUCKET_NAME }}
+      - run: curl --fail --silent --show-error -X POST 'https://bgms.kr/api/admin/revalidate?tag=crate-data' -H "Authorization: Bearer $ADMIN_REVALIDATE_TOKEN"
+        if: inputs.mode == 'revalidate'
+        env:
+          ADMIN_REVALIDATE_TOKEN: ${{ secrets.ADMIN_REVALIDATE_TOKEN }}
