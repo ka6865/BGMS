@@ -2,11 +2,12 @@ import { NextResponse } from 'next/server';
 import { createClient } from '@/utils/supabase/server';
 import { createServerClient } from '@supabase/ssr';
 import { headers } from 'next/headers';
+import { AppleRevokeError, readAppleConfig, revokeAppleAuthorizationCode } from '@/lib/auth/appleRevoke';
 
 // Vercel envs 클린 유틸리티 (서버 전용)
 const clean = (val: string | undefined) => (val || '').replace(/['";\s]+/g, '').trim();
 
-export async function POST() {
+export async function POST(request?: Request) {
   try {
     const supabaseUrl = clean(process.env.NEXT_PUBLIC_SUPABASE_URL);
     const serviceRoleKey = clean(process.env.SUPABASE_SERVICE_ROLE_KEY);
@@ -55,6 +56,31 @@ export async function POST() {
         { error: '인증되지 않았거나 잘못된 세션입니다. 다시 로그인해 주세요.' },
         { status: 401 }
       );
+    }
+
+    // 2. Apple로 로그인한 iOS 사용자는 앱이 보낸 authorization code로 Apple 토큰을 먼저 해지한다.
+    // 해지에 실패하면 삭제하지 않는다. 코드는 5분 안에 만료되므로 앱에서 다시 시도하면 새 코드로 진행된다.
+    const body = (await request?.json().catch(() => null)) as { appleAuthorizationCode?: unknown } | null;
+    const appleCode = typeof body?.appleAuthorizationCode === 'string' ? body.appleAuthorizationCode.trim() : '';
+    if (appleCode) {
+      const appleConfig = readAppleConfig();
+      if (!appleConfig) {
+        console.error('[delete-account] Apple 환경 변수 누락');
+        return NextResponse.json(
+          { error: 'Apple 연결 해제를 처리할 수 없습니다. 관리자에게 문의해 주세요.' },
+          { status: 500 }
+        );
+      }
+      try {
+        await revokeAppleAuthorizationCode(appleCode, appleConfig);
+      } catch (error) {
+        console.error('[delete-account] Apple 토큰 해지 실패:', error);
+        const message = error instanceof AppleRevokeError ? error.message : 'Apple 서버 응답 오류';
+        return NextResponse.json(
+          { error: `Apple 연결 해제에 실패했습니다. 다시 시도해 주세요. (${message})` },
+          { status: 502 }
+        );
+      }
     }
 
     // 3. auth.users 테이블에서 사용자 삭제
