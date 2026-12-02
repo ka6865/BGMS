@@ -1,4 +1,5 @@
 import { createClient as createSupabaseClient } from "@supabase/supabase-js";
+import { vi } from "vitest";
 import Gta6GuidesPage from "@/app/gta6/guides/page";
 import { findGuideTopic, GTA6_GUIDE_CATEGORY, GUIDE_TOPICS, guideTopicFilter, missionAnchor, postBasePath } from "@/lib/gta6/guides";
 import { parseLandmarks } from "@/lib/gta6/map";
