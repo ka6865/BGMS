@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useState, useMemo } from "react";
-import { ChevronDown, RefreshCw, ArrowRight } from "lucide-react";
+import { ArrowDownRight, ArrowRight, ArrowUpRight, ChevronDown, Minus, RefreshCw } from "lucide-react";
 import { CartesianGrid, Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 
 interface WeaponComparisonItem {
@@ -60,26 +60,45 @@ function comparisonMetrics(weapon: WeaponComparisonItem) {
   const { pre_patch: pre, post_patch: post } = weapon;
   const periods = [pre, post];
   const hasPick = (period: typeof pre) => (period.active_pick_count ?? period.pick_share) > 0;
+  const bothPicked = periods.every(hasPick);
   return {
     pick: periods.map(({ match_count, pick_share }) => match_count > 0 ? `${pick_share}%` : "자료 없음"),
+    pickDelta: pre.match_count > 0 && post.match_count > 0 ? signedDelta(post.pick_share - pre.pick_share, 1, "%p") : undefined,
     damage: periods.map((period) => hasPick(period) ? `${period.avg_damage} HP` : "기록 없음"),
+    damageDelta: bothPicked ? signedDelta(post.avg_damage - pre.avg_damage, 0, " HP") : undefined,
     burst: periods.map((period) => period.burst_available ? `${period.sustained_hits}발` : "표본 부족"),
+    burstDelta: pre.burst_available && post.burst_available ? signedDelta(post.sustained_hits - pre.sustained_hits, 2, "발") : undefined,
     efficiency: periods.map((period) => hasPick(period) ? `${period.kill_efficiency}건` : "기록 없음"),
+    efficiencyDelta: bothPicked ? signedDelta(post.kill_efficiency - pre.kill_efficiency, 1, "건") : undefined,
   };
 }
 
-function MetricChange({ values, delta }: { values: string[]; delta?: string }) {
-  return <span className="inline-flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[15px] tabular-nums">
-    <span className="text-zinc-300"><span className="sr-only">패치 전 </span>{values[0]}</span>
-    <ArrowRight aria-hidden="true" className="size-3.5 shrink-0 text-zinc-400" />
-    <strong className="text-zinc-100"><span className="sr-only">패치 후 </span>{values[1]}</strong>
-    {delta && <span className="text-sm text-zinc-300">({delta})</span>}
+const changeStyles = {
+  up: { icon: ArrowUpRight, tone: "bg-teal-900 text-teal-100", label: "상승" },
+  down: { icon: ArrowDownRight, tone: "bg-rose-900 text-rose-100", label: "하락" },
+  flat: { icon: Minus, tone: "bg-slate-700 text-slate-200", label: "" },
+};
+
+function MetricChange({ values, delta, stacked }: { values: string[]; delta?: string; stacked?: boolean }) {
+  const direction = delta?.startsWith("+") ? "up" : delta?.startsWith("-") ? "down" : "flat";
+  const { icon: ChangeIcon, tone, label } = changeStyles[direction];
+  return <span className={`inline-flex gap-x-2 gap-y-1.5 text-[15px] tabular-nums ${stacked ? "flex-col items-start" : "flex-wrap items-center"}`}>
+    <span className="inline-flex items-center gap-1 leading-snug sm:gap-1.5">
+      <span className="text-slate-300"><span className="sr-only">패치 전 </span>{values[0]}</span>
+      <ArrowRight aria-hidden="true" className="size-3 shrink-0 text-slate-400" />
+      <strong className="text-slate-50"><span className="sr-only">패치 후 </span>{values[1]}</strong>
+    </span>
+    {delta && <span data-direction={direction} className={`inline-flex items-center gap-1 whitespace-nowrap rounded-md px-1.5 py-0.5 text-sm font-semibold leading-5 ${tone}`}>
+      <ChangeIcon aria-hidden="true" className="size-3.5 shrink-0" />
+      {label && <span className="sr-only">{label} </span>}{delta}
+    </span>}
   </span>;
 }
 
 const axisScales = [[1, 0.25], [2, 0.5], [5, 1], [10, 2], [15, 5], [20, 5], [25, 5], [40, 10], [50, 10], [75, 25], [100, 25]] as const;
 const signedDelta = (value: number, decimals: number, unit: string) => {
   const rounded = Number(value.toFixed(decimals));
+  if (rounded === 0) return "변동 없음";
   return `${rounded > 0 ? "+" : ""}${rounded.toFixed(decimals)}${unit}`;
 };
 
@@ -167,7 +186,8 @@ export default function WeaponMetaDashboard() {
     <p>{loadError}</p><button className="mt-3 min-h-11 rounded-lg bg-white/10 px-4" onClick={() => setReload(value => value + 1)}>다시 불러오기</button>
   </div>;
 
-  const controlClass = "min-h-11 min-w-0 w-full rounded-md border border-zinc-600 bg-zinc-900 px-2.5 text-zinc-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400";
+  const controlClass = "min-h-11 min-w-0 w-full rounded-md border border-slate-600 bg-slate-950 px-2.5 text-slate-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400";
+  const panelClass = "rounded-xl border border-slate-700/80 bg-slate-800/80";
   const disclosureClass = "group flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 text-sm font-semibold text-zinc-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 [&::-webkit-details-marker]:hidden";
   const statusIcon = <ChevronDown aria-hidden="true" className="size-4 shrink-0 text-zinc-300 group-open:rotate-180" />;
   const comparison = filteredWeapons.map(weapon => ({ weapon, values: comparisonMetrics(weapon) }));
@@ -180,7 +200,7 @@ export default function WeaponMetaDashboard() {
         <p className="mt-1.5 text-sm leading-snug text-zinc-300">BGMS 전적 검색과 벤치마커 수집 경기 기준</p>
       </header>
 
-      <section className="space-y-3 border-y border-zinc-700/75 py-3" aria-label="메타 필터">
+      <section className={`${panelClass} space-y-3 px-3 pt-3 sm:px-4`} aria-label="메타 필터">
         <div className="flex flex-wrap items-end gap-3">
           <label className="min-w-28 flex-1 space-y-1 text-sm font-medium text-zinc-300 sm:flex-initial">
             패치
@@ -188,7 +208,7 @@ export default function WeaponMetaDashboard() {
               {(data?.patches || []).map(patch => <option key={patch.version} value={patch.version}>{patch.version} 패치</option>)}
             </select>
           </label>
-          <div role="group" aria-label="경기 종류" className="inline-flex max-w-full gap-1 rounded-lg bg-zinc-900 p-0.5">
+          <div role="group" aria-label="경기 종류" className="inline-flex max-w-full gap-1 rounded-lg bg-slate-950 p-0.5">
             {([["all", "전체"], ["official", "일반전"], ["competitive", "경쟁전"]] as const).map(([value, label]) => (
               <button key={value} type="button" aria-pressed={metaMatchType === value} onClick={() => setMetaMatchType(value)}
                 className="min-h-11 min-w-11 rounded-md px-2.5 text-sm font-semibold text-zinc-300 aria-pressed:bg-amber-400 aria-pressed:text-zinc-950 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400">{label}</button>
@@ -225,7 +245,7 @@ export default function WeaponMetaDashboard() {
       {weapons.length === 0 ? (
         <p className="py-4 text-base text-zinc-300">{data?.message ? "이 범위에서 비교할 무기가 없습니다." : "집계된 무기 데이터가 아직 없습니다."}</p>
       ) : <>
-        <section className="weapon-meta-chart min-w-0" style={{ touchAction: "pan-y" }} aria-labelledby="weapon-meta-trend-title">
+        <section className={`weapon-meta-chart min-w-0 p-3 sm:p-4 ${panelClass}`} style={{ touchAction: "pan-y" }} aria-labelledby="weapon-meta-trend-title">
           <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
             <h3 id="weapon-meta-trend-title" className="text-base font-bold sm:text-lg">일별 채용률 · {scopeName}</h3>
             {dailyWeaponTrend.length > 0 && <span className="text-sm tabular-nums text-zinc-300">축 범위 0–{axisTop}%</span>}
@@ -235,10 +255,10 @@ export default function WeaponMetaDashboard() {
             <div className="mt-2 h-44 w-full sm:h-56" aria-label="일별 채용률 차트">
               <ResponsiveContainer width="100%" height="100%">
                 <LineChart data={dailyWeaponTrend} margin={{ top: 8, right: 20, left: 2, bottom: 4 }}>
-                  <CartesianGrid stroke="#ffffff20" vertical={false} />
-                  <XAxis dataKey="label" minTickGap={24} tick={{ fill: "#d4d4d8", fontSize: 12 }} tickLine={false} axisLine={false} />
+                  <CartesianGrid stroke="#64748b55" vertical={false} />
+                  <XAxis dataKey="label" minTickGap={24} tick={{ fill: "#cbd5e1", fontSize: 12 }} tickLine={false} axisLine={false} />
                   <YAxis domain={[0, axisTop]} ticks={axisTicks}
-                    unit="%" tick={{ fill: "#d4d4d8", fontSize: 12 }} tickLine={false} axisLine={false} width={46} />
+                    unit="%" tick={{ fill: "#cbd5e1", fontSize: 12 }} tickLine={false} axisLine={false} width={46} />
                   <Tooltip
                     contentStyle={{ background: "#18181b", border: "1px solid #52525b", borderRadius: 8, fontSize: 14 }}
                     formatter={(value, _name, item) => [`${value ?? 0}% · 표본 ${item.payload.player_match_count}경기`, "채용률"]}
@@ -250,8 +270,8 @@ export default function WeaponMetaDashboard() {
               </ResponsiveContainer>
             </div>
           </> : <p className="mt-2 text-sm text-zinc-300">선택한 범위의 일별 자료가 없습니다.</p>}
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-zinc-700/75 pb-3">
-            <span className="text-sm font-medium text-zinc-300">패치 전후</span>
+          <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1.5 border-t border-slate-700/80 pt-3">
+            <span className="text-sm font-semibold text-sky-200">패치 전후</span>
             <MetricChange values={metrics.pick} delta={metrics.pickDelta} />
             <span className="text-sm tabular-nums text-zinc-300">표본 {metrics.preMatchCount} → {metrics.postMatchCount}경기</span>
           </div>
@@ -261,33 +281,33 @@ export default function WeaponMetaDashboard() {
           <h3 id="weapon-meta-compare-title" className="text-base font-bold sm:text-lg">무기별 비교 · {categoryLabel(selectedCategory)}</h3>
           <p className="mb-3 mt-1 text-sm text-zinc-300">패치 전 → 패치 후 · 피해량은 채용한 경기 평균</p>
 
-          <ul role="list" className="divide-y divide-zinc-700/75 border-y border-zinc-700/75 lg:hidden" aria-label="무기별 모바일 비교">
+          <ul role="list" className="space-y-2.5 lg:hidden" aria-label="무기별 모바일 비교">
             {comparison.map(({ weapon: w, values }) => (
-              <li key={w.weapon_name} className="py-3">
+              <li key={w.weapon_name} className={`${panelClass} px-3 pt-3`}>
                 <div className="flex min-w-0 flex-wrap items-baseline gap-x-2.5">
-                  <h4 className="break-words text-base font-bold text-white">{w.weapon_name}</h4>
-                  <span className="text-sm text-zinc-300">{categoryLabel(w.weapon_category)}</span>
+                  <h4 className="break-words text-[17px] font-bold text-slate-50">{w.weapon_name}</h4>
+                  <span className="text-sm text-sky-200">{categoryLabel(w.weapon_category)}</span>
                 </div>
-                <dl className="mt-2 grid grid-cols-2 gap-2">
-                  <div className="min-w-0"><dt className="text-sm text-zinc-300">채용률</dt><dd><MetricChange values={values.pick} /></dd></div>
-                  <div className="min-w-0"><dt className="text-sm text-zinc-300">평균 피해</dt><dd><MetricChange values={values.damage} /></dd></div>
+                <dl className="mt-2.5 grid grid-cols-2 divide-x divide-slate-700">
+                  <div className="min-w-0 pr-2"><dt className="mb-1 text-sm font-medium text-slate-300">채용률</dt><dd><MetricChange values={values.pick} delta={values.pickDelta} stacked /></dd></div>
+                  <div className="min-w-0 pl-3"><dt className="mb-1 text-sm font-medium text-slate-300">평균 피해</dt><dd><MetricChange values={values.damage} delta={values.damageDelta} stacked /></dd></div>
                 </dl>
                 <details className="mt-1">
                   <summary className={disclosureClass}><span>상세 지표<span className="sr-only"> · {w.weapon_name}</span></span> {statusIcon}</summary>
-                  <dl className="space-y-2 border-t border-zinc-700/75 pb-1 pt-3">
+                  <dl className="space-y-2 border-t border-slate-700/80 pb-3 pt-3">
                     <div className="flex flex-wrap justify-between gap-x-3"><dt className="text-sm text-zinc-300">집계 표본</dt><dd><MetricChange values={[`${w.pre_patch.match_count}경기`, `${w.post_patch.match_count}경기`]} /></dd></div>
-                    <div className="flex flex-wrap justify-between gap-x-3"><dt className="text-sm text-zinc-300">지속 교전 명중</dt><dd><MetricChange values={values.burst} /></dd></div>
-                    <div className="flex flex-wrap justify-between gap-x-3"><dt className="text-sm text-zinc-300">1,000 피해당 킬·기절</dt><dd><MetricChange values={values.efficiency} /></dd></div>
+                    <div className="flex flex-wrap justify-between gap-x-3"><dt className="text-sm text-zinc-300">지속 교전 명중</dt><dd><MetricChange values={values.burst} delta={values.burstDelta} /></dd></div>
+                    <div className="flex flex-wrap justify-between gap-x-3"><dt className="text-sm text-zinc-300">1,000 피해당 킬·기절</dt><dd><MetricChange values={values.efficiency} delta={values.efficiencyDelta} /></dd></div>
                   </dl>
-                  {(!w.pre_patch.burst_available || !w.post_patch.burst_available) && <p className="mt-2 text-sm text-zinc-300">연사 표본 {w.pre_patch.burst_sample_count} → {w.post_patch.burst_sample_count}경기 · 20경기부터 비교 가능</p>}
+                  {(!w.pre_patch.burst_available || !w.post_patch.burst_available) && <p className="pb-3 text-sm text-zinc-300">연사 표본 {w.pre_patch.burst_sample_count} → {w.post_patch.burst_sample_count}경기 · 20경기부터 비교 가능</p>}
                 </details>
               </li>
             ))}
           </ul>
 
-          <div className="hidden lg:block">
+          <div className={`hidden lg:block ${panelClass}`}>
             <table className="w-full border-collapse text-left text-sm">
-              <thead className="border-y border-zinc-700/75 text-zinc-200">
+              <thead className="border-b border-slate-700/80 text-sky-100">
                 <tr>
                   <th scope="col" className="px-2 py-3">무기</th>
                   <th scope="col" className="px-2 py-3">채용률</th>
@@ -296,14 +316,14 @@ export default function WeaponMetaDashboard() {
                   <th scope="col" className="px-2 py-3">1,000 피해당 킬·기절</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-zinc-700/75 border-b border-zinc-700/75">
+              <tbody className="divide-y divide-slate-700/80">
                 {comparison.map(({ weapon: w, values }) => (
                   <tr key={w.weapon_name}>
                     <th scope="row" className="px-2 py-3 font-bold text-white">{w.weapon_name}<span className="mt-1 block font-normal text-zinc-300">{categoryLabel(w.weapon_category)}</span></th>
-                    <td className="px-2 py-3"><MetricChange values={values.pick} delta={w.pre_patch.match_count && w.post_patch.match_count ? signedDelta(w.post_patch.pick_share - w.pre_patch.pick_share, 1, "%p") : undefined} /><p className="mt-1 text-zinc-300">표본 {w.pre_patch.match_count} → {w.post_patch.match_count}경기</p></td>
-                    <td className="px-2 py-3"><MetricChange values={values.damage} delta={values.damage.includes("기록 없음") ? undefined : signedDelta(w.post_patch.avg_damage - w.pre_patch.avg_damage, 0, " HP")} /></td>
-                    <td className="px-2 py-3"><MetricChange values={values.burst} delta={values.burst.includes("표본 부족") ? undefined : signedDelta(w.post_patch.sustained_hits - w.pre_patch.sustained_hits, 2, "발")} />{(!w.pre_patch.burst_available || !w.post_patch.burst_available) && <p className="mt-1 text-zinc-300">연사 표본 {w.pre_patch.burst_sample_count} → {w.post_patch.burst_sample_count}경기</p>}</td>
-                    <td className="px-2 py-3"><MetricChange values={values.efficiency} /></td>
+                    <td className="px-2 py-3"><MetricChange values={values.pick} delta={values.pickDelta} /><p className="mt-1 text-zinc-300">표본 {w.pre_patch.match_count} → {w.post_patch.match_count}경기</p></td>
+                    <td className="px-2 py-3"><MetricChange values={values.damage} delta={values.damageDelta} /></td>
+                    <td className="px-2 py-3"><MetricChange values={values.burst} delta={values.burstDelta} />{(!w.pre_patch.burst_available || !w.post_patch.burst_available) && <p className="mt-1 text-zinc-300">연사 표본 {w.pre_patch.burst_sample_count} → {w.post_patch.burst_sample_count}경기</p>}</td>
+                    <td className="px-2 py-3"><MetricChange values={values.efficiency} delta={values.efficiencyDelta} /></td>
                   </tr>
                 ))}
               </tbody>

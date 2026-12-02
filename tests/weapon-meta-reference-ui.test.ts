@@ -33,11 +33,11 @@ it('offers retry on a failed request instead of silently showing zero',async()=>
 });
 
 it('does not show a nonexistent post-patch period as a measured zero',async()=>{
- vi.stubGlobal('fetch',vi.fn().mockResolvedValue(Response.json({...data,weapons:[{...data.weapons[0],post_patch:{...metric,match_count:0,pick_share:0}}],burstCollection:{pre:{total:100,completed:80},post:{total:0,completed:0}}})));
+ vi.stubGlobal('fetch',vi.fn().mockResolvedValue(Response.json({...data,weapons:[{...data.weapons[0],post_patch:{match_count:0,active_pick_count:0,pick_share:0,avg_damage:0,sustained_hits:0,burst_sample_count:0,burst_available:false,kill_efficiency:0}}],burstCollection:{pre:{total:100,completed:80},post:{total:0,completed:0}}})));
  render(createElement(WeaponMetaDashboard));
  await screen.findByLabelText('패치 선택');
  expect(screen.getAllByText('자료 없음').length).toBeGreaterThan(0);
- expect(screen.queryByText('(하락)')).toBeNull();
+ expect(document.querySelector('[data-direction]')).toBeNull();
 });
 
 it('keeps rare measured damage when rounded pick share is zero',async()=>{
@@ -47,6 +47,7 @@ it('keeps rare measured damage when rounded pick share is zero',async()=>{
  await screen.findByLabelText('패치 선택');
  const list = screen.getByLabelText('무기별 모바일 비교');
  expect(within(list).getAllByText('123 HP')).toHaveLength(2);
+ expect(within(list).getAllByText('변동 없음').length).toBeGreaterThan(0);
  expect(screen.queryAllByText('기록 없음')).toHaveLength(0);
 });
 
