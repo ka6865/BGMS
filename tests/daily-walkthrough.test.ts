@@ -203,6 +203,19 @@ describe("daily walkthrough", () => {
     expect(buildDailyWalkthrough(encounterStory).combatScenes?.[0]?.title).toContain("07:59 소스노브카 군사기지 교전");
   });
 
+  it.each([
+    ["사녹", 1950, 1946, "부트캠프"],
+    ["비켄디", 4974, 3982, "기차역"],
+    ["데스턴", 3835, 4622, "별장"],
+  ])("%s의 착지 좌표를 데일리 브리핑 지명으로 표시한다", (mapName, x, y, label) => {
+    const base = soloMatch();
+    const walkthrough = buildDailyWalkthrough({
+      ...base, mapName, facts: base.facts.map((item) => item.id === "landing" ? { ...item, position: { x, y } } : item),
+    });
+    expect(walkthrough.summary).toContain(`${label}에 착지`);
+    expect(walkthrough.highlights?.find(({ id }) => id === "highlight-opening")?.brief?.situation).toBe(`01:16 ${label} 착지`);
+  });
+
   it("keeps role aliases stable across reengagements and limits nicknames to the detail lookup", () => {
     const input = story({ mode: "duo", facts: [
       { ...fact("landing", 10, "landing"), actorId: "ranker-id", actorTeamId: 1 },
