@@ -124,6 +124,7 @@ export default function GlobalMobileMenu({ isOpen, setIsOpen, activeMapId, isAdm
                       { id: "Rondo", label: "론도" },
                       { id: "Vikendi", label: "비켄디" },
                       { id: "Deston", label: "데스턴" },
+                      { id: "Sanhok", label: "사녹" },
                     ].map((m) => (
                       <button
                         key={m.id}

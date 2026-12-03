@@ -5,6 +5,7 @@ import { getLolChampions } from '@/lib/lol/champions.server';
 import { listMayhemTipSitemap } from '@/lib/lol/mayhemTips.server';
 import { listPublicPlayersForSitemap } from '@/lib/stats/playerSeo.server';
 import { MAYHEM_PATH, mayhemChampionPath, mayhemTipPath } from '@/lib/lol/mayhemSeo';
+import { SUPPORTED_MAP_IDS } from '@/lib/map-ids';
 
 export const dynamic = 'force-dynamic';
 
@@ -16,9 +17,8 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   let siteUrl = process.env.NEXT_PUBLIC_SITE_URL || 'https://bgms.kr';
   if (siteUrl.endsWith('/')) siteUrl = siteUrl.slice(0, -1);
 
-  const maps = ["erangel", "miramar", "taego", "rondo", "vikendi", "deston"];
-  const mapEntries: MetadataRoute.Sitemap = maps.map((map) => ({
-    url: `${siteUrl}/maps/${map}`,
+  const mapEntries: MetadataRoute.Sitemap = SUPPORTED_MAP_IDS.map((map) => ({
+    url: `${siteUrl}/maps/${map.toLowerCase()}`,
     changeFrequency: 'daily',
     priority: 0.8,
   }));

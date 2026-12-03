@@ -11,6 +11,7 @@ export const SUPPORTED_MAP_IDS = [
   'Rondo',
   'Vikendi',
   'Deston',
+  'Sanhok',
 ] as const;
 
 export type SupportedMapId = (typeof SUPPORTED_MAP_IDS)[number];
