@@ -166,6 +166,7 @@ MIGRATIONS=(
   "20261116120000_pubg_team_benchmarks_tradeable_knocks"
   "20261201000000_analysis_calculation_v7"
   "20261202192404_weapon_meta_44_2_crossbows"
+  "20261203204623_hotdrop_landing_stats"
 )
 
 cleanup() {
@@ -278,6 +279,7 @@ echo "▶ RPC 동작 시나리오 실행"
 "${PSQL[@]}" -f tests/fixtures/migration-check/weapon-patch-revert-scenarios.sql
 "${PSQL[@]}" -f tests/fixtures/migration-check/weapon-meta-alias-scenarios.sql
 "${PSQL[@]}" -f tests/fixtures/migration-check/daily-ranker-stories-scenarios.sql
+"${PSQL[@]}" -f tests/fixtures/migration-check/hotdrop-landing-stats-scenarios.sql
 "${PSQL[@]}" -f tests/fixtures/migration-check/lol-mayhem-combo-tips-scenarios.sql
 "${PSQL[@]}" -f tests/fixtures/migration-check/lol-mayhem-offer-rules-scenarios.sql
 "${PSQL[@]}" -f tests/fixtures/migration-check/telemetry-retry-sqlstate-checks.sql

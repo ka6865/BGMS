@@ -100,7 +100,7 @@ const {
   }));
   const mockProcessedTelemetryAbortSignal = vi.fn();
   const mockProcessedTelemetryRetry = vi.fn();
-  const mockRpc = vi.fn<(name: string) => Promise<any>>((name: string) => Promise.resolve({
+  const mockRpc = vi.fn<(name: string, params?: unknown) => Promise<any>>((name: string) => Promise.resolve({
     data: name === "claim_telemetry_cache_write" || name === "claim_telemetry_cache_recovery_write"
       ? true
       : name === "finalize_telemetry_cache_recovery"
@@ -109,6 +109,17 @@ const {
     error: null,
   }));
   const mockFrom = vi.fn((table: string) => {
+    if (table === "hotdrop_current_season") {
+      const query = {
+        select: () => query,
+        order: () => query,
+        limit: () => query,
+        retry: () => query,
+        abortSignal: () => query,
+        maybeSingle: async () => ({ data: { season: "division.bro.official.pc-2018-42" }, error: null }),
+      };
+      return query;
+    }
     if (table === "global_benchmarks") {
       const query = {
         select: vi.fn(),
@@ -493,6 +504,12 @@ function validRecoveryTelemetry(platform: "steam" | "kakao" = "steam") {
   ];
 }
 
+const hotdropLanding = {
+  _T: "LogParachuteLanding",
+  _D: "2026-07-15T00:01:00.000Z",
+  character: { accountId: PLAYER_ID, location: { x: 10000, y: 20000 }, zone: ["Pochinki"] },
+};
+
 function recoveryGlobalBenchmarkRow(overrides: Record<string, unknown> = {}) {
   return {
     damage: null,
@@ -687,6 +704,56 @@ describe("PUBG match persistence behavior", () => {
         forceBenchmark: false,
       },
     );
+  });
+
+  it("신선한 원본의 zone을 응답 뒤에 집계하고 RPC 오류가 분석 응답에 영향을 주지 않는다", async () => {
+    const originalRpc = mockRpc.getMockImplementation()!;
+    const warning = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    let hotdropError: Error | null = null;
+    mockRpc.mockImplementation((name, params) => {
+      if (name !== "ingest_hotdrop_match") return originalRpc(name, params);
+      const reply = Promise.resolve({ error: hotdropError });
+      return Object.assign(reply, { retry: () => ({ abortSignal: () => reply }) });
+    });
+
+    const events = [...validRecoveryTelemetry(), hotdropLanding];
+    mockRecoveryMatchResponse(events);
+    const success = await GET(createMatchRequest());
+    expect(success.status).toBe(200);
+    const successfulBody = await success.json();
+    expect(mockRpc).not.toHaveBeenCalledWith("ingest_hotdrop_match", expect.anything());
+    expect(mockAfter).toHaveBeenCalledTimes(1);
+    await mockAfter.mock.calls[0][0]();
+    expect(mockRpc).toHaveBeenCalledWith("ingest_hotdrop_match", {
+      match_id: MATCH_ID,
+      season: "division.bro.official.pc-2018-42",
+      rows: expect.stringContaining('"poi":"pochinki"'),
+    });
+    const analysisEvents = mockEngineRun.mock.calls[0][0];
+    expect(analysisEvents.find((event: { _T: string }) => event._T === "LogParachuteLanding").character).not.toHaveProperty("zone");
+
+    hotdropError = new Error("핫드랍 RPC 오류");
+    mockRecoveryMatchResponse(events);
+    const failure = await GET(createMatchRequest());
+    expect(failure.status).toBe(200);
+    await expect(failure.json()).resolves.toEqual(successfulBody);
+    expect(mockAfter).toHaveBeenCalledTimes(2);
+    await expect(mockAfter.mock.calls[1][0]()).resolves.toBeUndefined();
+    expect(warning).toHaveBeenCalledWith("[PUBG hotdrop] 착지 통계 반영 실패", { platform: "steam" });
+  });
+
+  it("사용자 지정 경기는 신선한 원본을 받아도 시즌을 조회하거나 착지를 반영하지 않는다", async () => {
+    mockRecoveryMatchResponse([
+      ...validRecoveryTelemetry().map((event) => event._T === "LogMatchStart"
+        ? { ...event, isCustomGame: true }
+        : event),
+      hotdropLanding,
+    ]);
+    expect((await GET(createMatchRequest())).status).toBe(200);
+    expect(mockAfter).toHaveBeenCalledTimes(1);
+    await mockAfter.mock.calls[0][0]();
+    expect(mockFrom).not.toHaveBeenCalledWith("hotdrop_current_season");
+    expect(mockRpc).not.toHaveBeenCalledWith("ingest_hotdrop_match", expect.anything());
   });
 
   it("canonical finalResult가 match custom/event evidence를 보존하고 공통 판정기가 소비한다", async () => {
@@ -1067,7 +1134,7 @@ describe("PUBG match persistence behavior", () => {
     };
     const sharedRoster = { ...roster, relationships: { participants: { data: [{ id: participant.id }, { id: second.id }] } } };
     const metadata = { data: { id: MATCH_ID, attributes: matchAttr }, included: [participant, second, sharedRoster] };
-    const events = [...validRecoveryTelemetry(), { _T: "LogPlayerPosition", _D: matchAttr.createdAt, character: { name: "SecondPlayer", accountId: "account.second", location: { x: 10, y: 20, z: 0 } } }];
+    const events = [...validRecoveryTelemetry(), hotdropLanding, { _T: "LogPlayerPosition", _D: matchAttr.createdAt, character: { name: "SecondPlayer", accountId: "account.second", location: { x: 10, y: 20, z: 0 } } }];
     const { writeSharedTelemetrySource } = await import("@/lib/pubg-analysis/sharedTelemetrySource");
     await writeSharedTelemetrySource(metadata, "steam", events);
     const source = String(mockUploadRecoveryObjectToR2.mock.calls[0][1]);
@@ -1080,6 +1147,8 @@ describe("PUBG match persistence behavior", () => {
     expect(response.status).toBe(200);
     expect((await response.json()).stats).toMatchObject({ name: "SecondPlayer", damageDealt: 123 });
     expect(fetchMock).not.toHaveBeenCalled();
+    expect(mockAfter).not.toHaveBeenCalled();
+    expect(mockRpc).not.toHaveBeenCalledWith("ingest_hotdrop_match", expect.anything());
     expect(mockUploadRecoveryObjectToR2).toHaveBeenCalledTimes(1);
     expect(mockAnalysisEngine.mock.calls[1].slice(0, 2)).toEqual(["SecondPlayer", "account.second"]);
     expect(mockPersistMatchAnalysis.mock.calls.map((call) => (call[1] as { playerNickname: string }).playerNickname)).toEqual(["playerone", "secondplayer"]);
@@ -1127,12 +1196,14 @@ describe("PUBG match persistence behavior", () => {
   it("개인용 full 표식만으로는 일부 이벤트를 경기 공통 원본으로 승격하지 않는다", async () => {
     const partial = { analyzeFormat: 2, projection: "full", identity: {
       matchId: MATCH_ID, platform: "steam", playerKey: buildTelemetryPlayerKey(PLAYER_ID), mode: "lite", telemetryVersion: TELEMETRY_VERSION,
-    }, events: [{ _T: "LogPlayerAttack", _D: matchAttr.createdAt, attacker: { name: NICKNAME, accountId: PLAYER_ID } }] };
+    }, events: [{ _T: "LogPlayerAttack", _D: matchAttr.createdAt, attacker: { name: NICKNAME, accountId: PLAYER_ID } }, hotdropLanding] };
     mockDownloadFromR2.mockImplementation(async (key: string) => key.endsWith("_analyze.json") ? JSON.stringify(partial) : null);
     mockPubgMatchResponse();
     const response = await GET(createMatchRequest());
     expect(response.status).toBe(200);
-    expect(mockEngineRun.mock.calls[0][0]).toHaveLength(1);
+    expect(mockEngineRun.mock.calls[0][0]).toHaveLength(2);
+    expect(mockAfter).not.toHaveBeenCalled();
+    expect(mockRpc).not.toHaveBeenCalledWith("ingest_hotdrop_match", expect.anything());
     expect(mockUploadRecoveryObjectToR2).not.toHaveBeenCalled();
     expect(mockUploadToR2.mock.calls.every(([key]) => !String(key).endsWith("_analyze.json"))).toBe(true);
   });
@@ -2210,12 +2281,13 @@ describe("PUBG match query boundary", () => {
       data: recoveryGlobalBenchmarkRow({ calculation_version: null }),
       error: null,
     });
-    mockRecoveryMatchResponse(validRecoveryTelemetry());
+    mockRecoveryMatchResponse([...validRecoveryTelemetry(), hotdropLanding]);
 
     const response = await GET(createMatchRequest({ recoveryToken: "canary-token" }));
 
     expect(response.status).toBe(200);
     expect(mockAfter).not.toHaveBeenCalled();
+    expect(mockRpc).not.toHaveBeenCalledWith("ingest_hotdrop_match", expect.anything());
     expect(mockAnalysisEngine).toHaveBeenCalledTimes(1);
     expect(mockPersistMatchAnalysis).not.toHaveBeenCalled();
     expect(mockBuildBenchmarkRow).toHaveBeenCalledTimes(1);

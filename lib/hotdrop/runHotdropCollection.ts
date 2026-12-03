@@ -55,6 +55,7 @@ export interface HotdropSupabaseAdapter {
   rpc(name: string, params: Record<string, unknown>): PromiseLike<{ error: unknown }>;
   from(table: string): {
     delete(): { neq(column: string, value: string): PromiseLike<{ error: unknown }> };
+    upsert(row: { season: string; observed_at: string }): PromiseLike<{ error: unknown }>;
   };
 }
 
@@ -365,6 +366,9 @@ export async function runHotdropCollection(
     config.rateLimitMs,
   );
   const season = requireCurrentSeason(seasons);
+  const { error: seasonError } = await dependencies.supabase
+    .from("hotdrop_current_season")
+    .upsert({ season, observed_at: dependencies.now() });
   await cleanupOldSeasons(season, dependencies.supabase);
 
   const collection = await collectMatchIds(apiKey, season, config, dependencies);
@@ -404,6 +408,7 @@ export async function runHotdropCollection(
     const rows = buildHeatmapRows(meta.mapSlug, season, landings, dependencies.now());
     await upsertHeatmap(rows, dependencies.supabase);
   }
+  if (seasonError) throw new Error("hotdrop-current-season-write-failed");
 
   return {
     season,
