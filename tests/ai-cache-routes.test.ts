@@ -51,7 +51,7 @@ const {
   mockGenerateContentStream,
   mockGenerateContent,
   MockGoogleGenerativeAI,
-  mockCreateGoogleGenerativeAI,
+  mockCreateGoogle,
   mockStreamText,
 } = vi.hoisted(() => {
   const mockWithAuthGuard = vi.fn();
@@ -77,7 +77,7 @@ const {
 
   // ai-summary는 AI SDK를 쓰고 다른 route는 구형 SDK를 쓴다. 기존 Gemini 목 시나리오를 그대로
   // 재사용하도록 AI SDK 호출을 구형 SDK 호출 형태로 번역해 같은 목에 전달한다.
-  const mockCreateGoogleGenerativeAI = vi.fn((options: { apiKey?: string } = {}) =>
+  const mockCreateGoogle = vi.fn((options: { apiKey?: string } = {}) =>
     (modelName: string) => ({ modelName, apiKey: options.apiKey }));
   const mockStreamText = vi.fn((options: any): any => {
     const model = (mockGetGenerativeModel as any)({
@@ -120,7 +120,7 @@ const {
     }
     const generator = parts();
     // 대기 중인 제너레이터의 return은 안쪽 스트림에 전달되지 않으므로 provider iterator를 직접 닫는다.
-    const fullStream = {
+    const stream = {
       [Symbol.asyncIterator]() {
         return {
           next: () => generator.next(),
@@ -132,7 +132,7 @@ const {
         };
       },
     };
-    return { fullStream, usage };
+    return { stream, usage };
   });
 
   return {
@@ -143,7 +143,7 @@ const {
     mockGenerateContentStream,
     mockGenerateContent,
     MockGoogleGenerativeAI,
-    mockCreateGoogleGenerativeAI,
+    mockCreateGoogle,
     mockStreamText,
   };
 });
@@ -163,7 +163,7 @@ vi.mock("ai", async (importOriginal) => {
 });
 
 vi.mock("@ai-sdk/google", () => ({
-  createGoogleGenerativeAI: mockCreateGoogleGenerativeAI,
+  createGoogle: mockCreateGoogle,
 }));
 
 vi.mock("@/utils/supabase/guard", () => ({
@@ -826,7 +826,8 @@ describe("AI cache route stabilization", () => {
       const hint = buildMatchAiActionHints(row.data.fullResult)[0];
       expect(result.actionItems).toEqual([{ icon: "🎯", title: hint.title, desc: hint.text, actionCandidateId: hint.id, sceneId: "DIED-790000" }]);
     } else {
-      expect(result.actionItems).toEqual([{ title: "점검", desc: "공식 피해량 320의 교전별 분포를 다음 경기에도 점검한다" }]);
+      // 행동 후보가 없으면 모델이 만든 행동 제안은 수치를 인용해도 비운다.
+      expect(result.actionItems).toEqual([]);
     }
     if (winner) {
       if (/우승|치킨/u.test(finalVerdict)) expect(result.finalVerdict).toBe(finalVerdict);
@@ -856,7 +857,8 @@ describe("AI cache route stabilization", () => {
     const chunk = (await response.text()).split("\n").map((line) => line && JSON.parse(line)).find((line) => line?.type === "chunk");
     const parsed = JSON.parse(chunk.data);
     expect(parsed.briefFeedbackSceneIds).toEqual(["KNOCK-312450", null]);
-    expect(parsed.actionItems[0]).not.toHaveProperty("sceneId");
+    // 행동 후보가 없는 경기라 모델 행동 제안(가짜 장면 포함)은 비운다.
+    expect(parsed.actionItems).toEqual([]);
     expect(mockGenerateContentStream).not.toHaveBeenCalled();
   });
 
@@ -883,10 +885,10 @@ describe("AI cache route stabilization", () => {
     }));
     const chunk = (await response.text()).split("\n").map((line) => line && JSON.parse(line)).find((line) => line?.type === "chunk");
     const parsed = JSON.parse(chunk.data);
-    expect(parsed.briefFeedbackSceneIds).toEqual([null, "DOWNED-900000"]);
-    // 근거 정책이 바꾼 항목은 이 경기 수치가 없는 일반 문장이 되므로 행동 후보가 없는 경기에서는 빠진다.
-    expect(parsed.actionItems.map((item: { title: string }) => item.title)).toEqual(["남길 항목"]);
-    expect(parsed.actionItems[0].sceneId).toBe("DOWNED-900000");
+    // 장면 시각이 있는 문장이 앞으로 온다.
+    expect(parsed.briefFeedbackSceneIds).toEqual(["DOWNED-900000", null]);
+    // 행동 후보가 없는 경기는 모델이 만든 행동 제안을 모두 비운다.
+    expect(parsed.actionItems).toEqual([]);
   });
 
   it("ai-analyze는 신규 Gemini 단일 경기 코칭도 순화한 뒤 캐시에 저장한다", async () => {
@@ -1033,6 +1035,76 @@ describe("AI cache route stabilization", () => {
     expect(iterator.return).toHaveBeenCalled();
     expect(matchCache.upsert).not.toHaveBeenCalled();
     expect(mockTrackAiFailure).not.toHaveBeenCalled();
+  });
+
+  it("ai-analyze는 스트림이 응답 도중 끊기면 다음 모델로 다시 만들어 응답한다", async () => {
+    const matchCache = createQueryChain({ data: null, error: null });
+    const telemetry = createQueryChain({ data: createCanonicalAnalyzeRow("match-stream-break"), error: null });
+    mockWithAuthGuard.mockResolvedValue({ user: { id: "user-1" }, supabaseAdmin: createSupabaseMock({
+      match_ai_coaching_cache: matchCache, processed_match_telemetry: telemetry,
+    }) });
+    const iterator = {
+      next: vi.fn()
+        .mockResolvedValueOnce({ done: false, value: { text: () => "{\"briefFeedback\":" } })
+        .mockRejectedValueOnce(new Error("[GoogleGenerativeAI Error]: Failed to parse stream")),
+      return: vi.fn(async () => ({ done: true, value: undefined })),
+      [Symbol.asyncIterator]() { return this; },
+    };
+    mockGenerateContentStream.mockResolvedValue({ stream: iterator, response: Promise.resolve({ usageMetadata: { promptTokenCount: 1, candidatesTokenCount: 1 } }) });
+    const recovered = JSON.stringify({ coach: "다정한 코치", signature: "슬레이어", signatureSub: "기록", briefFeedback: ["첫 문장"], finalVerdict: "총평", actionItems: [] });
+    mockGenerateContent.mockResolvedValue({ response: { text: () => recovered, usageMetadata: { promptTokenCount: 2, candidatesTokenCount: 3 } } });
+
+    const response = await aiAnalyzePOST(createRequest({ nickname: "Player_A", platform: "kakao", coachingStyle: "mild", matchData: { matchId: "match-stream-break" } }));
+    const lines = (await response.text()).split("\n").filter(Boolean).map((line) => JSON.parse(line));
+
+    expect(response.status).toBe(200);
+    expect(lines.find((line) => line.type === "chunk")?.data).toContain("첫 문장");
+    expect(lines.at(-1)).toEqual({ type: "done" });
+    // 끊긴 첫 모델 다음 모델로 한 번만 다시 만든다.
+    expect(mockGenerateContent).toHaveBeenCalledTimes(1);
+    expect(mockTrackAiFailure).not.toHaveBeenCalled();
+    expect(mockTrackAiUsage).toHaveBeenCalledWith("user-1", "gemini-3.1-flash-lite", 2, 3, "analyze", expect.any(Object));
+    expect(matchCache.upsert).toHaveBeenCalledTimes(1);
+  });
+
+  it("ai-analyze는 스트림이 끊기고 남은 모델도 모두 실패하면 실패로 기록한다", async () => {
+    const matchCache = createQueryChain({ data: null, error: null });
+    const telemetry = createQueryChain({ data: createCanonicalAnalyzeRow("match-stream-break-all"), error: null });
+    mockWithAuthGuard.mockResolvedValue({ user: { id: "user-1" }, supabaseAdmin: createSupabaseMock({
+      match_ai_coaching_cache: matchCache, processed_match_telemetry: telemetry,
+    }) });
+    const iterator = {
+      next: vi.fn().mockRejectedValueOnce(new Error("[GoogleGenerativeAI Error]: Failed to parse stream")),
+      return: vi.fn(async () => ({ done: true, value: undefined })),
+      [Symbol.asyncIterator]() { return this; },
+    };
+    mockGenerateContentStream.mockResolvedValue({ stream: iterator, response: Promise.resolve({}) });
+    mockGenerateContent.mockRejectedValue(new Error("[503 Service Unavailable] high demand"));
+
+    const response = await aiAnalyzePOST(createRequest({ nickname: "Player_A", platform: "kakao", coachingStyle: "mild", matchData: { matchId: "match-stream-break-all" } }));
+    const lines = (await response.text()).split("\n").filter(Boolean).map((line) => JSON.parse(line));
+
+    // 화면이 혼잡 안내를 띄우도록 원인 코드를 담은 오류 기록으로 끝낸다.
+    expect(lines).toContainEqual(expect.objectContaining({ type: "error", errorCode: "PUBG_AI_PROVIDER_ERROR", retryable: true }));
+    expect(mockGenerateContent).toHaveBeenCalledTimes(2);
+    expect(mockTrackAiFailure).toHaveBeenCalledTimes(1);
+    expect(matchCache.upsert).not.toHaveBeenCalled();
+  });
+
+  it("ai-analyze는 모든 모델이 응답을 시작하지 못하면 혼잡 코드와 함께 503을 반환한다", async () => {
+    const matchCache = createQueryChain({ data: null, error: null });
+    const telemetry = createQueryChain({ data: createCanonicalAnalyzeRow("match-all-busy"), error: null });
+    mockWithAuthGuard.mockResolvedValue({ user: { id: "user-1" }, supabaseAdmin: createSupabaseMock({
+      match_ai_coaching_cache: matchCache, processed_match_telemetry: telemetry,
+    }) });
+    mockGenerateContentStream.mockRejectedValue(new Error("[503 Service Unavailable] high demand"));
+    mockGenerateContent.mockRejectedValue(new Error("[503 Service Unavailable] high demand"));
+
+    const response = await aiAnalyzePOST(createRequest({ nickname: "Player_A", platform: "kakao", coachingStyle: "mild", matchData: { matchId: "match-all-busy" } }));
+
+    expect(response.status).toBe(503);
+    expect(await response.json()).toMatchObject({ errorCode: "PUBG_AI_PROVIDER_ERROR", retryable: true });
+    expect(mockTrackAiFailure).toHaveBeenCalledTimes(1);
   });
 
   it("ai-analyze는 전체 route deadline에 도달하면 다음 시도를 중단하고 504를 반환한다", async () => {
@@ -1490,6 +1562,37 @@ describe("AI cache route stabilization", () => {
     expect(persistenceBuilder?.abortSignal).toHaveBeenCalledWith(expect.any(AbortSignal));
   });
 
+  it("ai-summary 비교 구간은 카드와 같은 모드·유형 경기에서만 경기별로 만든다", async () => {
+    mockSummaryGeminiResponse();
+    // 경쟁전 C 2판과 일반전 A 1판: 카드는 경쟁전 2판이므로 일반전 A 구간을 비교군에 넣지 않는다.
+    const row = (matchId: string, matchType: string, score: number) => ({
+      match_id: matchId, player_id: "player_a", platform: "kakao",
+      data: { fullResult: createSummaryMatch(matchId, { matchType, benchmark: { score, tier: null } }) },
+    });
+    const tierBenchmarks = createQueryChain({ data: null, error: null });
+    const supabase = createSupabaseMock({
+      player_ai_summary_cache: createQueryChain(),
+      processed_match_telemetry: createQueryChain({
+        data: [row("band-c-1", "competitive", 22), row("band-c-2", "competitive", 25), row("band-a", "official", 70)],
+        error: null,
+      }),
+      global_benchmarks: createQueryChain({ data: [], error: null }),
+      benchmark_stats_by_tier_v2: tierBenchmarks,
+    });
+    mockWithAuthGuard.mockResolvedValue({ user: { id: "user-1" }, supabaseAdmin: supabase });
+
+    const response = await aiSummaryPOST(createRequest({
+      matchIds: ["band-c-1", "band-c-2", "band-a"], nickname: "Player_A", platform: "kakao", force: true,
+    }));
+    await response.text();
+
+    const tierCalls = tierBenchmarks.eq.mock.calls.filter(([column]: [string]) => column === "tier").map(([, tier]: [string, string]) => tier);
+    const typeCalls = tierBenchmarks.eq.mock.calls.filter(([column]: [string]) => column === "match_type").map(([, type]: [string, string]) => type);
+    expect(tierCalls).toContain("C");
+    expect(tierCalls).not.toContain("A");
+    expect(new Set(typeCalls)).toEqual(new Set(["competitive"]));
+  });
+
   it("ai-summary는 생존 환경의 사망 고립 지수에 사망 페이즈를 섞지 않는다", async () => {
     mockSummaryGeminiResponse((prompt) => {
       expect(prompt).toContain("고립 지수(운영/교전/사망): 1.4/1.20/9.90");
@@ -1632,7 +1735,7 @@ describe("AI cache route stabilization", () => {
 
     function sdkResult(parts: unknown[], usage: { inputTokens?: number; outputTokens?: number } = {}) {
       return {
-        fullStream: (async function* () {
+        stream: (async function* () {
           yield* parts;
         })(),
         usage: Promise.resolve(usage),
@@ -1667,22 +1770,76 @@ describe("AI cache route stabilization", () => {
       ));
     });
 
-    it("응답 도중 error part면 다음 모델로 넘기지 않고 오류 record로 끝내며 캐시하지 않는다", async () => {
-      const summaryCache = setupSummary("sdk-error-after-text");
+    it("start-step 직후 과부하 error part면 글자가 오기 전이므로 다음 모델로 넘어간다", async () => {
+      const summaryCache = setupSummary("sdk-error-after-start-step");
+      const validFinal = JSON.stringify(createValidSummaryFinal({ finalVerdict: "overload fallback summary" }));
+      mockStreamText
+        .mockImplementationOnce(() => sdkResult([{ type: "start" }, { type: "start-step" }, { type: "error", error: new Error("This model is currently experiencing high demand.") }]))
+        .mockImplementationOnce(() => sdkResult([{ type: "start-step" }, { type: "text-delta", text: validFinal }]));
+
+      const response = await aiSummaryPOST(createRequest({ matchIds: ["sdk-error-after-start-step"], nickname: "Player_A", platform: "kakao", force: true }));
+      const records = parseSummaryNdjson(await response.text());
+
+      expect(mockStreamText).toHaveBeenCalledTimes(2);
+      expect(records.find((record) => record.type === "final")?.data).toContain("overload fallback summary");
+      expect(records.find((record) => record.type === "done")).toMatchObject({ valid: true });
+      expect(summaryCache.upsert).toHaveBeenCalledTimes(1);
+    });
+
+    it("도중 provider 오류 재시도는 한 번만 하고, 다음 모델도 실패하면 provider 오류로 끝낸다", async () => {
+      const summaryCache = setupSummary("sdk-error-after-start-step-twice");
       vi.spyOn(console, "error").mockImplementation(() => undefined);
-      mockStreamText.mockImplementationOnce(() => sdkResult([
-        { type: "start-step" },
-        { type: "text-delta", text: "{\"signature\":" },
-        { type: "error", error: new Error("stream reset") },
-      ]));
+      const overloaded = () => sdkResult([{ type: "start-step" }, { type: "error", error: new Error("This model is currently experiencing high demand.") }]);
+      mockStreamText.mockImplementationOnce(overloaded).mockImplementationOnce(overloaded);
+
+      const response = await aiSummaryPOST(createRequest({ matchIds: ["sdk-error-after-start-step-twice"], nickname: "Player_A", platform: "kakao", force: true }));
+      const records = parseSummaryNdjson(await response.text());
+
+      expect(mockStreamText).toHaveBeenCalledTimes(2);
+      expect(records.find((record) => record.type === "done")).toMatchObject({ valid: false, errorCode: "PUBG_AI_PROVIDER_ERROR" });
+      expect(summaryCache.upsert).not.toHaveBeenCalled();
+    });
+
+    it("응답 도중 error part여도 보낸 글이 없으므로 다음 모델로 한 번 넘기고 앞 모델의 글은 버린다", async () => {
+      const summaryCache = setupSummary("sdk-error-after-text");
+      vi.spyOn(console, "warn").mockImplementation(() => undefined);
+      const validFinal = JSON.stringify(createValidSummaryFinal({ finalVerdict: "mid stream fallback summary" }));
+      mockStreamText
+        .mockImplementationOnce(() => sdkResult([
+          { type: "start-step" },
+          { type: "text-delta", text: "{\"signature\":" },
+          { type: "error", error: new Error("This model is currently experiencing high demand.") },
+        ]))
+        .mockImplementationOnce(() => sdkResult([{ type: "start-step" }, { type: "text-delta", text: validFinal }]));
 
       const response = await aiSummaryPOST(createRequest({ matchIds: ["sdk-error-after-text"], nickname: "Player_A", platform: "kakao", force: true }));
       const records = parseSummaryNdjson(await response.text());
 
-      expect(mockStreamText).toHaveBeenCalledTimes(1);
-      expect(records.find((record) => record.type === "done")).toMatchObject({ valid: false, errorCode: "PUBG_AI_PROVIDER_ERROR" });
-      expect(records.some((record) => record.type === "final")).toBe(false);
-      expect(summaryCache.upsert).not.toHaveBeenCalled();
+      expect(mockStreamText).toHaveBeenCalledTimes(2);
+      expect(records.find((record) => record.type === "final")?.data).toContain("mid stream fallback summary");
+      expect(records.find((record) => record.type === "done")).toMatchObject({ valid: true });
+      expect(summaryCache.upsert).toHaveBeenCalledTimes(1);
+    });
+
+    it("스트림 iterator가 오류를 던져도 다음 모델로 한 번 넘긴다", async () => {
+      setupSummary("sdk-throw-after-start");
+      vi.spyOn(console, "warn").mockImplementation(() => undefined);
+      const validFinal = JSON.stringify(createValidSummaryFinal({ finalVerdict: "thrown stream fallback summary" }));
+      mockStreamText
+        .mockImplementationOnce(() => ({
+          stream: (async function* () {
+            yield { type: "start-step" };
+            throw new Error("stream reset");
+          })(),
+          usage: Promise.resolve({}),
+        }))
+        .mockImplementationOnce(() => sdkResult([{ type: "start-step" }, { type: "text-delta", text: validFinal }]));
+
+      const response = await aiSummaryPOST(createRequest({ matchIds: ["sdk-throw-after-start"], nickname: "Player_A", platform: "kakao", force: true }));
+      const records = parseSummaryNdjson(await response.text());
+
+      expect(mockStreamText).toHaveBeenCalledTimes(2);
+      expect(records.find((record) => record.type === "final")?.data).toContain("thrown stream fallback summary");
     });
 
     it("출력 한도에서 잘린 응답은 길이와 종료 사유를 실패 기록에 남긴다", async () => {
@@ -1790,7 +1947,7 @@ describe("AI cache route stabilization", () => {
       const response = await aiSummaryPOST(createRequest({ matchIds: ["sdk-options"], nickname: "Player_A", platform: "kakao", force: true }));
       await response.text();
 
-      expect(mockCreateGoogleGenerativeAI).toHaveBeenCalledWith({ apiKey: "test-gemini-key" });
+      expect(mockCreateGoogle).toHaveBeenCalledWith({ apiKey: "test-gemini-key" });
       const options = mockStreamText.mock.calls[0][0];
       expect(options).toMatchObject({ temperature: 0.75, maxOutputTokens: 2500, maxRetries: 0, output: { type: "json" } });
       expect(options.timeout).toBeUndefined();
@@ -2539,8 +2696,8 @@ describe("AI cache route stabilization", () => {
     expect(secondResponse.status).toBe(200);
     expect(mockGenerateContentStream).toHaveBeenCalledTimes(2);
     expect(summaryCache.upsert).toHaveBeenCalledTimes(2);
-    // 요청마다 지원 계산 버전(2·3·4·5·6) 수만큼 비교 표본을 조회한다.
-    expect(tierBenchmarks.maybeSingle).toHaveBeenCalledTimes(10);
+    // 요청마다 지원 계산 버전(2·3·4·5·6·7) 수만큼 비교 표본을 조회한다.
+    expect(tierBenchmarks.maybeSingle).toHaveBeenCalledTimes(12);
   });
 
   it("ai-summary 이전 형식(v1) 캐시 응답은 읽을 때 근거 없는 판단 문구를 정리한다", async () => {
@@ -4373,7 +4530,7 @@ describe("AI cache route stabilization", () => {
       const result = defaultStreamText(options);
       let usage: Promise<never> | undefined;
       return {
-        fullStream: result.fullStream,
+        stream: result.stream,
         get usage() {
           usage ??= Promise.reject(usageRejection);
           return usage;
@@ -6986,7 +7143,7 @@ describe("AI cache route stabilization", () => {
 
       const resultJson = {
         squadGrade: "A",
-        summary: "model B squad summary",
+        summary: "모델 B 스쿼드 요약",
         strength: "model B strength",
         weakness: "model B weakness",
         coaching: "model B coaching",
@@ -7038,7 +7195,7 @@ describe("AI cache route stabilization", () => {
       expect(secondAttemptSignal?.aborted).toBe(false);
       expect(mockGenerateContentStream).toHaveBeenCalledTimes(2);
       expect(response.status).toBe(200);
-      expect(json).toMatchObject({ squadGrade: "A", summary: "model B squad summary" });
+      expect(json).toMatchObject({ squadGrade: "A", summary: "모델 B 스쿼드 요약" });
       expect(squadCache.upsert).toHaveBeenCalledTimes(1);
       expect(vi.getTimerCount()).toBe(0);
     } finally {

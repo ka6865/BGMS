@@ -4,6 +4,7 @@ import { getLatestMayhemPublication } from "@/lib/lol/mayhemDatasetStore.server"
 import { lolRiotDataPublic } from "@/lib/lol/previewAccess";
 import { LOL_LEGAL_ENGLISH } from "@/components/lol/LolLegalNotice";
 import HomeStatsSearch from "./HomeStatsSearch";
+import { postBasePath } from "@/lib/gta6/guides";
 
 type NewsItem = { href: string; label: string; title: string; at: string };
 
@@ -36,14 +37,14 @@ async function getNews(): Promise<NewsItem[]> {
   const [notices, latest, mayhem] = await Promise.allSettled([recentPosts(true), recentPosts(false), getLatestMayhemPublication()]);
   const items: NewsItem[] = [];
   if (notices.status === "fulfilled" && !notices.value.error) {
-    for (const post of notices.value.data ?? []) items.push({ href: `/board/${post.id}`, label: "공지", title: post.title, at: post.created_at });
+    for (const post of notices.value.data ?? []) items.push({ href: `${postBasePath(post.category)}/${post.id}`, label: "공지", title: post.title, at: post.created_at });
   }
   if (mayhem.status === "fulfilled" && mayhem.value) {
     items.push({ href: "/lol/kr/aram-mayhem", label: "LoL", title: `증바람 ${mayhem.value.patch.replace(/^16\./, "26.")} 조합·증강 자료 갱신`, at: mayhem.value.publishedAt });
   }
   if (latest.status === "fulfilled" && !latest.value.error) {
     for (const post of (latest.value.data ?? []).slice(0, NEWS_LIMIT - items.length)) {
-      items.push({ href: `/board/${post.id}`, label: post.category || "새 글", title: post.title, at: post.created_at });
+      items.push({ href: `${postBasePath(post.category)}/${post.id}`, label: post.category || "새 글", title: post.title, at: post.created_at });
     }
   }
   return items.sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
@@ -51,6 +52,8 @@ async function getNews(): Promise<NewsItem[]> {
 
 const dateLabel = (value: string) => new Date(value).toLocaleDateString("ko-KR", { timeZone: "Asia/Seoul", year: "2-digit", month: "2-digit", day: "2-digit" });
 const chip = "inline-flex min-h-10 items-center rounded-lg border border-white/10 px-3 text-sm font-semibold text-white/80 transition hover:border-white/25 hover:text-white";
+// 공식 로고는 상표 사용 조건이 게임사마다 달라 자체 제작한 글자 표식만 쓴다.
+const gameMark = "flex size-12 shrink-0 items-center justify-center rounded-xl text-base font-black italic tracking-tighter";
 
 export default async function HomeHub() {
   const news = await getNews();
@@ -59,19 +62,22 @@ export default async function HomeHub() {
     <div className="w-full bg-[var(--color-bg-base)] text-white">
       <div className="mx-auto flex w-full max-w-6xl flex-col gap-6 px-4 py-8 sm:py-10">
         <header className="rounded-2xl border border-white/10 bg-gradient-to-br from-[#F2A900]/15 via-[var(--color-bg-surface)] to-amber-500/5 p-6 sm:p-8">
-          <h1 className="text-2xl font-black tracking-tight sm:text-3xl">배그와 롤, 전적과 전술 정보를 한곳에서</h1>
+          <h1 className="text-2xl font-black tracking-tight sm:text-3xl">게임 정보와 지도를 한곳에서</h1>
           <p className="mt-2 max-w-2xl text-sm leading-relaxed text-white/60 sm:text-base">
-            배틀그라운드 지도·AI 전적 분석과 리그 오브 레전드 증바람 증강 정보를 제공합니다.
+            배틀그라운드 전술·AI 전적, 리그 오브 레전드 증바람 증강, GTA6 지도를 제공합니다.
           </p>
         </header>
 
         <div className="grid grid-cols-[minmax(0,1fr)] gap-6 lg:grid-cols-[minmax(0,1fr)_320px]">
           <div className="grid grid-cols-[minmax(0,1fr)] gap-4 md:grid-cols-2">
             <section aria-labelledby="home-pubg" className="flex flex-col gap-4 rounded-2xl border border-white/10 bg-[var(--color-bg-surface)] p-5">
-              <div>
-                <p className="text-xs font-bold uppercase tracking-widest text-[#F2A900]">PUBG</p>
-                <h2 id="home-pubg" className="mt-1 text-xl font-black">배틀그라운드</h2>
-                <p className="mt-1 text-sm text-white/60">맵별 차량·비밀방 위치, AI 전적 분석과 랭킹</p>
+              <div className="flex items-start gap-3">
+                <span aria-hidden className={`${gameMark} bg-[#F2A900] text-zinc-950`}>BG</span>
+                <div>
+                  <p className="text-xs font-bold uppercase tracking-widest text-[#F2A900]">PUBG</p>
+                  <h2 id="home-pubg" className="mt-1 text-xl font-black">배틀그라운드</h2>
+                  <p className="mt-1 text-sm text-white/60">맵별 차량·비밀방 위치, AI 전적 분석과 랭킹</p>
+                </div>
               </div>
               <HomeStatsSearch />
               <nav aria-label="배틀그라운드 메뉴" className="flex flex-wrap gap-2">
@@ -80,10 +86,13 @@ export default async function HomeHub() {
             </section>
 
             <section aria-labelledby="home-lol" className="flex flex-col gap-4 rounded-2xl border border-amber-500/20 bg-[var(--color-bg-surface)] p-5">
-              <div>
-                <p className="text-xs font-bold uppercase tracking-widest text-amber-300">League of Legends</p>
-                <h2 id="home-lol" className="mt-1 text-xl font-black">리그 오브 레전드</h2>
-                <p className="mt-1 text-sm text-white/60">무작위 총력전: 아수라장 증강 도감과 챔피언별 조합</p>
+              <div className="flex items-start gap-3">
+                <span aria-hidden className={`${gameMark} border border-amber-300/60 bg-[#0a1428] text-amber-300`}>LoL</span>
+                <div>
+                  <p className="text-xs font-bold uppercase tracking-widest text-amber-300">League of Legends</p>
+                  <h2 id="home-lol" className="mt-1 text-xl font-black">리그 오브 레전드</h2>
+                  <p className="mt-1 text-sm text-white/60">무작위 총력전: 아수라장 증강 도감과 챔피언별 조합</p>
+                </div>
               </div>
               <Link href="/lol/kr/aram-mayhem" className="inline-flex min-h-11 items-center justify-center rounded-lg bg-amber-400 px-4 text-sm font-bold text-zinc-950 transition hover:bg-amber-300">
                 증바람 증강 보기
@@ -97,6 +106,20 @@ export default async function HomeHub() {
                 ))}
               </nav>
               <p lang="en" className="mt-auto text-[11px] leading-relaxed text-white/40">{LOL_LEGAL_ENGLISH}</p>
+            </section>
+            <section aria-labelledby="home-gta6" className="flex flex-col justify-between gap-4 rounded-2xl border border-pink-400/20 bg-[var(--color-bg-surface)] p-5 md:col-span-2 sm:flex-row sm:items-center">
+              <div className="flex items-start gap-3">
+                <span aria-hidden className={`${gameMark} bg-gradient-to-br from-pink-500 to-orange-400 text-white`}>VI</span>
+                <div>
+                  <p className="text-xs font-bold uppercase tracking-widest text-pink-300">Grand Theft Auto VI</p>
+                  <h2 id="home-gta6" className="mt-1 text-xl font-black">GTA6 지도</h2>
+                  <p className="mt-1 text-sm text-white/60">레오니다 장소 검색·즐겨찾기·방문 체크. 커뮤니티 추정 지도를 탐색하세요.</p>
+                </div>
+              </div>
+              <div className="flex shrink-0 flex-wrap gap-2">
+                <Link href="/gta6" className="inline-flex min-h-11 items-center justify-center rounded-lg bg-pink-400 px-4 text-sm font-bold text-zinc-950 transition hover:bg-pink-300">지도 탐색하기</Link>
+                <Link href="/gta6/guides" className={chip}>공략 게시판</Link>
+              </div>
             </section>
           </div>
 

@@ -227,6 +227,10 @@ export const AI_SUMMARY_HIGHER_IS_BETTER: Readonly<Record<string, boolean>> = {
   trade_success_rate: true,
   solo_kill_share: true,
   death_phase: true,
+  // 보조 지표. 카드에 함께 보이지만 승자·주제 선택에는 쓰지 않는다(aiSummaryCards AUXILIARY_METRIC_IDS).
+  kills_average: true,
+  survival_time: true,
+  revive_rate: true,
   backup_latency: false,
   reaction_latency: false,
   counter_failure_rate: false,
@@ -247,10 +251,27 @@ export function summaryComparisonHoldReason(metricId: string, unit: string, user
   return null;
 }
 
-export function isSummaryComparisonSimilar(user: number, benchmark: number, unit: string): boolean {
-  const difference = Math.abs(user - benchmark);
-  const threshold = unit === "%" ? AI_SUMMARY_COMPARISON_POLICY.percentagePointGap : Math.abs(benchmark) * AI_SUMMARY_COMPARISON_POLICY.relativeGap;
-  return difference <= threshold + 1e-9;
+// 연속형 지표의 최소 의미 차이 하한. 비교 평균이 작으면 5%만으로는 표시 반올림 수준의 차이도 강약으로 읽힌다.
+// 주제 선택과 카드 판정이 같은 기준을 써야 선택에서는 비슷한데 카드에서는 강점이 되는 모순이 없다. 편집 기준이며 유의성 검정이 아니다.
+export const SUMMARY_MIN_ABSOLUTE_GAP: Readonly<Record<string, number>> = {
+  damage_average: 20,
+  kills_average: 0.3,
+  pressure_index: 0.3,
+  reaction_latency: 0.1,
+  backup_latency: 1,
+  isolation_average: 0.2,
+  death_phase: 0.5,
+  survival_time: 60,
+};
+
+/** 이 차이 이하면 비교 평균과 비슷한 수준이다. 비율은 3%p, 연속형은 max(비교 평균의 5%, 지표별 하한). */
+export function summaryMinMeaningfulGap(benchmark: number, unit: string, metricId?: string): number {
+  if (unit === "%") return AI_SUMMARY_COMPARISON_POLICY.percentagePointGap;
+  return Math.max(Math.abs(benchmark) * AI_SUMMARY_COMPARISON_POLICY.relativeGap, metricId ? SUMMARY_MIN_ABSOLUTE_GAP[metricId] ?? 0 : 0);
+}
+
+export function isSummaryComparisonSimilar(user: number, benchmark: number, unit: string, metricId?: string): boolean {
+  return Math.abs(user - benchmark) <= summaryMinMeaningfulGap(benchmark, unit, metricId) + 1e-9;
 }
 
 function directionPredicate(value: string): DirectionPredicate {

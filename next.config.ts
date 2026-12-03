@@ -34,6 +34,10 @@ const nextConfig: NextConfig = {
     return [{ source: '/lol/augment-art/:path*', headers: [
       { key: 'Cache-Control', value: 'public, max-age=31536000, immutable' },
       { key: 'X-Content-Type-Options', value: 'nosniff' },
+    ] }, { source: '/gta6/tiles/:path*', headers: [
+      // 타일 경로에 지도 버전이 들어 있어 내용이 바뀌지 않는다.
+      { key: 'Cache-Control', value: 'public, max-age=31536000, immutable' },
+      { key: 'X-Content-Type-Options', value: 'nosniff' },
     ] }, { source: '/api/rankings', headers: [
       { key: 'X-Robots-Tag', value: 'noindex' },
     ] }];

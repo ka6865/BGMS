@@ -12,15 +12,18 @@
  *   파일 수준의 캐시 무효화를 수행합니다. (R2 파일명 기반, ISR 무관)
  */
 
-export const ANALYSIS_CALCULATION_VERSION = 6; // 딜량 동점 순위를 입력 순서와 무관하게 정하고, 오래된 위치·미관측 적으로 고립 지수를 만들지 않는다.
+export const ANALYSIS_CALCULATION_VERSION = 7; // 고립 지수를 가장 가까운 아군 기준(0~5)으로 재고, 교전·기절 순간 고립을 실제 시점 값으로 기록한다.
 // 계산 2→3은 캐리 보정만, 3→4는 기회 없음 대체값만 바꾼다(비교 지표 원본 관측값은 같다).
 // 4→5는 일부 비교 지표의 의미가 바뀐다. 해당 지표는 계산 5 이상끼리만 비교한다(benchmarkLookup.ts CALCULATION_5_REDEFINED_METRICS).
 // 5→6은 고립 지수·최소 아군 거리의 의미가 바뀐다. 해당 지표는 계산 6끼리만 비교한다(benchmarkLookup.ts CALCULATION_6_REDEFINED_METRICS).
-export const SUPPORTED_ANALYSIS_CALCULATION_VERSIONS = [2, 3, 4, 5, ANALYSIS_CALCULATION_VERSION] as const;
+// 6→7은 고립 지수의 의미가 다시 바뀐다(아군 평균→최근접 거리, 상한 10→5). 고립 지수는 계산 7끼리만 비교한다(CALCULATION_7_REDEFINED_METRICS).
+export const SUPPORTED_ANALYSIS_CALCULATION_VERSIONS = [2, 3, 4, 5, 6, ANALYSIS_CALCULATION_VERSION] as const;
 // 계산 5에서 의미가 바뀐 교전·전멸·소생 지표를 같은 정의로 비교할 수 있는 최소 계산 버전.
 export const COMBAT_ATTRIBUTION_CALCULATION_VERSION = 5;
 // 계산 6에서 의미가 바뀐 위치 지표(고립 지수·최소 아군 거리)를 같은 정의로 비교할 수 있는 최소 계산 버전.
 export const POSITION_FRESHNESS_CALCULATION_VERSION = 6;
+// 계산 7에서 의미가 바뀐 고립 지수를 같은 정의로 비교할 수 있는 최소 계산 버전.
+export const ISOLATION_NEAREST_CALCULATION_VERSION = 7;
 export function isSupportedAnalysisCalculationVersion(value: unknown): value is number {
   return SUPPORTED_ANALYSIS_CALCULATION_VERSIONS.some(version => value === version);
 }
@@ -33,9 +36,10 @@ export const TELEMETRY_VERSION = 63.0; // [V63.0] 리플레이 위치·탑승 �
 export const AI_CACHE_VERSION = "2026-10-28.first-reply-evidence-v6"; // 적격 반격 소요 시간의 표현·근거 정책
 // 단일 경기 코칭만의 프롬프트 버전. 문장별 장면 ID(briefFeedbackSceneIds, actionItems[].sceneId)를 출력에 더했으므로 단일 경기 캐시만 새로 만든다(스쿼드는 유지).
 // 이전 값 nearest-teammate-v1은 가장 가까운 아군 거리 표기 변경이었다.
-export const AI_MATCH_PROMPT_VERSION = `${AI_CACHE_VERSION}.scene-flow-pct-action-v4`; // 행동 후보 선택 계약·피해 기준 구분·치킨 마무리 중복 방지
-export const AI_SQUAD_CACHE_VERSION = `${AI_CACHE_VERSION}.squad-scope-calc${ANALYSIS_CALCULATION_VERSION}-v20`; // 적격 팀 약점·방향별 총평·실측 개인 칭찬을 서버에서 확정
-export const AI_SUMMARY_CACHE_VERSION = "2026-11-16.summary-quality-v37"; // 관측 수·미미한 차이·통계량 보류와 간결한 모델 출력 계약
+export const AI_MATCH_PROMPT_VERSION = `${AI_CACHE_VERSION}.scene-flow-pct-action-title-v5`; // 칭호 키워드 근거 검증·입력 숫자 반올림·매운맛 결론 반말·영어 문장 정리
+// 이전 값 v20은 적격 팀 약점·방향별 총평·실측 개인 칭찬을 서버에서 확정한 버전이다.
+export const AI_SQUAD_CACHE_VERSION = `${AI_CACHE_VERSION}.squad-scope-calc${ANALYSIS_CALCULATION_VERSION}-v21`; // 딜 비중 비난 제거·절대 피해량 못한 점·영어 문장 제거·칸 간 반복 제거
+export const AI_SUMMARY_CACHE_VERSION = "2026-11-30.summary-topic-selection-v42"; // 근거 기반 주제 선택·1:1 관측 카드·보조행(v41: 비교 평균을 경기별 점수 구간 평균으로, v40: 재반박 1인칭 다짐 차단·보류 사유에 지표 이름, v39: 티어 계열 비교, v38: 차이 크기 판정·놀림 강도·반박/재반박)
 // Evidence marker for canonical rows written after the human BR population
 // boundary. This is deliberately independent of RESULT/telemetry/cache
 // versions so old v73/R2 rows can fail closed without a broad cache bump.
@@ -83,6 +87,8 @@ export const MAP_SIZES: Record<string, number> = {
 // 전술 지표 임계값
 export const TACTICAL_THRESHOLDS = {
   ISOLATION_MAX_RATIO: 5,        // 고립 지수 최대값 클램핑
+  ISOLATION_CAUTION_INDEX: 2,    // 이 값 이상이면 주의(미만은 대열 유지로 본다)
+  ISOLATION_PENALTY_INDEX: 3.5,  // 이 값을 넘으면 전술 점수 감점이 생기는 위험 구간
   STANDARD_ENGAGEMENT_DIST: 100, // 표준 교전 거리 (m)
   VERTICAL_ISOLATION_Z: 5,       // 수직 고립 판정 기준 (m)
   REACTION_WINDOW_MS: 5000,      // 반응 속도 측정 유효 시간
@@ -144,6 +150,8 @@ export const WEAPON_NAMES: Record<string, string> = {
   "WeapR1895_C": "R1895", "R1895": "R1895", "WeapDesertEagle_C": "디글", "Deagle": "디글", "DEAGLE": "디글", "DesertEagle": "디글",
   
   // 근접·특수 (공식 api-assets 기준 ID)
+  "WeapRevo7_C": "연발 석궁", "Item_Weapon_Revo7_C": "연발 석궁", "Revo7": "연발 석궁", "item_weapon_revo7_c": "연발 석궁",
+  "WeapCrossbow_1_C": "석궁", "Item_Weapon_Crossbow_C": "석궁", "Crossbow_1": "석궁", "Crossbow": "석궁",
   "WeapSickle_C": "낫", "Sickle": "낫", "WeapMacheteProjectile_C": "마체테", "WeapMachete_C": "마체테", "Machete": "마체테",
   "WeapFlareGun_C": "플레어 건", "FlareGun": "플레어 건",
   "PlayerMale_A_C": "맨손", "PlayerFemale_A_C": "맨손", "Buff_FireDOT_C": "화염 피해",

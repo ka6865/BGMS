@@ -25,7 +25,8 @@ export const getActiveCrates = unstable_cache(
         .from("crate_templates")
         .select("*")
         .eq("active", true)
-        .order("created_at", { ascending: false });
+        .order("created_at", { ascending: false })
+        .order("name", { ascending: true });
 
       if (templateError || !templates) {
         throw new Error(templateError?.message || "Failed to load crate templates");
@@ -164,7 +165,7 @@ export const getActiveCrates = unstable_cache(
       return [];
     }
   },
-  ["active-crates-data", "pubg-44-1"],
+  ["active-crates-data", "pubg-44-2"],
   {
     revalidate: 604800, // 7 days
     tags: ["crate-data"],
@@ -219,7 +220,7 @@ export const getCraftableItems = unstable_cache(
       return [];
     }
   },
-  ["craftable-items-data"],
+  ["craftable-items-data", "pubg-44-2"],
   {
     revalidate: 604800, // 7 days
     tags: ["crate-data"],

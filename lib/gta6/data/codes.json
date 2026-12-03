@@ -1,0 +1,169 @@
+{
+ "checkedAt": "2026-12-02",
+ "items": [
+  {
+   "code": "0420",
+   "name": "문스톤 부티크 뒷방(마약 연구소 문)",
+   "nameEn": "Moonstone Boutique back room (acid lab door)",
+   "mission": "Lab Fees",
+   "location": "Key Lento",
+   "howToFind": "가게 점원이 알려 주며, 같은 방 메모장에도 적혀 있다.",
+   "confirmed": true,
+   "sources": [
+    "https://www.gtabase.com/gta-6/missions/lab-fees",
+    "https://beebom.com/gta-6-safe-codes/",
+    "https://roonby.com/2026/11/19/gta-6-safe-codes-all-known-combinations-and-how-to-find-them/amp/"
+   ]
+  },
+  {
+   "code": "7700",
+   "name": "브라이언의 창고",
+   "nameEn": "Brian's Lockup",
+   "mission": "Lab Fees",
+   "location": "South of Moonstone Boutique (Key Lento area)",
+   "howToFind": "미션 진행 중 Brian과 통화하면 알려 준다. 마약을 이 창고에 넣으면 미션 완료.",
+   "confirmed": true,
+   "sources": [
+    "https://www.gtabase.com/gta-6/missions/lab-fees",
+    "https://beebom.com/gta-6-safe-codes/",
+    "https://roonby.com/2026/11/19/gta-6-safe-codes-all-known-combinations-and-how-to-find-them/amp/"
+   ],
+   "landmarkId": "L4395"
+  },
+  {
+   "code": "2008",
+   "name": "딜라이츠 사무실 금고",
+   "nameEn": "Delights office safe",
+   "mission": "Afternoon Delight",
+   "location": "포트 겔혼",
+   "howToFind": "딜라이츠 뒤쪽 사무실 금고에 입력합니다. 춤을 도와주는 선택과 건너뛰는 선택 모두 같습니다.",
+   "confirmed": true,
+   "sources": [
+    "https://www.gtabase.com/gta-6/missions/afternoon-delight",
+    "https://www.powerpyx.com/gta-6-afternoon-delight-rob-vickis-boss-walkthrough/"
+   ],
+   "landmarkId": "L629"
+  },
+  {
+   "code": "1680",
+   "name": "카사 데 엠페뇨 금고",
+   "nameEn": "Casa de Empeño safe",
+   "mission": "Yasmani's Jewelry Jobs",
+   "location": "오션 비치",
+   "howToFind": "야스마니의 의뢰 문자에서 확인합니다. 가게 뒤쪽 작은 사무실에 금고가 있습니다.",
+   "confirmed": true,
+   "sources": [
+    "https://www.powerpyx.com/gta-6-yasmanis-jewelry-jobs-walkthrough/",
+    "https://www.theleonida.com/guides/gta-6-yasmanis-jewelry-jobs-walkthrough"
+   ],
+   "landmarkId": "L5073"
+  },
+  {
+   "code": "6815",
+   "name": "리처드슨 주얼리 금고",
+   "nameEn": "Richardson Jewelry safe",
+   "mission": "Yasmani's Jewelry Jobs",
+   "location": "바이스 시티 다운타운",
+   "howToFind": "야스마니의 의뢰 문자에서 확인합니다. 중앙 방 북동쪽 구석에 금고가 있습니다.",
+   "confirmed": true,
+   "sources": [
+    "https://www.powerpyx.com/gta-6-yasmanis-jewelry-jobs-walkthrough/",
+    "https://www.theleonida.com/guides/gta-6-yasmanis-jewelry-jobs-walkthrough"
+   ]
+  },
+  {
+   "code": "0104",
+   "name": "도노반 뱅크스 앤 코 금고",
+   "nameEn": "Donovan Banks & Co. safe",
+   "mission": "Yasmani's Jewelry Jobs",
+   "location": "피콕 베이",
+   "howToFind": "야스마니의 의뢰 문자에서 확인합니다. 뒤쪽 복도에 있는 금고에 맨 앞 0을 포함해 입력합니다.",
+   "confirmed": true,
+   "sources": [
+    "https://www.powerpyx.com/gta-6-yasmanis-jewelry-jobs-walkthrough/",
+    "https://www.theleonida.com/guides/gta-6-yasmanis-jewelry-jobs-walkthrough"
+   ],
+   "landmarkId": "L1909"
+  },
+  {
+   "code": "2404",
+   "name": "왁스먼 섬 차고",
+   "nameEn": "Waxman Island garage",
+   "mission": "First Impressions",
+   "location": "왁스먼 섬",
+   "howToFind": "Car Service 이후 라울이 연락합니다. 제이슨과 루시아가 함께 차고에 도착해 벽의 키패드에 입력합니다.",
+   "confirmed": true,
+   "sources": [
+    "https://www.gtabase.com/gta-6/missions/first-impressions",
+    "https://www.powerpyx.com/gta-6-first-impressions-meeting-with-raul-walkthrough/"
+   ]
+  },
+  {
+   "code": "44017",
+   "name": "코튼마우스 호수 트레일러 금고",
+   "nameEn": "Cottonmouth Lake trailer safe",
+   "mission": null,
+   "location": "Cottonmouth Lake",
+   "howToFind": "단서 위치는 아직 확인되지 않았다. 주변 메모를 찾거나 직원을 위협해 얻는 방식으로 알려져 있다.",
+   "confirmed": false,
+   "sources": [
+    "https://beebom.com/gta-6-safe-codes/",
+    "https://roonby.com/2026/11/19/gta-6-safe-codes-all-known-combinations-and-how-to-find-them/amp/"
+   ]
+  },
+  {
+   "code": "7777",
+   "name": "노바 오토 폐차장 금고",
+   "nameEn": "Nova Auto Junkyard safe",
+   "mission": null,
+   "location": "Nova Auto Junkyard",
+   "howToFind": "단서 위치는 아직 확인되지 않았다.",
+   "confirmed": false,
+   "sources": [
+    "https://beebom.com/gta-6-safe-codes/",
+    "https://roonby.com/2026/11/19/gta-6-safe-codes-all-known-combinations-and-how-to-find-them/amp/"
+   ]
+  },
+  {
+   "code": "6823",
+   "name": "브룩스 보트웍스 금고(콜트 갱 불법 사업장)",
+   "nameEn": "Brooks Boatworks safe (Kolt & Associates illegal operation)",
+   "mission": null,
+   "location": "Port Gellhorn (northeast)",
+   "howToFind": "회색 건물 위층 방의 벽 지도에 적혀 있으며, 같은 지도에 La Cascara·Kingpin 코드도 있다.",
+   "confirmed": false,
+   "sources": [
+    "https://www.theclick.gg/?p=118536",
+    "https://beatcopgame.com/?p=76106"
+   ]
+  },
+  {
+   "code": "6969",
+   "name": "라 카스카라 모텔 금고(콜트 갱 불법 사업장)",
+   "nameEn": "La Cascara Motel safe (Kolt & Associates illegal operation)",
+   "mission": null,
+   "location": "Port Gellhorn",
+   "howToFind": "Brooks Boatworks 위층 벽 지도에서 확인.",
+   "confirmed": false,
+   "sources": [
+    "https://www.theclick.gg/?p=118536",
+    "https://beatcopgame.com/?p=76106"
+   ],
+   "landmarkId": "L806"
+  },
+  {
+   "code": "0300",
+   "name": "킹핀 볼링장 금고(콜트 갱 불법 사업장)",
+   "nameEn": "Kingpin Bowling safe (Kolt & Associates illegal operation)",
+   "mission": null,
+   "location": "Port Gellhorn",
+   "howToFind": "Brooks Boatworks 위층 벽 지도에서 확인. 맨 앞 0까지 네 자리 입력.",
+   "confirmed": false,
+   "sources": [
+    "https://www.theclick.gg/?p=118536",
+    "https://beatcopgame.com/?p=76106"
+   ]
+  }
+ ],
+ "randomCodeSource": "https://www.pcgamer.com/games/grand-theft-auto/gta-6-safe-codes-combinations/"
+}

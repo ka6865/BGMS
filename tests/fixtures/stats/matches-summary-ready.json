@@ -37,7 +37,24 @@
       "tacticalTimeline": [],
       "v": 1,
       "isSummary": true,
-      "summarySource": "processed_match_telemetry"
+      "summarySource": "processed_match_telemetry",
+      "death": {
+        "timeMs": 1420000,
+        "phase": 6,
+        "type": "thirdParty",
+        "killer": "FixtureRival",
+        "killerTeamId": 12,
+        "killerIsBot": false,
+        "weapon": "WeapBerylM762_C",
+        "cause": "gun",
+        "distanceM": 64,
+        "knockedAtMs": 1408000,
+        "teamsInLastMinute": 3,
+        "movedBeforeFightM": 40,
+        "inVehicle": false,
+        "nearestTeammateM": 18,
+        "openedBy": "them"
+      }
     }
   },
   "missingMatchIds": []

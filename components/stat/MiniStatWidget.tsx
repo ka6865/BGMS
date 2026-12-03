@@ -44,7 +44,8 @@ export default function MiniStatWidget({ pubgNickname, platform = "steam" }: Min
           setData({
             tier: stats.currentTier?.tier || (isRanked ? "Unranked" : "일반전"),
             subTier: stats.currentTier?.subTier || "",
-            kd: (stats.kills || 0) / Math.max(1, (stats.deaths || stats.losses || 1)),
+            // 전적 페이지와 같은 KDA 계산식((킬+어시스트)/데스)을 쓴다.
+            kd: ((stats.kills || 0) + (stats.assists || 0)) / ((stats.deaths ?? stats.losses ?? 0) || 1),
             winRate: ((stats.wins || 0) / Math.max(1, stats.roundsPlayed || 1)) * 100,
             damage: (stats.damageDealt || 0) / Math.max(1, stats.roundsPlayed || 1),
             wins: stats.wins || 0,
@@ -81,7 +82,7 @@ export default function MiniStatWidget({ pubgNickname, platform = "steam" }: Min
       ) : data ? (
         <div className="grid grid-cols-2 gap-4">
           <div className="flex flex-col">
-            <span className="text-xs text-gray-500">K/D</span>
+            <span className="text-xs text-gray-500">KDA</span>
             <span className="font-bold text-lg">{data.kd.toFixed(2)}</span>
           </div>
           <div className="flex flex-col">

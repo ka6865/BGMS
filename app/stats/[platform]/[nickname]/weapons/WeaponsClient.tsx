@@ -109,6 +109,9 @@ function getWeaponLabel(id: string): string {
 }
 
 function getWeaponImageUrl(weaponId: string): string {
+  if (weaponId === "Item_Weapon_Revo7_C") {
+    return "https://wstatic-prod.pubg.com/web/live/static/game-info/weapons/images/viewer/img-weapons-revo7.webp";
+  }
   return `https://raw.githubusercontent.com/pubg/api-assets/master/Assets/Item/Weapon/Main/${weaponId}.png`;
 }
 

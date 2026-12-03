@@ -52,7 +52,7 @@ export function buildSummaryCardEvidence(stats: Record<string, unknown>, benchma
       sampleCount: comparison !== null && benchmarkKey ? benchmark?.metricSampleCounts?.[benchmarkKey] ?? null : null,
       ...(numerator !== undefined ? { numerator: numberOrNull(numerator) } : {}),
       ...(denominator !== undefined ? { denominator: denominatorValue } : {}),
-      ...(userValue === null ? { unavailableReason: denominator !== undefined && denominatorValue === 0 ? '해당 지표를 계산할 기회가 관측되지 않았습니다.' : '이 지표를 측정할 수 있는 기록이 없습니다.' } : comparison === null ? { unavailableReason: holdReason ? holdReason : smallBenchmark ? `비교 표본이 ${MIN_COMPARISON_SAMPLE_COUNT}경기 미만이라 비교하지 않습니다.` : '같은 조건의 비교 자료가 없습니다.' } : {}),
+      ...(userValue === null ? { unavailableReason: denominator !== undefined && denominatorValue === 0 ? '해당 지표를 계산할 기회가 관측되지 않았습니다.' : '이 지표를 측정할 수 있는 기록이 없습니다.' } : comparison === null ? { unavailableReason: holdReason ? holdReason : smallBenchmark ? `비교 표본이 ${MIN_COMPARISON_SAMPLE_COUNT}경기 미만이라 비교하지 않습니다.` : benchmarkKey === undefined ? '경기 수에 따라 늘어나는 합계라 비교 평균과 견주지 않습니다.' : '같은 조건의 비교 자료가 없습니다.' } : {}),
     });
     const entry = entries[entries.length - 1];
     if (userMatchCount === 0) {
@@ -68,6 +68,8 @@ export function buildSummaryCardEvidence(stats: Record<string, unknown>, benchma
     }
   };
   add('damage_average', '평균 화력', stats.avgDamage, '', 'avgDamage');
+  // 보조 지표: 카드에 함께 보이지만 주제 선택·승자 판정에는 쓰지 않는다.
+  add('kills_average', '평균 킬', stats.avgKills, '', 'avgKills');
   add('initiative_rate', '선제 타격 성공률', stats.userInitiativeRate, '%', 'avgInitiativeRate', stats.totalInitiativeSuccess, stats.totalInitiativeAttempts);
   const duelCount = numberOrNull(stats.totalDuelWins) !== null && numberOrNull(stats.totalDuelLosses) !== null ? Number(stats.totalDuelWins) + Number(stats.totalDuelLosses) : null;
   add('duel_win_rate', '1:1 교전 승률', stats.avgDuelWinRate, '%', 'avgDuelWinRate', stats.totalDuelWins, duelCount);
@@ -77,6 +79,9 @@ export function buildSummaryCardEvidence(stats: Record<string, unknown>, benchma
   add('counter_failure_rate', '3초 내 대응 실패율', stats.counterFailureRate, '%', 'avgCounterFailureRate', stats.counterFailureMatches, stats.counterObservedMatches);
   add('backup_latency', '백업 속도', stats.avgBackupLatency, 's', 'avgTradeLatency');
   add('trade_success_rate', '복수 성공률', rate(stats.totalTradeKills, stats.totalTeammateKnocks), '%', 'avgTradeRate', stats.totalTradeKills, stats.totalTeammateKnocks);
+  // 소생 수는 아군 기절과 같은 경기 집합에서 센다(요약 route는 둘 다 모든 경기에 기록이 있을 때만 합계를 넘긴다).
+  const revives = stats.totalObservedRevives !== undefined ? stats.totalObservedRevives : stats.totalRevCount;
+  add('revive_rate', '아군 기절 대비 내 소생률', rate(revives, stats.totalTeammateKnocks), '%', 'avgReviveRate', revives, stats.totalTeammateKnocks);
   add('smoke_opportunity_rate', '아군 기절 대비 연막 구출률', rate(stats.totalSmokeRescues, stats.totalTeammateKnocks), '%', 'avgSmokeRate', stats.totalSmokeRescues, stats.totalTeammateKnocks);
   const contributions = stats.killContribFinal as Record<string, unknown> | undefined;
   const contributionValues = contributions ? [contributions.solo, contributions.cleanup, contributions.assist].map(numberOrNull) : null;
@@ -91,5 +96,6 @@ export function buildSummaryCardEvidence(stats: Record<string, unknown>, benchma
   // AI_SUMMARY_HIGHER_IS_BETTER에 방향을 두지 않아 서버가 유리·불리를 판정하지 않는다.
   add('isolation_average', '평균 고립 지수', stats.avgIsolationStr, '', 'avgIsolationIndex');
   add('death_phase', '평균 사망 페이즈', stats.avgDeathPhase, '', 'avgDeathPhase');
+  add('survival_time', '평균 생존 시간(초)', null, '', 'avgSurvivalTime');
   return entries;
 }

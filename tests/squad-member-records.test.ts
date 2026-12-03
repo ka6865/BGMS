@@ -228,8 +228,21 @@ describe("서버가 쓰는 개인 못한 점과 조언", () => {
     const once: any = applySquadEvidencePolicy(modelResult, stats, "B", undefined, roleProfiles, { coachingStyle: "spicy" });
     expect(once.memberFeedbacks[0].fault).toContain("같은 판에 아군이 있었는데 기록은 개인전이었네.");
     expect(once.memberFeedbacks[0].fault).toContain("첫 퇴장 상습 1위라는 기록은 변명할 여지가 없네.");
-    expect(once.memberFeedbacks[0].fault).toContain("성공보다 실패가 더 많았고 선제권은 상대가 더 자주 챙겨 갔어.");
+    // 지적은 우선순위가 높은 두 가지(거리·첫 사망)까지만 쓴다. 선제 타격은 잘린다.
+    expect(once.memberFeedbacks[0].fault).not.toContain("성공보다 실패가 더 많았고");
     expect(applySquadEvidencePolicy(once, stats, "B", undefined, roleProfiles, { coachingStyle: "spicy" })).toEqual(once);
+  });
+
+  it("팀 재료가 칭찬뿐이어도 팀원 못한 점이 있으면 칭찬만 했다는 마무리를 쓰지 않는다", () => {
+    const options = { coachingStyle: "spicy", matchesSummary: [{ winPlace: 1 }, { winPlace: 1 }, { winPlace: 4 }] };
+    const praiseOnly = [roleProfiles[1], { ...roleProfiles[1], name: "C" }];
+    const without: any = applySquadEvidencePolicy(modelResult, {}, "B", undefined, praiseOnly, options);
+    expect(without.overallOpinion).toMatch(/트집 잡을 데가 없어|칭찬만 하다 끝나는/u);
+    const once: any = applySquadEvidencePolicy(modelResult, {}, "B", undefined, roleProfiles, options);
+    expect(once.memberFeedbacks[0].fault).not.toBe("");
+    expect(once.overallOpinion).not.toMatch(/트집 잡을 데가 없어|칭찬만 하다 끝나는/u);
+    // 팀 재료는 칭찬뿐이고 못한 점은 팀원 칸에만 있으므로 "팀은 좋았고 개인 칸에 남았다"는 마무리를 쓴다.
+    expect(once.overallOpinion).toMatch(/개인 기록부에 놀릴 거리|개인 칸에 적어 뒀어/u);
   });
 
   it("조언은 맨 앞 후보 종류에 맞는 문장 하나다", () => {

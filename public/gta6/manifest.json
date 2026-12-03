@@ -1,0 +1,13 @@
+{
+  "source": "https://github.com/rolux/gtadb.org",
+  "commit": "ab8ea601dbdd5ff508eabf9d54e5f336aa244d00",
+  "importedAt": "2026-12-02",
+  "map": "YANIS v18",
+  "license": "CC BY 4.0",
+  "attribution": "gtadb.org and all contributors",
+  "landmarksSha256": "ab03a264c5077604935fe84aea2d47b189b1564e96211b6b8c720c26b9e58b38",
+  "landmarkCount": 5134,
+  "locatedCount": 5045,
+  "tileCount": 8830,
+  "tileBytes": 44792383
+}

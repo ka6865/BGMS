@@ -63,12 +63,12 @@ export function ChargeModal({ isOpen, onClose, onCharge, exchangeRate = 1500 }: 
               className="bg-slate-950/60 hover:bg-slate-950 border border-slate-800 hover:border-amber-500/50 p-4 rounded-2xl flex flex-col justify-between items-start cursor-pointer hover:scale-[1.02] hover:shadow-[0_0_15px_rgba(245,158,11,0.05)] transition-all group relative overflow-hidden min-h-[112px]"
             >
               {pack.badge && (
-                <span className="absolute top-2 right-2 bg-amber-500/10 border border-amber-500/30 text-amber-400 text-[10px] font-extrabold px-1.5 py-0.5 rounded uppercase tracking-wider">
+                <span className="absolute top-2 right-2 bg-amber-500/10 border border-amber-500/30 text-amber-400 text-[11px] font-extrabold px-1.5 py-0.5 rounded uppercase tracking-wider">
                   {pack.badge}
                 </span>
               )}
               <div>
-                <span className="text-[10px] text-slate-500 font-bold uppercase tracking-wider">G코인 패키지</span>
+                <span className="text-[11px] text-slate-500 font-bold uppercase tracking-wider">G코인 패키지</span>
                 <h4 className="text-base font-black text-slate-200 mt-1 flex items-center gap-1 group-hover:text-amber-400 transition-colors">
                   <Coins className="w-4 h-4 text-amber-500" />
                   {pack.amount.toLocaleString()} G코인
@@ -87,7 +87,7 @@ export function ChargeModal({ isOpen, onClose, onCharge, exchangeRate = 1500 }: 
         </div>
 
         <div className="bg-slate-950/40 border border-slate-850 p-4 rounded-xl text-center shrink-0">
-          <p className="text-[10px] text-slate-500 leading-relaxed">
+          <p className="text-[11px] text-slate-500 leading-relaxed">
             ※ 본 상자깡 시뮬레이터는 완전한 무료 체험판 게임입니다. <br />
             실제 결제는 발생하지 않으며, 임의의 소모 요율 측정 목적으로만 환전 요율이 적용됩니다.
           </p>
@@ -131,7 +131,7 @@ export function QuantityModal({
         </button>
 
         <div className="text-center">
-          <span className={`text-[10px] px-2.5 py-0.5 rounded font-bold uppercase tracking-wider ${
+          <span className={`text-[11px] px-2.5 py-0.5 rounded font-bold uppercase tracking-wider ${
             paymentMethod === "bp" 
               ? "bg-indigo-900/50 text-indigo-400 border border-indigo-800/50" 
               : "bg-amber-900/50 text-amber-400 border border-amber-800/50"
@@ -312,7 +312,7 @@ export function RefillModal({
                 <button
                   key={amount}
                   onClick={() => setRefillAmount(amount)}
-                  className="px-2.5 py-1 bg-slate-950/60 hover:bg-slate-800 border border-slate-850 text-[10px] font-bold rounded-lg text-slate-400 transition-all cursor-pointer"
+                  className="px-2.5 py-1 bg-slate-950/60 hover:bg-slate-800 border border-slate-850 text-[11px] font-bold rounded-lg text-slate-400 transition-all cursor-pointer"
                 >
                   +{amount.toLocaleString()}
                 </button>
@@ -515,7 +515,7 @@ export function CraftingModal({ isOpen, onClose, tokens, obtainedSkins, onCraft,
             <div className="flex items-center gap-2 px-3 sm:px-4 py-2 bg-slate-950 border border-slate-800 rounded-xl min-w-0">
               <Box className="w-5 h-5 text-pink-500" />
               <div className="text-right">
-                <div className="text-[10px] text-slate-500 font-bold leading-none">내 보유 토큰</div>
+                <div className="text-[11px] text-slate-500 font-bold leading-none">내 보유 토큰</div>
                 <div className="text-sm sm:text-base font-black text-pink-500 tabular-nums whitespace-nowrap">{isUnlimited ? "무제한" : `${tokens.toLocaleString()}개`}</div>
               </div>
             </div>
@@ -565,14 +565,14 @@ export function CraftingModal({ isOpen, onClose, tokens, obtainedSkins, onCraft,
                 >
                   <div className="w-full flex justify-between items-start">
                     {item.rarity !== "COMMON" ? (
-                      <span className={`shrink-0 whitespace-nowrap text-[10px] font-extrabold px-1.5 py-0.5 rounded tracking-wide ${getRarityBadgeStyle(item.rarity)}`}>
+                      <span className={`shrink-0 whitespace-nowrap text-[11px] font-extrabold px-1.5 py-0.5 rounded tracking-wide ${getRarityBadgeStyle(item.rarity)}`}>
                         {getKoreanRarityName(item.rarity)}
                       </span>
                     ) : (
                       <span />
                     )}
                     {ownedCount > 0 && (
-                      <span className="text-[10px] bg-amber-500/10 border border-amber-500/30 text-amber-400 font-extrabold px-2 py-0.5 rounded-full">
+                      <span className="text-[11px] bg-amber-500/10 border border-amber-500/30 text-amber-400 font-extrabold px-2 py-0.5 rounded-full">
                         보유 중 (x{ownedCount})
                       </span>
                     )}
@@ -624,7 +624,7 @@ export function CraftingModal({ isOpen, onClose, tokens, obtainedSkins, onCraft,
         </div>
 
         {/* 푸터 경고 */}
-        <footer className="p-4 border-t border-slate-800 bg-slate-950/60 text-center flex items-center justify-center gap-2 text-[10px] text-slate-500 shrink-0">
+        <footer className="p-4 border-t border-slate-800 bg-slate-950/60 text-center flex items-center justify-center gap-2 text-[11px] text-slate-500 shrink-0">
           <AlertTriangle className="w-4 h-4 text-amber-500 shrink-0" />
           <span>※ 획득하신 이벤트 토큰은 시즌 종료 시점까지 사용 가능합니다. 기간 만료 시 소멸되며 타 상품으로 환불 및 교환이 불가능합니다.</span>
         </footer>
@@ -677,7 +677,7 @@ export function DetailModal({
           <div className="min-w-0">
             <h2 className="text-base sm:text-xl font-black text-amber-400 flex items-start gap-2 break-keep">
               <Layers className="w-5 h-5 sm:w-6 sm:h-6 text-amber-500 shrink-0 mt-0.5" />
-              {activeCrate.name} 세부 정보 (소장품 &amp; 확률표)
+              {activeCrate.name}
             </h2>
             <p className="text-xs text-slate-400 mt-1">
               아이템의 구성품, 확률표 및 뽑기 획득 기록을 확인하실 수 있습니다.
@@ -877,7 +877,7 @@ export function DetailModal({
                           <tr key={item.id || idx} className="hover:bg-slate-900/20 transition-colors">
                             <td className="px-3 sm:px-4 py-2.5 font-bold text-slate-300 break-keep [overflow-wrap:anywhere]">{item.name}</td>
                             <td className="px-1 sm:px-4 py-2.5 text-center">
-                              <span className={`text-[10px] font-extrabold px-1.5 py-0.5 rounded ${getRarityBadgeStyle(item.rarity)}`}>
+                              <span className={`text-[11px] font-extrabold px-1.5 py-0.5 rounded ${getRarityBadgeStyle(item.rarity)}`}>
                                 {getKoreanRarityName(item.rarity)}
                               </span>
                             </td>
@@ -893,12 +893,12 @@ export function DetailModal({
               </div>
 
               <a
-                href="https://pubg.com/ko/game-info/probability/pc/11366"
+                href="https://pubg.com/ko/game-info/probability/pc/11461"
                 target="_blank"
                 rel="noopener noreferrer"
                 className="inline-flex items-center min-h-11 text-xs font-bold text-slate-300 underline underline-offset-4 hover:text-white"
               >
-                공식 확률표 #44.1 원문 보기
+                공식 확률표 #44.2 원문 보기
               </a>
               <div className="bg-slate-950/20 border border-slate-850 p-4 rounded-xl flex items-start gap-2.5 text-[11px] text-slate-400 leading-relaxed">
                 <AlertTriangle className="w-4 h-4 text-amber-500 shrink-0 mt-0.5" />

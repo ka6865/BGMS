@@ -172,17 +172,7 @@ body:has(main[data-ad-free]) #google_vignette {
   touch-action: manipulation;
 }
 
-/* 무기 메타의 차트/비교표가 모바일 세로 플릭을 가로 영역에 가두지 않도록 한다. */
-.weapon-meta-scroll {
-  overscroll-behavior-x: contain;
-  -webkit-overflow-scrolling: touch;
-  touch-action: pan-x pan-y;
-}
-
-.weapon-meta-scroll * {
-  touch-action: pan-x pan-y;
-}
-
+/* 차트 위에서 시작한 모바일 세로 스크롤을 허용한다. */
 .weapon-meta-chart {
   overscroll-behavior-y: contain;
   touch-action: pan-y;

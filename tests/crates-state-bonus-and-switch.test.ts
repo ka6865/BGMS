@@ -52,6 +52,36 @@ describe("useCratesState 보너스 토큰", () => {
   });
 });
 
+it("전용 화물 티켓 구매·제작·사용은 쿠폰과 다른 화물에서 독립한다", () => {
+  vi.setSystemTime(new Date("2026-12-02T12:00:00+09:00"));
+  const { result, rerender } = setup([crate("squad", { ticket_currency_code: "the_squad_ticket", bonus_currency_code: "the_squad_token" }), crate("ive")]);
+  act(() => { result.current.setCoupons(20); result.current.handleBuyCrateTickets(1); result.current.setTokens(200); });
+  act(() => result.current.handleCraftItem({ name: "THE SQUAD 화물 티켓", tokenCost: 200, category: "재화", rarity: "COMMON", asset_key: null, image_url: "" }));
+  expect(result.current.inventoryCrates.squad).toBe(2);
+  act(() => result.current.handleOpenLootCrateDirect("one", "ticket"));
+  expect(result.current.inventoryCrates.squad).toBe(1);
+  expect(result.current.coupons).toBe(20);
+  expect(result.current.tokens).toBe(15);
+  rerender({ selected: "ive" });
+  expect(result.current.tokens).toBe(0);
+  expect(result.current.inventoryCrates.ive).toBe(0);
+  rerender({ selected: "squad" });
+  expect(result.current.tokens).toBe(15);
+});
+
+it("THE SQUAD 티켓 제작만 판매 종료 시 먼저 중단한다", () => {
+  vi.setSystemTime(new Date("2027-01-06T09:00:00+09:00"));
+  const { result } = setup([crate("squad", { bonus_currency_code: "the_squad_token" })]);
+  act(() => result.current.setTokens(400));
+  let crafted = true;
+  act(() => { crafted = result.current.handleCraftItem({ name: "THE SQUAD 화물 티켓", tokenCost: 200, category: "재화", rarity: "COMMON", asset_key: null, image_url: "" }); });
+  expect(crafted).toBe(false);
+  expect(result.current.tokens).toBe(400);
+  act(() => { crafted = result.current.handleCraftItem({ name: "크레딧 x6000", tokenCost: 200, category: "재화", rarity: "COMMON", asset_key: null, image_url: "" }); });
+  expect(crafted).toBe(true);
+  expect(result.current.tokens).toBe(200);
+});
+
 describe("상자 전환 전 정산", () => {
   it("개봉 후 공개하지 않은 카드는 전환 전에 정산하면 보상이 남는다", () => {
     const { result, rerender } = setup([crate("A"), crate("B")]);

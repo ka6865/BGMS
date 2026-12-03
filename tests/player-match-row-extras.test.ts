@@ -117,6 +117,17 @@ describe("전적 요약의 보조 값", () => {
     expect(summary && getObservedMovementStat(summary, "travelDistance")).toBe(2510);
     expect(summary && getObservedMovementStat(summary, "longestKill")).toBe(120);
     expect(summary?.teammateNames).toEqual(["Bravo", "Charlie"]);
+    expect(summary && "death" in summary).toBe(false);
+  });
+
+  it("분석 결과 요약은 경기 판정의 사망 정보를 목록 행용으로 넘긴다", () => {
+    const death = { timeMs: 600000, type: "outfought", killer: "Rival", killerIsBot: false, weapon: "WeapM416_C" };
+    const summary = buildMatchSummary({
+      matchId: "m3", matchType: "official",
+      stats: { name: "Alpha", kills: 0, damageDealt: 50, winPlace: 12 },
+      matchReport: { death },
+    });
+    expect(summary?.death).toEqual(death);
   });
 });
 

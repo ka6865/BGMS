@@ -264,27 +264,7 @@ export default function MyPage({ initialCurrentUser, initialUserProfile, initial
               <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}><LogOut size={16} /> 안전하게 로그아웃</div>
               <ChevronRight size={14} />
             </button>
-            <button 
-              onClick={handleDeleteAccount}
-              onMouseEnter={(e) => {
-                e.currentTarget.style.backgroundColor = 'rgba(255,75,75,0.06)';
-                e.currentTarget.style.borderColor = 'rgba(255,75,75,0.35)';
-                e.currentTarget.style.color = 'rgba(255,75,75,1)';
-              }}
-              onMouseLeave={(e) => {
-                e.currentTarget.style.backgroundColor = 'transparent';
-                e.currentTarget.style.borderColor = 'rgba(255,75,75,0.15)';
-                e.currentTarget.style.color = 'rgba(255,75,75,0.75)';
-              }}
-              style={{ 
-                width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'space-between', 
-                padding: '16px 20px', backgroundColor: 'transparent', border: '1px solid rgba(255,75,75,0.15)',
-                borderRadius: '16px', color: 'rgba(255,75,75,0.75)', cursor: 'pointer', fontSize: '14px',
-                fontWeight: 600, transition: 'all 0.25s ease'
-              }}
-            >
-              <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}><Trash2 size={16} /> 계정 삭제 (회원탈퇴)</div>
-            </button>
+
           </div>
         </div>
 
@@ -359,7 +339,7 @@ export default function MyPage({ initialCurrentUser, initialUserProfile, initial
                 </div>
                 <div>
                   <p style={{ margin: 0, fontSize: '14px', fontWeight: 700 }}>PUBG API 연동 상태</p>
-                  <p style={{ margin: 0, fontSize: '12px', color: '#10b981' }}>정상 (Connected)</p>
+                  <p style={{ margin: 0, fontSize: '12px', color: '#10b981' }}>정상 연결됨</p>
                 </div>
               </div>
               <button style={{ padding: '10px 20px', backgroundColor: 'rgba(255,255,255,0.05)', border: 'none', borderRadius: '10px', color: 'white', fontSize: '13px', fontWeight: 700, cursor: 'pointer' }}>
@@ -424,6 +404,30 @@ export default function MyPage({ initialCurrentUser, initialUserProfile, initial
              </div>
           </DashboardCard>
         </div>
+      </div>
+      {/* 되돌릴 수 없는 계정 삭제는 설정·전적 아래 맨 끝에 둔다. */}
+      <div className="mt-6 md:ml-auto md:max-w-xs">
+        <button 
+          onClick={handleDeleteAccount}
+          onMouseEnter={(e) => {
+            e.currentTarget.style.backgroundColor = 'rgba(255,75,75,0.06)';
+            e.currentTarget.style.borderColor = 'rgba(255,75,75,0.35)';
+            e.currentTarget.style.color = 'rgba(255,75,75,1)';
+          }}
+          onMouseLeave={(e) => {
+            e.currentTarget.style.backgroundColor = 'transparent';
+            e.currentTarget.style.borderColor = 'rgba(255,75,75,0.15)';
+            e.currentTarget.style.color = 'rgba(255,75,75,0.75)';
+          }}
+          style={{ 
+            width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'space-between', 
+            padding: '16px 20px', backgroundColor: 'transparent', border: '1px solid rgba(255,75,75,0.15)',
+            borderRadius: '16px', color: 'rgba(255,75,75,0.75)', cursor: 'pointer', fontSize: '14px',
+            fontWeight: 600, transition: 'all 0.25s ease'
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}><Trash2 size={16} /> 계정 삭제 (회원탈퇴)</div>
+        </button>
       </div>
       <ConfirmModal
         isOpen={isDeleteModalOpen}

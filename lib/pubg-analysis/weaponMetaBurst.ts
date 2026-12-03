@@ -14,6 +14,7 @@ export function categorizeWeapon(rawName: string): string {
   // GasPump contains UMP but is environmental damage, not an SMG.
   if (/gaspump/i.test(rawName || "")) return "OTHERS";
   const clean = (rawName || "").replace(/Item_Weapon_|Weap|_C|_Projectile/gi, "").toUpperCase();
+  if (/^(CROSSBOW(_1)?|REVO7|석궁|연발 석궁)$/.test(clean)) return "CROSSBOW";
   if (clean.includes("M249") || clean.includes("DP28") || clean.includes("MG3") || clean.includes("RPD")) return "LMG";
   if (["M16A4", "QBZ95", "MK47MUTANT", "AKM", "M416"].some((name) => clean.includes(name)) || clean.includes("BERYL") || clean.includes("HK416") || clean.includes("AK47") || clean.includes("AUG") || clean.includes("GROZA") || clean.includes("SCAR") || clean.includes("G36") || clean.includes("K2") || clean.includes("ACE32") || clean.includes("FAMAS")) return "AR";
   if (clean.includes("FNFAL") || clean.includes("SKS") || clean.includes("MK12") || clean.includes("SLR") || clean.includes("MINI14") || clean.includes("DRAGUNOV") || clean.includes("QBU") || clean.includes("VSS") || clean.includes("MK14")) return "DMR";

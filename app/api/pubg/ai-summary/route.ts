@@ -1,6 +1,6 @@
 import { after, NextResponse } from "next/server";
 import { APICallError, streamText, Output } from "ai";
-import { createGoogleGenerativeAI } from "@ai-sdk/google";
+import { createGoogle } from "@ai-sdk/google";
 import { AI_SUMMARY_CACHE_VERSION, GEMINI_MODELS_TO_TRY, MAP_NAMES, POPULATION_EVIDENCE_VERSION, RESULT_VERSION } from "@/lib/pubg-analysis/constants";
 import { estimateUserTier } from "@/lib/pubg-analysis/benchmarkScore";
 import { dominantTierScope, tierScopeOfMode, type TierScope } from "@/lib/pubg-analysis/tierAveraging";
@@ -12,7 +12,8 @@ import {
   formatBenchmarkProvenance,
   type ObservedBenchmark,
 } from "@/lib/pubg-analysis/benchmarkAdapter";
-import { BENCHMARK_FILTER_VERSION, fetchTierBenchmarkStats } from "@/lib/pubg-analysis/benchmarkLookup";
+import { BENCHMARK_FILTER_VERSION, fetchMatchBandBenchmarkStats } from "@/lib/pubg-analysis/benchmarkLookup";
+import { buildSummaryCardEvidenceForMatches, calculateBoundedRate, groupSummaryMatchesByMode, hasCompatiblePopulationEvidence, hasCurrentResultVersion, matchBenchmarkBand, summaryBenchContext } from "@/lib/pubg-analysis/summaryCardInputs";
 import { hasSupportedCalculation, getValidFullResultForMatch, isFullResultForPlayerPlatform, normalizePlatform } from "@/lib/pubg-analysis/cacheIdentity";
 import { buildBackupCoachingContext } from "@/lib/pubg-analysis/backupCoaching";
 import { selectSummaryDebateTopics } from "@/lib/pubg-analysis/aiSummaryTopics";
@@ -43,22 +44,22 @@ import {
   type RecentMatchCandidate,
 } from "@/lib/pubg-analysis/recentMatchSelection";
 import crypto from "crypto";
+import { pickSummaryCardScene } from "@/lib/pubg-analysis/aiSummaryScenes";
 import {
-  applyCalculationVersionGuard,
   buildSummaryCardComparisonText,
+  summaryCardDebatePlan,
   buildSummaryCards,
-  CALCULATION_5_BENCHMARK_KEYS,
-  CALCULATION_6_BENCHMARK_KEYS,
+  selectSummaryCardTopics,
   countPriorCalculationMatches,
-  countPriorPositionCalculationMatches,
+  redefinedBenchmarkKeysForMatches,
   normalizeSummaryCardFinal,
   type SummaryCard,
 } from "@/lib/pubg-analysis/aiSummaryCards";
-import { buildSummaryCardEvidence, MIN_USER_RATE_EVENTS } from "@/lib/pubg-analysis/aiSummaryCardEvidence";
+import { MIN_USER_RATE_EVENTS } from "@/lib/pubg-analysis/aiSummaryCardEvidence";
 import { blockPrivatePlayer } from "@/lib/pubg/privatePlayerGuard";
 import { createAiRouteTimer, formatAiRouteReasons } from "@/lib/pubg-analysis/aiRouteTiming";
 import { AI_GENERATION_DISABLED_ERROR_CODE, AI_GENERATION_DISABLED_MESSAGE, isAiGenerationDisabled } from "@/lib/pubg-analysis/aiGenerationSwitch";
-import { aggregateMatches, firstObservedNonNegative, isCompetitiveMatch, normalizedMatchMode, readObservedNonNegative } from "@/lib/pubg-analysis/matchAggregate";
+import { aggregateMatches, isCompetitiveMatch, normalizedMatchMode, readObservedNonNegative } from "@/lib/pubg-analysis/matchAggregate";
 
 export const maxDuration = 60;
 
@@ -75,6 +76,7 @@ const AI_SUMMARY_FALLBACK_TOTAL_TIMEOUT_MS = 24000;
 const AI_SUMMARY_FALLBACK_FETCH_TIMEOUT_MS = 8000;
 const AI_SUMMARY_FALLBACK_CONCURRENCY = 2;
 const AI_SUMMARY_PROVIDER_ERROR_MESSAGE = "AI summary provider is temporarily unavailable.";
+const AI_SUMMARY_PROVIDER_BUSY_REASON = "AI 서버가 혼잡해 해석을 만들지 못했어요. 잠시 뒤 다시 시도해 주세요.";
 // 부분 완료는 캐시에 저장하지 않고, 같은 선택으로 다시 생성하기 전 대기 시간만 안내한다.
 const AI_SUMMARY_PARTIAL_RETRY_AFTER_SECONDS = 5 * 60;
 const AI_SUMMARY_RETRY_AFTER_SECONDS = 30;
@@ -143,13 +145,6 @@ async function awaitWithAbort<T>(promise: PromiseLike<T>, signal: AbortSignal): 
   } finally {
     abortPromise.cleanup();
   }
-}
-
-function hasCurrentResultVersion(fullResult: any): boolean {
-  return typeof fullResult?.v === "number"
-    && Number.isFinite(fullResult.v)
-    && fullResult.v === RESULT_VERSION
-    && hasSupportedCalculation(fullResult);
 }
 
 type SummaryDependencyFailure = "unavailable" | "timeout";
@@ -313,35 +308,6 @@ function mergeEvidenceCollection(...values: unknown[]): unknown {
 }
 
 /**
- * Rows written before the population evidence marker are not safe to use for
- * multi-match selection: RESULT_VERSION 73 alone cannot distinguish them
- * from pre-preservation rows that look official/squad-fpp. New canonical
- * route/engine results carry the marker; unmarked rows are rehydrated and
- * fail closed if that canonical source is unavailable.
- */
-function hasCompatiblePopulationEvidence(
-  fullResult: Record<string, unknown>,
-): boolean {
-  // The canonical fullResult is the only authority.  A processed/R2 wrapper
-  // can be stale, copied, or populated by a newer ingestion layer and must
-  // never bless an unmarked v73 result into the multi-match population.
-  return Number(fullResult.populationEvidenceVersion) === POPULATION_EVIDENCE_VERSION;
-}
-
-function dominantRawMatchMode(matches: readonly any[], fallback: string): string {
-  const counts = new Map<string, number>();
-  matches.forEach((match) => {
-    const mode = normalizedMatchMode(match);
-    if (mode) counts.set(mode, (counts.get(mode) || 0) + 1);
-  });
-  const dominant = Array.from(counts.entries())
-    .sort(([aMode, aCount], [bMode, bCount]) =>
-      bCount - aCount || (aMode < bMode ? -1 : aMode > bMode ? 1 : 0))
-    .at(0)?.[0];
-  return dominant || fallback;
-}
-
-/**
  * Serialize the values that actually affect an AI summary without exposing
  * the underlying match payload. Object keys are sorted so equivalent
  * effective inputs produce the same cache identity regardless of insertion
@@ -400,16 +366,6 @@ function buildSummaryCacheHash(input: {
     .digest("hex");
 }
 
-function calculateBoundedRate(numerator: unknown, denominator: unknown): number | null {
-  // Missing numerator/denominator values are not an observed zero.  Keep an
-  // explicit numeric 0, but do not manufacture a 0% rate from absent
-  // telemetry (for example, a match with no duel opportunities).
-  const safeNumerator = readObservedNonNegative(numerator);
-  const safeDenominator = readObservedNonNegative(denominator);
-  if (safeNumerator === null || safeDenominator === null || safeDenominator <= 0) return null;
-  return Math.max(0, Math.min(100, Math.round((safeNumerator / safeDenominator) * 100)));
-}
-
 function formatBoundedRate(numerator: unknown, denominator: unknown): string {
   const rate = calculateBoundedRate(numerator, denominator);
   return rate === null ? "측정 불가" : `${rate}%`;
@@ -442,11 +398,7 @@ function observedVisualValue(value: unknown, round = false): number | string {
  * 계산 5 지표 평균은 계산 5 이상, 위치 지표 평균은 계산 6 행만 쓰므로 개인 값도 같은 계산 경기만으로 집계돼야 비교할 수 있다.
  */
 function withoutRedefinedMetricBenchmark(bench: ObservedBenchmark | null, matches: readonly unknown[]): ObservedBenchmark | null {
-  const gatedKeys = [
-    ...(countPriorCalculationMatches(matches) > 0 ? CALCULATION_5_BENCHMARK_KEYS : []),
-    // 고립 지수·최소 아군 거리 비교 평균은 계산 6 행만 쓰므로 계산 6 이전 경기가 섞이면 같이 뗀다.
-    ...(countPriorPositionCalculationMatches(matches) > 0 ? CALCULATION_6_BENCHMARK_KEYS : []),
-  ];
+  const gatedKeys = redefinedBenchmarkKeysForMatches(matches);
   if (!bench || gatedKeys.length === 0) return bench;
   const gated: Record<string, any> = { ...bench };
   for (const key of gatedKeys) delete gated[key];
@@ -517,6 +469,8 @@ export async function POST(request: Request) {
   let providerUsage: { inputTokens?: number; outputTokens?: number } = {};
   // 응답이 끊겨 다른 모델로 다시 생성한 경우, 끊긴 모델과 그 사용량을 결과 기록에 합친다.
   let truncationRetryFrom = "";
+  let providerRetryFrom = "";
+  let providerRetryError: unknown = null;
   let truncatedUsage: { inputTokens?: number; outputTokens?: number } = {};
   let providerUsageTask: Promise<void> | undefined;
   const recordOutcome = (outcome: {
@@ -1154,19 +1108,11 @@ export async function POST(request: Request) {
       totalInitiativeAttempts, totalInitiativeSuccess, totalSmokeRescues
     } = masteryStats;
 
-    const groups: Record<string, any[]> = { solo: [], duo: [], squad: [], 'solo-duo': [], 'solo-squad': [] };
     bestMatches.forEach((m: any) => {
       if (!m.matchId && m.id) m.matchId = m.id;
       if (!m.matchId && m.match_id) m.matchId = m.match_id;
-
-      const gm = normalizedMatchMode(m) || "squad";
-      if (gm === 'solo-squad') groups['solo-squad'].push(m);
-      else if (gm === 'solo-duo') groups['solo-duo'].push(m);
-      else if (gm.includes('solo')) groups.solo.push(m);
-      else if (gm.includes('duo')) groups.duo.push(m);
-      else groups.squad.push(m);
     });
-    const mainModeName = Object.keys(groups).sort((a, b) => groups[b].length - groups[a].length)[0];
+    const { groups, mainModeName } = groupSummaryMatchesByMode(bestMatches);
     const mainModeCount = groups[mainModeName].length;
     // Best-match analysis has a hard ceiling of five games. Keep confidence
     // thresholds meaningful for that population instead of retaining the old
@@ -1367,17 +1313,22 @@ export async function POST(request: Request) {
     const overallGroupScores: any[] = [];
 
     const modeGroups = Object.entries(groups).filter(([, matches]) => matches.length > 0);
-    const groupBenchmarks = new Map<string, Awaited<ReturnType<typeof fetchTierBenchmarkStats>>>();
+    const groupBenchmarks = new Map<string, Awaited<ReturnType<typeof fetchMatchBandBenchmarkStats>>>();
+    const benchmarkTierCache = new Map<string, Promise<any>>();
     const benchmarkFetchStartedAt = Date.now();
     // 모드별 조회는 독립적이다. 동시 조회는 두 개로 제한하고 결과 조립 순서는 유지한다.
     for (let offset = 0; offset < modeGroups.length; offset += 2) {
       await Promise.all(modeGroups.slice(offset, offset + 2).map(async ([mode, matches]) => {
-        const score = matches.reduce((sum, match) => sum + normalizeBenchmarkScore(match?.benchmark?.score), 0) / matches.length;
-        const row = await awaitWithAbort(fetchTierBenchmarkStats(supabase, {
-          gameMode: dominantRawMatchMode(matches, mode),
-          matchType: matches.filter(isCompetitiveMatch).length >= matches.length / 2 ? "competitive" : "official",
-          tier: estimateUserTier(score),
+        const { gameMode, matchType } = summaryBenchContext(matches, mode);
+        // 경기마다 그 경기 점수 구간과 비교한다. 평균 점수 구간 하나로 비교하면 섞인 경기들이 낮은 구간과 비교돼 차이가 부풀려진다.
+        // 카드는 이 모드·유형 경기만 쓰므로 구간도 같은 경기로만 만든다.
+        const row = await awaitWithAbort(fetchMatchBandBenchmarkStats(supabase, {
+          gameMode, matchType,
+          matches: matches
+            .filter((match) => normalizedMatchMode(match) === gameMode && (isCompetitiveMatch(match) ? "competitive" : "official") === matchType)
+            .map(matchBenchmarkBand),
           signal: routeSignal.signal,
+          tierCache: benchmarkTierCache,
         }), routeSignal.signal);
         groupBenchmarks.set(mode, row);
       }));
@@ -1410,9 +1361,7 @@ export async function POST(request: Request) {
 
       const avgScore = validScores.length > 0 ? validScores.reduce((a, b) => a + b, 0) / validScores.length : 0;
 
-      const compCount = gMatches.filter(isCompetitiveMatch).length;
-      const dominantMatchType = compCount >= gMatches.length / 2 ? "competitive" : "official";
-      const benchmarkGameMode = dominantRawMatchMode(gMatches, mode);
+      const { gameMode: benchmarkGameMode, matchType: dominantMatchType } = summaryBenchContext(gMatches, mode);
 
       const userTier = estimateUserTier(avgScore);
       const rawTierStats = groupBenchmarks.get(mode);
@@ -1423,11 +1372,15 @@ export async function POST(request: Request) {
       const tierBench = adaptObservedBenchmark(rawTierStats);
       // 이 모드 경기에 이전 계산 경기가 있으면 계산 5 비교 지표는 비교 평균을 붙이지 않는다. 개인 값은 그대로 쓴다.
       const groupPriorCount = countPriorCalculationMatches(gMatches);
-      const bench = withoutRedefinedMetricBenchmark(tierBench, gMatches);
+      // 비교 구간은 이 모드의 대표 시점·유형 경기로만 만든다. 그룹에 다른 유형 경기가 섞이면 개인 값과 모집단이 어긋나므로 이 프롬프트에는 붙이지 않는다.
+      const groupInBenchContext = gMatches.every((match: any) => normalizedMatchMode(match) === benchmarkGameMode
+        && (isCompetitiveMatch(match) ? "competitive" : "official") === dominantMatchType);
+      const bench = groupInBenchContext ? withoutRedefinedMetricBenchmark(tierBench, gMatches) : null;
       const benchmarkContext = {
         gameMode: benchmarkGameMode,
         matchType: dominantMatchType,
-        tier: userTier,
+        // 표본이 부족해 티어 계열(A+/A/A-)로 넓힌 비교면 기본 티어로 표기한다.
+        tier: rawTierStats && typeof rawTierStats.tier === "string" ? rawTierStats.tier : userTier,
       };
       const benchmarkProvenance = formatBenchmarkProvenance(bench?.sampleCount, benchmarkContext);
       const metricBenchmarkProvenance = (metric: keyof NonNullable<ObservedBenchmark["metricSampleCounts"]>) => (
@@ -1534,16 +1487,27 @@ export async function POST(request: Request) {
     // 카드는 비교 기준과 같은 모드·매치 유형 경기만 쓴다. 섞여 있으면 비교를 버리지 않고 같은 조건 경기로 좁힌다.
     const benchContextMatches = mainBenchContext ? mainModeMatches.filter(inBenchContext) : [];
     const cardMatches = useIdCards && benchContextMatches.length > 0 ? benchContextMatches : mainModeMatches;
+    // 장면에 "최근 몇 번째 판"을 붙이기 위한 최근 분석 경기 순서(최신이 1).
+    const playedAtMs = (match: any) => Date.parse(String(firstValue(match?.createdAt, match?.created_at, match?.date, match?.matchInfo?.date) ?? "")) || 0;
+    const sceneRecentOrder = new Map<string, number>([...selectedMatches]
+      .sort((a: any, b: any) => playedAtMs(b) - playedAtMs(a))
+      .flatMap((match: any) => typeof match?.matchId === "string" ? [match.matchId] : [])
+      .map((matchId, index) => [matchId, index + 1]));
     const sameComparisonContext = Boolean(mainBenchContext) && cardMatches.every(inBenchContext);
     const cardBenchmark = sameComparisonContext ? mainBench : null;
+    // 이전 형식(ID 카드 아님)은 대표 모드 경기 전체를 쓰므로, 비교 구간 경기와 같을 때만 비교 평균을 쓴다.
+    const legacyBench = mainBenchContext && mainModeMatches.every(inBenchContext) ? mainBench : null;
     const cardStats = cardMatches === mainModeMatches ? mainModeStats : aggregateMatches(cardMatches);
     // 이전 계산 경기가 섞인 계산 5 비교 지표는 비교 평균을 보류한다. 주제 순위도 같은 기준을 써서
-    // 계산 정의가 다른 값의 차이로 비교 주제를 고르지 않게 한다.
-    const cardPriorCount = countPriorCalculationMatches(cardMatches);
+    // 계산 정의가 다른 값의 차이로 비교 주제를 고르지 않게 한다(ID 카드는 buildSummaryCardEvidenceForMatches가 같은 보호를 한다).
     const topicBench = useIdCards
       ? withoutRedefinedMetricBenchmark(cardBenchmark, cardMatches)
-      : withoutRedefinedMetricBenchmark(mainBench, mainModeMatches);
-    const autoTopics = selectDebateTopics(useIdCards ? cardStats : mainModeStats, topicBench);
+      : withoutRedefinedMetricBenchmark(legacyBench, mainModeMatches);
+    // ID 카드는 카드 근거를 먼저 만들고 그 근거로 주제를 고른다(선택과 카드 판정이 같은 기준을 쓴다). 이전 형식은 기존 선택을 유지한다.
+    const cardEvidence = useIdCards ? buildSummaryCardEvidenceForMatches(cardMatches, cardBenchmark, cardStats) : [];
+    const autoTopics = useIdCards
+      ? selectSummaryCardTopics(cardEvidence, cardMatches.length)
+      : selectDebateTopics(mainModeStats, topicBench);
     userPrompt += `\n### [분석 집중 영역 (Debate Issues)]\n반드시 아래 3개 주제를 순서대로 다루어 주십시오:\n${autoTopics.map((t, i) => `${i + 1}. ${t}`).join(', ')}\n`;
 
     const canonicalDebateEvidence: Record<string, { user: { label: string; value: string }; benchmark: { label: string; value: string } }> = {};
@@ -1554,7 +1518,7 @@ export async function POST(request: Request) {
       benchmarkLabel: string,
       benchmarkValue: unknown,
     ) => {
-      if (!mainBench || benchmarkValue === undefined || benchmarkValue === null) return;
+      if (!(useIdCards ? cardBenchmark : legacyBench) || benchmarkValue === undefined || benchmarkValue === null) return;
       if (typeof benchmarkValue === "number" && !Number.isFinite(benchmarkValue)) return;
       const benchmarkText = String(benchmarkValue).trim();
       if (!benchmarkText) return;
@@ -1566,7 +1530,7 @@ export async function POST(request: Request) {
       };
     };
     const canonicalStats = useIdCards ? cardStats : mainModeStats;
-    const canonicalBench = withoutRedefinedMetricBenchmark(mainBench, useIdCards ? cardMatches : mainModeMatches);
+    const canonicalBench = withoutRedefinedMetricBenchmark(useIdCards ? cardBenchmark : legacyBench, useIdCards ? cardMatches : mainModeMatches);
     const mainTradeRate = calculateBoundedRate(canonicalStats.totalTradeKills, canonicalStats.totalTeammateKnocks);
     const mainSmokeOpportunityRate = calculateBoundedRate(canonicalStats.totalSmokeRescues, canonicalStats.totalTeammateKnocks);
     addCanonicalEvidence("damage_average", "평균 화력", canonicalStats.avgDamage, "동일 티어 평균 화력", canonicalBench?.avgDamage);
@@ -1601,20 +1565,9 @@ export async function POST(request: Request) {
     let serverCards: SummaryCard[] = [];
     const idCanonicalEvidence: Record<string, { user: { label: string; value: string; numericValue?: number }; benchmark: { label: string; value: string; numericValue?: number } }> = {};
     if (useIdCards) {
-      // Legacy aggregates default missing damage to zero. Evidence must use
-      // observed matches only, including a real recorded zero-damage match.
-      const observedDamage = cardMatches
-        .map((match) => firstObservedNonNegative(match.stats?.processedDamageDealt, match.stats?.damageDealt))
-        .filter((damage): damage is number => damage !== null);
-      const evidence = applyCalculationVersionGuard(buildSummaryCardEvidence({
-        ...cardStats,
-        totalSmokeRescues: cardStats.totalObservedSmokeRescues,
-        totalTeammateKnocks: cardStats.totalObservedTeammateKnocks,
-        totalTradeKills: cardStats.totalObservedTradeKills,
-        avgDamage: observedDamage.length > 0
-          ? observedDamage.reduce((sum, damage) => sum + damage, 0) / observedDamage.length
-          : null,
-      }, cardBenchmark), cardPriorCount, countPriorPositionCalculationMatches(cardMatches));
+      // Legacy aggregates default missing damage to zero. Evidence uses
+      // observed matches only, including a real recorded zero-damage match (cardEvidence above).
+      const evidence = cardEvidence;
       const rawModes = Array.from(new Set(cardMatches.map(normalizedMatchMode))).sort();
       const matchTypes = Array.from(new Set(cardMatches.map((match) => isCompetitiveMatch(match) ? "competitive" : "official"))).sort();
       const contextInput = {
@@ -1653,13 +1606,15 @@ export async function POST(request: Request) {
       promptLines.push(
         "[ID CARD CONTRACT V2] SERVER_CARD_PLAN_V2가 카드의 유일한 근거입니다. 지정된 topicId 3개를 정확히 한 번씩 반환하고 해당 카드의 evidenceIds만 중복 없이 참조하세요. 제목, 질문, 지표 라벨과 수치는 서버가 표시하므로 생성하지 마세요.",
         "[출력 범위] 칭호, 두 코치 의견, 근거 ID, 행동 제안만 작성하세요. 행동 근거가 없으면 actionItems는 빈 배열로 반환하세요. 근거 설명·평가·승자·결론·칭호 설명은 서버가 결정하므로 출력하지 마세요. 다른 카드의 근거, 다른 모드, 추측한 수치는 사용하지 마세요. 관측값이 없는 카드는 근거 부족을 명시하고 evidenceIds를 빈 배열로 반환하세요.",
-        "[말투 정책] 순한 코치 kindOpinion은 존댓말, 매운 코치 spicyOpinion은 반말입니다. 행동 안내 actionItems와 서버가 작성하는 결론·카드 설명은 공통 안내로 존댓말을 사용합니다.",
+        "[말투 정책] 순한 코치 kindOpinion은 존댓말, 매운 코치 spicyOpinion은 반말입니다. 행동 안내 actionItems와 서버가 작성하는 결론·카드 설명은 공통 안내로 존댓말을 사용합니다. 모든 문장은 한국어로만 쓰고 영어 단어를 쓰지 마세요.",
         "[칭호] signature는 대표 강점 지표 하나에 근거한 짧은 명사형 칭호입니다. 강점이 없으면 중립 칭호를 쓰세요. 기록·분석·요약·관측으로 끝나는 서술형이나 문장을 쓰지 마세요. 심리·습관·측정하지 않은 능력과 진입 위치·순서를 뜻하는 전선·돌파·돌입·진입 칭호를 만들지 마세요.",
-        "[문장 역할] 순한 코치는 확인된 비교 결과 또는 관측 한계를 짧게 설명합니다. 매운 코치는 유리한 지표라면 이번 관측 범위로 제한해 인정만 하세요. 트집이 없다거나 완벽하다는 절대 평가를 하지 마세요. 불리한 지표가 있을 때만 놀림과 다음 경기의 조건부 점검을 쓰세요. 비슷한 수준·관측 부족·통계량 불일치로 판정이 보류된 지표에는 강점·보완·놀림·행동을 만들지 마세요. 의견에 숫자와 근거 ID를 반복하지 마세요.",
+        "[토론 대사] 카드마다 두 코치가 말을 주고받습니다. 비교 수치와 '비교 평균보다 높다/낮다' 문장은 서버가 앞에 붙이므로 대사에는 숫자, '평균', '비교'를 쓰지 마세요. kindOpinion: 다정 코치의 주장 한 문장. spicyOpinion: 다정 코치 주장을 받아치는 매운 코치의 반말 한두 문장.",
+        "[토론 판정] 각 카드의 debate.serverWinner는 서버가 정한 승자입니다. 승자를 바꾸거나 출력하지 마세요. 다정 코치의 재반박은 서버가 씁니다. 불리한 지표가 없는 카드의 spicyOpinion은 이번 관측 범위에서 인정하는 말만 하세요. 트집이 없다거나 완벽하다는 절대 평가를 하지 마세요.",
+        "[놀림 강도] debate.roastIntensity가 weak면 가볍게 견제만 하고 관전·로비·다음 생 같은 센 표현을 쓰지 마세요. mid는 분명하게, strong일 때만 세게 놀리세요. 비슷한 수준·관측 부족·통계량 불일치로 판정이 보류된 지표에는 강점·보완·놀림·행동을 만들지 마세요. 의견에 근거 ID를 반복하지 마세요.",
         "[측정 의미] 백업 속도는 아군을 기절시킨 적을 30초 안에 처치한 성공 사례의 평균 시간이며 이동·첫 대응·모든 구조 기회의 시간이 아닙니다. 첫 반격 시간은 피격 전 사격을 구분한 교전의 첫 피격부터 같은 상대에게 첫 명중까지입니다. 인지·반사신경·집중력·판단력·소통·명중률·에임·반동·장전은 측정하지 않습니다. 관측값을 그런 능력 평가로 바꾸지 마세요.",
-        "[관측 범위] context.userMatchCount는 선택 경기 수이고 evidence.userMatchCount는 해당 지표 관측 경기 수입니다. 작은 표본과 누락 기록을 전체 기간의 습관·능력·꾸준함으로 확대하지 마세요. serverComparison을 따르고 기준을 새로 만들지 마세요. 연속형 1경기 이하와 개인 합산 1:1 승률은 비교 평가를 보류합니다. 연속형 상대 차이 5% 이하와 비율 차이 3%p 이하는 비슷한 수준입니다. 고립 지수는 판정 방향이 없으며 정상 기준이나 거리 목표를 만들지 마세요.",
+        "[관측 범위] context.userMatchCount는 선택 경기 수이고 evidence.userMatchCount는 해당 지표 관측 경기 수입니다. 작은 표본과 누락 기록을 전체 기간의 습관·능력·꾸준함으로 확대하지 마세요. serverComparison을 따르고 기준을 새로 만들지 마세요. 연속형 1경기 이하와 개인 합산 1:1 승률은 비교 평가를 보류합니다. 연속형 상대 차이 5% 이하와 비율 차이 3%p 이하는 비슷한 수준입니다. 고립 지수는 낮을수록 팀과 붙어 다닌 것이고 2.0 미만은 양호한 대열입니다. 거리 목표를 새로 만들지 마세요.",
         "[행동 제안] 다음 경기의 상황과 확인 행동을 존댓말 한 문장으로 쓰고 '확인해 보세요' 또는 '점검해 보세요'로 끝내세요. 솔로 킬 비중을 높이려고 혼자 싸우거나 낮은 화력 때문에 교전 참여를 무조건 늘리라고 하지 마세요. 투척 횟수는 사용 기록이며 보유량이 아닙니다. 확인하지 않은 지형·시야·팀원 위치·소생·팀원 화력 분담·실패 원인을 단정하지 마세요.",
-        '반드시 JSON 객체만 반환하세요: {"signature":"명사형 칭호","debateIssues":[{"topicId":"지정된 ID","evidenceIds":["지정된 근거 ID"],"kindOpinion":"존댓말 의견","spicyOpinion":"반말 의견"}],"actionItems":[{"icon":"target","title":"목표","desc":"존댓말 점검 안내"}]}',
+        '반드시 JSON 객체만 반환하세요: {"signature":"명사형 칭호","debateIssues":[{"topicId":"지정된 ID","evidenceIds":["지정된 근거 ID"],"kindOpinion":"다정 코치 주장(존댓말)","spicyOpinion":"매운 코치 반박(반말)"}],"actionItems":[{"icon":"target","title":"목표","desc":"존댓말 점검 안내"}]}',
       );
       // The ID contract must have one factual population. The legacy prompt
       // includes latest-ten and best-five/minority-mode aggregates which are
@@ -1669,9 +1624,10 @@ export async function POST(request: Request) {
         evidenceIds: card.evidenceIds,
         evidence: card.evidence.filter((row) => card.evidenceIds.includes(row.id)),
         context: card.context, serverComparison: buildSummaryCardComparisonText(card),
+        debate: summaryCardDebatePlan(card),
       })))}\n### [END_SERVER_CARD_PLAN_V2]\n`;
     }
-    const unavailableCards = () => serverCards.map((card) => ({ ...card, analysisStatus: "unavailable" as const, analysisReason: "AI 해석을 표시할 수 없습니다.", winner: null }));
+    const unavailableCards = (reason = "AI 해석을 표시할 수 없습니다.") => serverCards.map((card) => ({ ...card, analysisStatus: "unavailable" as const, analysisReason: reason, winner: null }));
     // tracked는 사용자 응답과 다른 내부 사유를 실패 기록에 남길 때 쓴다.
     const factsOnlyResponse = (
       errorCode = "PUBG_AI_PROVIDER_ERROR",
@@ -1683,7 +1639,8 @@ export async function POST(request: Request) {
       recordOutcome({ error: tracked.error ?? error, errorCode: tracked.errorCode ?? errorCode, timingOutcome: tracked.timingOutcome });
       const records = [
         { type: "visuals", data: precomputedVisuals },
-        { type: "cards", data: unavailableCards() },
+        // 모델 과부하·시간 초과는 원인을 알려 다시 시도하게 한다.
+        { type: "cards", data: unavailableCards(errorCode === "PUBG_AI_PROVIDER_ERROR" || errorCode === "PUBG_AI_ROUTE_TIMEOUT" ? AI_SUMMARY_PROVIDER_BUSY_REASON : undefined) },
         { type: "error", error, errorCode, retryable, retryAfterSeconds },
         { type: "done", valid: false, error, errorCode, retryable, retryAfterSeconds },
       ];
@@ -1694,6 +1651,7 @@ export async function POST(request: Request) {
       try { parsed = typeof raw === "string" ? JSON.parse(raw) : raw; } catch { onInvalid?.("parse", "json_syntax"); return null; }
       return normalizeSummaryCardFinal(parsed, serverCards, {
         onSchemaError: (reason) => onInvalid?.("schema", reason),
+        sceneFor: (topicId, winner) => pickSummaryCardScene(topicId, winner, cardMatches, sceneRecentOrder),
         sanitizeText: (value) => sanitizeUnsupportedAiSummaryBenchmarkLanguage(sanitizeAiCoachingLanguageText(value), idCanonicalEvidence, { allowedMode: mainModeName, observedUserMetricKeys: serverCards.flatMap(card => card.evidence.filter(row => row.userValue !== null).map(row => row.metricId)) }),
         sanitizeCardText: (value, card) => {
           const cardEvidence = Object.fromEntries(card.evidence
@@ -1734,8 +1692,20 @@ export async function POST(request: Request) {
     }
 
     const reactionTier = (lat: string) => lat === "측정 불가" ? "측정 불가" : "평가 보류";
-    // 시각화의 백업 판정과 비교 표본 수도 카드·프롬프트와 같은 기준을 쓴다. 개인 값은 최근 10판(selectedMatches) 기준이다.
-    const visualBench = withoutRedefinedMetricBenchmark(mainBench, selectedMatches);
+    // 시각화의 개인 값은 최근 선택 경기(selectedMatches) 기준이라 비교군도 그 경기들의 구간으로 따로 만든다.
+    // 대표 시점·유형 밖 경기가 섞이면 개인 값과 모집단이 어긋나므로 비교하지 않는다.
+    const visualRaw = mainBenchContext && selectedMatches.length > 0 && selectedMatches.every(inBenchContext)
+      ? await awaitWithAbort(fetchMatchBandBenchmarkStats(supabase, {
+        gameMode: mainBenchContext.gameMode,
+        matchType: mainBenchContext.matchType,
+        matches: selectedMatches.map(matchBenchmarkBand),
+        signal: routeSignal.signal,
+        tierCache: benchmarkTierCache,
+      }), routeSignal.signal)
+      : null;
+    if (isRouteAborted()) return abortResponse();
+    const visualBench = withoutRedefinedMetricBenchmark(adaptObservedBenchmark(visualRaw), selectedMatches);
+    const visualTier = typeof visualRaw?.tier === "string" ? visualRaw.tier : null;
     const backupContextForVisuals = buildBackupCoachingContext({
       avgBackupLatency,
       totalTradeKills,
@@ -1756,7 +1726,8 @@ export async function POST(request: Request) {
       || totalCrossfireCount > 0
     ) ? {
       ...(isolationCountFinal > 0 ? {
-        isolationIndex: Number((totalIsolationIndexFinal / isolationCountFinal).toFixed(1)),
+        // 판정(배지·경계)은 원값으로 하고 화면이 표시할 때만 반올림한다(3.54를 3.5로 낮추지 않음).
+        isolationIndex: totalIsolationIndexFinal / isolationCountFinal,
       } : {}),
       ...(combatIsolationCountFinal > 0 ? {
         combatIsolation: Number((totalCombatIso / combatIsolationCountFinal).toFixed(2)),
@@ -1781,7 +1752,7 @@ export async function POST(request: Request) {
         benchmarkScope: {
           gameMode: mainBenchContext.gameMode,
           matchType: mainBenchContext.matchType,
-          tier: mainBenchContext.tier,
+          tier: visualTier ?? mainBenchContext.tier,
           sampleCount: visualBench.sampleCount,
           ...(visualBench.metricSampleCounts ? { metricSampleCounts: visualBench.metricSampleCounts } : {}),
         },
@@ -1801,7 +1772,7 @@ export async function POST(request: Request) {
         benchmarkScope: {
           gameMode: mainBenchContext.gameMode,
           matchType: mainBenchContext.matchType,
-          tier: mainBenchContext.tier,
+          tier: visualTier ?? mainBenchContext.tier,
           sampleCount: visualBench.sampleCount,
           ...(visualBench.metricSampleCounts ? { metricSampleCounts: visualBench.metricSampleCounts } : {}),
         },
@@ -2046,10 +2017,10 @@ export async function POST(request: Request) {
     }
 
     // 기본 provider는 GOOGLE_GENERATIVE_AI_API_KEY를 읽으므로 이 route의 키를 명시적으로 넘긴다.
-    const googleProvider = createGoogleGenerativeAI({ apiKey: geminiApiKey });
+    const googleProvider = createGoogle({ apiKey: geminiApiKey });
     const modelsToTry = GEMINI_MODELS_TO_TRY;
     let streamResult: any = null;
-    let fullStreamIterator: AsyncIterator<any> | null = null;
+    let providerStreamIterator: AsyncIterator<any> | null = null;
     let prefixText = "";
     let selectedModelAttemptSignalCleanup: (() => void) | null = null;
 
@@ -2136,10 +2107,10 @@ export async function POST(request: Request) {
           });
           modelAttemptController.signal.addEventListener("abort", markModelAttemptTimeout, { once: true });
 
-          // streamText는 provider 오류를 던지지 않고 fullStream의 error part로 전달한다.
+          // streamText는 provider 오류를 던지지 않고 stream의 error part로 전달한다.
           // 응답 시작(start-step) 전 오류·시간 초과는 기존 SDK의 스트림 생성 실패처럼 다음 모델로 넘기고,
           // 응답이 시작되면 이 모델로 확정해 나머지 part는 응답 스트림에서 읽는다.
-          const iterator = aiSdkResult.fullStream[Symbol.asyncIterator]();
+          const iterator = aiSdkResult.stream[Symbol.asyncIterator]();
           let started = false;
           let startedText = "";
           while (!started) {
@@ -2166,7 +2137,7 @@ export async function POST(request: Request) {
           }
 
           streamResult = aiSdkResult;
-          fullStreamIterator = iterator;
+          providerStreamIterator = iterator;
           prefixText = startedText;
           selectedModelName = modelName;
           timing.attempt({ model: modelName, outcome: "ok", ms: Date.now() - modelAttemptStartedAt });
@@ -2262,10 +2233,11 @@ export async function POST(request: Request) {
           if (useIdCards) controller.enqueue(encoder.encode(JSON.stringify({ type: "cards", data: serverCards }) + "\n"));
 
           // 4. Gemini 스트리밍 결과 처리 (모델 확정 단계에서 먼저 읽은 텍스트부터 이어 붙인다)
-          while (streamResult && fullStreamIterator) {
-            const iterator = fullStreamIterator;
+          while (streamResult && providerStreamIterator) {
+            const iterator = providerStreamIterator;
             aiResponseText = prefixText;
             finishReason = null;
+            let providerStreamError: unknown = null;
 
             try {
               while (true) {
@@ -2286,7 +2258,6 @@ export async function POST(request: Request) {
                 }
                 if (nextResult.done) break;
                 const part = nextResult.value;
-                // 응답 도중의 provider 오류는 기존 스트림 오류 경로(error/done record)로 보낸다.
                 if (part?.type === "error") throw part.error ?? new Error("AI summary provider stream failed");
                 if (part?.type === "text-delta" && typeof part.text === "string") aiResponseText += part.text;
                 if (part?.type === "finish-step" && part.usage) providerUsage = part.usage;
@@ -2295,6 +2266,11 @@ export async function POST(request: Request) {
                   if (part.totalUsage) providerUsage = part.totalUsage;
                 }
               }
+            } catch (streamErr) {
+              // AI 글은 다 모은 뒤 한 번에 보내므로 도중 오류여도 사용자에게 보낸 글이 없다.
+              // Gemini 과부하 503은 짧은 글 뒤에도 오므로 provider 오류는 다음 모델로 한 번 넘긴다.
+              if (generationSignal.signal.aborted || isRouteAborted() || providerRetryFrom) throw streamErr;
+              providerStreamError = streamErr;
             } finally {
               timing.stage("geminiTotal", Date.now() - generationStartedAt);
               if (generationSignal.signal.aborted || isRouteAborted()) {
@@ -2307,6 +2283,26 @@ export async function POST(request: Request) {
               }
             }
 
+            if (providerStreamError) {
+              providerRetryFrom = selectedModelName;
+              providerRetryError = providerStreamError;
+              timing.settleLastAttempt(isProviderRateLimited(providerStreamError) ? "rate_limited" : "provider_error");
+              console.warn(`[AI-SUMMARY] Model ${providerRetryFrom} stream failed after ${aiResponseText.length} chars (${String((providerStreamError as any)?.message || providerStreamError)}), trying next...`);
+              try {
+                iterator.return?.()?.catch(() => undefined);
+              } catch {
+                // 실패한 스트림 정리는 best effort다.
+              }
+              selectedModelAttemptSignalCleanup?.();
+              selectedModelAttemptSignalCleanup = null;
+              streamResult = null;
+              providerStreamIterator = null;
+              aiResponseText = "";
+              await openFirstPart(modelsToTry.slice(modelsToTry.findIndex((name) => name === providerRetryFrom) + 1));
+              if (!streamResult) throw providerStreamError;
+              continue;
+            }
+
             // Gemini가 OTHER로 생성을 중간에 멈추면 JSON이 완성되지 않는다. 다음 후보 모델로 한 번만 다시 생성한다.
             if (finishReason !== "other" || truncationRetryFrom) break;
             truncationRetryFrom = selectedModelName;
@@ -2316,12 +2312,14 @@ export async function POST(request: Request) {
             selectedModelAttemptSignalCleanup?.();
             selectedModelAttemptSignalCleanup = null;
             streamResult = null;
-            fullStreamIterator = null;
+            providerStreamIterator = null;
             aiResponseText = "";
             await openFirstPart(modelsToTry.slice(modelsToTry.findIndex((name) => name === truncationRetryFrom) + 1));
           }
 
           if (isRouteAborted() || generationSignal.signal.aborted) throw new Error("AI summary request was aborted");
+          // 다시 연 모델이 빈 응답으로 끝나면 검증 실패보다 처음 provider 오류가 실제 원인이다.
+          if (providerRetryError && !aiResponseText.trim()) throw providerRetryError;
 
           // [V54.4] 최종 데이터 정제 및 단일 chunk 전송
           // An empty provider stream is an invalid generation. Let the error
@@ -2348,6 +2346,8 @@ export async function POST(request: Request) {
             }
             const partial = useIdCards && !idResult?.cacheable;
             if (partial) console.warn("[AI-SUMMARY] Partial interpretation:", idResult?.rejectReasons.join(","));
+            // 모델 대사가 칸 검증을 통과해 실제로 쓰인 비율. 배포 전후 비교용 운영 로그다.
+            if (idResult) console.info("[AI-SUMMARY] dialogue_adoption", JSON.stringify({ requestId, ...idResult.dialogueAdoption }));
 
             // 3. Write to DB Cache
             if (isRouteAborted() || generationSignal.signal.aborted) throw new Error("AI summary request was aborted");

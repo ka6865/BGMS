@@ -2,7 +2,7 @@ import { FirstReplyEvidenceCollector } from "../firstReply";
 import { AnalysisState, DeathContextSample, WipeContributionKind } from "../types";
 import { normalizeName, calcDist3D, scaleCoordinate } from "../utils";
 import { normalizeTelemetryLocation } from "../telemetryContract";
-import { measureTeammateProximity } from "../deathContext";
+import { DEATH_CONTEXT_MAX_LOCATION_AGE_MS, measureTeammateProximity } from "../deathContext";
 import { WEAPON_NAMES, IGNORE_WEAPONS, IGNORE_WEAPON_PATTERNS, TACTICAL_THRESHOLDS, WIPE_CONTRIBUTION_WINDOW_MS } from "../constants";
 import { BaseHandler } from "./BaseHandler";
 import {
@@ -360,11 +360,14 @@ export class CombatHandler extends BaseHandler {
 
       if (isMeAttacker) {
         this.state.myActionTimestamps.push(ts);
-        // A combat event without a valid position sample has no isolation
-        // measurement. Do not turn that missing observation into a synthetic
-        // zero; an explicit measured zero still contributes normally.
+        // [계산 7] 피해를 준 샘플 구간마다 그 구간의 유효 표본을 한 번만 센다(연사 횟수로 가중하지 않음).
+        // 가장 최근 샘플이 측정 불가였거나 위치 신선도(15초)보다 오래됐으면 세지 않는다.
         const isolationIndex = this.state.isolationData?.isolationIndex;
-        if (this.state.isolationSampleCount > 0 && typeof isolationIndex === "number" && Number.isFinite(isolationIndex)) {
+        if (this.state.lastValidIsolationSampleTime === this.state.lastIsolationSampleTime
+          && ts - this.state.lastValidIsolationSampleTime <= DEATH_CONTEXT_MAX_LOCATION_AGE_MS
+          && this.state.lastCombatIsolationSampleTime !== this.state.lastValidIsolationSampleTime
+          && typeof isolationIndex === "number" && Number.isFinite(isolationIndex)) {
+          this.state.lastCombatIsolationSampleTime = this.state.lastValidIsolationSampleTime;
           this.state.totalCombatIsolationSum += isolationIndex;
           this.state.combatIsolationCount++;
         }
@@ -643,8 +646,10 @@ export class CombatHandler extends BaseHandler {
       });
     }
 
-    if (victimName === this.state.lowerNickname) {
-      this.state.playerAliveStatus.set(victimName, "groggy");
+    // 내 기절은 이름·계정 ID 어느 쪽으로 와도 두 키를 함께 groggy로 바꾼다(사망 전이와 같은 방식).
+    if (isMeVictim) {
+      this.state.playerAliveStatus.set(this.state.lowerNickname, "groggy");
+      this.state.playerAliveStatus.set(this.state.myAccountId, "groggy");
     }
   }
 

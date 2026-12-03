@@ -192,6 +192,54 @@ describe("RecentAISummary callback bridge", () => {
     expect(screen.getByText(new RegExp(detail))).toBeInTheDocument();
     expect(screen.queryByText("서버가 바쁘거나 네트워크가 불안정할 때 가끔 생겨요.")).not.toBeInTheDocument();
   });
+  it("판정 난 카드는 다정 재반박과 장면 근거를 함께 보여 주고 판정 없는 카드는 숨긴다", async () => {
+    const cards = buildSummaryCards({
+      topics: ["화력", "유틸리티 활용", "포지셔닝"],
+      context: { ...v2Context, gameMode: "squad", tier: "B", userMatchCount: 4, benchmarkSampleCount: 42 },
+      evidence: buildSummaryCardEvidence({ avgDamage: 120, metricMatchCounts: { damage_average: 4 } }, { sampleCount: 42, avgDamage: 200, metricSampleCounts: { avgDamage: 42 } }),
+    }).map((card): SummaryCard => card.topicId === "firepower"
+      ? { ...card, analysisStatus: "ready", winner: "spicy", kindOpinion: "기록을 확인했습니다.", spicyOpinion: "딜은 더 넣었어야지.", counterOpinion: "그 부분은 인정합니다. 다음 경기에서 함께 확인해 보세요.",
+        scene: { matchId: "m1", clock: "5:00", text: "에란겔 경기 5:00 교전: 상대가 먼저 쏴서 우리 팀만 2명 쓰러졌습니다." }, reason: "근거를 확인했습니다.", evaluation: "기록을 바탕으로 평가했습니다." }
+      : { ...card, analysisStatus: card.dataStatus === "unavailable" ? "unavailable" : "ready", winner: null, kindOpinion: "관측 기록을 확인했습니다.", spicyOpinion: "다음 경기에서 확인해 봐.", reason: "근거를 확인했습니다.", evaluation: "기록을 바탕으로 평가했습니다." });
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(ndjsonResponse([
+      { type: "visuals", data: { overallTier: "B", latestMatchCount: 10, bestMatchCount: 5 } },
+      { type: "cards", data: cards },
+      { type: "final", data: JSON.stringify({ schemaVersion: 2, cards, finalVerdict: "화력을 점검하세요." }) },
+      { type: "done", valid: true },
+    ])));
+    render(createElement(RecentAISummary, { ...baseProps, onSummaryChange: vi.fn() }));
+    fireEvent.click(screen.getByRole("button", { name: /최근 최대 10경기 AI 끝장 토론 시작/ }));
+    fireEvent.click(await screen.findByRole("button", { name: "상세 분석 리포트 펼치기" }));
+    fireEvent.click(screen.getByRole("button", { name: /^화력/ }));
+    expect(screen.getByText("착한맛 코치의 재반박")).toBeInTheDocument();
+    expect(screen.getByText(/그 부분은 인정합니다/)).toBeInTheDocument();
+    expect(screen.getByText("장면 근거")).toBeInTheDocument();
+    expect(screen.getByText(/에란겔 경기 5:00 교전/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /^화력/ }));
+    fireEvent.click(screen.getByRole("button", { name: /포지셔닝/ }));
+    expect(screen.queryByText("착한맛 코치의 재반박")).not.toBeInTheDocument();
+    expect(screen.queryByText("장면 근거")).not.toBeInTheDocument();
+  });
+
+  it("AI 서버 과부하로 실패하면 혼잡 안내와 다시 시도를 보여 준다", async () => {
+    const cards = buildSummaryCards({
+      topics: ["화력", "유틸리티 활용", "포지셔닝"],
+      context: { ...v2Context, gameMode: "squad", tier: "B", userMatchCount: 4, benchmarkSampleCount: 42 },
+      evidence: buildSummaryCardEvidence({ avgDamage: 120, metricMatchCounts: { damage_average: 4 } }, { sampleCount: 42, avgDamage: 200, metricSampleCounts: { avgDamage: 42 } }),
+    }).map((card): SummaryCard => ({ ...card, analysisStatus: "unavailable", analysisReason: "AI 서버가 혼잡해 해석을 만들지 못했어요.", winner: null,
+      kindOpinion: "AI 해석을 표시할 수 없습니다.", spicyOpinion: "AI 해석을 표시할 수 없습니다.", reason: "AI 해석을 표시할 수 없습니다.", evaluation: "AI 해석을 표시할 수 없습니다." }));
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(ndjsonResponse([
+      { type: "visuals", data: { overallTier: "B" } },
+      { type: "cards", data: cards },
+      { type: "error", error: "AI summary provider is temporarily unavailable.", errorCode: "PUBG_AI_PROVIDER_ERROR", retryable: true, retryAfterSeconds: 30 },
+      { type: "done", valid: false, errorCode: "PUBG_AI_PROVIDER_ERROR", retryable: true, retryAfterSeconds: 30 },
+    ])));
+    render(createElement(RecentAISummary, { ...baseProps, onSummaryChange: vi.fn() }));
+    fireEvent.click(screen.getByRole("button", { name: /최근 최대 10경기 AI 끝장 토론 시작/ }));
+    expect(await screen.findByText("AI 서버가 혼잡해요.")).toBeInTheDocument();
+    expect(screen.getByText(/잠시 뒤 다시 시도하면 대부분 해결돼요/)).toBeInTheDocument();
+  });
+
   it("MiaeQ_Q utility observations show the population and separate attempts from successes", async () => {
     const cards = buildSummaryCards({
       topics: ["화력", "유틸리티 활용", "포지셔닝"],
@@ -216,7 +264,7 @@ describe("RecentAISummary callback bridge", () => {
     fireEvent.click(screen.getByRole("button", { name: "상세 분석 리포트 펼치기" }));
     fireEvent.click(screen.getByRole("button", { name: /유틸리티 활용에 대한 두 코치의 평가는/ }));
     expect(screen.getByText("최근 10경기 중 점수 상위 5경기에서 선택한 듀오 · 경쟁전 4경기 기준")).toBeInTheDocument();
-    expect(screen.getByText("선택된 4경기 중 4경기 기록 확인 · 비교 표본 36건")).toBeInTheDocument();
+    expect(screen.getByText(/4경기 중 4경기 기록 · 비교 표본 36건/)).toBeInTheDocument();
     expect(screen.getByText("17회")).toBeInTheDocument();
     expect(screen.getByText("연막 사용 8회 · 피해형 투척 8회")).toBeInTheDocument();
     expect(screen.getByText("아군 기절 5회 · 연막 구출 성공 0회 · 구출 연막 시도 1회")).toBeInTheDocument();
@@ -359,7 +407,7 @@ describe("RecentAISummary callback bridge", () => {
     await screen.findAllByText("화력의 중심");
     fireEvent.click(screen.getByRole("button", { name: "상세 분석 리포트 펼치기" }));
     expect(screen.getByTestId("role-title")).toHaveTextContent("화력의 중심");
-    expect(screen.getByTestId("role-label")).toHaveTextContent("팀의 주포 (Main Gun)");
+    expect(screen.getByTestId("role-label")).toHaveTextContent("팀의 주포");
     expect(screen.getByTestId("role-description")).toHaveTextContent("팀 전체 피해 중 큰 몫을 직접 넣습니다.");
     expect(screen.getByTestId("role-scope")).toHaveTextContent("칭호 판정: 최근 유효 10판 중 점수 상위 5판");
     expect(screen.queryByTestId("role-note")).toBeNull();
@@ -401,12 +449,12 @@ describe("RecentAISummary callback bridge", () => {
     expect(screen.getByTestId("role-evidence-amount")).toHaveTextContent(`근거량: ${evidenceAmount.lines.join(" · ")}`);
     if (evidenceAmount.strength === "thin") {
       expect(screen.getByTestId("role-kicker")).toHaveTextContent("관측 성향");
-      expect(screen.getByTestId("role-label")).toHaveTextContent("근거 적음 · 복수자 (Avenger)");
+      expect(screen.getByTestId("role-label")).toHaveTextContent("근거 적음 · 복수자");
       expect(screen.getByTestId("role-description")).toHaveTextContent(evidenceAmount.note);
       expect(document.body.textContent).not.toContain("아군을 기절시킨 적을 빠르게 찾아 처치합니다.");
     } else {
       expect(screen.getByTestId("role-kicker")).toHaveTextContent("전술적 정체성");
-      expect(screen.getByTestId("role-label")).toHaveTextContent("복수자 (Avenger)");
+      expect(screen.getByTestId("role-label")).toHaveTextContent("복수자");
       expect(screen.getByTestId("role-description")).toHaveTextContent("아군을 기절시킨 적을 빠르게 찾아 처치합니다.");
     }
     if (evidenceAmount.strength === "partial") expect(screen.getByTestId("role-evidence-note")).toHaveTextContent(evidenceAmount.note);
@@ -430,7 +478,7 @@ describe("RecentAISummary callback bridge", () => {
       fireEvent.click(screen.getByRole("button", { name: /최근 최대 10경기 AI 끝장 토론 시작/ }));
       await screen.findAllByText(roleInfo.title);
       fireEvent.click(screen.getByRole("button", { name: "상세 분석 리포트 펼치기" }));
-      expect(screen.getByTestId("role-label")).toHaveTextContent(roleInfo.roleLabel);
+      expect(screen.getByTestId("role-label")).toHaveTextContent(roleInfo.roleLabel.replace(/\s*\([A-Za-z][A-Za-z\s-]*\)$/, ""));
       expect(screen.getByTestId("role-kicker")).toHaveTextContent("전술적 정체성");
       expect(screen.queryByTestId("role-evidence-amount")).toBeNull();
       expect(document.body.textContent).not.toMatch(/근거 적음|관측 성향으로 봅니다/);
@@ -496,7 +544,7 @@ describe("RecentAISummary callback bridge", () => {
       fireEvent.click(screen.getByRole("button", { name: /최근 최대 10경기 AI 끝장 토론 시작/ }));
       await screen.findAllByText(roleInfo.title);
       fireEvent.click(screen.getByRole("button", { name: "상세 분석 리포트 펼치기" }));
-      expect(screen.getByTestId("role-label")).toHaveTextContent(roleInfo.roleLabel);
+      expect(screen.getByTestId("role-label")).toHaveTextContent(roleInfo.roleLabel.replace(/\s*\([A-Za-z][A-Za-z\s-]*\)$/, ""));
       expect(screen.getByTestId("role-description")).toHaveTextContent(roleInfo.description);
       expect(document.body.textContent).not.toMatch(/뚜렷한 대표 역할 없음|잘못 붙은 설명|관측 성향/);
     }
@@ -861,7 +909,7 @@ describe("RecentAISummary callback bridge", () => {
     expect(onSummaryChange.mock.calls.every(([summary]) => summary === null)).toBe(true);
   });
 
-  it("상세 증거는 label/unit이 일치하는 benchmark만 VS로 표시한다", async () => {
+  it("상세 증거는 label/unit이 일치하는 benchmark만 평균 비교로 표시한다", async () => {
     const onSummaryChange = vi.fn();
     const fetchMock = vi.fn().mockResolvedValue(ndjsonResponse([
       { type: "visuals", data: { overallTier: "A" } },
@@ -945,13 +993,13 @@ describe("RecentAISummary callback bridge", () => {
     fireEvent.click(screen.getByRole("button", { name: /1:1 결정력/ }));
     fireEvent.click(screen.getByRole("button", { name: /두 번째 질문/ }));
     expect(screen.getByText("이 항목의 비교 근거를 표시할 수 없습니다.")).toBeInTheDocument();
-    expect(screen.queryByText("VS")).not.toBeInTheDocument();
+    expect(screen.queryByText("비슷한 조건 평균")).not.toBeInTheDocument();
     const pendingIssue = screen.getByRole("button", { name: /두 번째 질문/ }).parentElement;
     expect(pendingIssue?.querySelector('[class*="ring-"]')).toBeNull();
 
     fireEvent.click(screen.getByRole("button", { name: /세 번째 질문/ }));
     expect(screen.getByText("이 항목의 비교 근거를 표시할 수 없습니다.")).toBeInTheDocument();
-    expect(screen.queryByText("VS")).not.toBeInTheDocument();
+    expect(screen.queryByText("비슷한 조건 평균")).not.toBeInTheDocument();
   });
 
   it("전부 빈 증거인 세 카드의 저장된 winner를 집계하지 않고 판정 보류로 표시한다", async () => {
@@ -1435,7 +1483,7 @@ describe("RecentAISummary callback bridge", () => {
     await waitFor(() => expect(screen.getByText(/v2 pending done/)).toBeInTheDocument());
   });
 
-  it("v2 final은 카드 evidence ID를 직접 렌더링하고 user-only/unavailable 행에 VS를 만들지 않는다", async () => {
+  it("v2 final은 카드 evidence ID를 직접 렌더링하고 user-only/unavailable 행에 평균 비교를 만들지 않는다", async () => {
     const onSummaryChange = vi.fn();
     const cards = readyV2Cards();
     const fetchMock = vi.fn().mockResolvedValue(ndjsonResponse([
@@ -1481,13 +1529,13 @@ describe("RecentAISummary callback bridge", () => {
     expect(screen.getByText(/화력 근거를 확인했습니다/)).toBeInTheDocument();
     expect(screen.getByText("300")).toBeInTheDocument();
     expect(screen.getByText("250")).toBeInTheDocument();
-    expect(screen.getByText("VS")).toBeInTheDocument();
+    expect(screen.getByText("비슷한 조건 평균")).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: /교전 주도권에 대한 두 코치의 평가는/ }));
     expect(screen.getByText("60%")).toBeInTheDocument();
-    expect(screen.getByText(/평균 비교 없이 내 기록을 보여줍니다/)).toBeInTheDocument();
+    expect(screen.getByText(/평균 비교 없음/)).toBeInTheDocument();
     expect(screen.queryByText("비교 자료 없음")).not.toBeInTheDocument();
-    expect(screen.queryByText("VS")).not.toBeInTheDocument();
+    expect(screen.queryByText("비슷한 조건 평균")).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: /포지셔닝에 대한 두 코치의 평가는/ }));
     expect(screen.getAllByText("고립 교전 표본 부족").length).toBeGreaterThan(0);

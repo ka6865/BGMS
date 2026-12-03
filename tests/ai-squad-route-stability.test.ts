@@ -7,6 +7,7 @@ type StreamScript =
   | { kind: "ok"; text: string; usage?: { inputTokens: number; outputTokens: number } | null }
   | { kind: "error"; error: Error }
   | { kind: "error-mid"; partial: string; error: Error }
+  | { kind: "error-after-start"; error: Error }
   | { kind: "hang" };
 
 const {
@@ -31,7 +32,7 @@ const {
     const script: StreamScript = streamScripts.shift() ?? { kind: "error", error: new Error("no scripted model response") };
     let resolveUsage: (usage: unknown) => void = () => undefined;
     const usage = new Promise((resolve) => { resolveUsage = resolve; });
-    const fullStream = (async function* () {
+    const stream = (async function* () {
       if (script.kind === "error") {
         resolveUsage(undefined);
         yield { type: "error", error: script.error };
@@ -42,6 +43,11 @@ const {
         return;
       }
       yield { type: "start-step" };
+      if (script.kind === "error-after-start") {
+        resolveUsage(undefined);
+        yield { type: "error", error: script.error };
+        return;
+      }
       if (script.kind === "error-mid") {
         yield { type: "text-delta", text: script.partial };
         resolveUsage(undefined);
@@ -51,7 +57,7 @@ const {
       yield { type: "text-delta", text: script.text };
       resolveUsage(script.usage === null ? undefined : script.usage ?? { inputTokens: 1, outputTokens: 1 });
     })();
-    return { fullStream, usage };
+    return { stream, usage };
   });
   return {
     mockWithAuthGuard: vi.fn(),
@@ -66,7 +72,7 @@ const {
 });
 
 vi.mock("ai", async (importOriginal) => ({ ...(await importOriginal<typeof import("ai")>()), streamText: mockStreamText }));
-vi.mock("@ai-sdk/google", () => ({ createGoogleGenerativeAI: () => (modelName: string) => ({ modelName }) }));
+vi.mock("@ai-sdk/google", () => ({ createGoogle: () => (modelName: string) => ({ modelName }) }));
 vi.mock("@/utils/supabase/guard", () => ({ withAuthGuard: mockWithAuthGuard }));
 vi.mock("@/lib/pubg-analysis/squadAnalysis", () => ({ getSquadAnalysisData: mockGetSquadAnalysisData }));
 vi.mock("@/lib/pubg-analysis/aiUsageTracker", () => ({ trackAiUsage: mockTrackAiUsage, trackAiFailure: mockTrackAiFailure }));
@@ -195,6 +201,19 @@ describe("AI squad route stability", () => {
     expect(mockTrackAiUsage).toHaveBeenCalledWith("user-1", GEMINI_MODELS_TO_TRY[1], 12, 34, "squad", expect.any(Object));
   });
 
+  it("start-step 직후 과부하 error part면 다음 모델로 넘어간다", async () => {
+    streamScripts.push({ kind: "error-after-start", error: new Error("This model is currently experiencing high demand.") }, {
+      kind: "ok", text: JSON.stringify(modelResult),
+    });
+    mockSquadSupabase(cacheChain());
+
+    const response = await aiSquadPOST(squadRequest());
+    const json = await response.json();
+
+    expect(json).toMatchObject({ summary: modelResult.summary });
+    expect(streamCalls.map(call => call.modelName)).toEqual(GEMINI_MODELS_TO_TRY.slice(0, 2));
+  });
+
   it.each(["spicy", "mild"] as const)("새 응답과 캐시 두 번 읽기의 약점·총평·개인 칭찬이 같다 (%s)", async (coachingStyle) => {
     const profiles = [
       { name: "Player_A", totalKills: 2, shares: { damage: 10, kill: 13 }, records: null },
@@ -220,7 +239,9 @@ describe("AI squad route stability", () => {
       expect(response.status).toBe(200);
       const fresh = await response.json();
       expect(freshCache.upsert.mock.calls[0][0].ai_result).toEqual(fresh);
-      expect(fresh.memberFeedbacks[0].praise).toBe(coachingStyle === "spicy" ? "팀 딜 10%와 킬 13%를 기록했네." : "팀 딜 10%와 킬 13%를 기록했습니다.");
+      // 낮은 비중은 칭찬할 재료가 아니라 칭찬 칸을 비운다.
+      expect(fresh.memberFeedbacks[0].praise).toBe("");
+      expect(fresh.memberFeedbacks[2].praise).toBe(coachingStyle === "spicy" ? "팀 딜 23%와 킬 20%를 기록했네." : "팀 딜 23%와 킬 20%를 기록했습니다.");
       expect(fresh.memberFeedbacks[1].praise).toMatch(/47%.*화력/);
       if (scenario === "gap" && coachingStyle === "spicy") {
         expect(fresh.weakness).toContain("복수 성공률 10%");
@@ -233,9 +254,14 @@ describe("AI squad route stability", () => {
         expect(fresh.coaching).toBe("");
       }
       if (scenario === "wins") expect(fresh.overallOpinion).toContain("최근 5경기에서 우승 5회");
-      if (scenario === "same" || scenario === "opposite") {
+      if (scenario === "opposite" && coachingStyle === "spicy") {
+        // 서버가 약점 칸에 쓴 느린 백업 사실은 총평에서 다시 말하지 않는다.
+        expect(fresh.overallOpinion).not.toContain("평균보다 느려");
+        expect(fresh.overallOpinion).toContain("우승 1회");
+      } else if (scenario === "same" || scenario === "opposite") {
         expect(fresh.overallOpinion).toMatch(scenario === "same" ? /(?:했|빨랐)고/ : /지만/);
-        expect(fresh.overallOpinion).toContain("상세 분석 가능한 3경기 기준");
+        // 우승 수와 기준이 달라 보이지 않게 전체 경기 수를 함께 밝힌다.
+        expect(fresh.overallOpinion).toContain("최근 5경기 중 상세 분석 가능한 3경기 기준");
       }
       if (scenario === "none" && coachingStyle === "spicy") expect(fresh.overallOpinion).toBe("기록부는 여기까지야.");
       const callsAfterFresh = streamCalls.length;

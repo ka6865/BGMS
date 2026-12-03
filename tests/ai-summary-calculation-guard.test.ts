@@ -33,7 +33,7 @@ vi.mock("ai", async (importOriginal) => ({
 }));
 
 vi.mock("@ai-sdk/google", () => ({
-  createGoogleGenerativeAI: () => (modelName: string) => ({ modelName }),
+  createGoogle: () => (modelName: string) => ({ modelName }),
 }));
 
 vi.mock("@/utils/supabase/guard", () => ({
@@ -148,9 +148,10 @@ describe("계산 5 비교 지표의 이전 계산 경기 가드", () => {
       expect(countPriorCalculationMatches([{ calculationVersion: ANALYSIS_CALCULATION_VERSION }])).toBe(0);
     });
 
-    it("계산 6 배포 뒤에도 계산 5 경기는 계산 5 지표의 이전 계산으로 세지 않는다", () => {
-      expect(countPriorCalculationMatches([{ calculationVersion: 5 }, { calculationVersion: 6 }])).toBe(0);
-      expect(countPriorPositionCalculationMatches([{ calculationVersion: 5 }, { calculationVersion: 6 }, {}])).toBe(2);
+    it("계산 7 배포 뒤에도 계산 5 경기는 계산 5 지표의 이전 계산으로 세지 않는다", () => {
+      expect(countPriorCalculationMatches([{ calculationVersion: 5 }, { calculationVersion: 6 }, { calculationVersion: 7 }])).toBe(0);
+      // 고립 지수는 계산 7부터 정의가 같으므로 계산 5·6과 버전 없는 경기를 이전 계산으로 센다.
+      expect(countPriorPositionCalculationMatches([{ calculationVersion: 5 }, { calculationVersion: 6 }, { calculationVersion: 7 }, {}])).toBe(3);
     });
 
     it("고립 지수는 계산 6 이전 경기가 섞이면 비교 평균을 떼고, 계산 5 지표는 그대로 비교한다", () => {
@@ -355,7 +356,7 @@ describe("계산 5 비교 지표의 이전 계산 경기 가드", () => {
       vi.stubEnv("GOOGLE_GEMINI_API_KEY", "test-gemini-key");
       mocks.streamText.mockImplementation((options: { prompt: string }) => {
         mocks.prompts.push(options.prompt);
-        return { fullStream: providerStream(providerText(options.prompt)), usage: Promise.resolve({ inputTokens: 1, outputTokens: 1 }) };
+        return { stream: providerStream(providerText(options.prompt)), usage: Promise.resolve({ inputTokens: 1, outputTokens: 1 }) };
       });
     });
 

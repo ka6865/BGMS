@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { buildSquadAiCoachingPrompt } from "@/lib/pubg-analysis/squadAiCoachingPrompt";
-import { formatSquadPunchlineBlock, toSpicySquadFact, selectSquadMemberPunchlines, selectSquadPunchlines, SQUAD_PUNCHLINE_KIND_LIMIT, SQUAD_PUNCHLINE_LIMIT } from "@/lib/pubg-analysis/squadPunchlines";
+import { formatSquadPunchlineBlock, toSpicySquadFact, selectSquadMemberPunchlines, squadMemberPraise, selectSquadPunchlines, SQUAD_PUNCHLINE_KIND_LIMIT, SQUAD_PUNCHLINE_LIMIT } from "@/lib/pubg-analysis/squadPunchlines";
 
 // 테스트 입력은 필요한 값만 바꿔 쓰므로 느슨한 타입을 쓴다.
 type LooseInput = Record<string, any>;
@@ -101,7 +101,7 @@ describe("squad punchline team facts", () => {
         benchmarkStats: { ...teamInput().benchmarkStats, avgTradeableTradeRate },
       })).find((item) => item.metric === "tradeableTradeRate");
     expect(trade(12, 1)).toMatchObject({ id: "trade_rate_low", kind: "roast",
-      fact: "100m 안에서 적에게 눕은 아군 기절 12회 중 1회를 30초 안에 갚아 복수 성공률 8.3%, 전체 팀 평균 30%로 평균보다 낮습니다." });
+      fact: "100m 안에서 적에게 누운 아군 기절 12회 중 1회를 30초 안에 갚아 복수 성공률 8.3%, 전체 팀 평균 30%로 평균보다 낮습니다." });
     expect(trade(12, 6)).toMatchObject({ id: "trade_rate_high", kind: "hype" });
     expect(trade(12, 4)).toBeUndefined();
     expect(trade(9, 0)).toBeUndefined();
@@ -129,18 +129,12 @@ describe("squad punchline team facts", () => {
     expect(toSpicySquadFact("팀 경기당 아군 기절 2.4회, 전체 팀 평균 4.5회로 평균보다 적습니다.")).toBe("팀 경기당 아군 기절 2.4회, 전체 팀 평균 4.5회로 평균보다 적어.");
   });
 
-  it("roasts a damage spread of forty points or more between measured members", () => {
-    const picks = selectSquadPunchlines(teamInput({ roleProfiles: duoProfiles }));
-    expect(picks.find((item) => item.id === "damage_spread")).toEqual({
-      id: "damage_spread",
-      kind: "roast",
-      metric: "damageSpread",
-      fact: "팀 딜 비중이 73%(KangHeeSung_)와 27%(MiaeQ_Q)로 갈렸습니다.",
-    });
-    const even = selectSquadPunchlines(teamInput({
-      roleProfiles: [{ name: "A", shares: { damage: 55 } }, { name: "B", shares: { damage: 45 } }],
+  it("never turns a damage share spread into a team fact, even an extreme one", () => {
+    const picks = selectSquadPunchlines(teamInput({
+      roleProfiles: [{ name: "A", shares: { damage: 95 } }, { name: "B", shares: { damage: 5 } }],
     }));
-    expect(even.map((item) => item.id)).not.toContain("damage_spread");
+    expect(picks.map((item) => item.id)).not.toContain("damage_spread");
+    expect(JSON.stringify(picks)).not.toContain("비중");
   });
 
   it("uses win counts only when there are at least five matches for a zero-win roast", () => {
@@ -204,8 +198,8 @@ describe("squad punchline team facts", () => {
     expect(first.filter((item) => item.kind === "roast").length).toBeLessThanOrEqual(SQUAD_PUNCHLINE_KIND_LIMIT);
     expect(first.filter((item) => item.kind === "hype").length).toBeLessThanOrEqual(SQUAD_PUNCHLINE_KIND_LIMIT);
     expect(first.length).toBeGreaterThanOrEqual(2);
-    // 가중치 순서: 백업(0.47) → 딜 편차(0.46) → 우승 0회(0.4) → 최고 순위(0.3). 낮은 구조율은 놀림 재료가 아니다.
-    expect(first.map((item) => item.id)).toEqual(["backup_slow", "damage_spread", "wins_zero", "best_rank_top"]);
+    // 가중치 순서: 백업(0.47) → 우승 0회(0.4) → 최고 순위(0.3). 낮은 구조율과 딜 편차는 놀림 재료가 아니다.
+    expect(first.map((item) => item.id)).toEqual(["backup_slow", "wins_zero", "best_rank_top"]);
   });
 
   it("does not pad the list when only one fact is measurable", () => {
@@ -216,15 +210,27 @@ describe("squad punchline team facts", () => {
 });
 
 describe("squad punchline member facts", () => {
-  it("gives the duo carry a hype and the other member the steady bookkeeping line", () => {
+  it("gives the duo carry a hype and leaves the below-fair-share member without a praise line", () => {
     const members = selectSquadMemberPunchlines({ roleProfiles: duoProfiles });
+    // 듀오 공정 분담 50%의 80%(40%)에 못 미친 27%는 칭찬 칸에 쓰지 않는다.
     expect(members).toEqual([
       { name: "KangHeeSung_", id: "member_damage_carry", kind: "hype", metric: "damageShare", fact: "팀 딜 비중이 73%입니다." },
-      { name: "MiaeQ_Q", id: "member_steady", kind: "hype", metric: "damageShare,killShare", fact: "팀 딜 비중 27%, 팀 킬 비중 33%입니다." },
     ]);
   });
 
-  it("calls a low-damage, high-kill member a kill-log delivery using only the two shares", () => {
+  it("keeps the steady line near fair share and drops it far below (4인 23% 유지, 13% 생략, 18%는 킬 25%로 킬만)", () => {
+    const members = selectSquadMemberPunchlines({ roleProfiles: [
+      { name: "A", totalKills: 6, shares: { damage: 46, kill: 40 } },
+      { name: "B", totalKills: 4, shares: { damage: 23, kill: 27 } },
+      { name: "C", totalKills: 3, shares: { damage: 18, kill: 25 } },
+      { name: "D", totalKills: 1, shares: { damage: 13, kill: 8 } },
+    ] });
+    expect(members.map((item) => [item.name, item.id, item.metric])).toEqual([
+      ["A", "member_damage_carry", "damageShare"], ["B", "member_steady", "damageShare,killShare"], ["C", "member_steady", "killShare"],
+    ]);
+  });
+
+  it("gives a low-damage, high-kill member only the kill-share praise and never a roast", () => {
     const members = selectSquadMemberPunchlines({
       roleProfiles: [
         { name: "Solo_A", totalKills: 6, totalDamage: 300, shares: { damage: 5, kill: 60 } },
@@ -234,10 +240,13 @@ describe("squad punchline member facts", () => {
       ],
     });
     expect(members.find((item) => item.name === "Solo_A")).toMatchObject({
-      id: "member_kill_log",
-      kind: "roast",
-      fact: "팀 딜 비중은 5%인데 팀 킬 비중은 60%입니다.",
+      id: "member_kill_share",
+      kind: "hype",
+      fact: "팀 킬 비중이 60%입니다.",
     });
+    // 다른 팀원 몫 때문에 낮아진 비중은 재료가 아니다. 칭찬할 재료가 없으면 비워 둔다.
+    expect(members.find((item) => item.name === "Solo_D")).toBeUndefined();
+    expect(members.every((item) => item.kind === "hype")).toBe(true);
   });
 
   it("does not use kill shares when the team has fewer than five kills", () => {
@@ -247,7 +256,7 @@ describe("squad punchline member facts", () => {
         { name: "B", totalKills: 1, shares: { damage: 95, kill: 0 } },
       ],
     });
-    expect(members.find((item) => item.name === "A")).toMatchObject({ id: "member_low_damage", kind: "roast", fact: "팀 딜 비중은 5%입니다." });
+    expect(members.find((item) => item.name === "A")).toBeUndefined();
   });
 
   it("skips members without measured damage shares and never invents a fact", () => {
@@ -278,9 +287,7 @@ describe("squad prompt punchline block", () => {
     expect(prompt).toContain(style === "spicy"
       ? "backup_slow: 백업 속도 평균 15.3초, 전체 팀 평균 10.4초로 평균보다 느려."
       : "backup_slow: 백업 속도 평균 15.3초, 전체 팀 평균 10.4초로 평균보다 느립니다.");
-    expect(prompt).toContain(style === "spicy"
-      ? "damage_spread: 팀 딜 비중이 73%(KangHeeSung_)와 27%(MiaeQ_Q)로 갈렸어."
-      : "damage_spread: 팀 딜 비중이 73%(KangHeeSung_)와 27%(MiaeQ_Q)로 갈렸습니다.");
+    expect(prompt).not.toContain("damage_spread");
     expect(prompt).toContain(`KangHeeSung_ [hype] member_damage_carry: 팀 딜 비중이 73%${style === "spicy" ? "야" : "입니다"}.`);
   });
 
@@ -388,7 +395,7 @@ describe("매운맛 한마디", () => {
 describe("tradeable trade rate facts survive the evidence policy", () => {
   it("keeps the banmal fact even when backup latency has too few trades", async () => {
     const { applySquadEvidencePolicy } = await import("@/lib/pubg-analysis/squadAiEvidence");
-    const fact = toSpicySquadFact("100m 안에서 적에게 눕은 아군 기절 12회 중 1회를 30초 안에 갚아 복수 성공률 8.3%, 전체 팀 평균 30%로 평균보다 낮습니다.");
+    const fact = toSpicySquadFact("100m 안에서 적에게 누운 아군 기절 12회 중 1회를 30초 안에 갚아 복수 성공률 8.3%, 전체 팀 평균 30%로 평균보다 낮습니다.");
     expect(fact.endsWith("낮아.")).toBe(true);
     const stats = { avgTradeLatency: 8000, totalTradeKills: 1, totalTeammateKnocks: 30, totalRevives: 10, totalSmokeRescues: 1,
       totalTradeableKnocks: 12, totalTradeableTradeKills: 1 };
@@ -408,5 +415,42 @@ describe("복수 한마디의 관측 범위", () => {
     expect(block).not.toMatch(/얼굴|봤|쫓아|추격|시야/);
     expect(block).toContain("복수 기록은 한참 모자라네.");
     expect(block).toContain("30초 안에 갚은 기록은 평균을 넘겼네.");
+  });
+});
+
+describe("squad steady praise uses only the chosen share", () => {
+  it("딜 비중은 낮고 킬 비중이 공정 분담 이상이면 킬 기록만 칭찬한다", () => {
+    const members = selectSquadMemberPunchlines({ roleProfiles: [
+      { name: "A", totalKills: 4, shares: { damage: 39, kill: 33 } },
+      { name: "B", totalKills: 1, shares: { damage: 20, kill: 8 } },
+      { name: "C", totalKills: 4, shares: { damage: 13, kill: 33 } },
+      { name: "D", totalKills: 3, shares: { damage: 27, kill: 25 } },
+    ] });
+    const c = members.find((item) => item.name === "C")!;
+    expect(c.metric).toBe("killShare");
+    expect(squadMemberPraise(c, "spicy", { damage: 13, kill: 33 })).toBe("팀 킬 33%를 기록했네.");
+    expect(squadMemberPraise(members.find((item) => item.name === "B")!, "spicy", { damage: 20, kill: 8 })).toBe("팀 딜 20%와 킬 8%를 기록했네.");
+  });
+});
+
+describe("squad praise when damage share is very low", () => {
+  const four = (target: { damage: number; kill: number }) => selectSquadMemberPunchlines({ roleProfiles: [
+    { name: "T", totalKills: 4, shares: target },
+    { name: "U", totalKills: 4, shares: { damage: 40, kill: 25 } },
+    { name: "V", totalKills: 4, shares: { damage: 30, kill: 25 } },
+    { name: "W", totalKills: 4, shares: { damage: 20, kill: 25 } },
+  ] }).find((item) => item.name === "T");
+
+  it("딜 10%여도 킬이 공정 분담 이상이면 킬 기록만 칭찬한다", () => {
+    const pick = four({ damage: 10, kill: 25 })!;
+    expect(pick).toMatchObject({ id: "member_steady", metric: "killShare" });
+    expect(squadMemberPraise(pick, "spicy", { damage: 10, kill: 25 })).toBe("팀 킬 25%를 기록했네.");
+  });
+
+  it("딜 10%에 킬 몫이 크면 킬 칭찬에 낮은 딜 비중을 붙이지 않는다", () => {
+    const pick = four({ damage: 10, kill: 50 })!;
+    expect(pick).toMatchObject({ id: "member_kill_share", metric: "killShare" });
+    expect(squadMemberPraise(pick, "spicy", { damage: 10, kill: 50 })).not.toMatch(/딜 10%/u);
+    expect(squadMemberPraise(pick, "spicy", { damage: 10, kill: 50 })).toMatch(/^팀 킬 50%, /u);
   });
 });

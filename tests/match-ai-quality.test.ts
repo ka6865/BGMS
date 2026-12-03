@@ -85,7 +85,7 @@ describe("경기 흐름과 경과 시각", () => {
       "- 착지 2:00 | 300m 안 적 3명(1팀)",
       "- 교전 4:50~5:10 | 우리 팀이 먼저 사격 | 결과 승리 | 우리 팀이 준 피해 250 / 받은 피해 40 | 적 쓰러짐 1 · 우리 팀 쓰러짐 0 | 장면 KNOCK-300000",
       "- 교전 12:40~13:10 | 상대가 먼저 사격 | 결과 패배 | 우리 팀이 준 피해 85 / 받은 피해 410 | 적 쓰러짐 0 · 우리 팀 쓰러짐 2 | 장면 DOWNED-780000, DIED-790000",
-      "- 내 사망 13:10 | 사망 유형 써드파티 · 최근 1분간 2팀 교전 · 60m | 가장 가까운 팀원 140m | 마지막 교전은 상대가 먼저 사격 | 장면 DOWNED-780000, DIED-790000",
+      "- 내 사망 13:10 | 사망 유형 다른 팀 개입 · 최근 1분간 2팀 교전 · 60m | 가장 가까운 팀원 140m | 마지막 교전은 상대가 먼저 사격 | 장면 DOWNED-780000, DIED-790000",
       "- 자기장 10:00 | 3페이즈 새 원이 정해질 때 원 밖 220m",
       "- 경기 중 받은 자기장 피해 합계 0",
     ]);
@@ -201,20 +201,21 @@ describe("행동 후보", () => {
     expect(hints[1].sceneId).toBeNull();
   });
 
-  it("후보가 없으면 관측 지표 점검을 남기고 가짜 후보·시각·장면은 만들지 않는다", () => {
+  it("후보가 없으면 수치를 인용한 모델 행동 제안도 비우고 가짜 후보·시각·장면은 만들지 않는다", () => {
     const data = { stats: { damageDealt: 606, processedDamageDealt: 585 }, timeline: [] };
     const once = finalize(JSON.stringify({ actionItems: [{ title: "피해 기록 점검", desc: "7:15 공식 피해량 606과 유효 딜량 585의 차이를 다음 경기에도 점검한다", actionCandidateId: "invented", sceneId: "DIED-1" }] }), data);
-    expect(JSON.parse(once).actionItems).toEqual([{ title: "피해 기록 점검", desc: "공식 피해량 606과 유효 딜량 585의 차이를 다음 경기에도 점검한다" }]);
+    // 운영 사례: "1:1 교전 승률 60%인 상황이 오면 → 엄폐를 먼저 확보" 같은 항목이 수치만 인용해 통과했다.
+    expect(JSON.parse(once).actionItems).toEqual([]);
     expect(finalize(once, data)).toBe(once);
     expect(buildMatchAiActionHints(data)).toEqual([]);
   });
 
-  it("행동 후보가 없는 경기는 이 경기 수치·시각 없는 일반론 제안을 빼고 멱등이다", () => {
+  it("행동 후보가 없는 경기는 일반론과 수치 인용 제안을 모두 빼고 멱등이다", () => {
     const data = { stats: { damageDealt: 606, processedDamageDealt: 585 }, timeline: [] };
     const generic = { title: "투척물 활용 유지", desc: "엄폐물 뒤의 적이 보이면 → 피해형 투척물을 먼저 던져서 각을 벌린 뒤 사격한다" };
     const grounded = { title: "피해 기록 점검", desc: "공식 피해량 606을 다음 경기에도 확인한다" };
     const once = finalize(JSON.stringify({ actionItems: [generic, grounded] }), data);
-    expect(JSON.parse(once).actionItems).toEqual([grounded]);
+    expect(JSON.parse(once).actionItems).toEqual([]);
     expect(finalize(once, data)).toBe(once);
     expect(JSON.parse(finalize(JSON.stringify({ actionItems: [generic] }), data)).actionItems).toEqual([]);
   });

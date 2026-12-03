@@ -38,13 +38,15 @@ describe('최근 요약 v37 응답 판정', () => {
   });
 
   it.each([
-    ['damage_average', 101, 100, '', null], ['damage_average', 104, 100, '', null],
-    ['damage_average', 105, 100, '', null], ['damage_average', 95, 100, '', null],
-    ['damage_average', 105.01, 100, '', 'kind'], ['damage_average', 94.99, 100, '', 'spicy'],
+    // 연속형은 max(비교 평균의 5%, 지표별 하한)이 경계다. 화력 하한은 20이라 비교 평균 100에서는 20, 1000에서는 50이다.
+    ['damage_average', 101, 100, '', null], ['damage_average', 119, 100, '', null],
+    ['damage_average', 120, 100, '', null], ['damage_average', 80, 100, '', null],
+    ['damage_average', 120.01, 100, '', 'kind'], ['damage_average', 79.99, 100, '', 'spicy'],
+    ['damage_average', 1050, 1000, '', null], ['damage_average', 1050.01, 1000, '', 'kind'],
     ['initiative_rate', 53, 50, '%', null], ['initiative_rate', 47, 50, '%', null],
     ['initiative_rate', 53.01, 50, '%', 'kind'], ['initiative_rate', 46.99, 50, '%', 'spicy'],
     ['damage_average', 100, 100, '', null], ['damage_average', 0, 0, '', null],
-    ['damage_average', 1, 0, '', 'kind'], ['reaction_latency', 1, 0, 's', 'spicy'],
+    ['damage_average', 1, 0, '', null], ['damage_average', 21, 0, '', 'kind'], ['reaction_latency', 1, 0, 's', 'spicy'],
   ] as const)('%s %s 대 %s%s는 경계 정책에 맞게 판정한다', (id, user, average, unit, winner) => {
     const { cards, result } = evaluate([metric(id, user, average, unit)]);
     const card = result.final.cards.find(item => item.evidence.some(row => row.metricId === id))!;
@@ -133,12 +135,12 @@ describe('최근 요약 v37 응답 판정', () => {
     expect(final?.signatureSub).toContain('평균 화력');
   });
 
-  it('고립 지수는 비교 수치를 보존해도 판정 방향과 승자를 만들지 않는다', () => {
+  it('고립 지수는 낮을수록 유리하게 판정하지만 대표 강점으로 쓰지 않는다', () => {
     const rows = buildSummaryCardEvidence({ mLen: 3, avgIsolationStr: '0.28', metricMatchCounts: { isolation_average: 3 } }, benchmark);
     const cards = buildSummaryCards({ topics: ['화력', '교전 주도권', '포지셔닝'], context, evidence: rows });
     const provider = { signature: '경기 탐험가', debateIssues: cards.map(card => ({ topicId: card.topicId, evidenceIds: card.evidenceIds, kindOpinion: '관측한 기록을 확인했습니다.', spicyOpinion: '다음 교전 전에 팀원 위치를 확인해 보세요.' })), actionItems: [] };
     const result = normalizeSummaryCardFinal(provider, cards, options)!;
-    expect(result.final.cards[2].winner).toBeNull();
+    expect(result.final.cards[2].winner).toBe('kind');
     expect(result.final.cards[2].reason).toContain('0.28');
     expect(result.final.cards[2].reason).toContain('비교 평균 1.00');
     expect(result.final.finalVerdict).not.toContain('강점으로');

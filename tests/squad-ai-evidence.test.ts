@@ -58,6 +58,15 @@ describe("스쿼드 서버 응답 품질", () => {
     expect(applySquadEvidencePolicy(once, stats, null, undefined, [], options)).toEqual(once);
   });
 
+  it("서버가 채운 약점 사실은 총평에서 반복하지 않는다", () => {
+    const options = { coachingStyle: "spicy", benchmarkStats };
+    const once = applySquadEvidencePolicy(source, gapStats, null, undefined, [], options);
+    expect(once.weakness).toContain("복수 성공률 10%");
+    expect(once.overallOpinion).not.toContain("복수 성공률 10%");
+    expect(once.overallOpinion).not.toBe("");
+    expect(applySquadEvidencePolicy(once, gapStats, null, undefined, [], options)).toEqual(once);
+  });
+
   it("우승 0회 약점은 선택기의 최소 5경기 기준을 그대로 따른다", () => {
     for (const count of [4, 5]) {
       const options = { coachingStyle: "spicy", matchesSummary: Array.from({ length: count }, () => ({ winPlace: 4 })) };
@@ -80,12 +89,12 @@ describe("스쿼드 서버 응답 품질", () => {
 
   it("킬 비중만 있으면 기록으로 쓰고 유효한 비중이 없으면 모델 칭찬을 남기지 않는다", () => {
     const profiles = [
-      { name: "Kill", totalKills: 5, shares: { damage: null, kill: 25 } },
+      { name: "Kill", totalKills: 5, shares: { damage: null, kill: 50 } },
       { name: "Missing", totalKills: 0, shares: { damage: 101, kill: Number.NaN } },
     ];
     const input = { ...source, memberFeedbacks: profiles.map(({ name }) => ({ name, praise: "팀 화력의 중심이야", fault: "", advice: "" })) };
     const once = applySquadEvidencePolicy(input, {}, null, undefined, profiles, { coachingStyle: "spicy" });
-    expect(once.memberFeedbacks[0].praise).toBe("팀 킬 25%를 기록했네.");
+    expect(once.memberFeedbacks[0].praise).toBe("팀 킬 50%를 기록했네.");
     expect(once.memberFeedbacks[1].praise).toBe("");
     expect(applySquadEvidencePolicy(once, {}, null, undefined, profiles, { coachingStyle: "spicy" })).toEqual(once);
   });
@@ -126,7 +135,8 @@ describe("스쿼드 서버 응답 품질", () => {
     for (const [avgTradeLatency, connector] of [[5000, "했고"], [15000, "지만"]] as const) {
       const stats = { avgTradeLatency, totalTradeKills: 5 };
       const options = { coachingStyle, benchmarkStats: { avgTradeLatency: 10000 }, matchesSummary: [{ winPlace: 1 }, { winPlace: 3 }, { winPlace: 5 }] };
-      const once = applySquadEvidencePolicy({ ...source, overallOpinion: "백업이 높은 반면 우승 1회를 기록했네." }, stats, null, undefined, [], options);
+      // 약점 칸이 비면 매운맛은 서버가 백업 사실로 채우고 총평에서 뺀다. 여기서는 총평 연결만 보려고 약점을 채워 둔다.
+      const once = applySquadEvidencePolicy({ ...source, weakness: "약점", overallOpinion: "백업이 높은 반면 우승 1회를 기록했네." }, stats, null, undefined, [], options);
       expect(once.overallOpinion).toContain(connector);
       expect(once.overallOpinion).not.toContain("반면");
       expect(once.overallOpinion).toContain("백업 속도 평균");
@@ -135,7 +145,7 @@ describe("스쿼드 서버 응답 품질", () => {
     }
   });
 
-  it.each(["spicy", "mild"])("모든 팀원의 칭찬은 실측 비중으로 만들고 낮은 비중은 중립 서술한다: %s", (coachingStyle) => {
+  it.each(["spicy", "mild"])("모든 팀원의 칭찬은 실측 비중으로 만들고 낮은 비중은 칭찬 칸을 비운다: %s", (coachingStyle) => {
     const profiles = [
       { name: "Low", totalKills: 2, shares: { damage: 10, kill: 13 } },
       { name: "High", totalKills: 7, shares: { damage: 47, kill: 47 } },
@@ -143,9 +153,10 @@ describe("스쿼드 서버 응답 품질", () => {
     ];
     const input = { ...source, memberFeedbacks: profiles.map(({ name }) => ({ name, praise: "딜 99%·킬 99%로 화력의 한 축을 맡았네", fault: "", advice: "" })) };
     const once = applySquadEvidencePolicy(input, {}, null, undefined, profiles, { coachingStyle });
-    expect(once.memberFeedbacks[0].praise).toBe(coachingStyle === "spicy" ? "팀 딜 10%와 킬 13%를 기록했네." : "팀 딜 10%와 킬 13%를 기록했습니다.");
+    expect(once.memberFeedbacks[0].praise).toBe("");
     expect(once.memberFeedbacks[1].praise).toMatch(/47%.*화력/);
-    for (const member of once.memberFeedbacks) {
+    expect(once.memberFeedbacks[2].praise).toBe(coachingStyle === "spicy" ? "팀 딜 43%와 킬 40%를 기록했네." : "팀 딜 43%와 킬 40%를 기록했습니다.");
+    for (const member of once.memberFeedbacks.slice(1)) {
       expect(member.praise).not.toContain("99%");
       expect(member.praise).toMatch(/[.!?]$/);
     }

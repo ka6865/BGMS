@@ -413,7 +413,8 @@ export function extractSquadCauseScenes(
     const recovery = deriveSquadRecoveryStatsFromTimeline(timeline, match.mapName || match.fullResult.mapName);
     const isolation = match.fullResult.isolationData || {};
     const tradeStats = match.fullResult.tradeStats || {};
-    const deathIsolation = Number(isolation.deathIsolation ?? isolation.isolationIndex ?? 0);
+    // 장면 문구가 "경기 평균"이고 요청자 외 팀원의 사건 시점 값은 없으므로 경기 평균 고립 지수를 쓴다.
+    const deathIsolation = Number(isolation.isolationIndex ?? 0);
     const minDistanceM = Number(isolation.minDist ?? 0);
 
     timeline.filter(isKnockOrDeathEvent).forEach((event) => {

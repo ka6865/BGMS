@@ -77,7 +77,7 @@ const CollapsibleDetailSection = ({
   summary?: React.ReactNode;
   children: React.ReactNode;
 }) => (
-  <section className="mt-5 overflow-hidden rounded-[1.75rem] border border-white/5 bg-white/[0.015] md:mt-6 md:rounded-[2rem]">
+  <section className="mt-2 overflow-hidden rounded-xl border border-white/5 bg-white/[0.015] md:mt-3 md:rounded-2xl">
     <button
       type="button"
       onClick={(event) => {
@@ -85,29 +85,27 @@ const CollapsibleDetailSection = ({
         onToggle();
       }}
       aria-expanded={isOpen}
-      className="flex w-full items-center justify-between gap-4 p-4 text-left transition-colors hover:bg-white/[0.03] active:bg-white/[0.05] md:p-5"
+      className="flex min-h-12 w-full items-center justify-between gap-3 px-3 py-2 text-left transition-colors hover:bg-white/[0.03] active:bg-white/[0.05] md:px-4"
     >
-      <div className="flex min-w-0 items-center gap-3">
-        <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-white/5 text-white/70">
+      <div className="flex min-w-0 items-center gap-2.5">
+        <div className="flex h-7 w-7 shrink-0 items-center justify-center text-white/70 [&_svg]:h-4 [&_svg]:w-4">
           {icon}
         </div>
         <div className="min-w-0">
           <div className="truncate text-sm font-black text-white">{title}</div>
         </div>
       </div>
-      <div className="flex shrink-0 items-center gap-2">
+      <div className="flex min-w-0 shrink items-center gap-2">
         {summary && (
-          <div className="hidden max-w-[12rem] truncate text-right text-[10px] font-black text-white/50 sm:block">
+          <div className="max-w-[9rem] truncate text-right text-[11px] font-bold text-white/45 sm:max-w-[12rem]">
             {summary}
           </div>
         )}
-        <div className="rounded-lg border border-white/5 bg-white/5 p-1.5">
-          <ChevronDown size={14} className={`text-gray-400 transition-transform duration-300 ${isOpen ? "rotate-180 text-white" : ""}`} />
-        </div>
+        <ChevronDown size={16} className={`shrink-0 text-gray-400 transition-transform duration-300 ${isOpen ? "rotate-180 text-white" : ""}`} />
       </div>
     </button>
     {isOpen && (
-      <div className="border-t border-white/5 p-4 pt-4 animate-in slide-in-from-top-2 duration-300 md:p-5">
+      <div className="border-t border-white/5 p-3 animate-in slide-in-from-top-2 duration-300 md:p-5">
         {children}
       </div>
     )}
@@ -120,6 +118,8 @@ export interface ExpandedMatchDetailsProps {
   platform: StatsPlatform;
   summary?: MatchSummaryData;
   onNicknameClick?: (nickname: string) => void;
+  /** 불러온 경기 목록에서 이 경기 상대에게 몇 번째 사망인지. 2번째부터만 넘어온다. */
+  repeatKillerOrdinal?: number;
   onModeDetected?: (matchId: string, gameMode: string, matchType?: string, mapName?: string) => void;
   onDetailReady?: (data: MatchData) => void;
   onFailure?: (reason: "detail_failed" | "analysis_failed") => void;
@@ -193,7 +193,7 @@ function classifyAiAnalysisError(
       : message || (isCanonicalNotReady
         ? "매치 분석 데이터가 아직 준비되지 않았습니다. 잠시 후 다시 시도해 주세요."
         : isRouteTimeout
-          ? "AI 분석 요청 시간이 초과되었습니다. 잠시 후 다시 시도해 주세요."
+          ? "AI 서버가 혼잡해 응답이 늦어지고 있어요. 잠시 뒤 다시 시도해 주세요."
           : "AI 분석 요청에 실패했습니다."),
     { status, errorCode, retryable: isRetryable },
   );
@@ -297,6 +297,7 @@ export const ExpandedMatchDetails = ({
   platform,
   summary: initialMatchData,
   onNicknameClick,
+  repeatKillerOrdinal,
   onModeDetected,
   onDetailReady,
   onFailure,
@@ -498,7 +499,7 @@ export const ExpandedMatchDetails = ({
       }
     });
     const query = new URLSearchParams({ playback: matchId, nickname, platform, playedAt: matchDate });
-    router.push(`/maps/${replayMapId}?${query.toString()}`);
+    window.open(`/maps/${replayMapId}?${query.toString()}`, "_blank", "noopener");
   };
 
   // 경기 흐름의 교전 줄에서 그 교전 직전부터 2D 리플레이를 연다.
@@ -506,7 +507,7 @@ export const ExpandedMatchDetails = ({
     if (!replayMapId || getMatchDetailRetention(matchDate).status !== "available") return;
     trackEvent({ name: "feature_consumption", params: { feature_name: "2d-replay", status: "start" } });
     const query = new URLSearchParams({ playback: matchId, nickname, platform, playedAt: matchDate, t: String(seconds) });
-    router.push(`/maps/${replayMapId}?${query.toString()}`);
+    window.open(`/maps/${replayMapId}?${query.toString()}`, "_blank", "noopener");
   };
 
 
@@ -1007,12 +1008,12 @@ export const ExpandedMatchDetails = ({
             ["킬", value(matchData.stats.kills)],
             ["피해량", value(matchData.stats.damageDealt)],
             ["어시스트", value(matchData.stats.assists)],
-            ["기절시킴", value(matchData.stats.DBNOs)],
+            ["기절", value(matchData.stats.DBNOs)],
             ["헤드샷", value(matchData.stats.headshotKills)],
           ].map(([label, record]) => <div key={label}><dt className="text-xs text-white/50">{label}</dt><dd className="mt-1 text-lg font-bold text-white">{record}</dd></div>)}
         </dl>
         <button type="button" onClick={handleInternalReplay} disabled={!replayMapId} title={!replayMapId ? get2DReplayUnsupportedMessage(matchData.mapName || "") : undefined} className="mt-4 min-h-11 rounded-lg border border-white/20 px-4 text-sm font-bold text-white disabled:cursor-not-allowed disabled:opacity-45">2D 리플레이 열기</button>
-        <Link className="inline-flex min-h-11 items-center rounded-xl border border-white/10 px-4 text-xs font-bold text-white/70" href={`/stats/${platform}/${encodeURIComponent(nickname)}/encounters?matchId=${encodeURIComponent(matchId)}`}>이 경기 상대 보기</Link>
+        <Link target="_blank" rel="noopener" className="inline-flex min-h-11 items-center rounded-xl border border-white/10 px-4 text-xs font-bold text-white/70" href={`/stats/${platform}/${encodeURIComponent(nickname)}/encounters?matchId=${encodeURIComponent(matchId)}`}>이 경기 상대 보기</Link>
       </div>
     );
   }
@@ -1080,6 +1081,8 @@ export const ExpandedMatchDetails = ({
           </button>
         )}
         <Link
+          target="_blank"
+          rel="noopener"
           onClick={(e) => e.stopPropagation()}
           className="flex min-h-11 items-center gap-1.5 px-4 rounded-xl text-[11px] font-black tracking-tighter text-white/80 bg-white/5 border border-white/10 transition-colors hover:bg-white/10 hover:text-white"
           href={`/stats/${platform}/${encodeURIComponent(nickname)}/encounters?matchId=${encodeURIComponent(matchId)}`}
@@ -1091,23 +1094,31 @@ export const ExpandedMatchDetails = ({
 
       {/* Expanded Content */}
       <div className="p-3 md:p-6 pt-0 border-t border-white/10 animate-in slide-in-from-top-4 duration-500 bg-transparent rounded-b-2xl relative z-10">
-          <MatchVerdictBlock matchData={matchData} report={matchReport} showScore={!isBasicSummary && !isTdmMatch} />
+          <MatchVerdictBlock
+            matchData={matchData}
+            report={matchReport}
+            showScore={!isBasicSummary && !isTdmMatch}
+            onNicknameClick={onNicknameClick}
+            repeatKillerOrdinal={repeatKillerOrdinal}
+          />
 
           {/* Detailed Stats Grid */}
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mt-4">
+          <div role="group" aria-label="경기 주요 지표" className="grid grid-cols-4 gap-2 mt-3 md:gap-4 md:mt-4">
             <StatBox icon={<Crosshair size={16} />} label="헤드샷" value={displayStat(isBasicSummary ? null : matchData.stats.headshotKills)} color="text-red-400" />
             <StatBox icon={<Zap size={16} />} label="어시스트" value={displayStat(isBasicSummary ? null : matchData.stats.assists)} color="text-indigo-400" />
-            <StatBox icon={<Shield size={16} />} label="기절시킴" value={displayStat(isBasicSummary ? getObservedBasicMatchStat(matchData, "DBNOs") : matchData.stats.DBNOs)} color="text-yellow-400" />
+            <StatBox icon={<Shield size={16} />} label="기절" value={displayStat(isBasicSummary ? getObservedBasicMatchStat(matchData, "DBNOs") : matchData.stats.DBNOs)} color="text-yellow-400" />
             <StatBox icon={<Clock size={16} />} label="생존시간" value={displayStat(isBasicSummary ? getObservedBasicMatchStat(matchData, "timeSurvived") : matchData.stats.timeSurvived, value => `${Math.floor(value / 60)}분`)} color="text-green-400" />
           </div>
 
           {botShare && (
             <p className="mt-3 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-gray-400" aria-label="참가자 구성">
               <span>참가자 {botShare.botCount + botShare.humanCount}명</span>
-              <span className="text-gray-600">·</span>
-              <span>사람 {botShare.humanCount}</span>
-              <span className="text-gray-600">·</span>
-              <span>봇 {botShare.botCount} ({botShare.percent}%)</span>
+              {botShare.botCount > 0 && (
+                <>
+                  <span className="text-gray-600">·</span>
+                  <span>봇 {botShare.botCount} ({botShare.percent}%)</span>
+                </>
+              )}
               {botShare.level !== "none" && (
                 <span className="rounded bg-white/5 px-1.5 py-0.5 font-bold text-gray-300">{BOT_SHARE_LEVEL_LABELS[botShare.level]}</span>
               )}
@@ -1235,7 +1246,7 @@ export const ExpandedMatchDetails = ({
                         : "이 매치 정밀 분석 시작하기"}
                   </span>
                   <span className="text-gray-500 text-xs font-medium uppercase tracking-widest">
-                    {coachingStyle === 'mild' ? "KIND COACH 모드로 분석" : "SPICY BOMBER 모드로 분석"}
+                    {coachingStyle === 'mild' ? "다정한 맛으로 분석" : "매운맛으로 분석"}
                   </span>
                 </div>
               </button>
@@ -1351,16 +1362,16 @@ export const ExpandedMatchDetails = ({
               onToggle={() => toggleDetailSection("weapons")}
               summary={`${Object.keys(matchData.weaponStats || {}).length}개 무기`}
             >
-              <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 lg:gap-6">
                 {/* Left: 나의 무기 스탯 (7/12) */}
                 {matchData.weaponStats && Object.keys(matchData.weaponStats).length > 0 ? (
-                  <div className="lg:col-span-7 bg-white/2 border border-white/5 rounded-[2.5rem] p-6 flex flex-col gap-4">
-                    <div className="flex justify-between items-center mb-2">
-                      <span className="text-[10px] text-gray-400 font-black uppercase tracking-widest">내 무기 상세 스탯</span>
-                      <span className="text-[10px] text-amber-400 font-bold bg-amber-500/10 px-2 py-0.5 rounded-full">공식 PUBG 통계 보정</span>
+                  <div className="lg:col-span-7 flex flex-col gap-3 lg:bg-white/2 lg:border lg:border-white/5 lg:rounded-[2.5rem] lg:p-6 lg:gap-4">
+                    <div className="flex justify-between items-center lg:mb-2">
+                      <span className="text-[11px] text-gray-400 font-bold">내 무기 상세 스탯</span>
+                      <span className="text-[11px] text-amber-400 font-bold bg-amber-500/10 px-2 py-0.5 rounded-full">공식 PUBG 통계 보정</span>
                     </div>
 
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 sm:gap-4">
                       {Object.entries(matchData.weaponStats).map(([wName, wStat]) => {
                         const hasAccuracy = wStat.accuracy !== undefined;
                         // Hit Area Precision Logic
@@ -1381,22 +1392,22 @@ export const ExpandedMatchDetails = ({
                         return (
                           <div
                             key={wName}
-                            className="bg-black/40 border border-white/10 p-5 rounded-3xl relative overflow-hidden group/wcard hover:border-amber-500/30 transition-all duration-300"
+                            className="bg-black/40 border border-white/10 p-3.5 rounded-xl relative overflow-hidden group/wcard sm:p-5 sm:rounded-3xl hover:border-amber-500/30 transition-all duration-300"
                           >
                             <div className="absolute top-0 right-0 w-24 h-24 bg-white/2 rounded-full blur-2xl group-hover/wcard:bg-amber-500/5 transition-all duration-500" />
 
-                            <div className="flex justify-between items-start mb-3 relative z-10">
+                            <div className="flex justify-between items-start mb-1 relative z-10 sm:mb-3">
                               <div>
                                 <h5 className="text-white font-black text-[15px] tracking-tight">{getWeaponDisplayName(wName)}</h5>
-                                <span className="text-[9px] text-gray-400 font-bold uppercase">
+                                <span className="text-[11px] text-gray-400 font-bold">
                                   {wStat.holdingTime ? `파지 ${Math.round(wStat.holdingTime)}초` : '주무기'}
                                 </span>
                               </div>
                               <div className="flex flex-col items-end">
                                 <span className="text-white font-black text-[14px]">
-                                  {Math.round(wStat.damage)} <span className="text-[10px] text-gray-400 font-medium">딜</span>
+                                  {Math.round(wStat.damage)} <span className="text-[11px] text-gray-400 font-medium">딜</span>
                                 </span>
-                                <span className="text-[10px] text-gray-400 font-bold">
+                                <span className="text-[11px] text-gray-400 font-bold">
                                   기절 {wStat.dbnos} · {wStat.kills}킬
                                 </span>
                               </div>
@@ -1404,8 +1415,8 @@ export const ExpandedMatchDetails = ({
 
                             {/* 명중률 (Accuracy) 프로그레스바 */}
                             {hasAccuracy && (
-                              <div className="mt-4 flex flex-col gap-1 relative z-10">
-                                <div className="flex justify-between items-center text-[10px]">
+                              <div className="mt-2 flex flex-col gap-1 relative z-10 sm:mt-4">
+                                <div className="flex justify-between items-center text-[11px]">
                                   <span className="text-gray-400 font-bold">명중률</span>
                                   <span className="text-amber-400 font-black">
                                     {wStat.accuracy}% <span className="text-gray-500 font-medium">({wStat.hits}/{wStat.shots}발)</span>
@@ -1422,10 +1433,10 @@ export const ExpandedMatchDetails = ({
 
                             {/* 부위별 정밀 타격률 (Hit Area Precision) */}
                             {totalPrecisionHits > 0 && (
-                              <div className="mt-3 pt-3 border-t border-white/5 flex flex-col gap-2 relative z-10">
-                                <div className="flex justify-between items-center text-[10px]">
-                                  <span className="text-gray-400 font-bold">정밀 타격률</span>
-                                  <span className="text-gray-500 font-medium">{totalPrecisionHits} Hit</span>
+                              <div className="mt-2 pt-2 border-t border-white/5 flex flex-col gap-1.5 relative z-10 sm:mt-3 sm:pt-3 sm:gap-2">
+                                <div className="flex justify-between items-center text-[11px]">
+                                  <span className="text-gray-400 font-bold">맞힌 부위</span>
+                                  <span className="text-gray-500 font-medium">{totalPrecisionHits}발</span>
                                 </div>
 
                                 {/* Stacked Bar */}
@@ -1436,7 +1447,7 @@ export const ExpandedMatchDetails = ({
                                 </div>
 
                                 {/* Legend & Count */}
-                                <div className="flex justify-between items-center text-[9px] font-bold mt-0.5">
+                                <div className="flex justify-between items-center text-[11px] font-bold mt-0.5">
                                   <div className="flex items-center gap-2">
                                     {headHits > 0 && <span className="text-red-400 flex items-center gap-0.5"><span className="w-1 h-1 rounded-full bg-red-500"/> 헤드 {headHits}</span>}
                                     {torsoHits > 0 && <span className="text-amber-400 flex items-center gap-0.5"><span className="w-1 h-1 rounded-full bg-amber-500"/> 몸통 {torsoHits}</span>}
@@ -1451,21 +1462,21 @@ export const ExpandedMatchDetails = ({
                     </div>
                   </div>
                 ) : (
-                  <div className="lg:col-span-7 bg-white/2 border border-white/5 rounded-[2.5rem] p-8 flex flex-col items-center justify-center text-center">
-                    <Target size={32} className="text-gray-600 mb-2" />
+                  <div className="lg:col-span-7 bg-white/2 border border-white/5 rounded-xl p-4 flex flex-col items-center justify-center text-center lg:rounded-[2.5rem] lg:p-8">
+                    <Target size={24} className="text-gray-600 mb-2" />
                     <span className="text-xs text-gray-400 font-bold">본인 공식 무기 통계 기록 없음</span>
                   </div>
                 )}
 
                 {/* Right: 아군 무기 기여도 (5/12) */}
                 {Object.keys(normalizedSquadWeaponStats).length > 0 ? (
-                  <div className="lg:col-span-5 bg-white/2 border border-white/5 rounded-[2.5rem] p-6 flex flex-col gap-4">
-                    <div className="flex justify-between items-center mb-2">
-                      <span className="text-[10px] text-gray-400 font-black uppercase tracking-widest">아군 무기 상세 스탯</span>
-                      <span className="text-[10px] text-indigo-400 font-bold bg-indigo-500/10 px-2 py-0.5 rounded-full">팀원 화력 기여</span>
+                  <div className="lg:col-span-5 flex flex-col gap-3 lg:bg-white/2 lg:border lg:border-white/5 lg:rounded-[2.5rem] lg:p-6 lg:gap-4">
+                    <div className="flex justify-between items-center lg:mb-2">
+                      <span className="text-[11px] text-gray-400 font-bold">아군 무기 상세 스탯</span>
+                      <span className="text-[11px] text-indigo-400 font-bold bg-indigo-500/10 px-2 py-0.5 rounded-full">팀원 화력 기여</span>
                     </div>
 
-                    <div className="flex flex-col gap-4 max-h-[350px] overflow-y-auto pr-1 custom-scrollbar">
+                    <div className="flex flex-col gap-2 max-h-[350px] overflow-y-auto pr-1 custom-scrollbar lg:gap-4">
                       {Object.entries(normalizedSquadWeaponStats).map(([sName, sWeapons]) => {
                         if (!Array.isArray(sWeapons)) return null;
                         const totalSDeamage = sWeapons.reduce((sum, w) => sum + w.damage, 0);
@@ -1473,7 +1484,7 @@ export const ExpandedMatchDetails = ({
                         return (
                           <div
                             key={sName}
-                            className="bg-black/30 border border-white/5 p-4 rounded-2xl flex flex-col gap-2.5"
+                            className="bg-black/30 border border-white/5 p-3 rounded-xl flex flex-col gap-2 sm:p-4 sm:rounded-2xl"
                           >
                             <div className="flex justify-between items-center">
                               <span className="text-white font-black text-[12px] tracking-tight truncate max-w-[150px]">
@@ -1486,7 +1497,7 @@ export const ExpandedMatchDetails = ({
 
                             <div className="flex flex-col gap-2">
                               {sWeapons.map((sw, sIdx) => (
-                                <div key={sIdx} className="flex flex-col gap-1 text-[10px]">
+                                <div key={sIdx} className="flex flex-col gap-1 text-[11px]">
                                   <div className="flex justify-between items-center text-gray-400">
                                     <span className="font-bold">{getWeaponDisplayName(sw.weapon)}</span>
                                     <span className="font-black text-white/80">
@@ -1508,8 +1519,8 @@ export const ExpandedMatchDetails = ({
                     </div>
                   </div>
                 ) : (
-                  <div className="lg:col-span-5 bg-white/2 border border-white/5 rounded-[2.5rem] p-8 flex flex-col items-center justify-center text-center">
-                    <User size={32} className="text-gray-600 mb-2" />
+                  <div className="lg:col-span-5 bg-white/2 border border-white/5 rounded-xl p-4 flex flex-col items-center justify-center text-center lg:rounded-[2.5rem] lg:p-8">
+                    <User size={24} className="text-gray-600 mb-2" />
                     <span className="text-xs text-gray-400 font-bold">아군 화력 통계 기록 없음</span>
                   </div>
                 )}
@@ -1525,58 +1536,45 @@ export const ExpandedMatchDetails = ({
             onToggle={() => toggleDetailSection("team")}
             summary={hasMatchOverview(matchReport) ? `${normalizedTeamMembers.length}명 · ${matchReport.teams.length}팀` : `${normalizedTeamMembers.length}명`}
           >
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 md:gap-3">
               {normalizedTeamMembers.map((member, idx) => {
                 const isMe = normalizeName(member.name) === normalizedNickname;
+                const statCells = [
+                  { label: "킬", value: displayStat(member.kills), color: "text-red-400" },
+                  { label: "어시스트", value: displayStat(member.assists), color: "text-indigo-400" },
+                  { label: "기절", value: displayStat(member.DBNOs), color: "text-yellow-500" },
+                  { label: "피해량", value: displayStat(member.damageDealt, Math.floor), color: "text-white" },
+                ];
                 return (
                   <div
                     key={idx}
                     onClick={() => !isMe && onNicknameClick?.(member.name)}
-                    className={`relative p-4 rounded-3xl border transition-all group/member
+                    className={`p-3 rounded-xl border transition-all group/member md:p-4 md:rounded-2xl
                     ${isMe
                       ? (isRanked ? 'bg-amber-500/10 border-amber-500/30' : 'bg-indigo-500/10 border-indigo-500/30')
                       : 'bg-white/5 border-white/5 hover:bg-white/10 hover:border-white/20 cursor-pointer active:scale-95'
                     }`}>
 
-                    {isMe && (
-                      <div className={`absolute -top-2 -right-2 px-2 py-0.5 rounded-lg text-[8px] font-black uppercase tracking-tighter
-                        ${isRanked ? 'bg-amber-500 text-black' : 'bg-indigo-500 text-white'}`}>
-                        나
-                      </div>
-                    )}
-
-                    <div className="flex items-center gap-3 mb-4">
-                      <div className={`w-10 h-10 rounded-xl flex items-center justify-center
-                        ${isMe
-                          ? (isRanked ? 'bg-amber-500/20 text-amber-500' : 'bg-indigo-500/20 text-indigo-400')
-                          : 'bg-white/5 text-gray-500'
-                        }`}>
-                        <User size={18} />
-                      </div>
-                      <div className="flex flex-col min-w-0">
-                        <span className={`text-sm font-black truncate ${isMe ? 'text-white' : 'text-gray-300'}`}>
-                          {member.name}
+                    <div className="flex min-w-0 items-center gap-2 mb-2">
+                      <User size={14} className={`shrink-0 ${isMe ? (isRanked ? 'text-amber-500' : 'text-indigo-400') : 'text-gray-500'}`} />
+                      <span className={`min-w-0 truncate text-sm font-black ${isMe ? 'text-white' : 'text-gray-300'}`}>
+                        {member.name}
+                      </span>
+                      {isMe && (
+                        <span className={`shrink-0 rounded px-1.5 py-0.5 text-[11px] font-black leading-none
+                          ${isRanked ? 'bg-amber-500 text-black' : 'bg-indigo-500 text-white'}`}>
+                          나
                         </span>
-                      </div>
+                      )}
                     </div>
 
-                    <div className="grid grid-cols-2 gap-3">
-                      <div className="bg-black/20 p-2 rounded-xl flex flex-col items-center">
-                        <span className="text-[9px] text-gray-400 font-bold uppercase">킬</span>
-                        <span className="text-sm font-black text-red-400">{displayStat(member.kills)}</span>
-                      </div>
-                      <div className="bg-black/20 p-2 rounded-xl flex flex-col items-center">
-                        <span className="text-[9px] text-gray-400 font-bold uppercase">어시스트</span>
-                        <span className="text-sm font-black text-indigo-400">{displayStat(member.assists)}</span>
-                      </div>
-                      <div className="bg-black/20 p-2 rounded-xl flex flex-col items-center">
-                        <span className="text-[9px] text-gray-400 font-bold uppercase">기절</span>
-                        <span className="text-sm font-black text-yellow-500">{displayStat(member.DBNOs)}</span>
-                      </div>
-                      <div className="bg-black/20 p-2 rounded-xl flex flex-col items-center">
-                        <span className="text-[9px] text-gray-400 font-bold uppercase">피해량</span>
-                        <span className="text-sm font-black text-white">{displayStat(member.damageDealt, Math.floor)}</span>
-                      </div>
+                    <div className="grid grid-cols-4 gap-1.5">
+                      {statCells.map((cell) => (
+                        <div key={cell.label} className="bg-black/20 px-1 py-1.5 rounded-lg flex flex-col items-center">
+                          <span className="text-[11px] text-gray-400 font-bold whitespace-nowrap">{cell.label}</span>
+                          <span className={`text-sm font-black ${cell.color}`}>{cell.value}</span>
+                        </div>
+                      ))}
                     </div>
                   </div>
                 );
@@ -1638,7 +1636,7 @@ export const ExpandedMatchDetails = ({
                       status: "start"
                     }
                   });
-                  router.push(`/replay/3d?matchId=${matchId}&nickname=${nickname}&platform=${platform}`);
+                  window.open(`/replay/3d?${new URLSearchParams({ matchId, nickname, platform }).toString()}`, "_blank", "noopener");
                 }}
                 disabled={!is3DReplaySupported}
                 title={!is3DReplaySupported ? "이 맵은 현재 3D 리플레이를 지원하지 않습니다." : undefined}
@@ -1650,7 +1648,7 @@ export const ExpandedMatchDetails = ({
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center gap-2">
                     <span className="text-white font-black text-sm font-sans">3D 전술 리플레이</span>
-                    <span className="text-[8px] font-black tracking-wider bg-amber-500 text-black px-1.5 py-0.5 rounded-md scale-90">BETA</span>
+                    <span className="text-[11px] font-black bg-amber-500 text-black px-1.5 py-0.5 rounded-md leading-none">BETA</span>
                   </div>
                   <p className="text-[10px] text-gray-400 mt-1 leading-normal font-medium font-sans">
                     {is3DReplaySupported
@@ -1698,9 +1696,9 @@ export const ExpandedMatchDetails = ({
 };
 
 const StatBox = ({ icon, label, value, color }: { icon: React.ReactNode, label: string, value: string | number, color: string }) => (
-  <div className="bg-black/40 p-4 rounded-2xl border border-white/5 flex flex-col items-center gap-1 group hover:border-white/10 transition-colors">
-    <div className={`${color} mb-1 opacity-70 group-hover:scale-110 transition-transform`}>{icon}</div>
-    <span className="text-[10px] text-gray-400 font-black uppercase tracking-tighter">{label}</span>
-    <span className="text-lg font-black text-white">{value}</span>
+  <div className="bg-black/40 px-1 py-2.5 rounded-xl border border-white/5 flex flex-col items-center gap-0.5 group hover:border-white/10 transition-colors md:p-4 md:rounded-2xl md:gap-1">
+    <div className={`${color} mb-1 hidden opacity-70 group-hover:scale-110 transition-transform md:block`}>{icon}</div>
+    <span className="text-[11px] text-gray-400 font-bold whitespace-nowrap">{label}</span>
+    <span className="text-base font-black text-white md:text-lg">{value}</span>
   </div>
 );

@@ -51,16 +51,46 @@ function sourceLabel(source: MatchDamageSource) {
 }
 
 /** 기본 지표 아래 사망 한 줄 요약. 우승했거나 사망 기록이 없으면 그리지 않는다. */
-export function MatchDeathLine({ report }: { report: MatchReport }) {
+export function MatchDeathLine({ report, onNicknameClick, repeatKillerOrdinal }: {
+  report: MatchReport;
+  onNicknameClick?: (nickname: string) => void;
+  /** 불러온 경기 목록에서 같은 상대에게 몇 번째 사망인지. 2번째부터만 넘어온다. */
+  repeatKillerOrdinal?: number;
+}) {
   const death = report.death;
   if (!death) return null;
-  const killer = death.killer ? `${death.killer}${death.killerIsBot ? " (봇)" : ""}` : null;
   const weapon = weaponLabel(death.weapon);
   return (
     <p className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-gray-400" aria-label="사망 요약">
       <span className="rounded bg-red-500/15 px-1.5 py-0.5 font-bold text-red-300">사망 {formatMatchClock(death.timeMs)}</span>
       <span className="text-gray-200">{describeDeath(death)}</span>
-      {killer && <span>· {killer}{weapon ? `, ${weapon}` : ""}</span>}
+      {death.killer && (
+        <span>
+          {"· "}
+          {/* 봇은 검색할 전적이 없으므로 사람 상대만 링크로 연다. */}
+          {onNicknameClick && !death.killerIsBot ? (
+            <button
+              type="button"
+              onClick={(event) => { event.stopPropagation(); onNicknameClick(death.killer!); }}
+              aria-label={`${death.killer} 전적 보기`}
+              className="text-gray-200 underline decoration-white/30 underline-offset-2 hover:decoration-white focus-visible:outline-2 focus-visible:outline-indigo-400"
+              data-testid="match-death-killer"
+            >
+              {death.killer}
+            </button>
+          ) : `${death.killer}${death.killerIsBot ? " (봇)" : ""}`}
+          {weapon ? `, ${weapon}` : ""}
+        </span>
+      )}
+      {repeatKillerOrdinal && (
+        <span
+          className="whitespace-nowrap rounded bg-red-500/15 px-1.5 py-0.5 text-red-200"
+          data-testid="match-death-repeat-killer"
+          title={`최근 경기 목록에서 이 상대에게 ${repeatKillerOrdinal}번째 사망`}
+        >
+          이 상대에게 {repeatKillerOrdinal}번째
+        </span>
+      )}
     </p>
   );
 }
@@ -69,7 +99,7 @@ function FlowRow({ label, children }: { label: string; children: React.ReactNode
   return (
     <li className="flex gap-3 border-b border-white/5 py-2.5 last:border-b-0">
       <span className="w-12 shrink-0 text-[11px] font-black text-gray-500">{label}</span>
-      <div className="min-w-0 flex-1 text-xs text-gray-200">{children}</div>
+      <div className="min-w-0 flex-1 break-keep text-xs text-gray-200 [overflow-wrap:anywhere]">{children}</div>
     </li>
   );
 }
@@ -283,7 +313,7 @@ export function MatchOverviewContent({ report }: { report: MatchReport }) {
               type="button"
               onClick={(event) => { event.stopPropagation(); setShowTree((value) => !value); }}
               aria-expanded={showTree}
-              className="min-h-9 text-[11px] font-bold text-gray-400 hover:text-white"
+              className="min-h-9 shrink-0 whitespace-nowrap text-[11px] font-bold text-gray-400 hover:text-white"
             >
               {showTree ? "접기" : `${report.kills.length}킬 펼치기`}
             </button>
@@ -336,20 +366,22 @@ function PlayerRankItem({ row, unit, onNicknameClick }: { row: PlayerRankRow; un
   return (
     <li className={`flex items-center gap-3 border-b border-white/5 px-3 py-2 text-xs last:border-b-0 ${row.isMe ? "bg-[#F2A900]/10" : ""}`}>
       <span className="w-6 shrink-0 font-black tabular-nums text-gray-400">{row.rank}</span>
-      {clickable ? (
-        <button
-          type="button"
-          onClick={(event) => { event.stopPropagation(); onNicknameClick(row.name); }}
-          className="min-w-0 flex-1 truncate text-left text-gray-200 hover:text-white hover:underline"
-        >
-          {row.name}
-        </button>
-      ) : (
-        <span className="min-w-0 flex-1 truncate font-bold text-white">{row.name}</span>
-      )}
-      {(row.isMe || row.isTeammate) && (
-        <span className="shrink-0 rounded bg-white/5 px-1.5 py-0.5 text-[10px] font-bold text-gray-400">{row.isMe ? "나" : "우리 팀"}</span>
-      )}
+      <span className="flex min-w-0 flex-1 items-center gap-1.5">
+        {clickable ? (
+          <button
+            type="button"
+            onClick={(event) => { event.stopPropagation(); onNicknameClick(row.name); }}
+            className="min-w-0 truncate text-left text-gray-200 hover:text-white hover:underline"
+          >
+            {row.name}
+          </button>
+        ) : (
+          <span className="min-w-0 truncate font-bold text-white">{row.name}</span>
+        )}
+        {(row.isMe || row.isTeammate) && (
+          <span className="shrink-0 rounded bg-white/5 px-1.5 py-0.5 text-[11px] font-bold text-gray-400">{row.isMe ? "나" : "우리 팀"}</span>
+        )}
+      </span>
       <span className="w-14 shrink-0 text-right font-black tabular-nums text-white">{row.value}{unit}</span>
     </li>
   );

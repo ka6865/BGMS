@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { applyMatchSpicyJab, matchSpicyJab, summaryCardSpicyJab, toSummarySpicyBanmal } from "@/lib/pubg-analysis/spicyPunchlines";
+import { applyMatchSpicyBanmal, applyMatchSpicyJab, matchSpicyJab, summaryCardSpicyJab, SUMMARY_STRONG_JAB_PATTERN, toSummarySpicyBanmal } from "@/lib/pubg-analysis/spicyPunchlines";
 import { applyMatchAiEvidencePolicy } from "@/lib/pubg-analysis/matchAiEvidence";
 import { findAiCoachingQualityFindings, sanitizeAiCoachingLanguageText } from "@/lib/pubg-analysis/aiCoachingQuality";
 import { hasUnsupportedSummaryAdvice, hasUnsupportedSummaryInference } from "@/lib/pubg-analysis/aiSummaryJudgment";
@@ -10,7 +10,6 @@ const cases: Array<[string, any]> = [
   ["early_exit", { ...base, stats: { ...base.stats, timeSurvived: 120 }, deathPhase: 1 }],
   ["duel_losing", { ...base, duelStats: { totalDuels: 6, wins: 1 } }],
   ["quiet_gun", { ...base, stats: { ...base.stats, processedDamageDealt: 40 } }],
-  ["share_tiny", { ...base, teamImpact: { totalTeamDamage: 900, teamDamageShare: 10 } }],
   ["far_from_team", { ...base, isolationData: { isolationIndex: 3 } }],
   ["chicken", { ...base, stats: { ...base.stats, winPlace: 1, deathType: "alive" } }],
   ["duel_winning", { ...base, duelStats: { totalDuels: 4, wins: 4 } }],
@@ -47,6 +46,69 @@ describe("spicy punchlines", () => {
     expect(findAiCoachingQualityFindings(jab!, { blockingOnly: true })).toEqual([]);
   });
 
+  it("1:1 인정 한마디는 전승을 뜻하지 않고, 조언으로 끝나는 결론에서는 조언 앞에 들어간다", () => {
+    const duel = { ...base, duelStats: { totalDuels: 4, wins: 3 } };
+    const jab = matchSpicyJab(duel)!;
+    expect(jab).not.toMatch(/족족/u);
+    const text = JSON.stringify({ finalVerdict: "초반 교전은 잘 풀었어. 다음 판엔 이동 전에 멈출 지점부터 정해 봐." });
+    const once = applyMatchSpicyJab(text, duel);
+    expect(JSON.parse(once).finalVerdict).toBe(`초반 교전은 잘 풀었어. ${jab} 다음 판엔 이동 전에 멈출 지점부터 정해 봐.`);
+    expect(applyMatchSpicyJab(once, duel)).toBe(once);
+    // 조언 한 문장뿐인 결론도 조언으로 끝난다.
+    const adviceOnly = applyMatchSpicyJab(JSON.stringify({ finalVerdict: "다음 판엔 교전 중 연막 활용부터 챙겨 봐." }), duel);
+    expect(JSON.parse(adviceOnly).finalVerdict).toBe(`${jab} 다음 판엔 교전 중 연막 활용부터 챙겨 봐.`);
+  });
+
+  it("캐시에 남은 은퇴 한마디(붙는 족족·팀 딜 돋보기)는 다시 읽을 때 지운다", () => {
+    const cached = JSON.stringify({ finalVerdict: "기록을 확인했어. 1:1 붙는 족족 상대를 로비로 돌려보냈네. 이건 인정. 팀 딜 그래프에서 네 몫은 돋보기로 찾아야 보여." });
+    const plain = { ...base, matchId: "retired" };
+    expect(matchSpicyJab(plain)).toBeNull();
+    expect(JSON.parse(applyMatchSpicyJab(cached, plain)).finalVerdict).toBe("기록을 확인했어.");
+    // 팀 딜 비중이 낮아도 비중으로 깎아내리는 한마디는 만들지 않는다.
+    expect(matchSpicyJab({ ...base, teamImpact: { totalTeamDamage: 900, teamDamageShare: 10 } })).toBeNull();
+  });
+
+  it("일찍 쓰러졌어도 블루칩으로 돌아와 우승한 판은 조기 퇴근으로 놀리지 않는다", () => {
+    const recalled = { ...base, stats: { ...base.stats, winPlace: 1, timeSurvived: 1455 }, deathPhase: 3,
+      timeline: [{ type: "DIED", ts: 690000 }, { type: "RECALL", ts: 900000 }] };
+    const jab = matchSpicyJab(recalled);
+    expect(jab).toMatch(/블루칩/u);
+    // 예전 규칙으로 캐시에 붙은 조기 퇴근 한마디는 지우고 새 한마디로 바꾼다.
+    const cached = JSON.stringify({ finalVerdict: "교전 타이밍을 점검해. 낙하산 접고 짐 풀자마자 귀가한 판이었어." });
+    expect(JSON.parse(applyMatchSpicyJab(cached, recalled)).finalVerdict).toBe(`교전 타이밍을 점검해. ${jab}`);
+    // 재투입 없이 우승만 한 판도 조기 퇴근이 아니라 치킨 인정이다.
+    const teamWon = { ...recalled, timeline: [{ type: "DIED", ts: 690000 }] };
+    expect(matchSpicyJab(teamWon)).toMatch(/치킨/u);
+    expect(matchSpicyJab(teamWon)).not.toMatch(/퇴근|귀가/u);
+  });
+
+  it("매운맛 단일 경기의 서버 존댓말 문장 끝을 반말로 맞추고 반말 문장은 그대로 둔다", () => {
+    const text = JSON.stringify({
+      signatureSub: "생존왕 배지를 기록했습니다.",
+      briefFeedback: [
+        "1:1 교전은 1회라 결정력을 평가하기에는 표본이 적습니다.",
+        "생존 시간은 1200초입니다. 조기 탈락 기준에 해당하지 않습니다.",
+        "관측 기록만으로 전방 위치나 교전 의도를 단정할 수 없습니다.",
+        "피해형 투척은 2회라 명중률을 판단하기 어렵습니다. 다음 경기에서는 투척 후 피해가 들어갔는지 확인해 보세요.",
+        "고립 지수 1.2로 아군과 가까운 대열을 유지했습니다.",
+        "12:12 장면에선 72m 거리를 시원하게 뚫어냈잖아.",
+      ],
+      finalVerdict: "다음 교전에서는 아군의 상태를 확인하고 지원 가능한 상황인지 점검하세요.",
+    });
+    const out = JSON.parse(applyMatchSpicyBanmal(text));
+    expect(out.signatureSub).toBe("생존왕 배지를 기록했어.");
+    expect(out.briefFeedback).toEqual([
+      "1:1 교전은 1회라 결정력을 평가하기에는 표본이 적어.",
+      "생존 시간은 1200초야. 조기 탈락 기준에 해당하지 않아.",
+      "관측 기록만으로 전방 위치나 교전 의도를 단정할 수 없어.",
+      "피해형 투척은 2회라 명중률을 판단하기 어려워. 다음 경기에서는 투척 후 피해가 들어갔는지 확인해 봐.",
+      "고립 지수 1.2로 아군과 가까운 대열을 유지했어.",
+      "12:12 장면에선 72m 거리를 시원하게 뚫어냈잖아.",
+    ]);
+    expect(out.finalVerdict).toBe("다음 교전에서는 아군의 상태를 확인하고 지원 가능한 상황인지 점검해.");
+    expect(applyMatchSpicyBanmal(JSON.stringify(out))).toBe(JSON.stringify(out));
+  });
+
   it("못한 점을 먼저 비꼬고, 재료가 없으면 붙이지 않는다", () => {
     expect(matchSpicyJab({ ...base, stats: { ...base.stats, winPlace: 1 }, duelStats: { totalDuels: 6, wins: 1 } })).toMatch(/1:1/);
     expect(matchSpicyJab(base)).toBeNull();
@@ -57,10 +119,18 @@ describe("spicy punchlines", () => {
   it("요약 한마디는 못 미친 지표를 비꼬고, 모두 평균 이상이면 인정하며, 비교 불가면 붙이지 않는다", () => {
     const ids = ["damage_average", "initiative_rate", "pressure_index", "counter_failure_rate", "reaction_latency", "duel_win_rate", "solo_kill_share", "death_phase", "isolation_average", "trade_success_rate", "backup_latency", "smoke_opportunity_rate"];
     for (const id of ids) {
-      const jab = summaryCardSpicyJab([id], false, "ctx")!;
-      expect(jab).toBeTruthy();
-      expect(hasUnsupportedSummaryInference(jab) || hasUnsupportedSummaryAdvice(jab)).toBe(false);
-      expect(findAiCoachingQualityFindings(jab, { blockingOnly: true })).toEqual([]);
+      for (const intensity of ["weak", "mid", "strong"] as const) {
+        for (const seed of ["a", "b", "c", "d", "e", "f"]) {
+          const jab = summaryCardSpicyJab([id], false, seed, intensity)!;
+          expect(jab).toBeTruthy();
+          // 지표 이름의 "1:1"·"3초"만 허용하고 측정값 숫자는 쓰지 않는다.
+          expect(jab.replace(/1:1|3초/gu, "")).not.toMatch(/\d/u);
+          expect(hasUnsupportedSummaryInference(jab) || hasUnsupportedSummaryAdvice(jab)).toBe(false);
+          expect(findAiCoachingQualityFindings(jab, { blockingOnly: true })).toEqual([]);
+          // 약한 차이에는 센 놀림을 쓰지 않는다.
+          if (intensity === "weak") expect(jab).not.toMatch(SUMMARY_STRONG_JAB_PATTERN);
+        }
+      }
     }
     expect(summaryCardSpicyJab([], true, "ctx")).toMatch(/인정|머쓱/);
     expect(summaryCardSpicyJab([], false, "ctx")).toBeNull();
@@ -130,9 +200,11 @@ describe("스쿼드 총평 보정", () => {
 });
 
 describe("스쿼드 매운맛 마무리", () => {
-  it("놀림 재료가 있으면 비꼬고, 칭찬 재료만 있으면 머쓱해한다", async () => {
+  it("놀림만 있으면 비꼬고, 칭찬만 있으면 머쓱해하고, 섞이면 양쪽을 인정한다", async () => {
     const { squadSpicyCloser } = await import("@/lib/pubg-analysis/squadPunchlines");
-    expect(squadSpicyCloser([{ kind: "hype" }, { kind: "roast" }], "a,b")).toMatch(/^(?:기록부가 할 말이 많은|매운맛이 할 일이 많았던)/u);
+    expect(squadSpicyCloser([{ kind: "roast" }], "a,b")).toMatch(/^(?:기록부가 할 말이 많은|매운맛이 할 일이 많았던)/u);
+    // "평균보다 적어" 같은 칭찬 사실 뒤에 "매운맛이 할 일이 많았던"이 붙던 모순을 막는다.
+    expect(squadSpicyCloser([{ kind: "hype" }, { kind: "roast" }], "a,b")).toMatch(/^(?:잘한 기록도 놀릴 기록도|칭찬할 건 칭찬했고)/u);
     expect(squadSpicyCloser([{ kind: "hype" }], "a,b")).toMatch(/^(?:트집 잡을 데가 없어|칭찬만 하다 끝나는)/u);
     expect(squadSpicyCloser([], "a,b")).toBeNull();
   });

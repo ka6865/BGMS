@@ -17,6 +17,7 @@ import { LogIn } from "lucide-react";
 import { trackEvent } from "@/lib/analytics";
 import { BgmsIcon, type BgmsIconName } from "@/components/common/BgmsIcon";
 import { InlineIconLabel } from "@/components/common/InlineIconLabel";
+import { WEAPON_NAMES } from "@/lib/pubg-analysis/constants";
 import { matchDebateStatPairs, normalizeAiSummaryFinalJson, type DebateStat } from "@/lib/pubg-analysis/aiSummaryDebate";
 import { parseSummaryCards, type SummaryCard, type SummaryEvidence } from "@/lib/pubg-analysis/aiSummaryCards";
 import { formatBenchmarkDisplayLabel } from "@/lib/pubg-analysis/benchmarkAdapter";
@@ -178,6 +179,30 @@ interface DebateData {
 }
 
 type RouteOwnedVisuals = NonNullable<DebateData["visuals"]>;
+
+// 서버 문자열의 초 단위(s)를 화면에서 '초'로 보여 준다.
+function secondsLabel(value: unknown): string | undefined {
+  if (typeof value !== "string" || !value) return undefined;
+  return value.replace(/^([\d.]+)\s*s$/, "$1초");
+}
+
+// 역할 라벨의 영어 병기("복수자 (Avenger)")는 화면에서 뺀다.
+function displayRoleLabel(label: string | undefined): string | undefined {
+  return label?.replace(/\s*\([A-Za-z][A-Za-z\s-]*\)\s*$/, "");
+}
+
+// 집계 단계에서 소문자로 바뀐 한글 무기 이름(베릴 m762)을 번역표 표기로 되돌린다.
+const WEAPON_DISPLAY_BY_LOWER = new Map(Object.values(WEAPON_NAMES).map((name) => [String(name).toLowerCase(), String(name)]));
+function displayWeaponName(name: string | undefined): string | undefined {
+  if (!name) return name;
+  return WEAPON_DISPLAY_BY_LOWER.get(name.toLowerCase()) ?? name;
+}
+
+// "베릴 m762 주력" 같은 무기 배지도 같은 표기로 맞춘다.
+function displayWeaponBadge(badge: string): string {
+  const match = badge.match(/^(.*?)( 주력)?$/);
+  return match ? `${displayWeaponName(match[1]) ?? match[1]}${match[2] ?? ""}` : badge;
+}
 
 export function finiteVisualNumber(value: unknown, min = 0, max = Number.MAX_SAFE_INTEGER): number | null {
   if (value === null || value === undefined) return null;
@@ -533,6 +558,12 @@ const getRelativeTime = (dateStr: string) => {
 };
 
 const TIER_TOOLTIP_ID = "recent-ai-summary-tier-tooltip";
+
+// Gemini 과부하(503)·첫 응답 시간 초과로 모든 모델이 실패한 경우. 잠시 뒤 다시 시도하면 대부분 성공한다.
+const AI_PROVIDER_BUSY_DETAIL = "AI 요청이 몰려 해석을 만들지 못했어요. 잠시 뒤 다시 시도하면 대부분 해결돼요.";
+function isAiProviderBusy(errorCode: string | null | undefined): boolean {
+  return errorCode === "PUBG_AI_PROVIDER_ERROR" || errorCode === "PUBG_AI_ROUTE_TIMEOUT";
+}
 
 function neutralBenchmarkLabel(
   label: string,
@@ -1325,6 +1356,7 @@ export const RecentAISummary = ({
   };
 
   if (error && !summaryCards) {
+    const providerBusy = isAiProviderBusy(error.errorCode);
     const calculationUpgradePending = error.errorCode === CALCULATION_UPGRADE_ERROR_CODE;
     const expired = error.errorCode === "PUBG_MATCH_DETAIL_EXPIRED";
     const canonicalPending = error.errorCode === "PUBG_AI_CANONICAL_NOT_READY";
@@ -1332,10 +1364,10 @@ export const RecentAISummary = ({
       <div className="p-6 bg-white/5 border border-white/10 rounded-2xl text-center">
         <BgmsIcon name="info" size={28} className="mx-auto mb-3 text-indigo-300" />
         <p className="text-gray-300 text-sm mb-1">
-          {expired ? "분석할 경기의 상세 제공 기간이 지났습니다." : canonicalPending ? "최근 경기의 분석 데이터가 아직 준비되지 않았습니다." : calculationUpgradePending ? CALCULATION_UPGRADE_MESSAGE : error.errorCode === "PUBG_AI_VALIDATION_FAILED" ? "AI 해석을 확인할 수 없습니다." : "AI 분석이 잠깐 막혔어요."}
+          {expired ? "분석할 경기의 상세 제공 기간이 지났습니다." : canonicalPending ? "최근 경기의 분석 데이터가 아직 준비되지 않았습니다." : calculationUpgradePending ? CALCULATION_UPGRADE_MESSAGE : error.errorCode === "PUBG_AI_VALIDATION_FAILED" ? "AI 해석을 확인할 수 없습니다." : providerBusy ? "AI 서버가 혼잡해요." : "AI 분석이 잠깐 막혔어요."}
         </p>
         <p className="text-gray-500 text-xs mb-4">
-          {expired ? "상단의 전적 갱신을 눌러 최근 경기 목록을 확인해 주세요." : canonicalPending ? "최근 경기의 상세 분석을 확인한 뒤 다시 시도해 주세요." : calculationUpgradePending ? CALCULATION_UPGRADE_DETAIL : error.errorCode === "PUBG_AI_VALIDATION_FAILED" ? "분석 근거를 확인하지 못했습니다. 잠시 후 다시 시도할 수 있어요." : "서버가 바쁘거나 네트워크가 불안정할 때 가끔 생겨요."}
+          {expired ? "상단의 전적 갱신을 눌러 최근 경기 목록을 확인해 주세요." : canonicalPending ? "최근 경기의 상세 분석을 확인한 뒤 다시 시도해 주세요." : calculationUpgradePending ? CALCULATION_UPGRADE_DETAIL : error.errorCode === "PUBG_AI_VALIDATION_FAILED" ? "분석 근거를 확인하지 못했습니다. 잠시 후 다시 시도할 수 있어요." : providerBusy ? AI_PROVIDER_BUSY_DETAIL : "서버가 바쁘거나 네트워크가 불안정할 때 가끔 생겨요."}
         </p>
         {!calculationUpgradePending && (
           <button
@@ -1441,27 +1473,29 @@ export const RecentAISummary = ({
       && !(hasSmokeRate && row.metricId === "smoke_rescue_attempts"));
     const renderEvidenceRow = (row: SummaryEvidence, rowIdx: number) => {
       const observationScope = row.userMatchCount === undefined
-        ? `선택된 ${card.context.userMatchCount}경기 · 지표별 확인 경기 수 미확인`
-        : `선택된 ${card.context.userMatchCount}경기 중 ${row.userMatchCount}경기 기록 확인`;
+        ? `${card.context.userMatchCount}경기 · 지표별 확인 경기 수 미확인`
+        : `${card.context.userMatchCount}경기 중 ${row.userMatchCount}경기 기록`;
       if (row.status === "comparable" && row.userValue !== null && row.benchmarkValue !== null) {
         return (
-          <div key={row.id || rowIdx} className="grid grid-cols-11 items-center gap-2 p-4 bg-white/5 rounded-xl border border-white/5 group hover:bg-white/10 transition-colors">
-            <div className="col-span-4 text-right">
-              <div className="text-lg md:text-xl font-black text-indigo-400">{row.userValue}</div>
-              <div className="text-[9px] text-gray-400 font-bold uppercase">{row.label}</div>
+          <div key={row.id || rowIdx} className="p-4 bg-white/5 rounded-xl border border-white/5">
+            <div className="text-sm font-bold text-gray-300">{row.label}</div>
+            <div className="mt-2 grid max-w-md grid-cols-2 gap-3">
+              <div>
+                <div className="text-[11px] font-bold text-gray-500">내 기록</div>
+                <div className="text-xl md:text-2xl font-black text-indigo-400">{row.userValue}</div>
+              </div>
+              <div>
+                <div className="text-[11px] font-bold text-gray-500">비슷한 조건 평균</div>
+                <div className="text-xl md:text-2xl font-black text-gray-200">{row.benchmarkValue}</div>
+              </div>
             </div>
-            <div className="col-span-3 flex flex-col items-center justify-center gap-1">
-              <div className="w-8 h-8 rounded-full bg-white/5 flex items-center justify-center text-[10px] font-black text-white/20 group-hover:text-white/40 border border-white/10">VS</div>
-            </div>
-            <div className="col-span-4 text-left">
-              <div className="text-lg md:text-xl font-black text-gray-400">{row.benchmarkValue}</div>
-              <div className="text-[9px] text-gray-400 font-bold uppercase">{neutralBenchmarkLabel(row.benchmarkLabel, {
+            <p className="mt-2 text-xs leading-5 text-gray-500 break-keep">
+              {neutralBenchmarkLabel(row.benchmarkLabel, {
                 gameMode: card.context.gameMode, matchType: card.context.matchType, tier: card.context.tier ?? undefined,
-              })}</div>
-              <div className="text-[9px] text-gray-400">{observationScope} · 비교 표본 {row.sampleCount}건</div>
-            </div>
+              })} · {observationScope} · 비교 표본 {row.sampleCount}건
+            </p>
             {row.metricId === "smoke_opportunity_rate" && row.denominator !== undefined && row.numerator !== undefined && (
-              <p className="col-span-11 border-t border-white/5 pt-3 text-xs leading-5 text-gray-400">
+              <p className="mt-2 border-t border-white/5 pt-2 text-xs leading-5 text-gray-400">
                 아군 기절 {row.denominator}회 · 연막 구출 성공 {row.numerator}회
                 {rescueAttempts?.userValue !== null && rescueAttempts?.userValue !== undefined ? ` · 구출 연막 시도 ${rescueAttempts.userValue}` : ""}
               </p>
@@ -1477,7 +1511,7 @@ export const RecentAISummary = ({
               <div className="text-sm font-bold text-gray-300">{row.label}</div>
               <div className="text-lg md:text-xl font-black text-indigo-400">{row.userValue}</div>
             </div>
-            <p className="mt-1 text-xs leading-5 text-gray-500">{observationScope} · 평균 비교 없이 내 기록을 보여줍니다.</p>
+            <p className="mt-1 text-xs leading-5 text-gray-500">{observationScope} · 평균 비교 없음</p>
             {row.metricId === "utility_throws" && utilityDetails.length > 0 && (
               <p className="mt-3 border-t border-white/5 pt-3 text-xs leading-5 text-gray-400">
                 {utilityDetails.map((detail) => `${detail.label} ${detail.userValue ?? "측정 기록 없음"}`).join(" · ")}
@@ -1505,11 +1539,11 @@ export const RecentAISummary = ({
           className="w-full p-6 flex justify-between items-center text-left group"
         >
           <div className="flex flex-col gap-1 min-w-0">
-            <span className="text-[10px] text-indigo-400 font-black uppercase tracking-widest">{card.topic || "분석 항목"}</span>
+            <span className="text-[11px] text-indigo-400 font-black tracking-wide">{card.topic || "분석 항목"}</span>
             <h4 className="text-lg font-black text-white group-hover:text-indigo-300 transition-colors break-words">{card.question || "분석 내용 로드 중..."}</h4>
           </div>
           <div className="flex items-center gap-4 shrink-0 ml-4">
-            <div className={`px-3 py-1 rounded-full text-[10px] font-black uppercase tracking-tighter ${winner === "spicy" ? "bg-red-500/20 text-red-400 border border-red-500/30" :
+            <div className={`px-3 py-1 rounded-full text-[11px] font-black uppercase tracking-tighter ${winner === "spicy" ? "bg-red-500/20 text-red-400 border border-red-500/30" :
               winner === "kind" ? "bg-green-500/20 text-green-400 border border-green-500/30" :
               winner === "draw" ? "bg-yellow-500/20 text-yellow-400 border border-yellow-500/30" :
                 "bg-gray-500/20 text-gray-300 border border-gray-500/30"
@@ -1548,13 +1582,30 @@ export const RecentAISummary = ({
               </div>
             </div>
 
+            {interpretationReady && card.scene && (
+              <p className="mt-4 flex flex-wrap items-center gap-2 text-xs text-gray-400">
+                <span className="shrink-0 rounded-full border border-indigo-400/30 bg-indigo-500/10 px-2 py-0.5 font-black text-indigo-300">장면 근거</span>
+                <span className="min-w-0 break-words">{card.scene.text}</span>
+              </p>
+            )}
+
+            {interpretationReady && card.counterOpinion && (
+              <div className="mt-4 p-4 rounded-2xl border border-green-500/20 bg-green-500/5 md:ml-8">
+                <div className="flex items-center gap-2 mb-2">
+                  <BgmsIcon name="shield" size={16} className="text-green-400" />
+                  <span className="text-xs font-black text-green-400">착한맛 코치의 재반박</span>
+                </div>
+                <p className="text-sm text-gray-300 leading-relaxed font-medium">&quot;{card.counterOpinion}&quot;</p>
+              </div>
+            )}
+
             {(interpretationStatus === "unavailable" && card.analysisReason) && (
               <p className="mt-3 text-xs text-gray-500 text-center md:text-left">{card.analysisReason}</p>
             )}
 
-            <div className="mt-8 p-6 bg-black/40 rounded-2xl border border-white/5">
-              <div className="flex flex-col gap-1 text-center md:text-left mb-8">
-                <span className="text-[10px] text-gray-400 font-black uppercase tracking-widest">분석에 사용한 기록</span>
+            <div className="mt-8 md:p-6 md:bg-black/40 md:rounded-2xl md:border md:border-white/5">
+              <div className="flex flex-col gap-1 text-center md:text-left mb-5 md:mb-8">
+                <span className="text-[11px] text-gray-400 font-black tracking-wide">분석에 사용한 기록</span>
                 <span className="text-lg font-black text-white">{card.topic || "데이터"} 기록과 비교</span>
                 <p className="mt-2 text-xs leading-5 text-gray-400">
                   {debateData?.visuals?.latestMatchCount !== undefined && debateData?.visuals?.bestMatchCount !== undefined
@@ -1602,8 +1653,8 @@ export const RecentAISummary = ({
               </>
             ) : (
               <>
-                <p className="text-gray-300 text-sm mb-1">AI 해석을 표시할 수 없습니다.</p>
-                <p className="text-gray-500 text-xs mb-4">{error.errorCode === "PUBG_AI_VALIDATION_FAILED" ? "분석 근거를 확인하지 못했습니다. 확인된 기록은 아래에 표시되며 잠시 후 다시 시도할 수 있어요." : "확인된 데이터는 아래에 표시됩니다. 잠시 후 다시 시도해주세요."}</p>
+                <p className="text-gray-300 text-sm mb-1">{isAiProviderBusy(error.errorCode) ? "AI 서버가 혼잡해요." : "AI 해석을 표시할 수 없습니다."}</p>
+                <p className="text-gray-500 text-xs mb-4">{error.errorCode === "PUBG_AI_VALIDATION_FAILED" ? "분석 근거를 확인하지 못했습니다. 확인된 기록은 아래에 표시되며 잠시 후 다시 시도할 수 있어요." : isAiProviderBusy(error.errorCode) ? `${AI_PROVIDER_BUSY_DETAIL} 확인된 기록은 아래에 그대로 표시돼요.` : "확인된 데이터는 아래에 표시됩니다. 잠시 후 다시 시도해주세요."}</p>
                 <button
                   onClick={retrySummary}
                   disabled={retryDisabled}
@@ -1627,12 +1678,12 @@ export const RecentAISummary = ({
                 <Brain size={isMobile ? 32 : 40} className="text-indigo-400 group-hover:scale-110 transition-transform" />
               </div>
               <div className="flex flex-col gap-1.5">
-                <div className="flex items-center gap-2">
-                  <span className="px-2 py-0.5 bg-indigo-500/20 border border-indigo-500/30 rounded text-[10px] text-indigo-300 font-black tracking-widest uppercase">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="px-2 py-0.5 bg-indigo-500/20 border border-indigo-500/30 rounded text-[11px] text-indigo-300 font-black break-keep">
                     최근 유효 {latestMatchRangeLabel} 중 점수 상위 {bestMatchRangeLabel} 잠재력
                   </span>
                   {debateData?.visuals?.latestMatchTime && (
-                    <span className="text-[10px] text-white/50 font-bold">{getRelativeTime(debateData.visuals.latestMatchTime)}</span>
+                    <span className="whitespace-nowrap text-[11px] text-white/50 font-bold">{getRelativeTime(debateData.visuals.latestMatchTime)}</span>
                   )}
                 </div>
                 <h3 className="text-2xl md:text-3xl font-black text-transparent bg-clip-text bg-gradient-to-r from-white via-white to-white/60 tracking-tight">
@@ -1652,7 +1703,7 @@ export const RecentAISummary = ({
             {/* Right: Tier Badge */}
             <div className="flex items-center justify-center bg-white/5 border border-white/10 rounded-2xl p-4 md:px-8 md:py-6 shadow-xl backdrop-blur-sm self-center md:self-auto min-w-[140px]">
               <div className="flex flex-col items-center">
-                <span className="text-[10px] text-white/50 font-black uppercase tracking-[0.2em] mb-1">점수 상위 {potentialTierRangeLabel} 잠재 티어</span>
+                <span className="text-[11px] text-white/50 font-black tracking-wide mb-1">점수 상위 {potentialTierRangeLabel} 잠재 티어</span>
                 <div className="text-4xl md:text-5xl font-black text-transparent bg-clip-text bg-gradient-to-b from-white to-white/40 drop-shadow-[0_0_15px_rgba(255,255,255,0.3)]">
                   {debateData?.visuals?.overallTier || "N/A"}
                 </div>
@@ -1737,7 +1788,7 @@ export const RecentAISummary = ({
                   <div className="w-4 h-4 bg-emerald-500 rounded-full animate-ping" />
                   <div className="absolute inset-0 w-4 h-4 bg-emerald-500 rounded-full" />
                 </div>
-                <span className="text-[12px] text-emerald-400 font-black uppercase tracking-[0.3em]">AI 전술 분석 엔진</span>
+                <span className="text-[12px] text-emerald-400 font-black tracking-wide">AI 전술 분석 엔진</span>
               </div>
 
               <div className="space-y-4">
@@ -1794,7 +1845,7 @@ export const RecentAISummary = ({
               return (
                 <div key={idx} className="bg-white/5 border border-white/10 rounded-2xl p-5 flex flex-col gap-3 relative overflow-hidden group">
                   <div className="flex justify-between items-start">
-                    <span className="text-[10px] text-gray-400 font-black uppercase tracking-widest">{item.label}</span>
+                    <span className="text-[11px] text-gray-400 font-black tracking-wide">{item.label}</span>
                     <item.icon size={16} className="text-white/20 group-hover:text-indigo-400 transition-colors" />
                   </div>
                   <div className="flex items-end justify-between">
@@ -1824,21 +1875,21 @@ export const RecentAISummary = ({
         <div className="flex justify-around items-center p-6 bg-black/40 rounded-3xl border border-white/10 backdrop-blur-md shadow-2xl">
           <div className="text-center group">
             <div className="text-3xl font-black text-green-400 mb-1">{score.kind}</div>
-            <div className="text-[10px] text-green-400/60 font-bold uppercase tracking-wider group-hover:scale-110 transition-transform">
+            <div className="text-[11px] text-green-400/60 font-bold uppercase tracking-wider group-hover:scale-110 transition-transform">
               <InlineIconLabel icon="shield" iconSize={11}>{partialSummary ? "착한맛 지지 항목" : "착한맛 승"}</InlineIconLabel>
             </div>
           </div>
           <div className="h-12 w-px bg-white/10" />
           <div className="text-center group">
             <div className="text-3xl font-black text-red-400 mb-1">{score.spicy}</div>
-            <div className="text-[10px] text-red-400/60 font-bold uppercase tracking-wider group-hover:scale-110 transition-transform">
+            <div className="text-[11px] text-red-400/60 font-bold uppercase tracking-wider group-hover:scale-110 transition-transform">
               <InlineIconLabel icon="zap" iconSize={11}>{partialSummary ? "매운맛 지지 항목" : "매운맛 승"}</InlineIconLabel>
             </div>
           </div>
           <div className="h-12 w-px bg-white/10" />
           <div className="text-center group">
             <div className="text-3xl font-black text-yellow-400 mb-1">{score.draw}</div>
-            <div className="text-[10px] text-yellow-400/60 font-bold uppercase tracking-wider group-hover:scale-110 transition-transform">
+            <div className="text-[11px] text-yellow-400/60 font-bold uppercase tracking-wider group-hover:scale-110 transition-transform">
               <InlineIconLabel icon="team" iconSize={11}>장단점 함께</InlineIconLabel>
             </div>
           </div>
@@ -1871,7 +1922,7 @@ export const RecentAISummary = ({
                 </div>
                 <div className="flex items-center gap-2">
                   <div className="px-4 py-1.5 bg-white/10 rounded-full border border-white/10">
-                    <span className="text-[12px] font-black text-white tracking-widest uppercase">점수 상위 {potentialTierRangeLabel} {(debateData.visuals.overallTier || 'B')} 잠재 티어</span>
+                    <span className="text-[12px] font-black text-white tracking-wide">점수 상위 {potentialTierRangeLabel} {(debateData.visuals.overallTier || 'B')} 잠재 티어</span>
                   </div>
 
                   {/* [V38.2] 티어 세부 점수 툴팁 */}
@@ -1940,7 +1991,7 @@ export const RecentAISummary = ({
                               </button>
                             )}
                           </div>
-                          <div className="mb-3 text-[10px] text-white/50 leading-relaxed">
+                          <div className="mb-3 text-[11px] text-white/50 leading-relaxed">
                             최근 유효 {latestMatchRangeLabel} 중 점수가 높은 {bestMatchRangeLabel}을 골라 교전·전술·생존 점수로 계산합니다.
                           </div>
                           <div className="space-y-2.5">
@@ -1964,7 +2015,7 @@ export const RecentAISummary = ({
 
                           {/* [V38.2.6] 다음 티어 안내 (13단계 세부 티어 반영) */}
                           <div className="mt-4 px-3 py-2 bg-white/5 rounded-xl border border-white/10">
-                            <div className="text-[10px] text-gray-400 font-bold mb-1">Next Goal</div>
+                            <div className="text-[11px] text-gray-400 font-bold mb-1">다음 목표</div>
                             <div className="text-[11px] text-white leading-relaxed">
                               {(() => {
                                 const nextInfo = getNextTierInfo(debateData.visuals.tierBreakdown.total);
@@ -1987,7 +2038,7 @@ export const RecentAISummary = ({
                             </div>
                           </div>
 
-                          <div className="mt-3 text-[9px] text-gray-400 leading-tight">
+                          <div className="mt-3 text-[11px] text-gray-400 leading-tight">
                             * S(85), A+(78), A(71), B+(56), B(48) 등 13단계 세분화
                           </div>
                           {!isMobile && <div className="absolute left-[-6px] top-1/2 -translate-y-1/2 w-0 h-0 border-t-[6px] border-t-transparent border-r-[6px] border-r-white/20 border-b-[6px] border-b-transparent" />}
@@ -2001,14 +2052,14 @@ export const RecentAISummary = ({
               {/* 중간: 직업군 설명 */}
               <div className="flex-1 text-center md:text-left space-y-3">
                 <div className="space-y-1">
-                  <span className="text-[12px] text-indigo-400 font-black uppercase tracking-[0.3em]" data-testid="role-kicker">{thinRoleEvidence ? "관측 성향" : "전술적 정체성"}</span>
+                  <span className="text-[12px] text-indigo-400 font-black tracking-wide" data-testid="role-kicker">{thinRoleEvidence ? "관측 성향" : "전술적 정체성"}</span>
                   <h2 className="text-3xl md:text-4xl font-black text-white tracking-tight leading-none italic" data-testid="role-title">
                     {roleTitleText}
                   </h2>
                 </div>
                 <div className="inline-flex items-center gap-2 px-3 py-1 bg-indigo-500/20 rounded-lg border border-indigo-500/30">
                   <Target size={14} className="text-indigo-400" />
-                  <span className="text-xs font-black text-indigo-300 uppercase tracking-wider" data-testid="role-label">{roleLabelText}</span>
+                  <span className="text-xs font-black text-indigo-300" data-testid="role-label">{displayRoleLabel(roleLabelText)}</span>
                 </div>
                 {debateData.visuals.latestMatchCount !== undefined && debateData.visuals.bestMatchCount !== undefined && (
                   <p className="text-[11px] font-bold text-gray-400 break-keep" data-testid="role-scope">
@@ -2036,7 +2087,7 @@ export const RecentAISummary = ({
                 {(debateData.visuals.roleInfo.badges?.length ?? 0) > 0 && (
                   <div className="flex flex-wrap justify-center md:justify-start gap-1.5">
                     {debateData.visuals.roleInfo.badges!.map((badge) => (
-                      <span key={badge} className="px-2 py-0.5 rounded-md border border-amber-400/30 bg-amber-400/10 text-[11px] font-black text-amber-200">{badge}</span>
+                      <span key={badge} className="px-2 py-0.5 rounded-md border border-amber-400/30 bg-amber-400/10 text-[11px] font-black text-amber-200">{displayWeaponBadge(badge)}</span>
                     ))}
                   </div>
                 )}
@@ -2058,21 +2109,21 @@ export const RecentAISummary = ({
 
                 <div className="relative z-10 space-y-4">
                   <div className="flex flex-col gap-1">
-                    <span className="text-[10px] text-gray-400 font-black uppercase tracking-widest">시그니처 무기</span>
+                    <span className="text-[11px] text-gray-400 font-black tracking-wide">시그니처 무기</span>
                     <div className="text-xl font-black text-white flex items-center gap-2">
                       <Flame size={18} className="text-orange-500 animate-pulse" />
-                      {debateData.visuals.roleInfo.signatureWeapon}
+                      {displayWeaponName(debateData.visuals.roleInfo.signatureWeapon)}
                     </div>
                   </div>
 
                   {debateData.visuals.roleInfo.signatureWeapon !== "무기 기록 없음" && <div className="grid grid-cols-2 gap-4 pt-4 border-t border-white/10">
                     <div className="flex flex-col">
                       <span className="text-[18px] font-black text-white">{debateData.visuals.roleInfo.signatureWeaponStats?.kills || 0}</span>
-                      <span className="text-[9px] text-gray-400 font-black uppercase tracking-tighter">킬 수 (Kills)</span>
+                      <span className="text-[11px] text-gray-400 font-bold">킬</span>
                     </div>
                     <div className="flex flex-col">
                       <span className="text-[18px] font-black text-indigo-400">{debateData.visuals.roleInfo.signatureWeaponStats?.dbnos || 0}</span>
-                      <span className="text-[9px] text-gray-400 font-black uppercase tracking-tighter">기절 횟수 (DBNO)</span>
+                      <span className="text-[11px] text-gray-400 font-bold">기절</span>
                     </div>
                   </div>}
                 </div>
@@ -2085,24 +2136,24 @@ export const RecentAISummary = ({
 
 
         {debateData?.visuals?.goldenTime && (
-          <div className="relative z-10 p-10 bg-black/80 rounded-[40px] border border-white/10 backdrop-blur-2xl shadow-2xl overflow-hidden">
+          <div className="relative z-10 p-5 md:p-10 bg-black/80 rounded-[28px] md:rounded-[40px] border border-white/10 backdrop-blur-2xl shadow-2xl overflow-hidden">
             <div className="absolute -top-24 -right-24 w-48 h-48 bg-yellow-500/10 blur-[80px] rounded-full" />
 
-            <div className="flex items-center justify-between mb-10 relative z-10">
+            <div className="flex flex-col gap-3 mb-6 relative z-10 md:flex-row md:items-center md:justify-between md:mb-10">
               <div className="flex flex-col gap-2">
-                <div className="text-[12px] text-yellow-400 font-black uppercase tracking-[0.3em] flex items-center gap-2">
-                  <InlineIconLabel icon="flame" iconSize={18}>골든타임 분석 (Golden Time)</InlineIconLabel>
+                <div className="text-[12px] text-yellow-400 font-black flex items-center gap-2">
+                  <InlineIconLabel icon="flame" iconSize={18}>골든타임 분석</InlineIconLabel>
                 </div>
                 <div className="text-xl font-black text-white">생존 구간별 화력 집중도</div>
               </div>
-              <div className="group relative px-4 py-2 bg-red-500/20 border border-red-500/30 rounded-2xl text-[12px] text-red-400 font-black flex items-center gap-3 shadow-lg shadow-red-500/10 cursor-help">
+              <div className="group relative self-start whitespace-nowrap px-3 py-2 bg-red-500/20 border border-red-500/30 rounded-xl text-[12px] text-red-400 font-black flex items-center gap-2 shadow-lg shadow-red-500/10 cursor-help md:self-auto">
                 <div className="w-2 h-2 bg-red-500 rounded-full animate-ping" />
                 자기장 누적 피해: {formatBluezoneWaste(debateData?.visuals?.bluezoneWaste)}
-                <div className="w-3 h-3 rounded-full bg-red-500/30 flex items-center justify-center text-[8px] text-red-400 border border-red-500/40">?</div>
+                <div className="w-4 h-4 rounded-full bg-red-500/30 flex items-center justify-center text-[11px] text-red-400 border border-red-500/40">?</div>
 
                 {/* Tooltip Content */}
                 <div className="absolute top-full right-0 mt-2 p-3 bg-[#111] border border-red-500/20 rounded-xl shadow-2xl z-50 w-64 opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none">
-                  <div className="text-[10px] font-black uppercase mb-1 text-red-400">데이터 정의</div>
+                  <div className="text-[11px] font-black uppercase mb-1 text-red-400">데이터 정의</div>
                   <div className="text-[11px] text-red-200/70 font-medium leading-relaxed">
                     자기장 밖에서 입은 <span className="text-red-400 font-bold">총 누적 피해량(HP)</span>입니다. 높은 수치는 서클 진입 타이밍(Rotation)이나 외곽 교전 시 유지력 관리에 결함이 있음을 시사합니다.
                   </div>
@@ -2132,10 +2183,10 @@ export const RecentAISummary = ({
                       <div key={idx} className="flex flex-col items-center gap-3 md:gap-5 group cursor-default h-full">
                         <div className="relative w-full flex-1 flex items-end justify-center bg-white/10 rounded-xl md:rounded-2xl overflow-hidden border border-white/10 shadow-inner">
                           <div className="absolute top-2 md:top-4 inset-x-0 text-center z-20">
-                            <div className="text-[10px] md:text-[14px] font-black text-white drop-shadow-md group-hover:scale-110 transition-transform">
+                            <div className="text-[12px] md:text-[14px] font-black text-white drop-shadow-md group-hover:scale-110 transition-transform">
                               {Math.round(item.val).toLocaleString()}
                             </div>
-                            <div className="text-[7px] md:text-[9px] font-black text-white/50 uppercase">피해량</div>
+                            <div className="text-[11px] font-bold text-white/50">피해량</div>
                           </div>
                           <div
                             className={`w-full bg-gradient-to-t ${item.color} transition-all duration-1000 ease-out shadow-[0_-4px_20px_rgba(0,0,0,0.5)] relative z-10`}
@@ -2145,8 +2196,8 @@ export const RecentAISummary = ({
                           </div>
                         </div>
                         <div className="flex flex-col items-center gap-0.5 md:gap-1">
-                          <div className="text-[10px] md:text-[14px] text-white font-black tracking-tighter md:tracking-tight whitespace-nowrap">{item.label}</div>
-                          <div className="text-[8px] md:text-[10px] text-white/50 font-black uppercase tracking-tighter whitespace-nowrap">{item.desc}</div>
+                          <div className="text-[11px] md:text-[14px] text-white font-black tracking-tighter md:tracking-tight whitespace-nowrap">{item.label}</div>
+                          <div className="text-[11px] text-white/50 font-bold tracking-tighter whitespace-nowrap">{item.desc}</div>
                         </div>
                       </div>
                     );
@@ -2157,7 +2208,7 @@ export const RecentAISummary = ({
               <div className="grid grid-cols-1 md:grid-cols-2 gap-8 md:gap-12 pt-10 border-t border-white/10">
                 <div className="flex flex-col gap-4 md:gap-5">
                   <div className="flex items-center justify-between">
-                    <div className="text-[12px] md:text-[13px] text-white/50 font-black tracking-widest uppercase">솔로 교전력</div>
+                    <div className="text-[12px] md:text-[13px] text-white/50 font-black tracking-wide">솔로 교전력</div>
                     <div className="px-3 py-1 bg-yellow-400/10 rounded-lg text-[13px] md:text-[14px] text-yellow-400 font-black tracking-tighter">
                       {debateData?.visuals?.killContrib?.solo || 0} / {(debateData?.visuals?.killContrib?.solo || 0) + (debateData?.visuals?.killContrib?.cleanup || 0)} 킬
                     </div>
@@ -2175,14 +2226,14 @@ export const RecentAISummary = ({
                       }}
                     />
                   </div>
-                  <div className="text-[10px] md:text-[11px] text-white/50 font-bold leading-relaxed">
+                  <div className="text-[11px] text-white/50 font-bold leading-relaxed">
                     내 딜 비중 70% 이상의 <span className="text-white/70">순수 무력 솔로 킬</span>
                   </div>
                 </div>
 
                 <div className="flex flex-col gap-4 md:gap-5">
                   <div className="flex items-center justify-between">
-                    <div className="text-[12px] md:text-[13px] text-white/50 font-black tracking-widest uppercase">팀 백업 마무리</div>
+                    <div className="text-[12px] md:text-[13px] text-white/50 font-black tracking-wide">팀 백업 마무리</div>
                     <div className="px-3 py-1 bg-green-400/10 rounded-lg text-[13px] md:text-[14px] text-green-400 font-black tracking-tighter">
                       {debateData?.visuals?.killContrib?.cleanup || 0} / {(debateData?.visuals?.killContrib?.solo || 0) + (debateData?.visuals?.killContrib?.cleanup || 0)} 킬
                     </div>
@@ -2200,7 +2251,7 @@ export const RecentAISummary = ({
                       }}
                     />
                   </div>
-                  <div className="text-[10px] md:text-[11px] text-white/50 font-bold leading-relaxed">
+                  <div className="text-[11px] text-white/50 font-bold leading-relaxed">
                     팀원이 깎아둔 적을 <span className="text-white/70">확실히 마무리한 해결사 킬</span>
                   </div>
                 </div>
@@ -2214,34 +2265,34 @@ export const RecentAISummary = ({
         {debateData?.visuals && <div className="grid grid-cols-2 md:grid-cols-3 gap-4">
 
           <div className="relative group p-6 bg-indigo-500/10 border border-indigo-500/20 rounded-[28px] text-center transition-all hover:bg-indigo-500/15">
-            <div className="text-[10px] text-indigo-400 font-black uppercase mb-1 tracking-widest">선제 타격 성공률</div>
+            <div className="text-[11px] text-indigo-400 font-black uppercase mb-1 tracking-widest">선제 타격 성공률</div>
             <div className="text-3xl font-black text-white mb-1">
               {debateData?.visuals?.initiativeSuccess || "0%"}
             </div>
             {debateData?.visuals?.tactical?.counts?.initiative && (
-              <div className="text-[10px] text-indigo-300/60 font-bold mb-1">
+              <div className="text-[11px] text-indigo-300/60 font-bold mb-1">
                 (성공 {debateData.visuals.tactical.counts.initiative.success} / 시도 {debateData.visuals.tactical.counts.initiative.attempts})
               </div>
             )}
-            <div className="text-[9px] text-gray-400 font-medium">먼저 피해를 준 교전의 승리·마무리 지원 비율</div>
+            <div className="text-[11px] text-gray-400 font-medium break-keep">먼저 피해를 준 교전의 승리·마무리 지원 비율</div>
           </div>
 
           <div className="relative group p-6 bg-emerald-500/10 border border-emerald-500/20 rounded-[28px] text-center transition-all hover:bg-emerald-500/15">
-            <div className="text-[10px] text-emerald-400 font-black uppercase mb-1 tracking-widest">교전 결정력</div>
+            <div className="text-[11px] text-emerald-400 font-black uppercase mb-1 tracking-widest">교전 결정력</div>
             <div className="text-3xl font-black text-white mb-1">{debateData?.visuals?.duelStats?.winRate || "0%"}</div>
-            <div className="text-[9px] text-gray-400 font-medium">1:1 교전 최종 승리 확률</div>
+            <div className="text-[11px] text-gray-400 font-medium break-keep">1:1 교전 최종 승리 확률</div>
           </div>
 
           <div className="relative group p-6 bg-pink-500/10 border border-pink-500/20 rounded-[28px] text-center transition-all hover:bg-pink-500/15">
-            <div className="text-[10px] text-pink-400 font-black uppercase mb-1 tracking-widest">역전의 명수</div>
+            <div className="text-[11px] text-pink-400 font-black uppercase mb-1 tracking-widest">역전의 명수</div>
             <div className="text-3xl font-black text-white mb-1">{debateData?.visuals?.duelStats?.reversals || 0}회</div>
-            <div className="text-[9px] text-gray-400 font-medium">총 {debateData?.visuals?.duelStats?.reversalAttempts || 0}회 기습 중 승리</div>
+            <div className="text-[11px] text-gray-400 font-medium break-keep">총 {debateData?.visuals?.duelStats?.reversalAttempts || 0}회 기습 중 승리</div>
           </div>
 
           <div className="relative group p-6 bg-orange-500/10 border border-orange-500/20 rounded-[28px] text-center transition-all hover:bg-orange-500/15">
-            <div className="text-[10px] text-orange-400 font-black uppercase mb-1 tracking-widest">반격 소요 시간</div>
+            <div className="text-[11px] text-orange-400 font-black uppercase mb-1 tracking-widest">반격 소요 시간</div>
             <div className="text-3xl font-black text-white mb-1 flex items-center justify-center gap-2">
-              {debateData?.visuals?.reactionLatency || "측정 불가"}
+              {secondsLabel(debateData?.visuals?.reactionLatency) || "측정 불가"}
               {debateData?.visuals?.reactionLatency === "측정 불가" && (
                 <div className="relative" ref={activeStatTooltip === 'reaction' ? statTooltipRef : null}>
                   <button
@@ -2249,7 +2300,7 @@ export const RecentAISummary = ({
                     onMouseEnter={() => !isMobile && setActiveStatTooltip('reaction')}
                     onMouseLeave={() => !isMobile && setActiveStatTooltip(null)}
                     onClick={() => isMobile && setActiveStatTooltip(activeStatTooltip === 'reaction' ? null : 'reaction')}
-                    className="w-4 h-4 rounded-full border border-orange-400/30 flex items-center justify-center text-[10px] font-black text-orange-400/50 hover:text-orange-400 transition-colors"
+                    className="w-4 h-4 rounded-full border border-orange-400/30 flex items-center justify-center text-[11px] font-black text-orange-400/50 hover:text-orange-400 transition-colors"
                   >
                     ?
                   </button>
@@ -2258,7 +2309,7 @@ export const RecentAISummary = ({
                   {activeStatTooltip === 'reaction' && (
                     <div className={`${isMobile ? 'fixed inset-x-4 bottom-20' : 'absolute bottom-full left-1/2 -translate-x-1/2 mb-3'} p-4 bg-[#111] border border-orange-500/20 rounded-2xl shadow-[0_0_50px_rgba(0,0,0,0.8)] z-[100] w-64 animate-in fade-in zoom-in-95 duration-200`}>
                       <div className="flex justify-between items-start mb-2">
-                        <div className="text-[10px] font-black uppercase text-orange-400 text-left">측정 불가 사유</div>
+                        <div className="text-[11px] font-black uppercase text-orange-400 text-left">측정 불가 사유</div>
                         {isMobile && <button onClick={() => setActiveStatTooltip(null)} className="text-white/40"><X size={14} /></button>}
                       </div>
                       <div className="text-[11px] text-orange-200/70 font-medium leading-relaxed text-left">
@@ -2270,20 +2321,20 @@ export const RecentAISummary = ({
                 </div>
               )}
             </div>
-            <div className="text-[9px] text-gray-400 font-medium">첫 피격부터 해당 상대에게 처음 피해를 줄 때까지</div>
+            <div className="text-[11px] text-gray-400 font-medium break-keep">첫 피격부터 해당 상대에게 처음 피해를 줄 때까지</div>
           </div>
 
           <div className="relative p-6 bg-cyan-500/10 border border-cyan-500/20 rounded-[28px] text-center transition-all hover:bg-cyan-500/15">
-            <div className="text-[10px] text-cyan-400 font-black uppercase mb-1 tracking-widest">아군 백업 속도</div>
+            <div className="text-[11px] text-cyan-400 font-black uppercase mb-1 tracking-widest">아군 백업 속도</div>
             <div className="text-3xl font-black text-white mb-1 flex items-center justify-center gap-2">
-              {debateData?.visuals?.counterLatency || "0.00s"}
+              {secondsLabel(debateData?.visuals?.counterLatency) || "0.00초"}
               {debateData?.visuals?.counterLatency === "측정 불가" && (
                 <div className="relative" ref={activeStatTooltip === 'counter' ? statTooltipRef : null}>
                   <button
                     onMouseEnter={() => !isMobile && setActiveStatTooltip('counter')}
                     onMouseLeave={() => !isMobile && setActiveStatTooltip(null)}
                     onClick={() => isMobile && setActiveStatTooltip(activeStatTooltip === 'counter' ? null : 'counter')}
-                    className="w-4 h-4 rounded-full border border-cyan-400/30 flex items-center justify-center text-[10px] font-black text-cyan-400/50 hover:text-cyan-400 transition-colors"
+                    className="w-4 h-4 rounded-full border border-cyan-400/30 flex items-center justify-center text-[11px] font-black text-cyan-400/50 hover:text-cyan-400 transition-colors"
                   >
                     ?
                   </button>
@@ -2292,7 +2343,7 @@ export const RecentAISummary = ({
                   {activeStatTooltip === 'counter' && (
                     <div className={`${isMobile ? 'fixed inset-x-4 bottom-20' : 'absolute bottom-full left-1/2 -translate-x-1/2 mb-3'} p-4 bg-[#111] border border-cyan-500/20 rounded-2xl shadow-[0_0_50px_rgba(0,0,0,0.8)] z-[100] w-64 animate-in fade-in zoom-in-95 duration-200`}>
                       <div className="flex justify-between items-start mb-2">
-                        <div className="text-[10px] font-black uppercase text-cyan-400 text-left">측정 불가 사유</div>
+                        <div className="text-[11px] font-black uppercase text-cyan-400 text-left">측정 불가 사유</div>
                         {isMobile && <button onClick={() => setActiveStatTooltip(null)} className="text-white/40"><X size={14} /></button>}
                       </div>
                       <div className="text-[11px] text-cyan-200/70 font-medium leading-relaxed text-left">
@@ -2304,99 +2355,87 @@ export const RecentAISummary = ({
                 </div>
               )}
             </div>
-            <div className="text-[9px] text-gray-400 font-medium">아군 피격 시 커버 소요 시간</div>
+            <div className="text-[11px] text-gray-400 font-medium break-keep">아군 피격 시 커버 소요 시간</div>
           </div>
 
           <div className="relative group p-6 bg-emerald-500/10 border border-emerald-500/20 rounded-[28px] text-center transition-all hover:bg-emerald-500/15">
-            <div className="text-[10px] text-emerald-400 font-black uppercase mb-1 tracking-widest">평균 생존 페이즈</div>
-            <div className="text-3xl font-black text-white mb-1">{debateData?.visuals?.deathPhase || 0} Ph</div>
-            <div className="text-[9px] text-gray-400 font-medium">최근 {latestMatchCount}경기 평균 생존 구간</div>
+            <div className="text-[11px] text-emerald-400 font-black uppercase mb-1 tracking-widest">평균 생존 페이즈</div>
+            <div className="text-3xl font-black text-white mb-1">{debateData?.visuals?.deathPhase || 0}<span className="ml-1 text-base text-white/70">페이즈</span></div>
+            <div className="text-[11px] text-gray-400 font-medium break-keep">최근 {latestMatchCount}경기 평균 생존 구간</div>
           </div>
         </div>
 
         }
         {/* [V3.0] Tactical Mastery Summary */}
         {debateData?.visuals?.tactical && (
-          <div className="p-8 bg-black/60 rounded-[32px] border border-white/10 shadow-xl overflow-hidden relative">
-            <div className="absolute top-0 right-0 p-6 opacity-5">
+          <div className="p-5 md:p-8 bg-black/60 rounded-[32px] border border-white/10 shadow-xl overflow-hidden relative">
+            <div className="absolute top-0 right-0 p-6 opacity-5 hidden md:block">
               <ShieldAlert size={120} className="text-emerald-500" />
             </div>
             <div className="relative z-10 flex flex-col gap-6">
-              <div className="flex items-center gap-2">
-                <div className="w-8 h-8 bg-emerald-500/20 rounded-lg flex items-center justify-center">
-                  <ShieldAlert size={16} className="text-emerald-400" />
+              <div className="flex flex-col gap-2 md:flex-row md:items-center md:gap-4">
+                <div className="flex items-center gap-2">
+                  <div className="w-8 h-8 shrink-0 bg-emerald-500/20 rounded-lg flex items-center justify-center">
+                    <ShieldAlert size={16} className="text-emerald-400" />
+                  </div>
+                  <span className="text-white font-black whitespace-nowrap">{latestMatchCount}경기 전술 마스터리</span>
                 </div>
-                <span className="text-white font-black">{latestMatchCount}경기 전술 마스터리</span>
-                {debateData?.visuals?.latestMatchTime && (
-                  <div className="flex items-center gap-1.5 ml-2">
-                    <div className="w-1 h-1 bg-white/20 rounded-full" />
-                    <span className="text-[10px] text-white/50 font-bold">{getRelativeTime(debateData?.visuals?.latestMatchTime || "")}</span>
-                  </div>
-                )}
-                {debateData?.visuals?.modeDistribution && (
-                  <div className="flex items-center gap-1.5 ml-2">
-                    <span className="px-2 py-0.5 bg-indigo-500/20 border border-indigo-500/30 rounded text-[9px] text-indigo-300 font-black tracking-tighter uppercase">
-                      경쟁전 {debateData?.visuals?.modeDistribution?.ranked || 0}회
-                    </span>
-                    <span className="px-2 py-0.5 bg-white/5 border border-white/10 rounded text-[9px] text-white/50 font-black tracking-tighter uppercase">
-                      일반전 {debateData?.visuals?.modeDistribution?.normal || 0}회
-                    </span>
-                  </div>
-                )}
+                <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-bold">
+                  {debateData?.visuals?.latestMatchTime && (
+                    <span className="text-white/50 mr-1">{getRelativeTime(debateData.visuals.latestMatchTime)}</span>
+                  )}
+                  {debateData?.visuals?.modeDistribution && (
+                    <>
+                      <span className="px-2 py-0.5 bg-indigo-500/20 border border-indigo-500/30 rounded text-indigo-300">
+                        경쟁전 {debateData.visuals.modeDistribution.ranked || 0}회
+                      </span>
+                      <span className="px-2 py-0.5 bg-white/5 border border-white/10 rounded text-white/50">
+                        일반전 {debateData.visuals.modeDistribution.normal || 0}회
+                      </span>
+                    </>
+                  )}
+                </div>
               </div>
 
-              <div className="grid grid-cols-2 md:grid-cols-5 gap-6">
-                <div className="flex flex-col gap-1">
-                  <span className="text-[10px] text-orange-400 font-black uppercase">견제 사격 성공률</span>
-                  <span className="text-2xl font-black text-white">
-                    {debateData?.visuals?.tactical?.suppRate || "0%"}
-                  </span>
-                  {debateData?.visuals?.tactical?.counts && (
-                    <span className="text-[10px] text-orange-300/60 font-bold">
-                      (지원 {debateData.visuals.tactical.counts.supps} / 기절 {debateData.visuals.tactical.counts.knocks})
-                    </span>
-                  )}
-                  <div className="w-full h-1 bg-white/5 rounded-full mt-1 overflow-hidden">
-                    <div className="h-full bg-orange-400" style={{ width: `${parseRate(debateData?.visuals?.tactical?.suppRate || "0%")}%` }} />
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-5">
+                {(() => {
+                  const tactical = debateData.visuals.tactical;
+                  const counts = tactical.counts;
+                  return [
+                    { label: "견제 사격 성공률", value: tactical.suppRate || "0%", tone: "text-orange-400", bar: "bg-orange-400",
+                      detail: counts ? `기절 ${counts.knocks}회 중 견제 지원 ${counts.supps}회` : null },
+                    { label: "연막 구출 성공률", value: tactical.smokeRate || "측정 불가", tone: "text-blue-400", bar: "bg-blue-400",
+                      detail: counts ? `구출 연막 ${counts.rescueSmokes ?? "측정 불가"}회 중 성공 ${counts.smokeRescues ?? "측정 불가"}회 · 전체 연막 ${counts.smokes ?? "측정 불가"}개` : null },
+                    { label: "부활 성공률", value: tactical.reviveRate || "0%", tone: "text-pink-400", bar: "bg-pink-400",
+                      detail: counts ? `기절 ${counts.knocks}회 중 부활 ${counts.revives}회` : null },
+                  ];
+                })().map((item) => (
+                  <div key={item.label} className="flex flex-col gap-1.5">
+                    <div className="flex items-baseline justify-between gap-3 sm:flex-col sm:items-start sm:gap-1">
+                      <span className={`text-xs font-black ${item.tone}`}>{item.label}</span>
+                      <span className="text-2xl font-black text-white">{item.value}</span>
+                    </div>
+                    {item.detail && <span className="text-xs text-gray-400 font-medium break-keep">{item.detail}</span>}
+                    {/[0-9]/.test(item.value) && (
+                      <div className="w-full h-1 bg-white/10 rounded-full mt-1 overflow-hidden">
+                        {/* 0%도 측정된 값임을 보여주도록 최소 폭을 둔다 */}
+                        <div className={`h-full rounded-full ${item.bar}`} style={{ width: `${Math.max(parseRate(item.value), 2)}%` }} />
+                      </div>
+                    )}
                   </div>
+                ))}
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div className="flex flex-col gap-1 p-4 rounded-2xl bg-white/5 border border-white/5">
+                  <span className="text-xs text-emerald-400 font-black">팀 전멸</span>
+                  <span className="text-2xl font-black text-white">{debateData.visuals.tactical.counts?.enemyTeamWipes || 0}회</span>
+                  <span className="text-xs text-gray-400 font-medium break-keep">교전 중 적 스쿼드 전멸 기여</span>
                 </div>
-                <div className="flex flex-col gap-1">
-                  <span className="text-[10px] text-blue-400 font-black uppercase">연막 구출 성공률</span>
-                  <span className="text-2xl font-black text-white">
-                    {debateData?.visuals?.tactical?.smokeRate || "측정 불가"}
-                  </span>
-                  {debateData?.visuals?.tactical?.counts && (
-                    <span className="text-[10px] text-blue-300/60 font-bold">
-                      (시도 {debateData.visuals.tactical.counts.rescueSmokes ?? "측정 불가"} / 성공 {debateData.visuals.tactical.counts.smokeRescues ?? "측정 불가"} / 전체 연막 {debateData.visuals.tactical.counts.smokes ?? "측정 불가"})
-                    </span>
-                  )}
-                  <div className="w-full h-1 bg-white/5 rounded-full mt-1 overflow-hidden">
-                    <div className="h-full bg-blue-400" style={{ width: `${parseRate(debateData?.visuals?.tactical?.smokeRate || "0%")}%` }} />
-                  </div>
-                </div>
-                <div className="flex flex-col gap-1">
-                  <span className="text-[10px] text-pink-400 font-black uppercase">부활 성공률</span>
-                  <span className="text-2xl font-black text-white">
-                    {debateData?.visuals?.tactical?.reviveRate || "0%"}
-                  </span>
-                  {debateData?.visuals?.tactical?.counts && (
-                    <span className="text-[10px] text-pink-300/60 font-bold">
-                      (성공 {debateData.visuals.tactical.counts.revives} / 기절 {debateData.visuals.tactical.counts.knocks})
-                    </span>
-                  )}
-                  <div className="w-full h-1 bg-white/5 rounded-full mt-1 overflow-hidden">
-                    <div className="h-full bg-pink-400" style={{ width: `${parseRate(debateData?.visuals?.tactical?.reviveRate || "0%")}%` }} />
-                  </div>
-                </div>
-                <div className="flex flex-col gap-1">
-                  <span className="text-[10px] text-emerald-400 font-black uppercase">팀 전멸 (Wipes)</span>
-                  <span className="text-2xl font-black text-white">{debateData?.visuals?.tactical?.counts?.enemyTeamWipes || 0}회</span>
-                  <div className="text-[9px] text-gray-400 font-bold mt-1">교전 중 적 스쿼드 전멸 기여</div>
-                </div>
-                <div className="flex flex-col gap-1">
-                  <span className="text-[10px] text-purple-400 font-black uppercase">전술 대응력 (복수)</span>
-                  <span className="text-2xl font-black text-white">{debateData?.visuals?.tactical?.baitCount || 0}회</span>
-                  <div className="text-[9px] text-gray-400 font-bold mt-1">{latestMatchCount}경기 합계</div>
+                <div className="flex flex-col gap-1 p-4 rounded-2xl bg-white/5 border border-white/5">
+                  <span className="text-xs text-purple-400 font-black">전술 대응력 (복수)</span>
+                  <span className="text-2xl font-black text-white">{debateData.visuals.tactical.baitCount || 0}회</span>
+                  <span className="text-xs text-gray-400 font-medium">{latestMatchCount}경기 합계</span>
                 </div>
               </div>
             </div>
@@ -2418,11 +2457,11 @@ export const RecentAISummary = ({
                 className="w-full p-6 flex justify-between items-center text-left group"
               >
                 <div className="flex flex-col gap-1">
-                  <span className="text-[10px] text-indigo-400 font-black uppercase tracking-widest">{issue?.topic || "분석 항목"}</span>
+                  <span className="text-[11px] text-indigo-400 font-black tracking-wide">{issue?.topic || "분석 항목"}</span>
                   <h4 className="text-lg font-black text-white group-hover:text-indigo-300 transition-colors">{issue?.question || "분석 내용 로드 중..."}</h4>
                 </div>
                 <div className="flex items-center gap-4">
-                  <div className={`px-3 py-1 rounded-full text-[10px] font-black uppercase tracking-tighter ${winner === "spicy" ? "bg-red-500/20 text-red-400 border border-red-500/30" :
+                  <div className={`px-3 py-1 rounded-full text-[11px] font-black uppercase tracking-tighter ${winner === "spicy" ? "bg-red-500/20 text-red-400 border border-red-500/30" :
                     winner === "kind" ? "bg-green-500/20 text-green-400 border border-green-500/30" :
                       winner === "draw" ? "bg-yellow-500/20 text-yellow-400 border border-yellow-500/30" :
                         "bg-gray-500/20 text-gray-300 border border-gray-500/30"
@@ -2453,29 +2492,28 @@ export const RecentAISummary = ({
                     </div>
                   </div>
 
-                  <div className="mt-8 p-6 bg-black/40 rounded-2xl border border-white/5">
-                    <div className="flex flex-col gap-1 text-center md:text-left mb-8">
-                      <span className="text-[10px] text-gray-400 font-black uppercase tracking-widest">데이터 증거 (전술적 증거)</span>
+                  <div className="mt-8 md:p-6 md:bg-black/40 md:rounded-2xl md:border md:border-white/5">
+                    <div className="flex flex-col gap-1 text-center md:text-left mb-5 md:mb-8">
+                      <span className="text-[11px] text-gray-400 font-black tracking-wide">데이터 증거 (전술적 증거)</span>
                       <span className="text-lg font-black text-white">{issue?.topic || "데이터"} 상세 비교</span>
                     </div>
 
                     <div className="space-y-4">
                       {pairs.length > 0 ? pairs.map(({ user: uStat, benchmark: bStat }, sIdx) => {
                         return (
-                          <div key={sIdx} className="grid grid-cols-11 items-center gap-2 p-4 bg-white/5 rounded-xl border border-white/5 group hover:bg-white/10 transition-colors">
-                            <div className="col-span-4 text-right">
-                              <div className="text-lg md:text-xl font-black text-indigo-400">{uStat.value}</div>
-                              <div className="text-[9px] text-gray-400 font-bold uppercase">{uStat.label}</div>
+                          <div key={sIdx} className="p-4 bg-white/5 rounded-xl border border-white/5">
+                            <div className="text-sm font-bold text-gray-300">{uStat.label}</div>
+                            <div className="mt-2 grid max-w-md grid-cols-2 gap-3">
+                              <div>
+                                <div className="text-[11px] font-bold text-gray-500">내 기록</div>
+                                <div className="text-xl md:text-2xl font-black text-indigo-400">{uStat.value}</div>
+                              </div>
+                              <div>
+                                <div className="text-[11px] font-bold text-gray-500">비슷한 조건 평균</div>
+                                <div className="text-xl md:text-2xl font-black text-gray-200">{bStat?.value || "N/A"}</div>
+                              </div>
                             </div>
-
-                            <div className="col-span-3 flex flex-col items-center justify-center gap-1">
-                              <div className="w-8 h-8 rounded-full bg-white/5 flex items-center justify-center text-[10px] font-black text-white/20 group-hover:text-white/40 border border-white/10">VS</div>
-                            </div>
-
-                            <div className="col-span-4 text-left">
-                              <div className="text-lg md:text-xl font-black text-gray-400">{bStat?.value || "N/A"}</div>
-                              <div className="text-[9px] text-gray-400 font-bold uppercase">{neutralBenchmarkLabel(bStat?.label || uStat.label, debateData?.visuals?.benchmarkScope)}</div>
-                            </div>
+                            <p className="mt-2 text-xs leading-5 text-gray-500 break-keep">{neutralBenchmarkLabel(bStat?.label || uStat.label, debateData?.visuals?.benchmarkScope)}</p>
                           </div>
                         );
                       }) : (

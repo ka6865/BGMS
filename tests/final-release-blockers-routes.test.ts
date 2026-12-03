@@ -18,7 +18,7 @@ const {
   }
   // 스쿼드 route는 AI SDK streamText를 쓴다. 기존 generateContent 시나리오를 같은 순서의 스트림 파트로 옮긴다.
   const mockStreamText = vi.fn((options: { prompt: string; abortSignal?: AbortSignal }) => {
-    const fullStream = (async function* () {
+    const stream = (async function* () {
       let response: any;
       try {
         response = await mockGenerateContent(options.prompt, { signal: options.abortSignal });
@@ -29,7 +29,7 @@ const {
       yield { type: "start-step" };
       yield { type: "text-delta", text: response.response.text() };
     })();
-    return { fullStream, usage: Promise.resolve({ inputTokens: 0, outputTokens: 0 }) };
+    return { stream, usage: Promise.resolve({ inputTokens: 0, outputTokens: 0 }) };
   });
   return { mockWithAuthGuard, mockGetSquadAnalysisData, mockGenerateContent, mockGetGenerativeModel, MockGoogleGenerativeAI, mockStreamText };
 });
@@ -37,7 +37,7 @@ const {
 vi.mock("@/utils/supabase/guard", () => ({ withAuthGuard: mockWithAuthGuard }));
 vi.mock("@/lib/pubg-analysis/squadAnalysis", () => ({ getSquadAnalysisData: mockGetSquadAnalysisData }));
 vi.mock("ai", async (importOriginal) => ({ ...(await importOriginal<typeof import("ai")>()), streamText: mockStreamText }));
-vi.mock("@ai-sdk/google", () => ({ createGoogleGenerativeAI: () => (modelName: string) => ({ modelName }) }));
+vi.mock("@ai-sdk/google", () => ({ createGoogle: () => (modelName: string) => ({ modelName }) }));
 vi.mock("@google/generative-ai", () => ({
   GoogleGenerativeAI: MockGoogleGenerativeAI,
   SchemaType: { OBJECT: "OBJECT", STRING: "STRING", ARRAY: "ARRAY" },

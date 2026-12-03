@@ -281,6 +281,7 @@ export function StatsPageShell({
   const routeBooting = !result && status === "idle" && Boolean(initialNickname?.trim());
   const routeLoading = routeBooting || navigationPending;
   const showTopAd = Boolean(result) || (!routeLoading && status === "idle");
+  const isLanding = initialNickname === undefined;
   const retryRateLimited = Boolean(retryAt && releasedRetryAt !== retryAt);
   const retryDisabled = loading || cooldown || navigationPending || retryRateLimited;
 
@@ -293,9 +294,18 @@ export function StatsPageShell({
        {result && (
          <StatsManualAdRails />
        )}
-       <h1 className="mb-5 text-center text-2xl/8 font-bold text-[#F2A900]">
-        <InlineIconLabel icon="activity" iconSize={24} className="justify-center">AI 전적 검색</InlineIconLabel>
-      </h1>
+      <div className="mb-5 text-center">
+        <h1 className="text-2xl/8 font-bold text-[#F2A900]">
+          <InlineIconLabel icon="activity" iconSize={24} className="justify-center">
+            {isLanding ? "배그 전적 검색" : "AI 전적 검색"}
+          </InlineIconLabel>
+        </h1>
+        {isLanding && (
+          <p className="mt-1 text-sm text-gray-300">
+            스팀 또는 카카오를 선택하고 배그 닉네임을 입력하세요.
+          </p>
+        )}
+      </div>
 
       <StatsSearchBar
         platform={platform}
@@ -417,7 +427,7 @@ export function StatsPageShell({
                       >
                         <span className="flex items-center gap-2">
                           <Shield size={16} className="shrink-0 text-amber-400" aria-hidden="true" />
-                          <span className="text-sm font-black text-amber-300">BGMS AI 전술 분석 가이드 (V7.0)</span>
+                          <span className="text-sm font-black text-amber-300">BGMS AI 전술 분석 가이드</span>
                           <span className="hidden text-xs font-bold text-white/70 sm:inline">지표 산출 공식 및 시스템 안내</span>
                         </span>
                         <ChevronDown
@@ -509,8 +519,9 @@ export function StatsPageShell({
                     onPageChange={(page) => void setHistoryPage(page)}
                     onRetryHistory={() => void retryHistory()}
                     onNicknameClick={(clickedName) => {
-                      navigateToPlayer(clickedName, result.platform, false);
-                      window.scrollTo({ top: 0, behavior: "smooth" });
+                      // 경기 안의 아군·상대 이름은 보던 전적을 유지하도록 새 탭으로 연다.
+                      const name = clickedName.trim();
+                      if (name) window.open(`/stats/${result.platform}/${encodeURIComponent(name)}`, "_blank", "noopener");
                     }}
                     onModeDetected={handleModeDetected}
                     onFailure={reportPartial}

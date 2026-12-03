@@ -44,8 +44,8 @@ export const MapKingCard = ({ mapStats }: { mapStats: MapStatsData }) => {
 
       {/* 헤더 */}
       <div className="relative z-10 mb-6">
-        <div className="text-[12px] text-yellow-400 font-black uppercase tracking-[0.3em] mb-1">
-          Map Identity
+        <div className="text-[12px] text-yellow-400 font-black tracking-wide mb-1">
+          맵 성향
         </div>
         <div className="text-xl font-black text-white">나는 어느 맵의 왕인가</div>
       </div>
@@ -61,14 +61,14 @@ export const MapKingCard = ({ mapStats }: { mapStats: MapStatsData }) => {
             <div className="text-sm text-gray-400 mt-0.5 flex flex-wrap gap-x-4 gap-y-1">
               <span>평균 <strong className="text-white">{bestMap.avgDamage}</strong>딜</span>
               <span>킬 <strong className="text-white">{bestMap.avgKills}</strong></span>
-              <span>생존 <strong className="text-white">{bestMap.avgDeathPhase}</strong>ph</span>
+              <span>평균 생존 <strong className="text-white">{bestMap.avgDeathPhase}</strong>페이즈</span>
               <span>({bestMap.matchCount}판 기준)</span>
             </div>
           </div>
           {diffPct > 0 && (
             <div className="shrink-0 text-right">
               <div className="text-2xl font-black text-yellow-400">+{diffPct}%</div>
-              <div className="text-[10px] text-gray-400 font-bold uppercase">평균 대비</div>
+              <div className="text-[11px] text-gray-400 font-bold uppercase">평균 대비</div>
             </div>
           )}
         </div>
@@ -103,7 +103,7 @@ export const MapKingCard = ({ mapStats }: { mapStats: MapStatsData }) => {
               }`}>
                 {m.avgDamage}딜
               </div>
-              <div className="text-[10px] text-gray-400 w-8 text-right shrink-0">
+              <div className="text-[11px] text-gray-400 w-8 text-right shrink-0">
                 {m.matchCount}판
               </div>
             </div>

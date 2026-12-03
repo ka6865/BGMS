@@ -14,12 +14,24 @@ const items: OfficialItem[] = [m416, akm,
   ...Array.from({ length: 24 }, (_, index) => ({ ...m416, key: `fixture-${index}`, name: `연습 무기 ${index + 1}` })),
   { ...m416, key: "unlinked", name: "미연결 무기", category: { key: "etc", name: "기타" }, ammunition: null },
   { ...m416, key: "legacy", name: "분류 없는 구형 무기", category: undefined },
+  ...["M249", "MG3", "RPD"].map((name) => ({
+    ...m416, key: name.toLowerCase(), name, category: { key: "etc", name: "기타" }, ammunition: "7.62mm",
+  })),
+  { key: "revo7", name: "연발 석궁", category: { key: "etc", name: "기타" }, ammunition: "석궁용 볼트",
+    updated: "2026-12-02", specs: { "발 당 데미지": "71" }, official: {} },
 ];
 const weaponRows = [
   { id: "ar_m416", name: "M416", type: "AR", ammo: "5.56mm", damage: 41, bullet_speed: 880, patch_version: "업데이트 42.1", patch_applied_at: "2026-07-30T12:00:00Z" },
   { id: "ar_akm", name: "AKM", type: "AR", ammo: "7.62mm", damage: 48, bullet_speed: 715 },
 ];
 const attachments = storedAttachments.map((part) => ({ type: "attachment", r2_key: null, ...part }));
+const patchStartedAt = "2026-12-02T07:16:00Z";
+const pickMetrics = { match_count: 30, active_pick_count: 1, pick_share: 3.3, avg_damage: 45, sustained_hits: 0, burst_sample_count: 1, burst_available: false, kill_efficiency: 0 };
+const metaWeapons = [
+  { weapon_name: "석궁", weapon_category: "CROSSBOW", pre_patch: pickMetrics, post_patch: { ...pickMetrics, pick_share: 2.3, avg_damage: 57 } },
+  { weapon_name: "연발 석궁", weapon_category: "CROSSBOW", pre_patch: { ...pickMetrics, active_pick_count: 0, pick_share: 0 }, post_patch: pickMetrics },
+  { weapon_name: "Kar98k", weapon_category: "SR", pre_patch: pickMetrics, post_patch: pickMetrics },
+];
 
 describe.skipIf(process.env.RUN_WEAPONS_BROWSER_SMOKE !== "true")("도감 실제 Next 페이지 fixture 브라우저", { timeout: 45_000 }, () => {
   let stub: Server;
@@ -57,7 +69,7 @@ describe.skipIf(process.env.RUN_WEAPONS_BROWSER_SMOKE !== "true")("도감 실제
     vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", `http://127.0.0.1:${address.port}`);
     vi.stubEnv("NEXT_PUBLIC_SUPABASE_ANON_KEY", "local-browser-qa-anon-key");
     server = await startOwnedStatsDevServer();
-    browser = await puppeteer.launch({ headless: true });
+    browser = await puppeteer.launch({ headless: true, pipe: true });
     await mkdir("tmp/weapons-browser-qa", { recursive: true });
   }, 180_000);
   afterAll(async () => {
@@ -77,12 +89,25 @@ describe.skipIf(process.env.RUN_WEAPONS_BROWSER_SMOKE !== "true")("도감 실제
       if (request.isInterceptResolutionHandled()) return;
       const url = new URL(request.url());
       if (url.origin !== server.baseUrl && url.origin !== process.env.NEXT_PUBLIC_SUPABASE_URL) { await request.abort(); return; }
+      if (url.pathname === "/api/pubg/meta") {
+        await request.respond({ status: 200, contentType: "application/json", body: JSON.stringify({
+          success: true,
+          patchVersion: "44.2",
+          patchStartedAt,
+          patches: [{ version: "44.2", startsAt: patchStartedAt }],
+          weapons: metaWeapons,
+          dailyWeaponTrend: [
+            ...["ALL", "CROSSBOW"].map((category) => ({ scope: "category", weapon_name: category, weapon_category: category })),
+            ...metaWeapons.map(({ weapon_name, weapon_category }) => ({ scope: "weapon", weapon_name, weapon_category })),
+          ].map((point) => ({ ...point, date: "2026-12-02", period: "post", player_match_count: 30, weapon_pick_count: 2 })),
+        }) }); return;
+      }
       if (url.pathname.startsWith("/api/")) {
         await request.respond({ status: 200, contentType: "application/json", body: "{}" }); return;
       }
       await request.continue();
     });
-    await page.goto(`${server.baseUrl}/weapons`, { waitUntil: "domcontentloaded" });
+    await page.goto(`${server.baseUrl}/weapons`, { waitUntil: "domcontentloaded", timeout: 40_000 });
     return page;
   }
   const catalog = 'section[aria-label="무기 목록"]';
@@ -201,6 +226,68 @@ describe.skipIf(process.env.RUN_WEAPONS_BROWSER_SMOKE !== "true")("도감 실제
     } catch (error) {
       await page.screenshot({ path: `tmp/weapons-browser-qa/failure-${viewport.width}.png`, fullPage: true });
       throw error;
+    } finally { await page.close(); }
+  });
+
+  it.each(viewports)("기관총 분류와 연발 석궁 출시 제원 $width×$height", async (viewport) => {
+    const page = await open(viewport);
+    try {
+      await page.waitForSelector(`${list} button`);
+      await page.select(`${catalog} select`, "lmg");
+      expect(await page.$$eval(`${list} button`, (buttons) => buttons.map((button) => button.textContent?.trim())))
+        .toEqual(["M249", "MG3", "RPD"]);
+      await button(page, "MG3", `${list} button`);
+      const lmgDetail = await page.waitForSelector('article[aria-label="MG3 상세 정보"]', { visible: true });
+      expect(await lmgDetail!.evaluate((detail) => detail.textContent)).toContain("기관총 (LMG)");
+      if (viewport.width < 1024) await button(page, "목록으로 돌아가기", catalog);
+      await page.select(`${catalog} select`, "etc");
+      await page.select(`${catalog} label:nth-child(2) select`, "석궁용 볼트");
+      await input(page, "연발 석궁");
+      const weapon = `${list} button`;
+      await page.waitForFunction((selector) => (
+        document.querySelectorAll(selector).length === 1 && document.querySelector(selector)?.textContent?.trim() === "연발 석궁"
+      ), {}, weapon);
+      await page.$eval(weapon, (element) => element.scrollIntoView({ block: "center", behavior: "instant" }));
+      await page.click(weapon);
+      const detail = await page.waitForSelector('article[aria-label="연발 석궁 상세 정보"]', { visible: true });
+      expect(await detail!.$eval("dl", (element) => element.textContent)).toContain("발 당 데미지71");
+      const patchSpecs = await detail!.$eval('a[href="https://pubg.com/ko/news/11419"]', (element) => element.parentElement?.textContent);
+      expect(patchSpecs).toContain("장전 7발 · 발사 속도 80 RPM · 초속 160 m/s");
+      expect(patchSpecs).toContain("전술 개머리판만 장착 가능 · 중량형 및 탄창 장착 불가 · 조준경 최대 6배율");
+      await checkLayout(page);
+    } finally { await page.close(); }
+  });
+
+  it.each(viewports)("44.2 무기 메타 석궁류 필터와 개별 추세 $width×$height", async (viewport) => {
+    const page = await open(viewport);
+    try {
+      await page.waitForSelector(`${list} button`);
+      await button(page, "메타", 'nav[aria-label="도감 분류"] button');
+      await page.waitForFunction(() => document.querySelector('[aria-label="패치 선택"]')?.textContent?.includes("44.2"));
+      await page.select("#weapon-meta-category", "CROSSBOW");
+      expect(await page.$$eval("#weapon-meta-chart-weapon option", (options) => options.map((option) => option.textContent)))
+        .toEqual(["분류 전체", "석궁", "연발 석궁"]);
+      await page.waitForFunction(() => document.querySelector("#weapon-meta-trend-title")?.textContent === "일별 채용률 · 석궁류");
+      await page.select("#weapon-meta-chart-weapon", "연발 석궁");
+      await page.waitForFunction(() => document.querySelector("#weapon-meta-trend-title")?.textContent === "일별 채용률 · 연발 석궁");
+      expect(await page.$eval(".weapon-meta-chart", (chart) => chart.textContent)).toContain("축 범위 0–10%");
+      const rowNames = viewport.width < 1024 ? '[aria-label="무기별 모바일 비교"] h4' : "table tbody th";
+      expect(await page.$$eval(rowNames, (cells) => cells.map((cell) => cell.firstChild?.textContent)))
+        .toEqual(["석궁", "연발 석궁"]);
+      const rows = viewport.width < 1024 ? '[aria-label="무기별 모바일 비교"] li' : "table tbody tr";
+      const changes = await page.$$eval(rows, (items) => items.map((row) =>
+        Array.from(row.querySelectorAll<HTMLElement>("[data-direction]"), (change) => [change.dataset.direction, change.lastChild?.textContent]),
+      ));
+      expect(changes[0]).toEqual(expect.arrayContaining([["down", "-1.0%p"], ["up", "+12 HP"]]));
+      expect(changes[1]).toEqual([["up", "+3.3%p"]]);
+      if (viewport.width < 1024) {
+        const mobileRow = '[aria-label="무기별 모바일 비교"] li:nth-child(2)';
+        expect(await page.$eval(mobileRow, (row) => row.scrollWidth <= row.clientWidth)).toBe(true);
+        expect(await page.$eval(`${mobileRow} details`, (details) => (details as HTMLDetailsElement).open)).toBe(false);
+        await page.click(`${mobileRow} summary`);
+        expect(await page.$eval(`${mobileRow} details`, (details) => (details as HTMLDetailsElement).open)).toBe(true);
+      }
+      await checkLayout(page);
     } finally { await page.close(); }
   });
 
