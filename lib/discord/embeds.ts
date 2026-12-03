@@ -1,4 +1,7 @@
 import { seasonLabel, type SeasonBucketSummary, type SeasonMode, type SeasonQueue } from "./seasonStats";
+import type { SupportedMapId } from "@/lib/map-ids";
+import { getMatchDetailRetention } from "@/lib/pubg-analysis/matchRetention";
+import { parseReplayStartMs } from "@/lib/pubg-analysis/replay3dRequest";
 
 export interface StatsEmbedInput {
   nickname: string;
@@ -34,6 +37,8 @@ export interface RecentMatchEmbedInput {
   platform: string;
   matchId: string;
   mapName?: string | null;
+  replayMapId?: SupportedMapId | null;
+  deathAtMs?: number | null;
   winPlace?: number | null;
   kills?: number | null;
   damage?: number | null;
@@ -129,7 +134,23 @@ export function buildRecentMatchEmbed(data: RecentMatchEmbedInput, appUrl: strin
   const encodedNick = encodeURIComponent(data.nickname);
   const platform = data.platform.toLowerCase();
   if (!/^[A-Za-z0-9_.-]{1,128}$/.test(data.matchId) || ["latest", ".", ".."].includes(data.matchId)) throw new Error("invalid_match_id");
-  const webUrl = `${appUrl.replace(/\/+$/, "")}/stats/${platform}/${encodedNick}/matches/${encodeURIComponent(data.matchId)}`;
+  const baseUrl = appUrl.replace(/\/+$/, "");
+  const webUrl = `${baseUrl}/stats/${platform}/${encodedNick}/matches/${encodeURIComponent(data.matchId)}`;
+  const buttons = [{ type: 2, style: 5, label: "🎯 경기 상세 보기", url: webUrl }];
+
+  if (data.replayMapId && data.playedAt && getMatchDetailRetention(data.playedAt).status === "available") {
+    const replayUrl = `${baseUrl}/maps/${data.replayMapId}`;
+    const query = new URLSearchParams({ playback: data.matchId, nickname: data.nickname, platform, playedAt: data.playedAt });
+    buttons.push({ type: 2, style: 5, label: "리플레이 보기", url: `${replayUrl}?${query}` });
+
+    if (data.deathAtMs != null) {
+      const startSeconds = String(Math.max(0, data.deathAtMs - 12_000) / 1_000);
+      if (parseReplayStartMs(startSeconds) !== null) {
+        query.set("t", startSeconds);
+        buttons.push({ type: 2, style: 5, label: "사망 장면", url: `${replayUrl}?${query}` });
+      }
+    }
+  }
 
   const rankText = `#${data.winPlace ?? "?"}위`;
   const mapText = data.mapName || "알 수 없음";
@@ -157,15 +178,8 @@ export function buildRecentMatchEmbed(data: RecentMatchEmbedInput, appUrl: strin
     ],
     components: [
       {
-        type: 1, // Action Row
-        components: [
-          {
-            type: 2, // Button
-            style: 5, // Link
-            label: "🎯 경기 상세 보기",
-            url: webUrl,
-          },
-        ],
+        type: 1,
+        components: buttons,
       },
     ],
   };

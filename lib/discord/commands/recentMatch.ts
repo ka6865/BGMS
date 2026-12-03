@@ -4,6 +4,7 @@ import { createClient } from "@supabase/supabase-js";
 import { MAP_NAMES } from "@/lib/pubg-analysis/constants";
 import { isDiscordTargetPrivate } from "../playerIdentity";
 import { getLegacyFullResultForHistory } from "@/lib/pubg-analysis/cacheIdentity";
+import { resolve2DReplayMapId } from "@/lib/replay/mapCapabilities";
 
 const supabaseAdmin = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL || "https://placeholder.supabase.co",
@@ -85,6 +86,7 @@ export async function handleRecentMatchCommand(interaction: any, appUrl: string)
     const share = analysis?.teamImpact?.teamDamageShare;
     const latency = analysis?.tradeStats?.tradeLatencyMs;
     const duel = analysis?.duelStats?.duelWinRate;
+    const deathAtMs = analysis?.deathContext?.atDeath?.atMs;
 
     const embedPayload = buildRecentMatchEmbed(
       {
@@ -92,6 +94,8 @@ export async function handleRecentMatchCommand(interaction: any, appUrl: string)
         platform,
         matchId,
         mapName: MAP_NAMES[latestMatch.map_name] || latestMatch.map_name || null,
+        replayMapId: resolve2DReplayMapId(latestMatch.map_name ?? ""),
+        deathAtMs: measured(deathAtMs) ? deathAtMs : null,
         winPlace: latestMatch.win_place,
         kills: latestMatch.kills,
         damage: latestMatch.damage,

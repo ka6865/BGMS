@@ -86,6 +86,55 @@ describe.each([
 });
 
 describe("/방금판 saved records", () => {
+  const playedAt = new Date(Date.now() - 86_400_000).toISOString();
+
+  it.each([
+    [125_500, "113.5"],
+    [5_000, "0"],
+    [null, null],
+    [-1, null],
+    [NaN, null],
+    [86_413_000, null],
+  ])("creates encoded replay links and uses the observed death time (%s)", async (atMs, startSeconds) => {
+    const nickname = "한 글 &+?#";
+    mocks.resolve.mockResolvedValue({ nickname, platform: "kakao" });
+    query({ ...match, played_at: playedAt });
+    query({ data: { fullResult: {
+      stats: { name: nickname, timeSurvived: 150 },
+      deathContext: { atKnock: { atMs: 100_000 }, atDeath: atMs === null ? null : { atMs } },
+    } } });
+
+    const payload = (await handleRecentMatchCommand(interaction, `${appUrl}/`)).data as any;
+    const [, replay, death] = payload.components[0].components;
+    expect(replay).toMatchObject({ style: 5, label: "리플레이 보기" });
+    const url = new URL(replay.url);
+    expect(url.origin).toBe(appUrl);
+    expect(url.pathname).toBe("/maps/Erangel");
+    expect(Object.fromEntries(url.searchParams)).toEqual({ playback: match.match_id, nickname, platform: "kakao", playedAt });
+    expect(url.hash).toBe("");
+    if (startSeconds === null) {
+      expect(death).toBeUndefined();
+    } else {
+      url.searchParams.set("t", startSeconds);
+      expect(death).toMatchObject({ style: 5, label: "사망 장면", url: url.href });
+    }
+  });
+
+  it.each([
+    ["expired", { played_at: new Date(Date.now() - 14 * 86_400_000).toISOString() }],
+    ["unknown time", { played_at: null }],
+    ["unknown map", { map_name: null }],
+    ["unsupported map", { map_name: "Unmapped_Main" }],
+  ])("keeps only the match detail link for %s", async (_reason, overrides) => {
+    query({ ...match, played_at: playedAt, created_at: new Date().toISOString(), ...overrides });
+    query({ data: { fullResult: { stats: { name: "Player" }, deathContext: { atDeath: { atMs: 125_500 } } } } });
+
+    const payload = (await handleRecentMatchCommand(interaction, appUrl)).data as any;
+    expect(payload.components[0].components).toEqual([
+      expect.objectContaining({ url: `${appUrl}/stats/steam/Player/matches/match-1234` }),
+    ]);
+  });
+
   it("returns no record without inventing a match or falling back to an ID without stats", async () => {
     query(null);
     const result = await handleRecentMatchCommand(interaction, appUrl);
@@ -109,7 +158,7 @@ describe("/방금판 saved records", () => {
   });
 
   it("shows saved basic stats and dates while leaving missing analysis unmeasured", async () => {
-    const basic = query(match);
+    const basic = query({ ...match, played_at: playedAt });
     const telemetry = query(null);
     const result = await handleRecentMatchCommand(interaction, appUrl);
     const payload = result.data as any;
@@ -118,7 +167,10 @@ describe("/방금판 saved records", () => {
     expect(payload.embeds[0].fields).toContainEqual(expect.objectContaining({ name: "전투 성적", value: "0킬 / 딜량 0" }));
     expect(payload.embeds[0].fields).toContainEqual(expect.objectContaining({ name: "팀 딜량 비중", value: "미측정" }));
     expect(payload.embeds[0].fields).toContainEqual(expect.objectContaining({ name: "기록 저장 시각", value: expect.stringMatching(/^<t:/) }));
-    expect(payload.components[0].components[0].url).toBe(`${appUrl}/stats/steam/Player/matches/match-1234`);
+    expect(payload.components[0].components).toEqual([
+      expect.objectContaining({ url: `${appUrl}/stats/steam/Player/matches/match-1234` }),
+      expect.objectContaining({ label: "리플레이 보기" }),
+    ]);
     expect(basic.eq.mock.calls).toEqual([["player_id", "player"], ["platform", "steam"]]);
     expect(telemetry.eq.mock.calls).toEqual([["match_id", "match-1234"], ["platform", "steam"], ["player_id", "player"]]);
   });
@@ -139,11 +191,16 @@ describe("/방금판 saved records", () => {
     expect(payload.embeds[0].fields).toContainEqual(expect.objectContaining({ name: "1:1 교전 승률", value: expected }));
   });
 
-  it("does not show copied telemetry for another player", async () => {
-    query(match);
-    query({ data: { fullResult: { stats: { name: "OtherPlayer" }, teamImpact: { teamDamageShare: 99 } } } });
+  it("keeps the replay link without exposing a copied death scene from another player's telemetry", async () => {
+    query({ ...match, played_at: playedAt });
+    query({ data: { fullResult: {
+      stats: { name: "OtherPlayer" },
+      teamImpact: { teamDamageShare: 99 },
+      deathContext: { atDeath: { atMs: 125_500 } },
+    } } });
     const payload = (await handleRecentMatchCommand(interaction, appUrl)).data as any;
     expect(payload.embeds[0].fields).toContainEqual(expect.objectContaining({ name: "팀 딜량 비중", value: "미측정" }));
+    expect(payload.components[0].components.map((button: { label: string }) => button.label)).toEqual(["🎯 경기 상세 보기", "리플레이 보기"]);
   });
 
   it.each(["latest", ".", ".."])("does not build a link for an invalid saved match ID (%s)", async (matchId) => {
