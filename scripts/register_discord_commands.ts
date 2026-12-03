@@ -1,5 +1,7 @@
+import { RANK_TIERS } from "../lib/discord/rankRolePolicy";
+
 /**
- * Discord API에 슬래시 커맨드(/연동, /연동해제, /전적, /방금판, /비교)와 사용자 우클릭 메뉴(전적 보기)를 글로벌 등록하는 일회성 CLI 스크립트입니다.
+ * 슬래시 커맨드와 사용자 우클릭 메뉴를 글로벌 등록하는 일회성 CLI 스크립트입니다.
  * 
  * 사용법:
  * npx tsx --env-file=.env.local scripts/register_discord_commands.ts
@@ -172,6 +174,30 @@ const COMMANDS = [
         ],
       },
       { name: "enabled", description: "리더보드 사용 여부 (기본값 켜기)", type: 5 },
+    ],
+  },
+  {
+    name: "랭크역할참여",
+    description: "이 서버에서 내 PUBG 경쟁전 티어를 Discord 역할로 표시하는 데 동의합니다.",
+    integration_types: [0],
+    contexts: [0],
+  },
+  {
+    name: "랭크역할철회",
+    description: "랭크 역할 표시 동의를 철회합니다. 봇이 부여한 역할은 다음 일일 동기화에서 회수합니다.",
+    integration_types: [0],
+    contexts: [0],
+  },
+  {
+    name: "랭크역할설정",
+    description: "경쟁전 티어에 표시용 서버 역할을 연결하거나 해제합니다.",
+    default_member_permissions: "268435456",
+    integration_types: [0],
+    contexts: [0],
+    options: [
+      { name: "tier", description: "PUBG 경쟁전 티어", type: 3, required: true,
+        choices: RANK_TIERS.map((tier) => ({ name: tier, value: tier })) },
+      { name: "role", description: "표시용 역할 (생략하면 연결 해제)", type: 8 },
     ],
   },
   {

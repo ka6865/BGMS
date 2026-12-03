@@ -21,9 +21,12 @@
 
 ## PR B · 랭크 역할 동기화
 
-- `MANAGE_ROLES` 또는 `ADMINISTRATOR`가 있는 서버 관리자가 티어별 표시용 역할을 설정한다. 관리 대상 역할은 Discord에서 봇 최고 역할보다 낮아야 하며 권한 비트가 없어야 한다. 역할을 적용하기 전에 현재 역할 설정과 멤버십을 다시 확인한다. [Discord 역할 계층](https://docs.discord.com/developers/topics/permissions#permission-hierarchy)
-- 역할 동기화는 기존 GitHub Actions 일일 워크플로에서 실행한다. 적용 데이터는 `pubg_player_cache`에 저장된 현재 시즌 경쟁전 티어를 사용하며 PUBG API 호출량은 0회다. 시즌 전환 직후, 미측정, 오래된 캐시에서는 이전 역할을 유지한다.
-- 동의 철회나 연동 해제 이후 남은 적용 이력을 사용해 봇이 추가한 역할을 회수한다. 승급과 강등은 새 역할 추가 후 이전 역할을 제거하고, 일부 작업이 실패한 경우 다음 실행에서 실제 멤버 역할과 저장된 적용 이력을 비교한다.
+- `/랭크역할설정`은 `MANAGE_ROLES` 또는 `ADMINISTRATOR`를 검사한다. 티어를 선택하고 역할을 생략하면 그 티어의 매핑을 해제한다. 역할은 봇 최고 역할보다 낮고 권한 비트가 0이어야 한다. 봇에 표시되는 채널에서 권한 재정의가 발견된 역할도 거부한다. Discord는 봇이 열람할 수 없는 채널을 API 응답에서 제외하므로 서버 관리자는 모든 채널에서 표시 전용으로 사용하는 역할을 지정해야 한다. [Discord 역할 계층](https://docs.discord.com/developers/topics/permissions#permission-hierarchy) · [Discord 서버 채널 API](https://docs.discord.com/developers/resources/guild#get-guild-channels)
+- `/랭크역할참여`는 서버 참여 후 별도 동의를 받는다. `/랭크역할철회`는 역할 동의만 철회한다. `/서버철회`는 해당 서버의 두 동의를, `/연동해제`는 모든 서버의 동의를 삭제한다.
+- 기존 GitHub Actions 일일 실행에서 `DISCORD_RANK_ROLE_SYNC_ENABLED`가 `true`일 때 동기화한다. 리더보드 설정의 경쟁전 모드와 현재 시즌 티어를 `pubg_player_cache`에 저장된 값으로 집계하며 PUBG API 호출량은 0회다. 시즌 전환·미측정·24시간 초과 캐시에서는 이전 역할을 유지한다. 최신 전적의 티어에 매핑이 없으면 이전 적용 역할을 회수한다.
+- `discord_guild_rank_roles`에 티어별 역할을, `discord_guild_role_assignments`에 봇의 역할 적용 상태를 저장한다. 새 역할을 추가한 뒤 기존 역할을 회수하며, 실패 시 다음 실행에서 실제 역할을 다시 확인한다. 동의 철회·연동 해제·비공개 전환 시 다음 일일 실행에서 적용 기록이 확인된 봇 역할만 회수한다. 수동으로 이미 부여된 역할은 적용 기록에 넣지 않는다.
+- 추가 요청의 성공 여부가 불명확하고 역할이 이미 보이면 Discord 감사 로그의 봇 ID, 대상, 역할, 요청 식별자를 확인한다. `VIEW_AUDIT_LOG`가 없거나 최근 100건의 봇 역할 변경에서 일치하는 기록을 찾지 못하면 해당 역할을 보류한다. 이 경우 서버 관리자가 Discord에서 적용 주체를 확인할 수 있다. 봇이 조회한 감사 로그 원문은 저장하지 않는다. [Discord 감사 로그](https://docs.discord.com/developers/resources/audit-log)
+- 새 테이블은 RLS를 활성화하고 서비스 역할에만 권한을 부여한다. 역할 동의 분리, 역할 변경 중 부분 실패, 수동 역할 보존, 연동 해제 이후 회수 기록 유지와 접근 거부를 검증한다.
 
 ## 공개 봇 운영
 

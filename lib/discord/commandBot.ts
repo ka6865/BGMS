@@ -6,14 +6,17 @@ export class CommandBotError extends Error {
   }
 }
 
-export async function commandBotRequest(path: string, method = "GET") {
+export async function commandBotRequest(path: string, method = "GET", auditReason?: string) {
   const token = process.env.DISCORD_COMMAND_BOT_TOKEN?.trim();
   if (!token) throw new Error("discord_command_bot_credentials_missing");
   let response: Response;
   try {
     response = await fetch(`https://discord.com/api/v10/${path}`, {
       method,
-      headers: { Authorization: `Bot ${token}` },
+      headers: {
+        Authorization: `Bot ${token}`,
+        ...(auditReason ? { "X-Audit-Log-Reason": encodeURIComponent(auditReason) } : {}),
+      },
       redirect: "error",
       cache: "no-store",
       signal: AbortSignal.timeout(3_000),
@@ -26,6 +29,15 @@ export async function commandBotRequest(path: string, method = "GET") {
     throw new CommandBotError(response.status, typeof body?.code === "number" ? body.code : undefined);
   }
   return response.status === 204 ? null : await response.json();
+}
+
+export async function verifyCommandBotIdentity(applicationId: string) {
+  const application = await commandBotRequest("oauth2/applications/@me");
+  if (!discordSnowflake(applicationId) || application?.id !== applicationId) throw new Error("discord_command_bot_identity_mismatch");
+  if (discordSnowflake(application.bot?.id)) return application.bot.id;
+  const bot = await commandBotRequest("users/@me");
+  if (bot?.bot !== true || !discordSnowflake(bot?.id)) throw new Error("discord_command_bot_identity_mismatch");
+  return bot.id;
 }
 
 export async function getCommandBotMember(guildId: string, userId: string) {

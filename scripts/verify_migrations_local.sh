@@ -169,6 +169,7 @@ MIGRATIONS=(
   "20261202192404_weapon_meta_44_2_crossbows"
   "20261203204623_hotdrop_landing_stats"
   "20261204090000_discord_guild_leaderboards"
+  "20261204091000_discord_rank_role_sync"
 )
 
 cleanup() {
@@ -286,6 +287,7 @@ echo "▶ RPC 동작 시나리오 실행"
 "${PSQL[@]}" -f tests/fixtures/migration-check/daily-ranker-stories-scenarios.sql
 "${PSQL[@]}" -f tests/fixtures/migration-check/hotdrop-landing-stats-scenarios.sql
 "${PSQL[@]}" -f tests/fixtures/migration-check/discord-leaderboard-scenarios.sql
+"${PSQL[@]}" -f tests/fixtures/migration-check/discord-rank-role-scenarios.sql
 "${PSQL[@]}" -f tests/fixtures/migration-check/lol-mayhem-combo-tips-scenarios.sql
 "${PSQL[@]}" -f tests/fixtures/migration-check/lol-mayhem-offer-rules-scenarios.sql
 "${PSQL[@]}" -f tests/fixtures/migration-check/telemetry-retry-sqlstate-checks.sql
