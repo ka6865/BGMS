@@ -24,7 +24,7 @@ describe("dailyNearbyPlace", () => {
     ["사녹", "Bootcamp", 1950, 1946, "부트캠프"],
     ["비켄디", "TrainStation", 4974, 3982, "기차역"],
     ["데스턴", "Lodge", 3835, 4622, "별장"],
-    ["비켄디", "lumberyard", 2654, 4388, "lumberyard"],
+    ["비켄디", "lumberyard", 2654, 4388, "제재소"],
   ])("%s의 좌표와 zone에서 %s를 표시한다", (mapName, zone, x, y, label) => {
     expect(dailyNearbyPlace(mapName, { x, y })).toBe(label);
     expect(dailyPlaceIdAt(mapName, { x, y })).toBe(zone.toLowerCase());

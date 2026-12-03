@@ -30,6 +30,15 @@ const PLACE_NAMES: Record<string, string> = {
   // 데스턴
   arena: "페인트볼 경기장", concert: "야외 콘서트장", hydroelectricdam: "수력 발전 댐",
   lodge: "별장", ripton: "립톤", swamp: "늪지대",
+  // 아래 세 맵 이름은 공식 표기 확인 전 음역이다. 게임 내 표기와 다르면 고친다.
+  bantai: "반 타이", campbravo: "캠프 브라보", campcharlie: "캠프 찰리", hatinh: "하 띤", kampong: "캄퐁",
+  khao: "카오", lawaki: "라카위", mongnai: "몽 나이", nakham: "나 캄", painan: "파이 난", sahmee: "사 미",
+  tambang: "탐방", tatmok: "탓 목",
+  coalmine: "탄광", dekamesto: "데카메스토", kranik: "크라닉", laveni: "라베니", lumberyard: "제재소",
+  naros: "나로스", naznova: "나즈노바", pavilka: "파빌카", trika: "트리카",
+  assembly: "조립 공장", barclift: "바클리프", buxley: "벅슬리", cavala: "카발라", constructionsite: "공사장",
+  elkoro: "엘 코로", holstonmeadows: "홀스턴 메도우", lipton: "리프턴", losacros: "로스 아크로스",
+  sancarna: "산 카르나", tenforts: "텐 포츠", turrita: "투리타", windfarm: "풍력 발전소",
 };
 
 /**
