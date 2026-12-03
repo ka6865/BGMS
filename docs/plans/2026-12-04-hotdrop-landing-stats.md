@@ -200,7 +200,7 @@ PR 1·2는 같은 배포에 묶고, 화면(PR 3)은 표본이 쌓인 뒤 배포�
 
 ## 11. 사녹·비켄디·데스턴 지원
 
-현재 `lib/learn/dailyPlaces.ts`의 중심 좌표(`PLACE_CENTERS`)는 에란겔·미라마·론도·태이고만 있고, 한글 지명(`PLACE_NAMES`)에도 세 맵이 없다. 지도 타일은 `public/tiles/`에 Vikendi·Deston은 있고 Sanhok은 없다.
+PR4 시작 시 `lib/learn/dailyPlaces.ts`의 중심 좌표(`PLACE_CENTERS`)와 한글 지명(`PLACE_NAMES`)은 에란겔·미라마·론도·태이고만 지원했다. 지도 타일은 `public/tiles/`에 Vikendi·Deston은 있고 Sanhok은 없다.
 
 ### 11.1 중심 좌표: 수집 데이터로 만든다
 
@@ -217,3 +217,33 @@ PR 1·2는 같은 배포에 묶고, 화면(PR 3)은 표본이 쌓인 뒤 배포�
 - 사녹은 타일이 없어 지도 화면 자체가 없다. 핫드랍 표시와 별개로 지도 이미지를 구해 다른 맵과 같은 타일 구조(`public/tiles/<Map>/<z>/...`)로 만들어야 한다.
 - 이미지 출처: PUBG 공식 개발자 리소스 저장소 `pubg/api-assets`의 `Assets/Maps/Sanhok_Main_No_Text_High_Res.png`(Git LFS, 약 76MB). 다른 맵 타일과 같은 출처를 쓰는 것으로 정했다(2026-12-04). 리마스터 이후 지형과 맞는지는 실제 텔레메트리 좌표를 겹쳐 확인한다. 출처가 정해지면 기존 맵 타일과 같은 해상도·좌표계(맵 크기 4km, 0~4096m)로 맞추고, 지도 목록과 `MapShell` 맵 ID 매핑에 사녹을 추가한다.
 - 수집과 집계는 이미지와 무관하게 먼저 시작한다. 사녹 화면은 이미지가 준비된 뒤 켠다.
+
+### 11.4 PR4 산출 기록
+
+`04331812`에서 기존 방식과 표본 기간을 확인했다. 스크립트는 `LogMatchStart.mapName`으로 맵을 식별하고, `LogPlayerPosition`의 단일 zone과 맵 범위 내 좌표를 모은다. cm를 m로 바꿔 축별 중앙값을 구하고, 그 점에서 잰 거리의 90번째 백분위수(오름차순 `ceil(n × 0.9)`번째)를 반경으로 쓴다. 반경이 1km 초과이거나 반올림 후 0m인 항목은 제외한다. [랭커 경기 해설 PR #454](https://github.com/ka6865/BGMS/pull/454)
+
+```bash
+npx tsx scripts/derive_place_centers.ts tmp/telemetry-samples/*.json
+```
+
+입력은 경기별 PUBG 텔레메트리 이벤트 배열이다. 출력에는 맵별 경기 수와 zone별 `[x, y, 반경]`, 위치 기록 수, 관측 경기 수가 들어간다. 분석용 R2 보관본은 zone이 제거된 상태라, 운영 DB 경기 목록 및 R2 보관 경기 메타데이터나 PUBG API로 자산을 식별한 뒤 PUBG CDN에 저장된 원본을 읽었다. 원본의 `LogMatchDefinition`과 `LogMatchStart`로 경기 ID·플랫폼·맵을 대조했다. 운영 DB·R2 조회는 읽기 전용으로 수행했다. [PUBG 텔레메트리 문서](https://documentation.pubg.com/en/telemetry.html), [PUBG 표본 문서](https://documentation.pubg.com/en/samples-endpoint.html)
+
+| 맵 | 표본의 경기 시작일 (UTC) | 표본 출처 | 경기 수 | 단일 zone 위치 수 | 추가 지역 |
+| --- | --- | --- | ---: | ---: | ---: |
+| 사녹 | 2026-12-03 | 운영 `pubg_player_matches` 최근 일반전 (Steam 13, Kakao 3) | 16 | 40,634 | 22 |
+| 비켄디 | 2026-12-03 | 운영 `pubg_player_matches` 최근 일반전 (Steam) | 16 | 43,329 | 12 |
+| 데스턴 | 2026-11-25~28 | Steam 일반전, 운영 `pubg_player_matches` 1경기와 공식 `/samples` 18경기 | 19 | 35,345 | 19 |
+| 에란겔 대조 | 2026-12-03 | 운영 `pubg_player_matches` 최근 Steam 일반전 13경기·경쟁전 3경기 | 16 | 47,743 | 기존 25곳과 대조 |
+
+- 최초 좌표에 사용된 2026-10-28~11-09 발행 경기 16건은 원본 조회 시 403 또는 404였다. 별도 에란겔 표본에서 기존 ID 25개를 모두 찾았으며 새 중심 25개가 모두 기존 반경 안에 있었다. 중심 간 거리 차이는 중앙값 51m·최대 306m(`myltapower`), 반경 차이는 중앙값 34m·최대 127m(`georgopol`)였다. 포친키는 기존 `[3636, 4069, 172]`에서 재계산 `[3642, 4063, 192]`로 나왔다.
+- 비켄디 `coalmine`(4,333m)과 `kranik`(3,315m)은 1km 상한으로 중심 목록에서 제외했다. 데스턴 `tenforts`는 1경기, `windfarm`과 사녹 `mongnai`는 2경기에만 나와 반경 편향 가능성이 있다.
+- 2026-12-04 KST 운영 `hotdrop_poi_stats`에서 세 맵의 행은 0건이었다. 표본 원본의 `LogParachuteLanding` 첫 zone은 사녹 7종·비켄디 10종·데스턴 8종이었으며, 모두 좌표 목록에 있었다. 운영 `poi`와 `open` 비율은 집계가 쌓인 뒤 대조할 수 있다.
+- 데일리 브리핑 착지 문구와 교전 제목은 좌표 판정 결과를 표시한다. 핫드랍은 착지 zone이 비어 있을 때 반경 안의 ID를 사용한다.
+
+한글명은 제작사 또는 배급사의 한국어 자료에서 확인한 표기를 사용했다. 사녹의 `quarry`와 `ruins`는 기존 공용 표기인 ‘채석장’과 ‘유적’을 사용한다. 데스턴의 `lipton`과 `ripton`은 원본에서 서로 다른 ID로 기록되므로 각각 보존했다. [사녹 업데이트 13.1](https://blog.krafton.com/5732/), [업데이트 15.1](https://blog.krafton.com/5819/), [업데이트 18.1](https://blog.krafton.com/5994/), [사녹 바나나 농장 이벤트](https://pubg.com/ko/events/notice/7981), [비켄디 개발자 Q&A](https://pubg.com/ko/news/70), [업데이트 21.2](https://blog.krafton.com/6229/), [데스턴 출시](https://blog.krafton.com/6052/), [데스턴 지역 소개](https://blog.krafton.com/6120/)
+
+한글 표기 미확정 ID는 아래와 같다.
+
+- 사녹 `bantai`, `campbravo`, `campcharlie`, `hatinh`, `kampong`, `khao`, `lawaki`, `mongnai`, `nakham`, `painan`, `sahmee`, `tambang`, `tatmok`
+- 비켄디 `coalmine`, `dekamesto`, `kranik`, `laveni`, `lumberyard`, `naros`, `naznova`, `pavilka`, `trika`
+- 데스턴 `assembly`, `barclift`, `buxley`, `cavala`, `constructionsite`, `elkoro`, `holstonmeadows`, `lipton`, `losacros`, `sancarna`, `tenforts`, `turrita`, `windfarm`

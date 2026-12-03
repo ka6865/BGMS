@@ -54,6 +54,25 @@ describe("핫드랍 착지 추출", () => {
   });
 
   it.each([
+    ["Savage_Main", "sanhok", "bootcamp", 1950, 1946],
+    ["DihorOtok_Main", "vikendi", "trainstation", 4974, 3982],
+    ["Kiki_Main", "deston", "lodge", 3835, 4622],
+  ])("%s의 zone 없는 착지에 좌표 판정을 적용한다", (mapName, mapSlug, poi, x, y) => {
+    const rows = buildLandingStats([
+      matchStart,
+      landing("account.a", x, y),
+      landing("account.b", 10, 10),
+      landing("account.c", x, y, ["OtherZone"]),
+    ], { ...match, mapName }, [], [player("account.a"), player("account.b"), player("account.c")], "steam");
+
+    expect(rows).toMatchObject([
+      { map_name: mapSlug, poi },
+      { map_name: mapSlug, poi: "open" },
+      { map_name: mapSlug, poi: "otherzone" },
+    ]);
+  });
+
+  it.each([
     ["solo", 1, "tpp"], ["solo-fpp", 1, "fpp"], ["duo", 2, "tpp"], ["duo-fpp", 2, "fpp"],
     ["squad", 4, "tpp"], ["squad-fpp", 4, "fpp"],
   ])("%s 모드를 팀 크기 %s, 시점 %s로 변환한다", (gameMode, team_size, perspective) => {
