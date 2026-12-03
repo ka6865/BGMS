@@ -34,10 +34,6 @@ vi.mock("@/lib/ai-management", () => ({
 }));
 vi.mock("@/components/AuthProvider", () => ({ useAuth: () => ({ user: { id: "user-1" } }) }));
 vi.mock("@/lib/analytics", () => ({ trackEvent }));
-vi.mock("@/lib/replay/mapCapabilities", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@/lib/replay/mapCapabilities")>()),
-  resolve3DMapCapability: () => ({ mapId: "Erangel", assetPath: "/fixture" }),
-}));
 vi.mock("sonner", () => ({ toast: { error: vi.fn() } }));
 
 import { ExpandedMatchDetails } from "@/components/stat/matches/ExpandedMatchDetails";
@@ -504,8 +500,24 @@ describe("MatchCard isolated detail state", () => {
     expect(mockPush).not.toHaveBeenCalled();
   });
 
-  it("2D 리플레이가 지원되지 않는 맵은 /maps 404로 이동하지 않고 버튼을 막는다", async () => {
+  it("사녹 경기는 2D 리플레이 링크를 열고 3D 버튼을 비활성화한다", async () => {
     vi.stubGlobal("fetch", vi.fn(() => Promise.resolve(jsonResponse({ ...detail(), mapName: "Savage_Main" }))));
+    renderCard({ platform: "kakao", initialMatchData: summaryWithTierEvidence() });
+
+    fireEvent.click(screen.getByRole("button", { name: "매치 상세 펼치기" }));
+    await screen.findByText("팀원 · 경기 전체");
+    fireEvent.click(screen.getByRole("button", { name: "리플레이 분석" }));
+
+    const openSpy = vi.spyOn(window, "open").mockReturnValue(null);
+    expect(screen.getByRole("button", { name: /3D 전술 리플레이/ })).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: /2D 맵 리플레이/ }));
+    expect(openSpy).toHaveBeenCalledWith(
+      "/maps/Sanhok?playback=match-detail-1&nickname=PlayerOne&platform=kakao&playedAt=2026-08-09T12%3A00%3A00.000Z", "_blank", "noopener",
+    );
+  });
+
+  it("2D 리플레이가 지원되지 않는 맵은 /maps 404로 이동하지 않고 버튼을 막는다", async () => {
+    vi.stubGlobal("fetch", vi.fn(() => Promise.resolve(jsonResponse({ ...detail(), mapName: "Chimera_Main" }))));
     renderCard({ platform: "kakao", initialMatchData: summaryWithTierEvidence() });
 
     fireEvent.click(screen.getByRole("button", { name: "매치 상세 펼치기" }));

@@ -10,6 +10,7 @@ describe("지도 slug 해석 경계", () => {
     expect(resolveMapIdFromSlug("rondo")).toBe("Rondo");
     expect(resolveMapIdFromSlug("vikendi")).toBe("Vikendi");
     expect(resolveMapIdFromSlug("deston")).toBe("Deston");
+    expect(resolveMapIdFromSlug("sanhok")).toBe("Sanhok");
   });
 
   it("대소문자와 앞뒤 공백을 정규화한다", () => {
@@ -19,12 +20,12 @@ describe("지도 slug 해석 경계", () => {
   });
 
   it("지원하지 않는 slug는 null로 fail-closed한다", () => {
-    for (const slug of ["", " ", "nonexistent", "karakin", "sanhok", "erangel2", "../etc/passwd"]) {
+    for (const slug of ["", " ", "nonexistent", "karakin", "erangel2", "../etc/passwd"]) {
       expect(resolveMapIdFromSlug(slug)).toBeNull();
     }
   });
 
-  it("지원 목록은 타일 리소스와 동일한 6개 지도를 유지한다", () => {
+  it("지원 목록은 타일 리소스와 동일한 7개 지도를 유지한다", () => {
     expect([...SUPPORTED_MAP_IDS]).toEqual([
       "Erangel",
       "Miramar",
@@ -32,6 +33,7 @@ describe("지도 slug 해석 경계", () => {
       "Rondo",
       "Vikendi",
       "Deston",
+      "Sanhok",
     ]);
   });
 });

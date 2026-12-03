@@ -70,10 +70,13 @@ describe('2D 리플레이 지원 맵 판정', () => {
     expect(resolve2DReplayMapId('DihorOtok_Main')).toBe('Vikendi');
     expect(resolve2DReplayMapId('Neon_Main')).toBe('Rondo');
     expect(resolve2DReplayMapId('Kiki_Main')).toBe('Deston');
+    expect(resolve2DReplayMapId('사녹')).toBe('Sanhok');
+    expect(resolve2DReplayMapId('Savage_Main')).toBe('Sanhok');
+    expect(resolve2DReplayMapId('Sanhok')).toBe('Sanhok');
   });
 
   it('사녹, 카라킨, 파라모, 헤이븐과 빈 이름은 404 대신 null이다', () => {
-    for (const name of ['사녹', 'Savage_Main', '카라킨', 'Summerland_Main', '파라모', 'Chimera_Main', '헤이븐', 'Heaven_Main', '']) {
+    for (const name of ['카라킨', 'Summerland_Main', '파라모', 'Chimera_Main', '헤이븐', 'Heaven_Main', '']) {
       expect(resolve2DReplayMapId(name)).toBeNull();
     }
     expect(get2DReplayUnsupportedMessage('사녹')).toBe('사녹 맵은 현재 2D 리플레이를 지원하지 않습니다.');
