@@ -3,12 +3,13 @@ import { buildCalculationPendingMatch } from "@/lib/pubg-analysis/calculationAva
 import { countBotParticipants, humanDamageRankPct } from "@/lib/pubg-analysis/botShare";
 import { containsTelemetryAccountEvidence as containsRecoveryAccountIdentityEvidence, parseOrdinaryTelemetryUrl, relationshipBoundTelemetryAsset } from "@/lib/pubg-analysis/telemetrySource";
 import { readSharedTelemetrySource, writeSharedTelemetrySource, type SharedTelemetrySource } from "@/lib/pubg-analysis/sharedTelemetrySource";
+import { buildLandingStats, type LandingEvent } from "@/lib/hotdrop/landingStats";
 import { createHash, timingSafeEqual } from "node:crypto";
 import { after, NextRequest, NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { revalidateTag, unstable_cache } from "next/cache"; // [ISR V1.0] Next.js 16 캐싱 API
 import { AnalysisEngine } from "@/lib/pubg-analysis/AnalysisEngine";
-import { MAP_NAMES, POPULATION_EVIDENCE_VERSION, RESULT_VERSION, TELEMETRY_VERSION } from "@/lib/pubg-analysis/constants";
+import { MAP_IDS, MAP_NAMES, POPULATION_EVIDENCE_VERSION, RESULT_VERSION, TELEMETRY_VERSION } from "@/lib/pubg-analysis/constants";
 import { normalizeName } from "@/lib/pubg-analysis/utils";
 import { normalizeMatchId } from "@/lib/pubg-analysis/recentMatchSelection";
 import { filterTelemetryEvents } from "@/lib/pubg-analysis/telemetryContract";
@@ -106,6 +107,23 @@ const supabase = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,
   process.env.SUPABASE_SERVICE_ROLE_KEY!,
 );
+
+let hotdropSeasonCache: { season: string; expiresAt: number } | undefined;
+
+async function readHotdropSeason(): Promise<string | null> {
+  if (hotdropSeasonCache && hotdropSeasonCache.expiresAt > Date.now()) return hotdropSeasonCache.season;
+  const { data, error } = await supabase.from("hotdrop_current_season")
+    .select("season")
+    .order("observed_at", { ascending: false })
+    .limit(1)
+    .retry(false)
+    .abortSignal(AbortSignal.timeout(5_000))
+    .maybeSingle();
+  if (error) throw error;
+  if (!data) return null;
+  hotdropSeasonCache = { season: data.season, expiresAt: Date.now() + 5 * 60_000 };
+  return data.season;
+}
 
 async function safeJsonParse(res: Response): Promise<any> {
   const contentType = res.headers.get("content-type") || "";
@@ -517,14 +535,6 @@ async function readFreshRecoveryBenchmarkGuard(
   };
 }
 
-const MAP_IDS: Record<string, string> = {
-  "Baltic_Main": "erangel", "Savage_Main": "sanhok", "Desert_Main": "miramar",
-  "Summerland_Main": "karakin", "Chimera_Main": "paramo", "Tiger_Main": "taego",
-  "Kiki_Main": "deston", "Neon_Main": "rondo", "DihorOtok_Main": "vikendi",
-  "Heaven_Main": "haven"
-};
-
-
 function matchNotFoundResponse() {
   return NextResponse.json(
     {
@@ -858,7 +868,7 @@ async function loadAndValidateTelemetry(
   platform: PubgPlatform,
   assetId: string,
   mode: TelemetryValidationMode,
-): Promise<any[]> {
+) {
   if (!isRecord(telemetryAsset)
     || !isRecord(telemetryAsset.attributes)
     || typeof accountId !== "string"
@@ -933,7 +943,27 @@ async function loadAndValidateTelemetry(
       mode === "recovery" ? "benchmark recovery telemetry lacks canonical identity evidence" : undefined,
     );
   }
-  return filtered;
+  // 분석용 projection이 zone을 덜어내므로 일반 원본에서 착지 통계에 필요한 값만 가져온다.
+  const landingEvents = mode === "ordinary" ? rawTelemetry.flatMap<LandingEvent>((event) => {
+    if (event?._T === "LogMatchStart") {
+      return [{
+        _T: event._T, _D: event._D,
+        isCustomGame: event.isCustomGame, is_custom_game: event.is_custom_game,
+        isEventMode: event.isEventMode, is_event_mode: event.is_event_mode,
+      }];
+    }
+    if (event?._T !== "LogParachuteLanding" || typeof event.character?.accountId !== "string") return [];
+    const { accountId, location, zone } = event.character;
+    return [{
+      _T: event._T, _D: event._D,
+      character: {
+        accountId,
+        location: { x: location?.x, y: location?.y },
+        zone: Array.isArray(zone) && typeof zone[0] === "string" ? [zone[0]] : [],
+      },
+    }];
+  }) : [];
+  return { filtered, landingEvents };
 }
 
 async function loadAndValidateRecoveryTelemetry(
@@ -944,7 +974,7 @@ async function loadAndValidateRecoveryTelemetry(
   platform: PubgPlatform,
   assetId: string,
 ): Promise<any[]> {
-  return loadAndValidateTelemetry(
+  const { filtered } = await loadAndValidateTelemetry(
     telemetryAsset,
     accountId,
     nickname,
@@ -953,6 +983,7 @@ async function loadAndValidateRecoveryTelemetry(
     assetId,
     "recovery",
   );
+  return filtered;
 }
 
 async function loadAndValidateOrdinaryTelemetry(
@@ -962,7 +993,7 @@ async function loadAndValidateOrdinaryTelemetry(
   matchId: string,
   platform: PubgPlatform,
   assetId: string,
-): Promise<any[]> {
+) {
   return loadAndValidateTelemetry(
     telemetryAsset,
     accountId,
@@ -1742,6 +1773,7 @@ async function reanalyzeAndSave(
   // canonical raw asset is refetched and must pass the same strict identity
   // and allow-list checks before any write claim is attempted.
   let telData: any[] = recoveryTelemetry || savedSource?.events || [];
+  let landingEvents: LandingEvent[] = [];
   let hasFreshWholeSource = false;
   if (!recoveryAuthorized && savedSource
     && !containsRecoveryAccountIdentityEvidence(telData, myAccountId)) {
@@ -1780,7 +1812,7 @@ async function reanalyzeAndSave(
 
     if (needsProcessing) {
       if (!telemetryAsset || !telemetryAssetId) throw new MatchTelemetryUnavailableError();
-      telData = await loadAndValidateOrdinaryTelemetry(
+      const sourceTelemetry = await loadAndValidateOrdinaryTelemetry(
         telemetryAsset,
         myAccountId,
         canonicalNickname,
@@ -1788,6 +1820,8 @@ async function reanalyzeAndSave(
         platform,
         telemetryAssetId,
       );
+      telData = sourceTelemetry.filtered;
+      landingEvents = sourceTelemetry.landingEvents;
       hasFreshWholeSource = true;
     }
   }
@@ -1966,7 +2000,8 @@ async function reanalyzeAndSave(
   }
 
   try {
-  if (!recoveryAuthorized && !savedSource && hasFreshWholeSource) {
+  const isFreshWholeSource = !recoveryAuthorized && !savedSource && hasFreshWholeSource;
+  if (isFreshWholeSource) {
     if (source === "user" && isMatchDetailExpired(matchAttr.createdAt)) {
       throw new MatchDetailExpiredError(matchAttr.createdAt);
     }
@@ -2019,6 +2054,23 @@ async function reanalyzeAndSave(
     teamStats,
     bench
   );
+
+  if (isFreshWholeSource && landingEvents.length > 0) {
+    after(async () => {
+      try {
+        const rows = buildLandingStats(landingEvents, matchAttr, rosters, participants, platform);
+        if (rows.length === 0) return;
+        const season = await readHotdropSeason();
+        if (!season) return;
+        const { error } = await supabase.rpc("ingest_hotdrop_match", {
+          match_id: matchId, season, rows: JSON.stringify(rows),
+        }).retry(false).abortSignal(AbortSignal.timeout(5_000));
+        if (error) throw error;
+      } catch {
+        console.warn("[PUBG hotdrop] 착지 통계 반영 실패", { platform });
+      }
+    });
+  }
 
   const metadataEvidence: Record<string, unknown> = {};
   for (const key of [

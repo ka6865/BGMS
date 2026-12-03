@@ -44,12 +44,22 @@ export function dailyPlaceLabel(raw: string | null | undefined): string | null {
   return first ? PLACE_NAMES[first.toLowerCase()] ?? first : null;
 }
 
-/** 미터 좌표에서 가장 가까운 지역명을 찾는다. 지역 안이면 지명, 가까우면 "지명 인근", 멀면 null. */
-export function dailyNearbyPlace(mapName: string, point: { x: number; y: number } | null | undefined): string | null {
+function nearestPlace(mapName: string, point: { x: number; y: number } | null | undefined) {
   const centers = PLACE_CENTERS[mapName];
   if (!centers || !point || !Number.isFinite(point.x) || !Number.isFinite(point.y)) return null;
-  const nearest = Object.entries(centers).map(([id, [x, y, radius]]) => ({ id, gap: Math.hypot(point.x - x, point.y - y) - radius }))
+  return Object.entries(centers).map(([id, [x, y, radius]]) => ({ id, gap: Math.hypot(point.x - x, point.y - y) - radius }))
     .sort((a, b) => a.gap - b.gap)[0];
+}
+
+/** 반경 안에 있는 좌표의 지역 ID를 반환한다. */
+export function dailyPlaceIdAt(mapName: string, point: { x: number; y: number }): string | null {
+  const nearest = nearestPlace(mapName, point);
+  return nearest && nearest.gap <= 0 ? nearest.id : null;
+}
+
+/** 미터 좌표에서 가장 가까운 지역명을 찾는다. 지역 안이면 지명, 가까우면 "지명 인근", 멀면 null. */
+export function dailyNearbyPlace(mapName: string, point: { x: number; y: number } | null | undefined): string | null {
+  const nearest = nearestPlace(mapName, point);
   if (!nearest || nearest.gap > NEARBY_METERS) return null;
   return PLACE_NAMES[nearest.id] + (nearest.gap > 0 ? " 인근" : "");
 }

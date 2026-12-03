@@ -71,6 +71,13 @@ export const MAP_NAMES: Record<string, string> = {
   "DihorOtok_Main": "비켄디"
 };
 
+export const MAP_IDS: Record<string, string> = {
+  Baltic_Main: "erangel", Erangel_Main: "erangel", Savage_Main: "sanhok", Desert_Main: "miramar",
+  Summerland_Main: "karakin", Chimera_Main: "paramo", Tiger_Main: "taego",
+  Kiki_Main: "deston", Neon_Main: "rondo", DihorOtok_Main: "vikendi",
+  Heaven_Main: "haven",
+};
+
 export const MAP_SIZES: Record<string, number> = {
   baltic: 819200, erangel: 819200,
   desert: 819200, miramar: 819200,

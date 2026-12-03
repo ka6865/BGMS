@@ -14,6 +14,7 @@ begin
   if not exists (select 1 from pg_roles where rolname = 'bgms_migration_check') then create role bgms_migration_check nologin nosuperuser nobypassrls; end if;
 end $$;
 grant usage, create on schema public to bgms_migration_check;
+grant usage on schema public to anon, authenticated, service_role;
 
 -- Supabase auth 스키마 최소 구성
 create schema if not exists auth;
