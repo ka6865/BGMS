@@ -1,11 +1,12 @@
-insert into public.weapon_meta_patches values ('alias-test',now()-interval '3 days',now()-interval '2 days','confirmed');
+-- 가장 이른 실제 패치인 42.3의 14일 비교 구간보다 앞선 날짜를 사용한다.
+insert into public.weapon_meta_patches values ('alias-test','2026-07-20T00:00:00Z','2026-07-21T00:00:00Z','confirmed');
 insert into public.weapon_meta_match_samples (match_id,platform,player_id,played_at,match_type,weapon_name,weapon_category,active_pick,total_damage,total_kills,total_dbnos,first_sec_hits,sustained_hits,sustained_burst_count,patch_version) values
- ('m1','steam','player',now()-interval '1 day','official','FamasG2','AR',true,100,1,0,1,2,1,'alias-test'),
- ('m1','steam','player',now()-interval '1 day','official','파마스','AR',true,50,0,1,1,3,1,'alias-test'),
- ('m2','steam','player',now()-interval '1 day','official','DuncansHK416','AR',true,150,1,0,1,2,1,'alias-test'),
- ('m3','steam','player',now()-interval '1 day','official','LunchmeatsAK47','AR',true,200,0,1,1,2,1,'alias-test'),
- ('m4','steam','player',now()-interval '1 day','official','JuliesKar98k','SR',true,40,0,1,1,0,0,'alias-test'),
- ('m4','steam','player',now()-interval '1 day','official','Kar98k','SR',true,60,1,0,1,0,0,'alias-test'),
+ ('m1','steam','player','2026-07-22T00:00:00Z','official','FamasG2','AR',true,100,1,0,1,2,1,'alias-test'),
+ ('m1','steam','player','2026-07-22T00:00:00Z','official','파마스','AR',true,50,0,1,1,3,1,'alias-test'),
+ ('m2','steam','player','2026-07-22T00:00:00Z','official','DuncansHK416','AR',true,150,1,0,1,2,1,'alias-test'),
+ ('m3','steam','player','2026-07-22T00:00:00Z','official','LunchmeatsAK47','AR',true,200,0,1,1,2,1,'alias-test'),
+ ('m4','steam','player','2026-07-22T00:00:00Z','official','JuliesKar98k','SR',true,40,0,1,1,0,0,'alias-test'),
+ ('m4','steam','player','2026-07-22T00:00:00Z','official','Kar98k','SR',true,60,1,0,1,0,0,'alias-test'),
  ('crossbow-pre','steam','player','2026-12-01T23:59:59Z','official','석궁','CROSSBOW',true,35,0,0,1,0,0,'44.2'),
  ('revo7-maintenance','steam','player','2026-12-02T07:15:59Z','official','연발 석궁','CROSSBOW',true,900,0,0,1,0,0,'44.2'),
  ('revo7-post','steam','player','2026-12-02T07:16:00Z','official','연발 석궁','CROSSBOW',true,55,0,1,1,0,0,'44.2');
