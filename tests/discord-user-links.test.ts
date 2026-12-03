@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import {
+  DiscordAccountAlreadyLinked,
   getDiscordUserLink,
   setDiscordUserLink,
   type DiscordUserLink,
@@ -64,9 +65,21 @@ describe("discord user link store", () => {
       })),
     };
 
-    const result = await setDiscordUserLink("123456789", "  MyNickname  ", "KAKAO", mockClient as any);
+    const result = await setDiscordUserLink("123456789", "  MyNickname  ", "KAKAO", "account.test", mockClient as any);
     expect(result).toEqual(mockSaved);
     expect(mockClient.from).toHaveBeenCalledWith("discord_user_links");
+  });
+
+  it("distinguishes a concurrent account conflict from infrastructure errors", async () => {
+    const mock = (error: object) => ({
+      from: () => ({ upsert: () => ({ select: () => ({ single: async () => ({ error }) }) }) }),
+    }) as any;
+    await expect(setDiscordUserLink("123456789", "Player", "steam", "account.test", mock({
+      code: "23505", message: 'duplicate key violates unique constraint "discord_user_links_account_uidx"',
+    }))).rejects.toBeInstanceOf(DiscordAccountAlreadyLinked);
+    await expect(setDiscordUserLink("123456789", "Player", "steam", "account.test", mock({
+      code: "23505", message: "other constraint",
+    }))).rejects.toThrow("discord-user-link-upsert-failed");
   });
 });
 
