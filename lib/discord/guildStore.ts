@@ -1,6 +1,6 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { getPrivatePlayersList, matchesPrivatePlayer, type PrivatePlayer } from "@/lib/pubg/privatePlayers";
-import { isSeasonList, validatedCachedBuckets } from "@/lib/pubg/playerPayload";
+import { isSeasonList, validatedCachedBuckets, type PubgSeason } from "@/lib/pubg/playerPayload";
 import type { CachedSeasonRow, SeasonMode } from "./seasonStats";
 
 export const GUILD_MODES = { solo: "솔로", duo: "듀오", squad: "스쿼드" } satisfies Record<SeasonMode, string>;
@@ -44,16 +44,24 @@ export async function guildPlayerCaches(db: SupabaseClient, participants: GuildP
   return data;
 }
 
-export async function currentGuildSeason(db: SupabaseClient): Promise<string | null> {
-  const { data, error } = await db.from("pubg_player_cache").select("seasons_list")
-    .not("updated_at", "is", null).not("seasons_list", "is", null).neq("seasons_list", "[]")
+export async function currentGuildSeasons(db: SupabaseClient, signal?: AbortSignal): Promise<PubgSeason[]> {
+  const query = db.from("pubg_player_cache").select("seasons_list")
+    .not("seasons_list", "is", null).neq("seasons_list", "[]")
     .order("updated_at", { ascending: false, nullsFirst: false })
     .order("id", { ascending: false })
-    .limit(1).maybeSingle();
+    .limit(1);
+  const { data, error } = await (signal ? query.abortSignal(signal) : query).maybeSingle();
   if (error) throw error;
-  if (!isSeasonList(data?.seasons_list)) return null;
-  const seasons = data.seasons_list.filter((season) => season.attributes?.isCurrentSeason || season.isCurrentSeason);
-  return seasons.length === 1 ? seasons[0].id : null;
+  return isSeasonList(data?.seasons_list) ? data.seasons_list : [];
+}
+
+export function markedCurrentSeason(seasons: PubgSeason[]) {
+  const current = seasons.filter((season) => season.attributes?.isCurrentSeason || season.isCurrentSeason);
+  return current.length === 1 ? current[0].id : null;
+}
+
+export async function currentGuildSeason(db: SupabaseClient): Promise<string | null> {
+  return markedCurrentSeason(await currentGuildSeasons(db));
 }
 
 export function currentRankedBucket(cache: GuildPlayerCache | undefined, season: string, mode: SeasonMode, now: number) {

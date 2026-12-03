@@ -63,6 +63,7 @@ export interface PlayerApiClientOptions {
   headers: HeadersInit;
   signal: AbortSignal;
   totalTimeoutMs?: number;
+  retries?: 0 | 1;
 }
 
 export interface PlayerApiClient {
@@ -141,7 +142,7 @@ function abortError(): Error {
 }
 
 /** Races fetch/body promises even when a fixture ignores AbortSignal. */
-function awaitWithSignal<T>(promise: PromiseLike<T>, signal: AbortSignal): Promise<T> {
+export function awaitWithSignal<T>(promise: PromiseLike<T>, signal: AbortSignal): Promise<T> {
   if (signal.aborted) {
     Promise.resolve(promise).catch(() => undefined);
     return Promise.reject(abortError());
@@ -177,6 +178,11 @@ function retryable(error: PlayerApiError): boolean {
     .includes(error.errorCode);
 }
 
+export function playerApiHeaders() {
+  const apiKey = (process.env.PUBG_API_KEY || "").split(" ")[0];
+  return { Authorization: `Bearer ${apiKey}`, Accept: "application/vnd.api+json" };
+}
+
 export function createPlayerApiClient(options: PlayerApiClientOptions): PlayerApiClient {
   const parentSignal = options.signal;
   const controller = new AbortController();
@@ -210,7 +216,7 @@ export function createPlayerApiClient(options: PlayerApiClientOptions): PlayerAp
   }
 
   // One token is shared by all stage reads, including concurrent reads.
-  let retryBudget = 1;
+  let retryBudget = options.retries ?? 1;
   const claimRetry = () => retryBudget > 0 && (retryBudget -= 1, true);
 
   const read = async <T>(url: string, readOptions: PlayerApiReadOptions<T>): Promise<T> => {
@@ -247,6 +253,7 @@ export function createPlayerApiClient(options: PlayerApiClientOptions): PlayerAp
             headers: options.headers,
             cache: "no-store",
             signal: attemptSignal,
+            ...(options.retries === 0 ? { redirect: "error" } : {}),
           }), attemptSignal);
         } catch {
           if (interrupted()) throw interruption(stage, startedAt);

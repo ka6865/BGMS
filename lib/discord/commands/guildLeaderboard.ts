@@ -8,8 +8,26 @@ import {
 } from "../guildStore";
 import { seasonLabel, type SeasonMode } from "../seasonStats";
 import type { PrivatePlayer } from "@/lib/pubg/privatePlayers";
+import type { SupabaseClient } from "@supabase/supabase-js";
 
 export const GUILD_LEADERBOARD_COMMANDS = ["서버참여", "서버철회", "리더보드", "리더보드설정"];
+
+async function refreshCaller(db: SupabaseClient, userId: string) {
+  try {
+    const { refreshGuildRankedStats } = await import("../refreshGuildRankedStats");
+    return await refreshGuildRankedStats(db, userId);
+  } catch {
+    return undefined;
+  }
+}
+
+function visibleParticipants(participants: GuildParticipant[], caches: GuildPlayerCache[], privacy: PrivatePlayer[]) {
+  const byAccount = new Map(caches.map((cache) => [`${cache.platform}:${cache.id}`, cache]));
+  return participants.filter((participant) => {
+    const { pubg_platform, pubg_account_id } = participant.discord_user_links;
+    return !isGuildPlayerPrivate(privacy, participant, byAccount.get(`${pubg_platform}:${pubg_account_id}`));
+  });
+}
 
 export function leaderboardRows(
   participants: GuildParticipant[], caches: GuildPlayerCache[], privatePlayers: PrivatePlayer[],
@@ -28,13 +46,16 @@ export function leaderboardRows(
   }).sort((a, b) => b.rp - a.rp || a.participant.discord_user_id.localeCompare(b.participant.discord_user_id));
 }
 
-export function formatLeaderboard(rows: ReturnType<typeof leaderboardRows>, season: string, mode: SeasonMode, now: number) {
+export function formatLeaderboard(rows: ReturnType<typeof leaderboardRows>, season: string | null, mode: SeasonMode, now: number, missing = 0) {
   let rank = 0;
   const lines = rows.slice(0, 10).map(({ nickname, rp, participant }, index) => {
     if (index === 0 || rows[index - 1].rp !== rp) rank = index + 1;
     return `**${rank}위** ${escapeDiscordMarkdown(nickname)} (${participant.discord_user_links.pubg_platform.toUpperCase()}) · ${rp.toLocaleString("ko-KR")} RP`;
   });
-  return [`**${seasonLabel(season)} 경쟁전 ${GUILD_MODES[mode]} 리더보드** · 집계 <t:${Math.floor(now / 1000)}:f>`, ...lines].join("\n");
+  if (!lines.length) lines.push("이 서버에 공개 가능한 현재 시즌 경쟁전 기록이 없습니다.");
+  if (missing > 0) lines.push(`\n최근 기록이 없어 빠진 참여자 ${missing}명. 본인이 \`/리더보드\`를 실행하면 갱신됩니다.`);
+  const title = season ? seasonLabel(season) : "현재 시즌 미확인";
+  return [`**${title} · 경쟁전 ${GUILD_MODES[mode]} 리더보드** · 집계 <t:${Math.floor(now / 1000)}:f>`, ...lines].join("\n");
 }
 
 export async function handleGuildLeaderboardCommand(interaction: any) {
@@ -62,6 +83,7 @@ export async function handleGuildLeaderboardCommand(interaction: any) {
       if (data === "missing_link") return guildReply("현재 PUBG 계정 ID가 확인된 연동이 필요합니다. `/연동`을 실행해 주세요.");
       if (data === "full") return guildReply("서버 참여 인원이 50명에 도달했습니다.");
       if (data !== "joined") throw new Error("discord_guild_join_failed");
+      await refreshCaller(db, userId);
       return guildReply("이 서버의 리더보드 참여에 동의했습니다. PUBG 닉네임과 경쟁전 RP가 서버에 표시될 수 있습니다. `/서버철회`로 철회할 수 있습니다.");
     }
     if (name === "서버철회") {
@@ -72,26 +94,24 @@ export async function handleGuildLeaderboardCommand(interaction: any) {
 
     const readSettings = () => db.from("discord_guild_settings")
       .select("leaderboard_enabled, leaderboard_mode").eq("guild_id", guildId).maybeSingle();
-    const { data: settings, error } = await readSettings();
+    const [{ data: settings, error }, refreshedSeason] = await Promise.all([
+      readSettings(), refreshCaller(db, userId),
+    ]);
     if (error) throw error;
     if (!settings?.leaderboard_enabled || !isGuildMode(settings.leaderboard_mode)) return guildReply("이 서버의 리더보드가 꺼져 있습니다. 서버 관리자가 `/리더보드설정`으로 켤 수 있습니다.");
     const mode = settings.leaderboard_mode;
     const [participants, season, privacy] = await Promise.all([
-      guildParticipants(db, guildId), currentGuildSeason(db), getPrivatePlayersList(db),
+      guildParticipants(db, guildId), refreshedSeason ?? currentGuildSeason(db), getPrivatePlayersList(db),
     ]);
-    if (!season) return guildReply("현재 시즌을 확인할 수 있는 저장 전적이 없습니다.");
     const caches = await guildPlayerCaches(db, participants);
-    const now = Date.now();
-    const candidates = leaderboardRows(participants, caches, privacy, season, mode, now);
+    const publicParticipants = visibleParticipants(participants, caches, privacy);
     const confirmed = new Map<string, number>();
-    for (let index = 0; index < candidates.length && confirmed.size < 10; index += 10) {
-      await Promise.all(candidates.slice(index, index + 10).map(async ({ participant }) => {
-        const member = await getCommandBotMember(guildId, participant.discord_user_id);
-        if (member && member.joinedAt <= Date.parse(participant.consented_at)) {
-          confirmed.set(participant.discord_user_id, member.joinedAt);
-        }
-      }));
-    }
+    await Promise.all(publicParticipants.map(async (participant) => {
+      const member = await getCommandBotMember(guildId, participant.discord_user_id);
+      if (member && member.joinedAt <= Date.parse(participant.consented_at)) {
+        confirmed.set(participant.discord_user_id, member.joinedAt);
+      }
+    }));
     const [latestParticipants, latestPrivacy, latestSettings] = await Promise.all([
       guildParticipants(db, guildId), getPrivatePlayersList(db), readSettings(),
     ]);
@@ -101,12 +121,13 @@ export async function handleGuildLeaderboardCommand(interaction: any) {
     }
     const eligible = latestParticipants.filter((participant) => (
       (confirmed.get(participant.discord_user_id) ?? Infinity) <= Date.parse(participant.consented_at)
-      && candidates.some((row) => row.participant.discord_user_id === participant.discord_user_id
-        && row.participant.link_version === participant.link_version)
+      && publicParticipants.some((row) => row.discord_user_id === participant.discord_user_id
+        && row.link_version === participant.link_version)
     ));
-    const rows = leaderboardRows(eligible, caches, latestPrivacy, season, mode, now);
-    return rows.length ? guildReply(formatLeaderboard(rows, season, mode, now), true)
-      : guildReply("이 서버에 공개 가능한 현재 시즌 경쟁전 기록이 없습니다.");
+    const visible = visibleParticipants(eligible, caches, latestPrivacy);
+    const now = Date.now();
+    const rows = season ? leaderboardRows(visible, caches, [], season, mode, now) : [];
+    return guildReply(formatLeaderboard(rows, season, mode, now, visible.length - rows.length), visible.length > 0);
   } catch {
     return guildReply("서버 리더보드 설정 또는 참여 정보를 처리하지 못했습니다. 잠시 후 다시 시도해 주세요.");
   }

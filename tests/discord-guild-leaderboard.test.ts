@@ -1,8 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const mocks = vi.hoisted(() => ({ from: vi.fn(), rpc: vi.fn(), member: vi.fn(), privacy: vi.fn() }));
+const mocks = vi.hoisted(() => ({ from: vi.fn(), rpc: vi.fn(), member: vi.fn(), privacy: vi.fn(), refresh: vi.fn() }));
 vi.mock("@supabase/supabase-js", () => ({ createClient: () => ({ from: mocks.from, rpc: mocks.rpc }) }));
 vi.mock("@/lib/discord/commandBot", () => ({ getCommandBotMember: mocks.member }));
+vi.mock("@/lib/discord/refreshGuildRankedStats", () => ({ refreshGuildRankedStats: mocks.refresh }));
 vi.mock("@/lib/pubg/privatePlayers", async (importOriginal) => ({
   ...await importOriginal<typeof import("@/lib/pubg/privatePlayers")>(),
   getPrivatePlayersList: mocks.privacy,
@@ -73,6 +74,7 @@ describe("guild leaderboard", () => {
     mocks.rpc.mockResolvedValue({ data: "joined", error: null });
     await handleGuildLeaderboardCommand(interaction("서버참여"));
     expect(mocks.rpc).toHaveBeenCalledWith("discord_join_guild", { p_guild_id: guildId, p_discord_user_id: userId });
+    expect(mocks.refresh.mock.calls.map(([, id]) => id)).toEqual([userId]);
     const withdraw = query(null);
     await handleGuildLeaderboardCommand(interaction("서버철회"));
     expect(withdraw.eq.mock.calls).toEqual([["guild_id", guildId], ["discord_user_id", userId]]);
@@ -116,5 +118,27 @@ describe("guild leaderboard", () => {
     expect(response.data.content).toContain("Player3");
     expect(response.data.content).not.toMatch(/Player[012]/);
     expect(mocks.member).toHaveBeenCalledWith(guildId, players[0].discord_user_id);
+  });
+
+  it("counts only eligible participants with missing or expired records, even when the caller refresh does not save", async () => {
+    const players = [0, 1, 2, 3, 4, 5].map(participant);
+    const settings = { leaderboard_enabled: true, leaderboard_mode: "squad" };
+    query(settings);
+    query(players);
+    query({ seasons_list: [{ id: current, isCurrentSeason: true }] });
+    query([cache(0, 2500), cache(1, 2000, current, old)]);
+    query(players.slice(0, 5));
+    query(settings);
+    mocks.refresh.mockRejectedValue(new Error("refresh unavailable"));
+    mocks.member.mockImplementation(async (_guildId, id) => id === players[4].discord_user_id
+      ? null : { joinedAt: now - 10000, roles: [] });
+    mocks.privacy.mockResolvedValue([{
+      platform: "steam", nickname: "Player3", lower_nickname: "player3", created_at: fresh,
+    }]);
+    const result = await handleGuildLeaderboardCommand(interaction("리더보드"));
+    expect(result.data.content).toContain("Player0");
+    expect(result.data.content).toContain("최근 기록이 없어 빠진 참여자 2명");
+    expect(result.data.content).not.toMatch(/Player[1-5]/);
+    expect(mocks.refresh.mock.calls.map(([, id]) => id)).toEqual([userId]);
   });
 });
