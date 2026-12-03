@@ -142,7 +142,9 @@ describe("중간: 일일 작업 실패가 알림으로 이어진다", () => {
     const job = workflow.jobs["failure-notify"];
     expect(job).toBeTruthy();
     expect(job.if).toContain("failure()");
-    expect(job.needs).toEqual(["support-attachment-cleanup", "board-write-quota-cleanup", "maintenance", "match-type-backfill"]);
+    expect(job.needs).toEqual([
+      "support-attachment-cleanup", "board-write-quota-cleanup", "maintenance", "match-type-backfill", "discord-rank-role-sync",
+    ]);
   });
 
   it("사용하지 않는 ADMIN_SECRET_TOKEN 을 패치노트 step 에서 제거했다", () => {
