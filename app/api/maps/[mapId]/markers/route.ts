@@ -23,6 +23,9 @@ const MAP_ALIASES: Record<string, string> = {
   kiki_main: "Deston",
   deston: "Deston",
   데스턴: "Deston",
+  savage_main: "Sanhok",
+  sanhok: "Sanhok",
+  사녹: "Sanhok",
 };
 
 type RouteContext = {

@@ -10,6 +10,7 @@ import type { MapTab, MapMarker, AuthUser, PendingVehicle } from "../../types/ma
 import { useTelemetry } from "../../hooks/useTelemetry";
 import { collectTeamEngagements, findFightStarts, nextFightSeekMs, recentOpponents } from "../../lib/replay/replayEngagements";
 import { findSquadWipeMs, liteReplayEndMs, shouldOfferFullMatch, shouldWarmFullMatch } from "../../lib/replay/replayContinuation";
+import { metersPerUnit } from "../../lib/replay/replayCamera";
 import getApiUrl from "../../lib/api-config";
 import { collectMatchPlayerNames } from "../../lib/replay/replayInterpolation";
 import TelemetryPlayer from "./TelemetryPlayer";
@@ -231,8 +232,9 @@ const MapShell = memo(({
       setFollowPlayer(null);
     }, [playbackId, playbackNickname]);
 
-    const mapScale = 8192 / imageWidth;
-    const pxPerMeter = imageWidth / 8192;
+    const mapScale = metersPerUnit(activeMapId) * 8192 / imageWidth;
+    const pxPerMeter = 1 / mapScale;
+    const showMarkerAndMortarTools = activeMapId !== "Sanhok";
 
     const handleModeToggle = (mode: "mortar" | "flight" | "report" | "simulate") => {
       if (mode === "mortar" && activeMode !== "mortar") {
@@ -340,22 +342,22 @@ const MapShell = memo(({
                         </button>
                         
                         {/* 박격포 */}
-                        <button 
+                        {showMarkerAndMortarTools && <button
                           onClick={() => handleModeToggle("mortar")} 
                           className={`flex flex-col items-center gap-1.5 flex-1 py-1 rounded-xl transition-all active:scale-90 ${activeMode === "mortar" ? "text-red-500 font-bold" : "text-gray-400"}`}
                         >
                           <Crosshair size={18} strokeWidth={2.5} className={activeMode === "mortar" ? "text-red-500" : ""} />
                           <span className="text-[10px] tracking-tight">박격포</span>
-                        </button>
+                        </button>}
                         
                         {/* 차량 제보 */}
-                        <button 
+                        {showMarkerAndMortarTools && <button
                           onClick={() => handleModeToggle("report")} 
                           className={`flex flex-col items-center gap-1.5 flex-1 py-1 rounded-xl transition-all active:scale-90 ${activeMode === "report" ? "text-emerald-400 font-bold" : "text-gray-400"}`}
                         >
                           <MapPin size={18} strokeWidth={2.5} className={activeMode === "report" ? "text-emerald-400" : ""} />
                           <span className="text-[10px] tracking-tight">차량제보</span>
-                        </button>
+                        </button>}
                       </div>
                     )}
                     <div className="flex justify-between items-center w-full">
@@ -426,20 +428,20 @@ const MapShell = memo(({
                               <Target size={16} strokeWidth={3} />
                               <span className="uppercase tracking-tighter">시뮬레이터</span>
                             </button>
-                            <button 
+                            {showMarkerAndMortarTools && <button
                               onClick={() => handleModeToggle("mortar")} 
                               className={`pointer-events-auto flex items-center gap-2.5 px-5 py-3.5 border border-white/10 rounded-xl font-black text-xs shadow-2xl transition-all active:scale-95 ${activeMode === "mortar" ? "bg-[#ea4335] text-white" : "bg-[#1a1a1a] text-[#777]"}`}
                             >
                               <Crosshair size={16} strokeWidth={3} />
                               <span className="uppercase tracking-tighter">박격포</span>
-                            </button>
-                            <button 
+                            </button>}
+                            {showMarkerAndMortarTools && <button
                               onClick={() => handleModeToggle("report")} 
                               className={`pointer-events-auto flex items-center gap-2.5 px-5 py-3.5 border border-emerald-500/30 rounded-xl font-black text-xs shadow-2xl transition-all active:scale-95 ${activeMode === "report" ? "bg-emerald-600 text-white border-emerald-500" : "bg-[#1a1a1a] text-emerald-400 hover:text-emerald-300"}`}
                             >
                               <MapPin size={16} strokeWidth={3} />
                               <span className="uppercase tracking-tighter">차량 제보</span>
-                            </button>
+                            </button>}
                           </div>
                         )}
                       </div>
