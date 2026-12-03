@@ -19,11 +19,12 @@ function createSupabaseMock() {
   const rpc = vi.fn().mockResolvedValue({ error: null });
   const neq = vi.fn().mockResolvedValue({ error: null });
   const upsert = vi.fn().mockResolvedValue({ error: null });
-  const from = vi.fn(() => ({
+  const upsertSeason = vi.fn().mockResolvedValue({ error: null });
+  const from = vi.fn((table: string) => ({
     delete: vi.fn(() => ({ neq })),
-    upsert,
+    upsert: table === "hotdrop_current_season" ? upsertSeason : upsert,
   }));
-  return { adapter: { rpc, from }, rpc, from, neq, upsert };
+  return { adapter: { rpc, from }, rpc, from, neq, upsert, upsertSeason };
 }
 
 function createSuccessfulFetchSequence(telemetryResponse: Response) {
@@ -118,6 +119,23 @@ describe("Hotdrop 수집 작업", () => {
       rows: expect.stringContaining('"grid_x":128'),
     });
     expect(db.neq).toHaveBeenCalledWith("season", "season-1");
+    expect(db.from).toHaveBeenCalledWith("hotdrop_current_season");
+    expect(db.upsertSeason).toHaveBeenCalledWith({ season: "season-1", observed_at: "2026-07-15T00:00:00.000Z" });
+  });
+
+  it("현재 시즌 기록이 실패해도 기존 열지도 수집을 끝내고 오류를 알린다", async () => {
+    const db = createSupabaseMock();
+    db.upsertSeason.mockResolvedValue({ error: new Error("시즌 기록 실패") });
+    const fetchFn = createSuccessfulFetchSequence(jsonResponse([
+      { _T: "LogParachuteLanding", character: { location: { x: 409600, y: 409600 } } },
+    ]));
+    await expect(runHotdropCollection("pubg-key", defaultConfig, {
+      fetchFn,
+      supabase: db.adapter,
+      sleep: vi.fn().mockResolvedValue(undefined),
+      now: () => "2026-07-15T00:00:00.000Z",
+    })).rejects.toThrow("hotdrop-current-season-write-failed");
+    expect(db.rpc).toHaveBeenCalledWith("upsert_hotdrop_counts", expect.anything());
   });
 
   it.each([401, 403, 429].flatMap((status) => (
