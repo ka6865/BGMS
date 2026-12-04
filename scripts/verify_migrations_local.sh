@@ -34,6 +34,7 @@ MIGRATIONS=(
   "20260731100000_prevent_profile_role_escalation"
   "20260804000000_optimize_player_cache_compaction"
   "20260819115023_profile_linked_pubg_auto_sync"
+  "20260820120000_discord_user_links"
   "20260901141209_pubg_analysis_population_provenance"
   "20260902171741_telemetry_cache_recovery_claim"
   "20260904005531_telemetry_cache_recovery_finalize"
@@ -167,6 +168,7 @@ MIGRATIONS=(
   "20261201000000_analysis_calculation_v7"
   "20261202192404_weapon_meta_44_2_crossbows"
   "20261203204623_hotdrop_landing_stats"
+  "20261204090000_discord_guild_leaderboards"
 )
 
 cleanup() {
@@ -232,6 +234,9 @@ echo "▶ prerequisite 스키마 구성"
 
 echo "▶ 신규 migration 적용"
 for migration in "${MIGRATIONS[@]}"; do
+  if [ "$migration" = "20261204090000_discord_guild_leaderboards" ]; then
+    "${PSQL[@]}" -f tests/fixtures/migration-check/discord-leaderboard-legacy.sql
+  fi
   if [ "$migration" = "20261104210948_weapon_meta_aliases" ]; then
     "${PSQL[@]}" -f tests/fixtures/migration-check/weapon-meta-alias-prerequisites.sql
   fi
@@ -280,6 +285,7 @@ echo "▶ RPC 동작 시나리오 실행"
 "${PSQL[@]}" -f tests/fixtures/migration-check/weapon-meta-alias-scenarios.sql
 "${PSQL[@]}" -f tests/fixtures/migration-check/daily-ranker-stories-scenarios.sql
 "${PSQL[@]}" -f tests/fixtures/migration-check/hotdrop-landing-stats-scenarios.sql
+"${PSQL[@]}" -f tests/fixtures/migration-check/discord-leaderboard-scenarios.sql
 "${PSQL[@]}" -f tests/fixtures/migration-check/lol-mayhem-combo-tips-scenarios.sql
 "${PSQL[@]}" -f tests/fixtures/migration-check/lol-mayhem-offer-rules-scenarios.sql
 "${PSQL[@]}" -f tests/fixtures/migration-check/telemetry-retry-sqlstate-checks.sql
