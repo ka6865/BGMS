@@ -86,7 +86,7 @@ export async function handleUnlinkCommand(interaction: any) {
     return {
       type: 4,
       data: {
-        content: `**${escapeDiscordMarkdown(removed.pubg_nickname)}** (${String(removed.pubg_platform).toUpperCase()}) 계정 연동을 해제했습니다.`,
+        content: `**${escapeDiscordMarkdown(removed.pubg_nickname)}** (${String(removed.pubg_platform).toUpperCase()}) 계정 연동을 해제했습니다. 봇이 부여한 랭크 역할은 다음 일일 동기화에서 회수합니다.`,
         flags: 64,
       },
     };

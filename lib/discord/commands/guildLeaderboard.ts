@@ -89,7 +89,7 @@ export async function handleGuildLeaderboardCommand(interaction: any) {
     if (name === "서버철회") {
       const { error } = await db.from("discord_guild_participants").delete().eq("guild_id", guildId).eq("discord_user_id", userId);
       if (error) throw error;
-      return guildReply("이 서버의 참여를 철회했습니다.");
+      return guildReply("이 서버의 참여를 철회했습니다. 봇이 부여한 랭크 역할은 다음 일일 동기화에서 회수합니다.");
     }
 
     const readSettings = () => db.from("discord_guild_settings")

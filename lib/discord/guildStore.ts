@@ -20,6 +20,7 @@ export type GuildParticipant = {
   discord_user_id: string;
   link_version: string;
   consented_at: string;
+  rank_roles_consented_at?: string | null;
   discord_user_links: { pubg_account_id: string; pubg_platform: string; pubg_nickname: string };
 };
 
@@ -27,7 +28,7 @@ export type GuildPlayerCache = CachedSeasonRow & { id: string; platform: string;
 
 export async function guildParticipants(db: SupabaseClient, guildId: string) {
   const { data, error } = await db.from("discord_guild_participants")
-    .select("discord_user_id, link_version, consented_at, discord_user_links!inner(pubg_account_id,pubg_platform,pubg_nickname)")
+    .select("discord_user_id, link_version, consented_at, rank_roles_consented_at, discord_user_links!inner(pubg_account_id,pubg_platform,pubg_nickname)")
     .eq("guild_id", guildId)
     .returns<GuildParticipant[]>();
   if (error) throw error;

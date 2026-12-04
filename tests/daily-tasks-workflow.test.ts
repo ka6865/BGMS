@@ -83,9 +83,20 @@ type MaintenanceWorkflow = {
     expect(content).toContain("board-write-quota-cleanup:\n    if: ${{ github.ref == 'refs/heads/main' }}\n    runs-on: ubuntu-latest\n    timeout-minutes: 5");
     expect(content).toContain("maintenance:\n    if: ${{ github.ref == 'refs/heads/main' }}");
     expect(content).toContain("timeout-minutes: 90");
-    expect(content).toContain("needs: [support-attachment-cleanup, board-write-quota-cleanup, maintenance, match-type-backfill]");
+    expect(content).toContain("needs: [support-attachment-cleanup, board-write-quota-cleanup, maintenance, match-type-backfill, discord-rank-role-sync]");
     expect(content).toContain("--connect-timeout 10 --max-time 60");
     expect(content).not.toContain("github.run_started_at");
+  });
+
+  it("runs Discord rank-role sync on the enabled main workflow with only the command bot credentials", () => {
+    const content = readFileSync(join(process.cwd(), ".github/workflows/daily-tasks.yml"), "utf-8");
+    const workflow = loadYaml(content) as { jobs: Record<string, { if: string; steps: { run?: string; env?: Record<string, string> }[] }> };
+    const job = workflow.jobs["discord-rank-role-sync"];
+    expect(job.if).toContain("github.ref == 'refs/heads/main' && vars.DISCORD_RANK_ROLE_SYNC_ENABLED == 'true'");
+    const sync = job.steps.find((step) => step.run?.endsWith("scripts/sync_discord_rank_roles.ts"));
+    expect(Object.keys(sync?.env ?? {}).sort()).toEqual([
+      "DISCORD_COMMAND_APPLICATION_ID", "DISCORD_COMMAND_BOT_TOKEN", "NEXT_PUBLIC_SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY",
+    ]);
   });
 
   it("keeps the destructive board image cleanup disabled", () => {
