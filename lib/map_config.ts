@@ -68,6 +68,7 @@ export const MAP_DIMENSIONS: Record<string, number> = {
     Deston: 8,
     Vikendi: 8,
     Rondo: 8,
+    Sanhok: 4,
 };
 
 export const MAP_CATEGORIES: Record<string, string[]> = {
@@ -76,5 +77,6 @@ export const MAP_CATEGORIES: Record<string, string[]> = {
     Taego: ['Garage', 'Porter', 'Boat', 'SecretRoom'],
     Deston: ['Garage', 'PoliceCar', 'Boat', 'Glider'],
     Vikendi: ['Garage', 'Snowmobile', 'Esports', 'Boat', 'SecretRoom', 'BearCave'],
-    Rondo: ['Garage','Esports', 'Boat', 'Glider','SecretRoom', 'GasPump']
+    Rondo: ['Garage','Esports', 'Boat', 'Glider','SecretRoom', 'GasPump'],
+    Sanhok: [],
   };

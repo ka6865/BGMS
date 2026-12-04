@@ -4,6 +4,7 @@ import { BreadcrumbList, ArticleSchema } from '@/types/seo';
 import { createClient } from '@/utils/supabase/server';
 import { toBoardImageProxyUrl } from '@/lib/board-image-proxy';
 import { GTA6_GUIDE_CATEGORY, GTA6_OG_IMAGE, postBasePath } from '@/lib/gta6/guides';
+import { SUPPORTED_MAP_IDS, type SupportedMapId } from '@/lib/map-ids';
 
 // 환경 변수 정기화 유틸리티 (항시 최상단 위치)
 const clean = (val: string | undefined) => (val || '').replace(/['";\s]+/g, '').trim();
@@ -17,6 +18,7 @@ export const tabMetadata: Record<string, { title: string; desc: string }> = {
   Rondo: { title: "론도(Rondo) 고젠 및 비밀의 열쇠/비밀방 위치 지도", desc: "론도 맵의 고정 젠 차량 위치와 비밀의 열쇠 및 비밀방 상세 정보를 BGMS에서 확인하세요." },
   Vikendi: { title: "비켄디(Vikendi) 고젠 위치 및 전술 지도", desc: "비켄디 리본 맵의 고정 차량 스폰(고젠) 위치와 스노우모빌 정보, 주요 파밍 지역과 이동 동선을 BGMS 지도에서 한눈에 확인하세요." },
   Deston: { title: "데스턴(Deston) 고젠 위치 및 전술 지도", desc: "데스턴 맵의 고정 젠 차량 및 에어보트 위치와 주요 파밍 루트, 핵심 전술 지점을 BGMS 지도에서 확인하세요." },
+  Sanhok: { title: "사녹(Sanhok) 지도 및 2D 리플레이", desc: "배틀그라운드 사녹 지도를 탐색하고 2D 리플레이에서 경기 동선을 확인하세요." },
   Stats: { title: "배그 전적 검색 및 실시간 딜량 계산기", desc: "배틀그라운드 시즌별 전적과 평균 딜량, 킬뎃 정보를 즉시 조회하고 AI가 분석한 경기별 코칭과 스쿼드 비교를 확인하세요." },
   Board: { title: "생존자 커뮤니티 및 고젠 공략 게시판", desc: "배틀그라운드 최신 업데이트 소식과 유저들의 고젠 공략을 공유하는 공간입니다." }
 };
@@ -111,7 +113,7 @@ export function getTabSeo(tab: string): Metadata {
       description: currentMeta.desc,
       url: canonicalUrl,
       images: [
-        ["Erangel", "Miramar", "Taego", "Rondo", "Vikendi", "Deston"].includes(tab)
+        SUPPORTED_MAP_IDS.includes(tab as SupportedMapId)
           ? `${baseUrl}/tiles/${tab}/0/0/-1.jpg`
           : `${baseUrl}/logo.png`,
       ],

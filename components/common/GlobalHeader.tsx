@@ -19,6 +19,7 @@ const MAP_LIST = [
   { id: "Rondo", label: "론도" },
   { id: "Vikendi", label: "비켄디" },
   { id: "Deston", label: "데스턴" },
+  { id: "Sanhok", label: "사녹" },
 ];
 
 export default function GlobalHeader() {
