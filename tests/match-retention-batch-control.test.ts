@@ -23,10 +23,12 @@ describe("continuous retention batch control", () => {
   });
   it("continues zero-deletion pages when the inspected cursor advances", () => {
     let state = createRetentionBatchState("apply", 10, now);
-    state = completeRetentionBatch(state, manifest(0), applied(0), now);
+    const result = { ...applied(0), reasonCounts: { account_snapshot_unverified: 1 } };
+    state = completeRetentionBatch(state, manifest(0), result, now);
     expect(state.stopReason).toBeNull();
-    state = completeRetentionBatch(state, manifest(0, cursor("b")), applied(0), now);
-    expect(state.stopReason).toBeNull();
+    state = completeRetentionBatch(state, manifest(0, cursor("b")), result, now);
+    expect(state).toMatchObject({ stopReason: null, backupBytes: 0, scannedMatches: 2,
+      reasonCounts: { account_snapshot_unverified: 2 } });
   });
   it("stops a stalled page but allows partial-match deletions with the same cursor", () => {
     let state = createRetentionBatchState("apply", 10, now);
