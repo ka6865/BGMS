@@ -21,6 +21,12 @@ const MAP_ID_TO_INTERNAL: Record<string, string[]> = {
   "paramo": ["chimera_main"],
 };
 
+function phasePoint(x: number, y: number, mapScale: number): L.LatLng {
+  const metersX = x > 8192 ? x / 100 : x;
+  const metersY = y > 8192 ? y / 100 : y;
+  return L.latLng(8192 - metersY / mapScale, metersX / mapScale);
+}
+
 interface SimulatorLayerProps {
   activeMode: string;
   mapScale: number;
@@ -85,6 +91,8 @@ export function SimulatorLayer({
     const currentMapMatches = bluezoneData.filter(
       m => internalNames.includes(m.mapName?.toLowerCase()) && m.phases.length > 1
     );
+    const flightPoint = (point: { lat?: number; lng?: number; x: number; y: number }) =>
+      L.latLng(8192 - (point.lat ?? point.y) / mapScale, (point.lng ?? point.x) / mapScale);
 
     toRender = currentMapMatches;
 
@@ -96,8 +104,8 @@ export function SimulatorLayer({
         if (!match.flightPath || match.flightPath.length !== 2) return { match, dist: Infinity };
         const fp0 = match.flightPath[0];
         const fp1 = match.flightPath[1];
-        const mA = { lat: 8192 - (fp0.lat ?? fp0.y), lng: fp0.lng ?? fp0.x };
-        const mB = { lat: 8192 - (fp1.lat ?? fp1.y), lng: fp1.lng ?? fp1.x };
+        const mA = flightPoint(fp0);
+        const mB = flightPoint(fp1);
 
         const dist1 = Math.sqrt(Math.pow(uA.lat - mA.lat, 2) + Math.pow(uA.lng - mA.lng, 2)) + 
                       Math.sqrt(Math.pow(uB.lat - mB.lat, 2) + Math.pow(uB.lng - mB.lng, 2));
@@ -108,7 +116,7 @@ export function SimulatorLayer({
       }).filter(m => m.dist !== Infinity);
 
       // 비행기 경로가 너무 동떨어진 매치는 기본적으로 배제
-      const validMatches = scoredMatches.filter(m => m.dist < 3500);
+      const validMatches = scoredMatches.filter(m => m.dist * mapScale < 3500);
       validMatches.sort((a, b) => a.dist - b.dist);
       
       // 엄격 필터 결과가 너무 적으면 상위 스코어로 완화 폴백
@@ -125,8 +133,8 @@ export function SimulatorLayer({
           const f0 = m.flightPath[0];
           const f1 = m.flightPath[1];
           return [
-            L.latLng(8192 - (f0.lat ?? f0.y), f0.lng ?? f0.x),
-            L.latLng(8192 - (f1.lat ?? f1.y), f1.lng ?? f1.x)
+            flightPoint(f0),
+            flightPoint(f1),
           ];
         });
       }
@@ -138,13 +146,13 @@ export function SimulatorLayer({
           if (!m.flightPath || m.flightPath.length !== 2) return null;
           const fp0 = m.flightPath[0];
           const fp1 = m.flightPath[1];
-          const mA = { lat: 8192 - (fp0.lat ?? fp0.y), lng: fp0.lng ?? fp0.x };
-          const mB = { lat: 8192 - (fp1.lat ?? fp1.y), lng: fp1.lng ?? fp1.x };
+          const mA = flightPoint(fp0);
+          const mB = flightPoint(fp1);
 
           const dStart = Math.sqrt(Math.pow(uA.lat - mA.lat, 2) + Math.pow(uA.lng - mA.lng, 2));
           const dEnd = Math.sqrt(Math.pow(uA.lat - mB.lat, 2) + Math.pow(uA.lng - mB.lng, 2));
 
-          if (Math.min(dStart, dEnd) < 800) {
+          if (Math.min(dStart, dEnd) * mapScale < 800) {
             return [
               L.latLng(mA.lat, mA.lng),
               L.latLng(mB.lat, mB.lng)
@@ -161,8 +169,8 @@ export function SimulatorLayer({
             const f0 = m.flightPath[0];
             const f1 = m.flightPath[1];
             return [
-              L.latLng(8192 - (f0.lat ?? f0.y), f0.lng ?? f0.x),
-              L.latLng(8192 - (f1.lat ?? f1.y), f1.lng ?? f1.x)
+              flightPoint(f0),
+              flightPoint(f1),
             ];
           });
         console.log(`[SimulatorLayer] Rendering ${flightPaths.length} guidelines for ${activeMapId} (out of ${currentMapMatches.length} matches)`);
@@ -176,9 +184,8 @@ export function SimulatorLayer({
       const phasedMatches = toRender.map(match => {
         const pData = match.phases.find((p: any) => p.phase === s);
         if (!pData) return { match, dist: Infinity };
-        const normX = pData.x > 8192 ? pData.x / 100 : pData.x;
-        const normY = pData.y > 8192 ? pData.y / 100 : pData.y;
-        const dist = Math.sqrt(Math.pow(userPhase.center.lat - (8192 - normY), 2) + Math.pow(userPhase.center.lng - normX, 2));
+        const point = phasePoint(pData.x, pData.y, mapScale);
+        const dist = Math.hypot(userPhase.center.lat - point.lat, userPhase.center.lng - point.lng);
         return { match, dist };
       }).filter(m => m.dist !== Infinity);
 
@@ -202,7 +209,7 @@ export function SimulatorLayer({
     }
 
     return { matchesToRender: toRender, currentPhaseRadius: phaseRadius, matchedFlightPaths: flightPaths };
-  }, [activeMapId, bluezoneData, flightPoints, simulatorPhases, currentStep]);
+  }, [activeMapId, bluezoneData, flightPoints, mapScale, simulatorPhases, currentStep]);
 
   // 3. 히트맵 렌더링 및 실시간 업데이트
   useEffect(() => {
@@ -224,15 +231,14 @@ export function SimulatorLayer({
         const pCurrent = match.phases.find((p: any) => p.phase === currentStep);
         if (!pCurrent) return null;
 
-        const normX = pCurrent.x > 8192 ? pCurrent.x / 100 : pCurrent.x;
-        const normY = pCurrent.y > 8192 ? pCurrent.y / 100 : pCurrent.y;
+        const point = phasePoint(pCurrent.x, pCurrent.y, mapScale);
 
         // [핵심] 만약 2페이즈 이상이라면, 현재 히트맵 포인트가 이전 페이즈 원 내부에 있는지 검증
         if (currentStep > 1 && simulatorPhases.length >= currentStep - 1) {
           const prevUserPhase = simulatorPhases[currentStep - 2];
           const dist = Math.sqrt(
-            Math.pow((8192 - normY) - prevUserPhase.center.lat, 2) + 
-            Math.pow(normX - prevUserPhase.center.lng, 2)
+            Math.pow(point.lat - prevUserPhase.center.lat, 2) +
+            Math.pow(point.lng - prevUserPhase.center.lng, 2)
           );
           
           // 이전 사용자 원의 반경 밖이라면 확률 계산에서 제외 (원 밖 히트맵 제거)
@@ -241,7 +247,7 @@ export function SimulatorLayer({
           }
         }
         
-        return [8192 - normY, normX, 1.0]; // Y축 반전
+        return [point.lat, point.lng, 1.0];
       }).filter(Boolean) as any[];
 
       // 3. 레이어 업데이트 또는 생성 (중복 생성 방지 핵심 로직)
@@ -280,8 +286,7 @@ export function SimulatorLayer({
         heatLayerRef.current = null;
       }
     };
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeMode, currentStep, activeMapId, bluezoneData, map, flightPoints, simulatorPhases, matchesToRender]);
+  }, [activeMode, currentStep, activeMapId, bluezoneData, map, mapScale, flightPoints, simulatorPhases, matchesToRender]);
   
   useMapEvents({
     mousemove(e) {
@@ -399,7 +404,7 @@ export function SimulatorLayer({
         <Circle
           key={`phase-${idx}`}
           center={phase.center}
-          radius={phase.radius}
+          radius={phase.radius / mapScale}
           pathOptions={{ 
             color: idx === currentStep - 2 ? "blue" : "white", 
             fillColor: "blue", 
@@ -414,7 +419,7 @@ export function SimulatorLayer({
       {currentStep >= 1 && currentStep < 9 && hoverPoint && flightPoints.length === 2 && (
         <Circle
           center={hoverPoint}
-          radius={currentPhaseRadius}
+          radius={currentPhaseRadius / mapScale}
           pathOptions={{ color: "white", fillColor: "white", fillOpacity: 0, weight: 2, dashArray: "4 4" }}
           interactive={false}
         />
