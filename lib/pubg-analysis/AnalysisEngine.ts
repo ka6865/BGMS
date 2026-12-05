@@ -23,6 +23,7 @@ import { hasObservedBenchmarkMetric, type ObservedBenchmark } from './benchmarkA
 import { humanDamageRankPct, isBotParticipant } from './botShare';
 import { MatchReportCollector } from './matchReport';
 import { summarizeRescueEpisodes } from './handlers/rescueEpisodes';
+import { ZONE_DAMAGE_BADGE } from './matchBadges';
 
 export class AnalysisEngine {
   private state: AnalysisState;
@@ -703,7 +704,8 @@ export class AnalysisEngine {
     const badges = [];
     if (myStats.kills >= 5) badges.push({ id: 'slayer', name: '슬레이어', desc: '한 매치에서 5킬 이상 달성' });
     if (impact !== null && impact >= 1.5) badges.push({ id: 'ace', name: '에이스', desc: '벤치마크 대비 150% 이상의 영향력' });
-    if (this.state.bluezoneWaste > 100) badges.push({ id: 'survivor', name: '생존왕', desc: '자기장에서 100 HP 이상의 피해를 버티며 생존' });
+    // 자기장 피해량만으로는 생존을 알 수 없어 칭찬 배지(생존왕)가 아니라 사실 배지로 남긴다.
+    if (this.state.bluezoneWaste > 100) badges.push({ ...ZONE_DAMAGE_BADGE });
     return badges;
   }
 }
