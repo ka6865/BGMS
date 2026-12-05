@@ -386,6 +386,7 @@ export function squadMemberPraise(
   punchline: Pick<SquadMemberPunchline, "name" | "id" | "kind" | "fact"> & { metric?: string },
   coachingStyle?: string,
   shares?: Record<string, number | null>,
+  lowSurvivedDamage = false,
 ): string {
   const damage = shareOf(shares?.damage);
   const kill = shareOf(shares?.kill);
@@ -395,7 +396,8 @@ export function squadMemberPraise(
   const measured = [damage && !killOnly ? `딜 ${damage}%` : null, kill ? `킬 ${kill}%` : null].filter(Boolean);
   const spicy = coachingStyle !== "mild";
   const fact = measured.length ? `팀 ${measured.join("와 ")}` : punchline.fact.replace(/입니다\.$/u, "");
-  const high = punchline.id === "member_damage_carry" || punchline.id === "member_kill_share";
+  // 팀 딜 비중이 높아도 절대 피해량이 평균의 절반 미만이면 "화력 엔진" 같은 평가어를 붙이지 않는다. 같은 칸의 피해량 지적과 모순된다(2026-12-06 운영 사례).
+  const high = (punchline.id === "member_damage_carry" && !lowSurvivedDamage) || punchline.id === "member_kill_share";
   if (high) {
     const praise = pickVariant(SQUAD_MEMBER_PRAISE[punchline.id], punchline.name)!;
     return `${fact}, ${spicy ? praise : praise.replace(/야\.$/u, "입니다.").replace(/(?:네|어)\.$/u, "습니다.")}`;
