@@ -162,10 +162,10 @@ describe("판정 없는 관측 카드의 두 코치 의견 (2026-12-06 운영 �
     metricId, label, unit, userValue: `${user}${unit}`, userNumericValue: user,
     benchmarkValue: null, benchmarkNumericValue: null, benchmarkLabel: `동일 티어 평균 ${label}`, sampleCount: null, userMatchCount: 5, ...extra,
   });
-  const build = (evidence: SummaryEvidenceInput[]) => {
+  const build = (evidence: SummaryEvidenceInput[], gameMode = "squad") => {
     // 운영 카드처럼 세 주제 모두 관측값이 있게 기본 투척 기록을 둔다. 같은 지표를 넘기면 그 값을 쓴다.
     const base = [observed("utility_throws", "총 투척 횟수", 4, "회")].filter((item) => !evidence.some((row) => row.metricId === item.metricId));
-    const cards = buildSummaryCards({ topics: ["1:1 결정력", "유틸리티 활용", "화력"], context, evidence: [...evidence, ...base, metric("damage_average", "평균 화력", 300, 400)] });
+    const cards = buildSummaryCards({ topics: ["1:1 결정력", "유틸리티 활용", "화력"], context: { ...context, gameMode }, evidence: [...evidence, ...base, metric("damage_average", "평균 화력", 300, 400)] });
     const provider = {
       signature: "화력",
       debateIssues: cards.map((card) => ({ topicId: card.topicId, evidenceIds: card.evidenceIds, kindOpinion: "기록을 확인했습니다.", spicyOpinion: "다음 교전 후 기록을 확인해 봐." })),
@@ -198,5 +198,42 @@ describe("판정 없는 관측 카드의 두 코치 의견 (2026-12-06 운영 �
     expect(card.kindOpinion).toBe("투척물을 5회 던졌고, 그중 연막 2회, 피해형 투척 3회였습니다.");
     expect(card.spicyOpinion).toMatch(/^투척 5번 중 연막은 2번이야\. /u);
     expect(card.spicyOpinion).not.toContain("견주지");
+  });
+
+  describe("리뷰 반영 경계", () => {
+    const duel = observed("duel_win_rate", "1:1 교전 승률", 50, "%", { numerator: 3, denominator: 6 });
+
+    it("솔로 유틸리티 카드는 아군 구출 점검을 쓰지 않는다", () => {
+      const card = build([duel, observed("utility_throws", "총 투척 횟수", 5, "회"), observed("utility_smokes", "연막 사용", 2, "회")], "solo")("utility");
+      expect(card.spicyOpinion).not.toMatch(/아군|구출/u);
+      expect(card.spicyOpinion).toMatch(/^투척 5번 중 연막은 2번이야\. /u);
+    });
+
+    it("총 투척이 미측정이어도 따로 측정된 연막·피해형 투척을 말한다", () => {
+      const card = build([duel,
+        observed("utility_throws", "총 투척 횟수", 0, "회", { userValue: null, userNumericValue: null }),
+        observed("utility_smokes", "연막 사용", 3, "회"), observed("utility_lethal_throws", "피해형 투척", 7, "회")])("utility");
+      expect(card.kindOpinion).toBe("연막 3회, 피해형 투척 7회가 기록됐습니다.");
+      expect(card.spicyOpinion).toMatch(/^연막은 3번 던졌어\. /u);
+    });
+
+    it("표시값만 있는 행도 횟수로 읽는다", () => {
+      const card = build([duel,
+        observed("utility_throws", "총 투척 횟수", 5, "회", { userNumericValue: undefined }),
+        observed("utility_smokes", "연막 사용", 2, "회", { userNumericValue: undefined })])("utility");
+      expect(card.kindOpinion).toBe("투척물을 5회 던졌고, 그중 연막 2회였습니다.");
+    });
+
+    it("부분 합이 전체를 넘으면 그중으로 묶지 않는다", () => {
+      const card = build([duel, observed("utility_throws", "총 투척 횟수", 3, "회"),
+        observed("utility_smokes", "연막 사용", 4, "회"), observed("utility_lethal_throws", "피해형 투척", 1, "회")])("utility");
+      expect(card.kindOpinion).toBe("투척물 3회, 연막 4회, 피해형 투척 1회가 따로 기록됐습니다.");
+      expect(card.spicyOpinion).not.toContain("중 연막");
+    });
+
+    it("정수가 아닌 교전 횟수로는 승패를 말하지 않는다", () => {
+      const card = build([observed("duel_win_rate", "1:1 교전 승률", 62.5, "%", { numerator: 2.5, denominator: 4 })])("duel");
+      expect(`${card.kindOpinion} ${card.spicyOpinion}`).not.toMatch(/2\.5번|1\.5번/u);
+    });
   });
 });

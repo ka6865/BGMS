@@ -1054,33 +1054,45 @@ function observationScope(card: SummaryCard): string {
  */
 function observationOpinions(card: SummaryCard, comparison: string): { kind: string; spicy: string } | null {
   const row = (metricId: string) => card.evidence.find(item => item.metricId === metricId && isObservedEvidence(item));
+  // 표시값만 있는 행도 쓴다(evidenceNumericValue가 표시값에서 수치를 복원한다). 횟수는 0 이상의 정수만 말한다.
   const count = (metricId: string) => {
-    const value = row(metricId)?.userNumericValue;
-    return typeof value === "number" && Number.isFinite(value) && value >= 0 ? Math.round(value) : null;
+    const found = row(metricId);
+    const value = found ? evidenceNumericValue(found, "user") : null;
+    return typeof value === "number" && Number.isInteger(value) && value >= 0 ? value : null;
   };
-  const check = toSummarySpicyBanmal(cardCheck(card.topicId));
+  // 솔로에는 구출할 아군이 없어 팀 전용 점검 문장 대신 투척 시점 점검을 쓴다.
+  const solo = /solo|솔로/iu.test(card.context.gameMode);
+  const check = toSummarySpicyBanmal(card.topicId === "utility" && solo
+    ? "다음 교전 전에 연막이나 투척물로 막을 수 있던 구간이 있었는지 확인하세요."
+    : cardCheck(card.topicId));
   if (card.topicId === "duel") {
     const duel = row("duel_win_rate");
     const total = duel?.denominator, wins = duel?.numerator;
-    if (typeof total !== "number" || typeof wins !== "number" || total <= 0 || wins < 0 || wins > total) return null;
-    const losses = total - wins;
-    const balance = wins > losses ? "이긴 교전이 진 교전보다 많았습니다." : wins < losses ? "진 교전이 이긴 교전보다 많았습니다." : "이긴 교전과 진 교전이 같았습니다.";
+    if (!Number.isInteger(total) || !Number.isInteger(wins) || total! <= 0 || wins! < 0 || wins! > total!) return null;
+    const losses = total! - wins!;
+    const balance = wins! > losses ? "이긴 교전이 진 교전보다 많았습니다." : wins! < losses ? "진 교전이 이긴 교전보다 많았습니다." : "이긴 교전과 진 교전이 같았습니다.";
     return {
       kind: `1:1 교전 ${total}번 중 ${wins}번을 이겼습니다. ${balance}`,
       spicy: losses === 0 ? `1:1 ${total}번 붙어서 전부 이겼어. 이건 할 말이 없네.` : `1:1 ${total}번 붙어서 ${wins}번 이겼고 ${losses}번 졌어. ${check}`,
     };
   }
   if (card.topicId === "utility") {
-    const throws = count("utility_throws");
-    if (throws === null) return null;
-    const parts = [["연막", count("utility_smokes")], ["피해형 투척", count("utility_lethal_throws")]]
-      .filter((part): part is [string, number] => part[1] !== null).map(([label, value]) => `${label} ${value}회`);
+    const throws = count("utility_throws"), smokes = count("utility_smokes"), lethal = count("utility_lethal_throws");
+    const parts = [["연막", smokes], ["피해형 투척", lethal]]
+      .flatMap(([label, value]) => typeof value === "number" ? [[label, value] as const] : []);
+    const listed = parts.map(([label, value]) => `${label} ${value}회`).join(", ");
+    // 세 지표는 따로 집계된다. 부분 합이 전체를 넘으면 "그중"으로 묶지 않는다.
+    const nested = throws !== null && parts.reduce((sum, [, value]) => sum + value, 0) <= throws;
     const fact = throws === 0 ? "이번 관측에서 투척물 기록이 없었습니다."
-      : parts.length ? `투척물을 ${throws}회 던졌고, 그중 ${parts.join(", ")}였습니다.` : `투척물을 ${throws}회 던졌습니다.`;
+      : throws === null ? parts.length ? `${listed}가 기록됐습니다.` : ""
+      : !parts.length ? `투척물을 ${throws}회 던졌습니다.`
+      : nested ? `투척물을 ${throws}회 던졌고, 그중 ${listed}였습니다.` : `투척물 ${throws}회, ${listed}가 따로 기록됐습니다.`;
+    if (!fact) return null;
+    const spicyFact = throws === 0 ? "투척 기록이 없었어."
+      : smokes === null ? throws === null ? "" : `투척은 ${throws}번이야.` : throws !== null && smokes <= throws ? `투척 ${throws}번 중 연막은 ${smokes}번이야.` : `연막은 ${smokes}번 던졌어.`;
     return {
       kind: [comparison, fact].filter(Boolean).join(" "),
-      spicy: [comparison ? toSummarySpicyBanmal(comparison) : "",
-        throws > 0 && count("utility_smokes") !== null ? `투척 ${throws}번 중 연막은 ${count("utility_smokes")}번이야.` : "", check].filter(Boolean).join(" "),
+      spicy: [comparison ? toSummarySpicyBanmal(comparison) : "", spicyFact, check].filter(Boolean).join(" "),
     };
   }
   return null;
