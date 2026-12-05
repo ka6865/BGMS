@@ -148,6 +148,10 @@ function titleFactSentence(id: TitleRule["id"], match: MatchRecord, percentiles:
     const top = (Array.isArray(percentiles) ? percentiles : []).find((item: any) => item?.metric === "survival_time" && item?.direction === "top");
     if (top && Number(top.percent) <= SURVIVOR_TOP_PCT) return `BGMS 기록 기준 생존 시간 상위 ${top.percent}%를 기록했습니다.`;
   }
+  // 칭호와 같은 배지가 있으면 그 배지를 근거로 쓴다. 다른 배지(예: 에이스)를 생존왕 근거로 붙이지 않는다.
+  const own = (Array.isArray(match.badges) ? match.badges : [])
+    .find((badge: any) => badge?.id === id && typeof badge?.name === "string" && typeof badge?.desc === "string");
+  if (own) return `${own.name} 배지(${own.desc})를 획득했습니다.`;
   return factSentence(match);
 }
 

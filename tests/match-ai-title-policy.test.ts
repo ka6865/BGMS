@@ -229,3 +229,16 @@ describe("칭호 칸의 보류 문구·지어낸 칭호·칭호 설명 정리 (2
     expect(run({ signature: "슬레이어", signatureSub: "근접 전투 기록을 바탕으로 산정된 칭호야." }, match).signatureSub).toBe("이번 경기에서 5킬을 기록했어.");
   });
 });
+
+describe("칭호 근거 문장의 배지 일치 (PR #548 리뷰)", () => {
+  it("생존왕으로 바꿀 때 다른 배지 설명을 근거로 쓰지 않는다", () => {
+    const match = baseMatch({
+      stats: { kills: 2, damageDealt: 50, longestKill: 0 }, timeline: [],
+      combatPressure: { utilityStats: { lethalThrowCount: 0, hitCount: 0, accuracyStatus: "observed" } },
+      badges: [{ id: "ace", name: "에이스", desc: "벤치마크 대비 150% 이상의 영향력" }, { id: "survivor", name: "생존왕", desc: "자기장 피해 100 이상을 버팀" }],
+    });
+    const out = run({ signature: "관람객" }, match);
+    expect(out.signature).toBe("생존왕");
+    expect(out.signatureSub).toBe("생존왕 배지(자기장 피해 100 이상을 버팀)를 획득했어.");
+  });
+});

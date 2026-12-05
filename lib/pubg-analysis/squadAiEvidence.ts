@@ -1,5 +1,5 @@
 import { COACHING_JUDGMENT_WITHHELD, findDisallowedLatinWords, requiresRescueOpportunityEvidence } from './aiCoachingQuality';
-import { isSquadWithheldCopy, squadMetricWithheldCopy, squadWithheldCopy } from './squadAiPolicy';
+import { isSquadWithheldCopy, SQUAD_SPICY_PASS_LINES, squadMetricWithheldCopy, squadWithheldCopy } from './squadAiPolicy';
 import { isSquadReviveRateEvaluable, isSquadTradeLatencyEvaluable } from './squadEvidenceSamples';
 import { squadMemberFaultFeedback, type SquadMemberRecords } from './squadMemberRecords';
 import { selectSquadMemberPunchlines, selectSquadPunchlines, squadMemberPraise, squadPunchlineJabVariants, squadSpicyCloser, squadOverallOpinion, toSpicySquadFact } from './squadPunchlines';
@@ -133,25 +133,32 @@ export function applySquadEvidencePolicy<T>(result: T, stats: Record<string, unk
   const jabSentences = (id: string) => squadPunchlineJabVariants(id).flatMap(jab => jab.split(/(?<=[.!?])\s+/u)).map(compact);
   const citesPunchline = (sentence: string, kinds: readonly string[]) => teamPunchlines.some(item => kinds.includes(item.kind)
     && (compact(sentence).includes(factCore(item.fact)) || jabSentences(item.id).some(jab => compact(sentence).includes(jab))));
+  // 대조가 든 문장("우승 1회를 기록했지만 나머지 두 경기에서는 …")은 뒤 절이 칸에 맞는 내용일 수 있어 남긴다.
+  const CONTRAST = /지만|는데|반면|그러나|하지만/u;
   const misplaced: Record<string, (sentence: string) => boolean> = {
-    strength: sentence => citesPunchline(sentence, ["roast"]),
-    weakness: sentence => citesPunchline(sentence, ["hype"]),
-    coaching: sentence => citesPunchline(sentence, ["roast", "hype"]) || /점수\S*\s*\d+(?:\.\d+)?\s*점/u.test(sentence),
+    strength: sentence => !CONTRAST.test(sentence) && citesPunchline(sentence, ["roast"]),
+    weakness: sentence => !CONTRAST.test(sentence) && citesPunchline(sentence, ["hype"]),
+    coaching: sentence => (!CONTRAST.test(sentence) && citesPunchline(sentence, ["roast", "hype"])) || /점수\S*\s*\d+(?:\.\d+)?\s*점/u.test(sentence),
   };
-  // 숫자가 든 채 끝맺음 없이 끝난 마지막 조각("화력의 49%를 혼자 떠안은 캐리")은 잘린 문장이라 뺀다.
-  const FRAGMENT = /\d[^.!?。！？]*[^.!?。！？]$/u;
-  const ENDED = /(?:다|요|어|아|야|지|네|해|봐|게|까|죠|자)$/u;
+  // 프롬프트의 캐리 별명 틀을 이름 없이 그대로 옮긴 조각("화력의 49%를 혼자 떠안은 캐리")은 문장이 아니라 뺀다.
+  const NICKNAME_FRAGMENT = /^화력의\s*\d+(?:\.\d+)?%를\s*혼자\s*떠안은\s*캐리[.!]?$/u;
+  // 매운맛은 일반 보류 문구가 넘김 문장으로 바뀌어 들어온다(sanitizeSquadAbilityClaims). 두 말투의 일반 보류 문구를 같이 본다.
+  const genericWithheld = new Set<string>([COACHING_JUDGMENT_WITHHELD, ...SQUAD_SPICY_PASS_LINES]);
   for (const field of ["summary", "strength", "weakness", "coaching"]) {
     if (typeof output[field] !== "string") continue;
     const sentences = (output[field] as string).split(/(?<=[.!?。！？])\s+/u).map(sentence => sentence.trim()).filter(Boolean);
     // 보류 문구는 대신 쓸 팀 재료가 있을 때만 뺀다. 재료가 없으면 근거 없는 판단을 막은 흔적으로 남긴다.
-    output[field] = sentences.filter((sentence, index) => !(teamPunchlines.length > 0 && sentence === COACHING_JUDGMENT_WITHHELD)
+    output[field] = sentences.filter((sentence) => !(teamPunchlines.length > 0 && genericWithheld.has(sentence))
       && !misplaced[field]?.(sentence)
-      && !(index === sentences.length - 1 && FRAGMENT.test(sentence) && !ENDED.test(sentence))).join(" ");
+      && !NICKNAME_FRAGMENT.test(sentence)).join(" ");
   }
-  // 요약이 모두 빠지면 첫 팀 재료로 채운다. 다시 읽을 때는 요약이 차 있어 결과가 같다.
-  if (typeof output.summary === "string" && !output.summary.trim() && teamPunchlines[0]) {
-    output.summary = coachingStyle === "spicy" ? toSpicySquadFact(teamPunchlines[0].fact) : teamPunchlines[0].fact;
+  // 요약이 모두 빠지면 첫 팀 재료로 채운다. 순위·우승 밖의 재료는 상세 분석 범위를 붙인다. 다시 읽을 때는 요약이 차 있어 결과가 같다.
+  const scope = options.analyzedMatchCount && (options.matchesSummary?.length ?? 0) > options.analyzedMatchCount
+    ? `최근 ${options.matchesSummary!.length}경기 중 상세 분석 가능한 ${options.analyzedMatchCount}경기 기준 ` : "";
+  const firstPunchline = teamPunchlines[0];
+  if (typeof output.summary === "string" && !output.summary.trim() && firstPunchline) {
+    const fact = `${scope && !["wins", "bestRank"].includes(firstPunchline.metric) ? scope : ""}${firstPunchline.fact}`;
+    output.summary = coachingStyle === "spicy" ? toSpicySquadFact(fact) : fact;
   }
   // 우승이 1회 이상이면 뒤 사실과 대조가 아니므로 "기록했지만"으로 잇지 않고 문장을 나눈다. 0회 뒤의 대조는 그대로 둔다.
   const splitFalseContrast = (text: unknown) => typeof text === "string"
@@ -189,8 +196,6 @@ export function applySquadEvidencePolicy<T>(result: T, stats: Record<string, unk
       // 매운맛은 아래 마무리 한마디가 채우고, 재료가 없을 때만 짧은 마감 문장을 쓴다.
       : coachingStyle === "spicy" ? "" : "다음 경기에서도 지금의 호흡을 이어가 보세요.";
   }
-  const scope = options.analyzedMatchCount && (options.matchesSummary?.length ?? 0) > options.analyzedMatchCount
-    ? `최근 ${options.matchesSummary!.length}경기 중 상세 분석 가능한 ${options.analyzedMatchCount}경기 기준 ` : "";
   const scopedPunchlines = teamPunchlines.map(item => scope && !["wins", "bestRank"].includes(item.metric)
     ? { ...item, fact: `${scope}${item.fact}` } : item);
   // 구조율과 연막 구출은 선택기에서 칭찬 재료만 만든다. 딜 분배는 재료가 아니다.
