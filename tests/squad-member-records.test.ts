@@ -3,7 +3,7 @@ import { buildSquadMemberRecords, squadFaultCandidates, squadMemberFaultFeedback
 import { buildSquadObservationBlock } from "@/lib/pubg-analysis/squadMemberDistribution";
 import { sanitizeSquadAbilityClaims } from "@/lib/pubg-analysis/squadAiPolicy";
 import { applySquadEvidencePolicy } from "@/lib/pubg-analysis/squadAiEvidence";
-import { squadMemberPraise } from "@/lib/pubg-analysis/squadPunchlines";
+import { selectSquadMemberPunchlines, squadMemberPraise } from "@/lib/pubg-analysis/squadPunchlines";
 
 const keyOf = (name: string) => name.toLowerCase();
 const KEYS = ["a", "b", "c"];
@@ -303,6 +303,33 @@ describe("매운맛 개인 칭찬", () => {
     expect(applySquadEvidencePolicy(spicy, stats, "B", undefined, profiles, { coachingStyle: "spicy" })).toEqual(spicy);
     const mild: any = applySquadEvidencePolicy(result, stats, "B", undefined, profiles, { coachingStyle: "mild" });
     expect(mild.memberFeedbacks[0].praise).toBe("팀 딜 75%와 킬 75%, 화력의 중심을 잡은 캐리입니다.");
+  });
+
+  it("딜 비중이 높아도 절대 피해량 지적을 받은 팀원에게는 화력 평가어를 붙이지 않는다 (2026-12-06 운영 사례)", () => {
+    const records = (avg: number) => ({ firstDeaths: null, initiative: null, farFromTeam: null, damage: { avg, matches: 5, baseline: 320 } });
+    // 4인 54%는 캐리 분류다. 같은 비중에서 절대 피해량만 바꿔 평가어 유무를 비교한다.
+    const profiles = (avgA: number) => [
+      { name: "A", totalKills: 6, shares: { damage: 54, kill: 40, assist: 30, dbno: 40 }, records: records(avgA) },
+      { name: "B", totalKills: 4, shares: { damage: 20, kill: 27, assist: 30, dbno: 27 }, records: records(300) },
+      { name: "C", totalKills: 3, shares: { damage: 14, kill: 20, assist: 20, dbno: 20 }, records: records(300) },
+      { name: "D", totalKills: 2, shares: { damage: 12, kill: 13, assist: 20, dbno: 13 }, records: records(300) },
+    ];
+    expect(selectSquadMemberPunchlines({ roleProfiles: profiles(133) }).find(item => item.name === "A")?.id).toBe("member_damage_carry");
+    const result = { summary: "요약", strength: "", weakness: "", coaching: "", overallOpinion: "총평",
+      memberFeedbacks: ["A", "B", "C", "D"].map(name => ({ name, praise: "", fault: "", advice: "" })) };
+    const stats = { avgTradeLatency: 9000, totalTradeKills: 12, totalTeammateKnocks: 41, totalRevives: 19 };
+    for (const coachingStyle of ["spicy", "mild"] as const) {
+      const low: any = applySquadEvidencePolicy(result, stats, "B", undefined, profiles(133), { coachingStyle });
+      expect(low.memberFeedbacks[0].fault).toContain("133");
+      expect(low.memberFeedbacks[0].praise).toBe(coachingStyle === "spicy" ? "팀 딜 54%와 킬 40%를 기록했네." : "팀 딜 54%와 킬 40%를 기록했습니다.");
+      expect(applySquadEvidencePolicy(low, stats, "B", undefined, profiles(133), { coachingStyle })).toEqual(low);
+      const enough: any = applySquadEvidencePolicy(result, stats, "B", undefined, profiles(300), { coachingStyle });
+      expect(enough.memberFeedbacks[0].fault).toBe("");
+      expect(enough.memberFeedbacks[0].praise).toMatch(/^팀 딜 54%와 킬 40%, (?!.*기록했)/u);
+    }
+    // 비중 값 없이 불러도 평가어를 다시 붙이지 않는다.
+    expect(squadMemberPraise({ name: "A", id: "member_damage_carry", kind: "hype", fact: "팀 딜 비중이 54%입니다." }, "spicy", undefined, true))
+      .toBe("팀 딜 비중이 54%를 기록했네.");
   });
 });
 

@@ -134,6 +134,12 @@ export function buildSquadMemberRecords(input: {
   }));
 }
 
+/** 5분 이상 생존한 경기의 경기당 피해량이 같은 모드 평균의 절반 미만인지. 못한 점 후보와 칭찬 평가어가 같은 기준을 쓴다. */
+export function hasLowSurvivedDamage(records: SquadMemberRecords | null | undefined): boolean {
+  const damage = records?.damage;
+  return !!damage && damage.matches >= SQUAD_LOW_DAMAGE_MIN_MATCHES && damage.avg < damage.baseline * SQUAD_LOW_DAMAGE_RATIO;
+}
+
 export type SquadFaultTone = "mild" | "spicy";
 type FaultKind = "far" | "firstDeath" | "lowDamage" | "initiative";
 type FaultItem = { kind: FaultKind; text: string };
@@ -221,7 +227,7 @@ function faultItems(members: ReadonlyArray<FaultMember>, tone: SquadFaultTone): 
 
   for (const member of members) {
     const damage = member.records?.damage;
-    if (damage && damage.matches >= SQUAD_LOW_DAMAGE_MIN_MATCHES && damage.avg < damage.baseline * SQUAD_LOW_DAMAGE_RATIO) {
+    if (damage && hasLowSurvivedDamage(member.records)) {
       add(member.name, "lowDamage", damage.matches, damage.avg, damage.baseline);
     }
   }
