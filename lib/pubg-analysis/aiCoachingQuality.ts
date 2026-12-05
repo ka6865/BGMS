@@ -134,6 +134,10 @@ const KNOWN_TYPOS: ReadonlyArray<readonly [RegExp, string]> = [
   [/배기지/gu, "배지"],
   [/쓰리게\s*만들/gu, "쓰러지게 만들"],
   [/눕은(?=\s*아군)/gu, "누운"],
+  // 2026-12-06 운영 사례: "먼저 사겠했어도", "교전 직후 주변 경부터 철저히 해 봐".
+  [/사겠했/gu, "사격했"],
+  [/주변\s*경(?=부터|도)/gu, "주변 경계"],
+  [/주변\s*경[을를]/gu, "주변 경계를"],
 ];
 
 // 영어 프롬프트 표현이 출력에 옮겨진 사례(스쿼드 "global average 12.20초"). 뜻이 같은 한국어로 바꾼다.
@@ -156,7 +160,8 @@ const ALLOWED_LATIN = new Set(
 export function findDisallowedLatinWords(text: string, extraAllowed: Iterable<string> = []): string[] {
   const extra = new Set(Array.from(extraAllowed, (word) => word.toLowerCase()));
   // 닉네임은 밑줄·숫자를 포함하므로 단어 단위가 아니라 원문 그대로 먼저 지운다.
-  const stripped = Array.from(extra).reduce((current, word) => word ? current.split(new RegExp(word.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&"), "giu")).join(" ") : current, text);
+  // 긴 닉네임부터 지운다. "Ace"를 먼저 지우면 "AceKing"의 나머지 "King"이 미허용 단어로 남는다.
+  const stripped = Array.from(extra).sort((a, b) => b.length - a.length).reduce((current, word) => word ? current.split(new RegExp(word.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&"), "giu")).join(" ") : current, text);
   return (stripped.match(/[A-Za-z][A-Za-z0-9_-]*/gu) ?? []).filter((word) => {
     const lower = word.toLowerCase();
     return !ALLOWED_LATIN.has(lower) && !/^[A-D][+-]?$/u.test(word) && !/\d/u.test(word);
