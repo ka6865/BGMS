@@ -8,6 +8,7 @@ import {
   type SummaryCard,
   type SummaryEvidenceInput,
   type SummaryEvidenceContext,
+  withParticle,
 } from "@/lib/pubg-analysis/aiSummaryCards";
 
 const context: SummaryEvidenceContext = {
@@ -94,6 +95,12 @@ describe("ai summary v2 card catalog", () => {
     expect(buildSummaryCardComparisonText(cards[2])).toBe("");
     expect(buildSummaryCardComparisonText(buildFixture()[0])).toBe("평균 화력은 비교 평균과 같습니다.");
     expect(buildSummaryCardComparisonText(buildFixture()[2])).toBe("");
+  });
+
+  it("값 뒤의 과/와를 읽는 소리에 맞춘다 (2026-12-06 운영 사례: 76.4%과, 0.92s과, 5과)", () => {
+    const pick = (values: string[]) => values.map(value => `${value}${withParticle(value)}`);
+    expect(pick(["76.4%", "0.92s", "5", "9", "2", "4", "3.2회", "150m"])).toEqual(["76.4%와", "0.92s와", "5와", "9와", "2와", "4와", "3.2회와", "150m와"]);
+    expect(pick(["0", "1", "3.97", "6", "8", "42점"])).toEqual(["0과", "1과", "3.97과", "6과", "8과", "42점과"]);
   });
 
   it("owns comparison reasons after validation without promoting a neutral opinion", () => {

@@ -1017,6 +1017,14 @@ function evidenceNumericValue(row: SummaryEvidence, side: "user" | "benchmark"):
   return display === null ? null : parseDisplayValue(display, row.unit);
 }
 
+/** 값 뒤의 "과/와". 숫자는 읽는 소리(영·일·삼·육·칠·팔은 받침), 단위 기호(%·s·m)는 퍼센트·초·미터로 읽어 받침이 없다. */
+export function withParticle(value: string | null): "과" | "와" {
+  const last = (value ?? "").trim().slice(-1);
+  const code = last.charCodeAt(0) - 0xac00;
+  if (code >= 0 && code <= 11171) return code % 28 !== 0 ? "과" : "와";
+  return "013678".includes(last) && last !== "" ? "과" : "와";
+}
+
 export function buildSummaryCardComparisonText(card: SummaryCard): string {
   return card.evidence.flatMap((row) => {
     if (AUXILIARY_METRIC_IDS.has(row.metricId)) return [];
@@ -1179,10 +1187,10 @@ export function buildSummaryCardFactText(card: SummaryCard): string {
     const user = evidenceNumericValue(row, "user");
     const benchmark = evidenceNumericValue(row, "benchmark");
     if (user === null || benchmark === null) return [];
-    if (Math.abs(user - benchmark) <= 1e-9) return [`${row.label}: ${row.userValue}${counts}, 비교 평균 ${row.benchmarkValue}과 같습니다.`];
+    if (Math.abs(user - benchmark) <= 1e-9) return [`${row.label}: ${row.userValue}${counts}, 비교 평균 ${row.benchmarkValue}${withParticle(row.benchmarkValue)} 같습니다.`];
     // 화면에 같은 값으로 보이면 내부 정밀도의 작은 차이로 높고 낮음을 말하지 않는다.
     if (isDisplayedEqual(row)) return [`${row.label}: ${row.userValue}${counts}, 표시 기준으로 비교 평균과 같습니다.`];
-    if (isSummaryComparisonSimilar(user, benchmark, row.unit, row.metricId)) return [`${row.label}: ${row.userValue}${counts}, 비교 평균 ${row.benchmarkValue}과 비슷한 수준입니다.`];
+    if (isSummaryComparisonSimilar(user, benchmark, row.unit, row.metricId)) return [`${row.label}: ${row.userValue}${counts}, 비교 평균 ${row.benchmarkValue}${withParticle(row.benchmarkValue)} 비슷한 수준입니다.`];
     const relation = row.unit === "s" ? user < benchmark ? "빠릅니다" : "느립니다" : user > benchmark ? "높습니다" : "낮습니다";
     const gap = row.unit === "%" ? `${Math.abs(user - benchmark).toFixed(1)}%p`
       : benchmark > 0 ? `약 ${Math.round(Math.abs(user - benchmark) / benchmark * 100)}%` : "";
