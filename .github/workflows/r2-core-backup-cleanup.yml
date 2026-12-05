@@ -1,0 +1,48 @@
+name: R2 Core Backup Orphan Cleanup
+
+on:
+  workflow_dispatch:
+    inputs:
+      snapshot:
+        description: '백업 시각 키 (예 2026-10-13T15-07-54-445Z). 비우면 전체 조회'
+        type: string
+        default: ''
+      fingerprint:
+        description: 'dry-run에서 확인한 해당 백업의 fingerprint. 비우면 dry-run'
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+
+jobs:
+  cleanup:
+    if: ${{ github.ref == 'refs/heads/main' }}
+    concurrency:
+      group: core-backup
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - name: Inspect or remove exact orphan backup parts
+        shell: bash
+        env:
+          CLEANUP_SNAPSHOT: ${{ inputs.snapshot }}
+          CLEANUP_FINGERPRINT: ${{ inputs.fingerprint }}
+          CLOUDFLARE_R2_ENDPOINT: ${{ secrets.CLOUDFLARE_R2_ENDPOINT }}
+          CLOUDFLARE_R2_ACCESS_KEY_ID: ${{ secrets.CLOUDFLARE_R2_ACCESS_KEY_ID }}
+          CLOUDFLARE_R2_SECRET_ACCESS_KEY: ${{ secrets.CLOUDFLARE_R2_SECRET_ACCESS_KEY }}
+          CLOUDFLARE_R2_BUCKET_NAME: ${{ secrets.CLOUDFLARE_R2_BUCKET_NAME }}
+        run: |
+          args=()
+          if [ -n "$CLEANUP_SNAPSHOT" ] || [ -n "$CLEANUP_FINGERPRINT" ]; then args+=("$CLEANUP_SNAPSHOT"); fi
+          if [ -n "$CLEANUP_FINGERPRINT" ]; then args+=("$CLEANUP_FINGERPRINT"); fi
+          npx tsx scripts/cleanup_r2_orphan_core_backups.ts "${args[@]}" | tee -a "$GITHUB_STEP_SUMMARY"

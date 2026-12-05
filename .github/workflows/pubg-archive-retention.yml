@@ -126,7 +126,12 @@ jobs:
           CLOUDFLARE_R2_SECRET_ACCESS_KEY: ${{ secrets.CLOUDFLARE_R2_SECRET_ACCESS_KEY }}
           CLOUDFLARE_R2_BUCKET_NAME: ${{ secrets.CLOUDFLARE_R2_BUCKET_NAME }}
           R2_RECOVERY_ARCHIVE_KEY: ${{ secrets.R2_RECOVERY_ARCHIVE_KEY }}
-        run: npx tsx scripts/cleanup_expired_match_archives.ts --measure-usage before
+        run: |
+          if ! timeout 60s npx tsx scripts/cleanup_expired_match_archives.ts --measure-usage before; then
+            echo '{"mode":"r2-usage","phase":"before","unavailable":true}'
+            echo '::warning::R2 usage unavailable (before retention).'
+            echo 'R2 용량 측정 실패 (before).' >> "$GITHUB_STEP_SUMMARY"
+          fi
       - name: Retain expired match batch 1
         id: batch1
         if: ${{ env.OP_MODE != 'inspect-recovery' }}
@@ -210,7 +215,12 @@ jobs:
       - name: Measure R2 after retention
         if: ${{ !cancelled() && env.OP_MODE != 'inspect-recovery' && steps.install.outcome == 'success' }}
         env: *retention_secrets
-        run: npx tsx scripts/cleanup_expired_match_archives.ts --measure-usage after
+        run: |
+          if ! timeout 60s npx tsx scripts/cleanup_expired_match_archives.ts --measure-usage after; then
+            echo '{"mode":"r2-usage","phase":"after","unavailable":true}'
+            echo '::warning::R2 usage unavailable (after retention).'
+            echo 'R2 용량 측정 실패 (after).' >> "$GITHUB_STEP_SUMMARY"
+          fi
       - name: Summarize completed retention batches
         if: ${{ !cancelled() && env.OP_MODE != 'inspect-recovery' }}
         env:

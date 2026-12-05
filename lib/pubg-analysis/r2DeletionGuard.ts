@@ -2,7 +2,7 @@
  * @fileoverview R2 객체 삭제 시 보호 자산을 차단하는 가드입니다.
  *
  * R2 버킷에는 삭제해도 되는 분석 캐시(JSON)와 삭제하면 복구가 어려운
- * 이미지 자산이 함께 들어 있습니다. 이미지는 crates/ 와 weapons/ 경로에만
+ * 이미지 자산이 함께 들어 있습니다. 이미지 자산은 crates/, weapons/, attachments/ 경로에
  * 존재하며 JSON 캐시와 경로가 섞이지 않는 것을 실측으로 확인했습니다.
  *
  * 삭제 대상 판정은 반드시 이 모듈을 통과해야 합니다. 호출부에서 조건을
@@ -10,7 +10,7 @@
  */
 
 /** 이미지 자산이 저장되는 경로. 이 접두사로 시작하는 키는 삭제하지 않습니다. */
-export const PROTECTED_KEY_PREFIXES = ["crates/", "weapons/"] as const;
+export const PROTECTED_KEY_PREFIXES = ["crates/", "weapons/", "attachments/"] as const;
 
 /** 이미지 확장자. 경로와 무관하게 삭제하지 않습니다. */
 export const PROTECTED_EXTENSIONS = [
@@ -21,8 +21,7 @@ export const PROTECTED_EXTENSIONS = [
  * 정리 작업이 남기는 삭제 목록 아카이브 경로.
  * 삭제 이력 추적 수단이므로 정리 대상에서 제외합니다.
  *
- * backups/ 는 핵심 테이블 백업입니다. Supabase 무료 플랜에 자동 백업이 없어
- * 이 파일이 유일한 복구 수단이므로 어떤 정리 작업도 지우지 못하게 합니다.
+ * backups/ 는 복구 자료이므로 공용 삭제 경로에서 보호합니다.
  */
 export const PROTECTED_KEY_PATTERNS = [
   /^telemetry-source\//,
