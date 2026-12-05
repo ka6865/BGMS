@@ -156,3 +156,47 @@ describe("최근 요약 토론 장면 근거", () => {
     expect(parseSummaryCards(result.final)?.find(card => card.topicId === "firepower")?.scene).toEqual(scene);
   });
 });
+
+describe("판정 없는 관측 카드의 두 코치 의견 (2026-12-06 운영 사례)", () => {
+  const observed = (metricId: string, label: string, user: number, unit: string, extra: Partial<SummaryEvidenceInput> = {}): SummaryEvidenceInput => ({
+    metricId, label, unit, userValue: `${user}${unit}`, userNumericValue: user,
+    benchmarkValue: null, benchmarkNumericValue: null, benchmarkLabel: `동일 티어 평균 ${label}`, sampleCount: null, userMatchCount: 5, ...extra,
+  });
+  const build = (evidence: SummaryEvidenceInput[]) => {
+    // 운영 카드처럼 세 주제 모두 관측값이 있게 기본 투척 기록을 둔다. 같은 지표를 넘기면 그 값을 쓴다.
+    const base = [observed("utility_throws", "총 투척 횟수", 4, "회")].filter((item) => !evidence.some((row) => row.metricId === item.metricId));
+    const cards = buildSummaryCards({ topics: ["1:1 결정력", "유틸리티 활용", "화력"], context, evidence: [...evidence, ...base, metric("damage_average", "평균 화력", 300, 400)] });
+    const provider = {
+      signature: "화력",
+      debateIssues: cards.map((card) => ({ topicId: card.topicId, evidenceIds: card.evidenceIds, kindOpinion: "기록을 확인했습니다.", spicyOpinion: "다음 교전 후 기록을 확인해 봐." })),
+      actionItems: [],
+    };
+    const result = normalizeSummaryCardFinal(provider, cards, options)!;
+    expect(normalizeSummaryCardFinal(result.final, cards, options)?.final).toEqual(result.final);
+    return (topicId: string) => result.final.cards.find((card) => card.topicId === topicId)!;
+  };
+
+  it("1:1 관측 카드는 보류 사유 대신 승패 기록을 두 말투로 나눠 말한다", () => {
+    const card = build([observed("duel_win_rate", "1:1 교전 승률", 15 / 23 * 100, "%", { numerator: 15, denominator: 23, userValue: "65.2%" })])("duel");
+    expect(card.winner).toBeNull();
+    expect(card.kindOpinion).toBe("1:1 교전 23번 중 15번을 이겼습니다. 이긴 교전이 진 교전보다 많았습니다.");
+    expect(card.spicyOpinion).toMatch(/^1:1 23번 붙어서 15번 이겼고 8번 졌어\. /u);
+    expect(`${card.kindOpinion} ${card.spicyOpinion}`).not.toContain("보류");
+  });
+
+  it("전승이면 매운맛도 인정한다", () => {
+    const card = build([observed("duel_win_rate", "1:1 교전 승률", 100, "%", { numerator: 6, denominator: 6 })])("duel");
+    expect(card.spicyOpinion).toBe("1:1 6번 붙어서 전부 이겼어. 이건 할 말이 없네.");
+  });
+
+  it("합계만 있는 유틸리티 카드는 투척 기록과 점검으로 나눠 말한다", () => {
+    const card = build([
+      observed("duel_win_rate", "1:1 교전 승률", 50, "%", { numerator: 3, denominator: 6 }),
+      observed("utility_throws", "총 투척 횟수", 5, "회"), observed("utility_smokes", "연막 사용", 2, "회"), observed("utility_lethal_throws", "피해형 투척", 3, "회"),
+    ])("utility");
+    expect(card.winner).toBeNull();
+    expect(card.kindOpinion).toBe("투척물을 5회 던졌고, 그중 연막 2회, 피해형 투척 3회였습니다.");
+    expect(card.spicyOpinion).toMatch(/^투척 5번 중 연막은 2번이야\. /u);
+    expect(card.spicyOpinion).not.toContain("견주지");
+  });
+});

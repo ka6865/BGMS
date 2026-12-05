@@ -1048,6 +1048,44 @@ function observationScope(card: SummaryCard): string {
   return [scope, ...rates].filter(Boolean).join("; ");
 }
 
+/**
+ * 판정이 없는 카드(1:1 관측 카드, 유틸리티 합계·비슷한 수준 카드)의 두 코치 의견. 비교 평균과 견주지 않고 내 관측값만 말한다.
+ * 이전에는 두 코치가 같은 보류 사유("산식이 달라 비교 판정을 보류")만 되풀이해 토론 칸이 비었다. 관측값이 없으면 null이다.
+ */
+function observationOpinions(card: SummaryCard, comparison: string): { kind: string; spicy: string } | null {
+  const row = (metricId: string) => card.evidence.find(item => item.metricId === metricId && isObservedEvidence(item));
+  const count = (metricId: string) => {
+    const value = row(metricId)?.userNumericValue;
+    return typeof value === "number" && Number.isFinite(value) && value >= 0 ? Math.round(value) : null;
+  };
+  const check = toSummarySpicyBanmal(cardCheck(card.topicId));
+  if (card.topicId === "duel") {
+    const duel = row("duel_win_rate");
+    const total = duel?.denominator, wins = duel?.numerator;
+    if (typeof total !== "number" || typeof wins !== "number" || total <= 0 || wins < 0 || wins > total) return null;
+    const losses = total - wins;
+    const balance = wins > losses ? "이긴 교전이 진 교전보다 많았습니다." : wins < losses ? "진 교전이 이긴 교전보다 많았습니다." : "이긴 교전과 진 교전이 같았습니다.";
+    return {
+      kind: `1:1 교전 ${total}번 중 ${wins}번을 이겼습니다. ${balance}`,
+      spicy: losses === 0 ? `1:1 ${total}번 붙어서 전부 이겼어. 이건 할 말이 없네.` : `1:1 ${total}번 붙어서 ${wins}번 이겼고 ${losses}번 졌어. ${check}`,
+    };
+  }
+  if (card.topicId === "utility") {
+    const throws = count("utility_throws");
+    if (throws === null) return null;
+    const parts = [["연막", count("utility_smokes")], ["피해형 투척", count("utility_lethal_throws")]]
+      .filter((part): part is [string, number] => part[1] !== null).map(([label, value]) => `${label} ${value}회`);
+    const fact = throws === 0 ? "이번 관측에서 투척물 기록이 없었습니다."
+      : parts.length ? `투척물을 ${throws}회 던졌고, 그중 ${parts.join(", ")}였습니다.` : `투척물을 ${throws}회 던졌습니다.`;
+    return {
+      kind: [comparison, fact].filter(Boolean).join(" "),
+      spicy: [comparison ? toSummarySpicyBanmal(comparison) : "",
+        throws > 0 && count("utility_smokes") !== null ? `투척 ${throws}번 중 연막은 ${count("utility_smokes")}번이야.` : "", check].filter(Boolean).join(" "),
+    };
+  }
+  return null;
+}
+
 function cardCheck(topicId: SummaryTopicId): string {
   const checks: Record<SummaryTopicId, string> = {
     firepower: "다음 교전이 끝난 뒤 피해를 주기 어려웠던 구간과 상대 위치를 확인한 시점을 돌아보세요.",
@@ -1572,6 +1610,12 @@ export function normalizeSummaryCardFinal(input: unknown, cards: readonly Summar
       : hasFavorable ? `${toSummarySpicyBanmal(kindComparison)} ${rebuttal ?? spicyJab}`
         : toSummarySpicyBanmal(serverCard.topicId === "positioning" && !hold
           ? conditionalCheckText(sanitizedTexts[1], true) || cardCheck(serverCard.topicId) : neutralOpinion);
+    // 판정이 없는 1:1·유틸리티 카드는 두 코치가 같은 보류 사유를 되풀이하지 않게 관측값 사실과 점검으로 나눈다.
+    const observed = !hasFavorable && !hasUnfavorable ? observationOpinions(serverCard, comparison) : null;
+    if (observed) {
+      sanitizedTexts[0] = observed.kind;
+      sanitizedTexts[1] = observed.spicy;
+    }
     // 재반박 칸: 승자와 주제를 따라 서버 문장을 쓴다. 다시 정규화해도 같은 문장이 나오게 카드 식별자로 고른다.
     const counterOpinion = winner !== null
       ? pickBySeed(counterLines(serverCard.topicId, winner), `${serverCard.context.contextId}:${serverCard.topicId}:counter`)
