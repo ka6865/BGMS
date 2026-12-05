@@ -340,6 +340,11 @@ export function pickVariant(variants: readonly string[] | undefined, seed: strin
   return variants[hash % variants.length];
 }
 
+/** 재료 id의 한마디 변형 전체. 모델이 한마디를 다른 칸에 옮겨 썼는지 확인할 때 쓴다. */
+export function squadPunchlineJabVariants(id: string): readonly string[] {
+  return SQUAD_PUNCHLINE_JABS[id] ?? [];
+}
+
 function squadPunchlineJab(id: string, seed: string): string | null {
   return pickVariant(SQUAD_PUNCHLINE_JABS[id], seed);
 }

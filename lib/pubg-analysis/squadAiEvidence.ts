@@ -2,7 +2,7 @@ import { COACHING_JUDGMENT_WITHHELD, findDisallowedLatinWords, requiresRescueOpp
 import { isSquadWithheldCopy, squadMetricWithheldCopy, squadWithheldCopy } from './squadAiPolicy';
 import { isSquadReviveRateEvaluable, isSquadTradeLatencyEvaluable } from './squadEvidenceSamples';
 import { squadMemberFaultFeedback, type SquadMemberRecords } from './squadMemberRecords';
-import { selectSquadMemberPunchlines, selectSquadPunchlines, squadMemberPraise, squadSpicyCloser, squadOverallOpinion, toSpicySquadFact } from './squadPunchlines';
+import { selectSquadMemberPunchlines, selectSquadPunchlines, squadMemberPraise, squadPunchlineJabVariants, squadSpicyCloser, squadOverallOpinion, toSpicySquadFact } from './squadPunchlines';
 
 // Keep absent observations out of coaching, including results read from cache.
 const metrics = [
@@ -125,6 +125,34 @@ export function applySquadEvidencePolicy<T>(result: T, stats: Record<string, unk
   for (const field of ["summary", "strength", "weakness", "coaching", "overallOpinion"]) {
     output[field] = clean(data[field]);
   }
+  // 칸 성격에 맞지 않는 문장을 뺀다. 약점 칸의 칭찬 재료, 강점 칸의 놀림 재료, 코칭 칸의 재료 사실·한마디와 점수만 되읽는 문장이다.
+  // 재료는 사실 문장(범위 머리말·끝맺음 제외)이나 그 재료의 한마디가 문장에 들어 있으면 같은 재료로 본다.
+  const compact = (text: string) => text.replace(/\s+/gu, "");
+  const factCore = (fact: string) => compact(fact.replace(/^(?:최근 \d+경기 중 )?상세 분석 가능한 \d+경기 기준\s*/u, "")
+    .replace(/(?:느립니다|빠릅니다|높습니다|낮습니다|많습니다|적습니다|입니다|했습니다)\.$/u, ""));
+  const jabSentences = (id: string) => squadPunchlineJabVariants(id).flatMap(jab => jab.split(/(?<=[.!?])\s+/u)).map(compact);
+  const citesPunchline = (sentence: string, kinds: readonly string[]) => teamPunchlines.some(item => kinds.includes(item.kind)
+    && (compact(sentence).includes(factCore(item.fact)) || jabSentences(item.id).some(jab => compact(sentence).includes(jab))));
+  const misplaced: Record<string, (sentence: string) => boolean> = {
+    strength: sentence => citesPunchline(sentence, ["roast"]),
+    weakness: sentence => citesPunchline(sentence, ["hype"]),
+    coaching: sentence => citesPunchline(sentence, ["roast", "hype"]) || /점수\S*\s*\d+(?:\.\d+)?\s*점/u.test(sentence),
+  };
+  // 숫자가 든 채 끝맺음 없이 끝난 마지막 조각("화력의 49%를 혼자 떠안은 캐리")은 잘린 문장이라 뺀다.
+  const FRAGMENT = /\d[^.!?。！？]*[^.!?。！？]$/u;
+  const ENDED = /(?:다|요|어|아|야|지|네|해|봐|게|까|죠|자)$/u;
+  for (const field of ["summary", "strength", "weakness", "coaching"]) {
+    if (typeof output[field] !== "string") continue;
+    const sentences = (output[field] as string).split(/(?<=[.!?。！？])\s+/u).map(sentence => sentence.trim()).filter(Boolean);
+    // 보류 문구는 대신 쓸 팀 재료가 있을 때만 뺀다. 재료가 없으면 근거 없는 판단을 막은 흔적으로 남긴다.
+    output[field] = sentences.filter((sentence, index) => !(teamPunchlines.length > 0 && sentence === COACHING_JUDGMENT_WITHHELD)
+      && !misplaced[field]?.(sentence)
+      && !(index === sentences.length - 1 && FRAGMENT.test(sentence) && !ENDED.test(sentence))).join(" ");
+  }
+  // 요약이 모두 빠지면 첫 팀 재료로 채운다. 다시 읽을 때는 요약이 차 있어 결과가 같다.
+  if (typeof output.summary === "string" && !output.summary.trim() && teamPunchlines[0]) {
+    output.summary = coachingStyle === "spicy" ? toSpicySquadFact(teamPunchlines[0].fact) : teamPunchlines[0].fact;
+  }
   // 우승이 1회 이상이면 뒤 사실과 대조가 아니므로 "기록했지만"으로 잇지 않고 문장을 나눈다. 0회 뒤의 대조는 그대로 둔다.
   const splitFalseContrast = (text: unknown) => typeof text === "string"
     ? text.replace(/우승\s*([1-9]\d*)\s*회를?\s*(?:기록했|거두었|거뒀|달성했)지만\s*/gu, coachingStyle === "spicy" ? "우승 $1회를 기록했네. " : "우승 $1회를 기록했습니다. ")
@@ -165,8 +193,6 @@ export function applySquadEvidencePolicy<T>(result: T, stats: Record<string, unk
     ? `최근 ${options.matchesSummary!.length}경기 중 상세 분석 가능한 ${options.analyzedMatchCount}경기 기준 ` : "";
   const scopedPunchlines = teamPunchlines.map(item => scope && !["wins", "bestRank"].includes(item.metric)
     ? { ...item, fact: `${scope}${item.fact}` } : item);
-  const factCore = (fact: string) => fact.replace(/^(?:최근 \d+경기 중 )?상세 분석 가능한 \d+경기 기준\s*/u, "")
-    .replace(/(?:느립니다|빠릅니다|높습니다|낮습니다|많습니다|적습니다|입니다|했습니다)\.$/u, "").replace(/\s+/gu, "");
   // 구조율과 연막 구출은 선택기에서 칭찬 재료만 만든다. 딜 분배는 재료가 아니다.
   const gap = scopedPunchlines.find(item => item.kind === "roast");
   if (coachingStyle === "spicy" && gap && typeof output.weakness === "string") {

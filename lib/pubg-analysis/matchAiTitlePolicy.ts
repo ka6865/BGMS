@@ -1,4 +1,4 @@
-import { findDisallowedLatinWords } from "./aiCoachingQuality";
+import { COACHING_JUDGMENT_WITHHELD, findDisallowedLatinWords } from "./aiCoachingQuality";
 import { WEAPON_NAMES } from "./constants";
 import { toSummarySpicyBanmal } from "./spicyPunchlines";
 import { categorizeWeapon } from "./weaponMetaBurst";
@@ -115,7 +115,9 @@ function factSentence(match: MatchRecord): string {
   const badge = badges.find((item: any) => typeof item?.name === "string" && typeof item?.desc === "string");
   if (badge) return `${badge.name} 배지(${badge.desc})를 획득했습니다.`;
   const kills = finite(match.stats?.kills) ?? 0, damage = finite(match.stats?.damageDealt) ?? 0;
-  return `이번 경기에서 ${kills}킬, 공식 피해량 ${Math.round(damage)}를 기록했습니다.`;
+  const rounded = Math.round(damage);
+  // 숫자를 읽은 끝소리로 조사를 고른다(이·사·오·구로 끝나면 '를').
+  return `이번 경기에서 ${kills}킬, 공식 피해량 ${rounded}${/[2459]$/u.test(String(rounded)) ? "를" : "을"} 기록했습니다.`;
 }
 
 // 근거 있는 칭호 단어가 여럿 섞이면("폭파·투척 백병전 생존왕") 서버가 이 순서로 하나만 고른다. 드문 근거를 앞에 둔다.
@@ -149,11 +151,11 @@ function titleFactSentence(id: TitleRule["id"], match: MatchRecord, percentiles:
   return factSentence(match);
 }
 
-/** 근거 있는 칭호 단어가 둘 이상이면 하나로 줄이고, 부제도 그 칭호 근거에 맞춘다. */
+/** 근거 있는 칭호 단어가 둘 이상이거나 프롬프트 묶음 이름("백병전·근접·근거리")을 그대로 쓰면 하나로 줄이고, 부제도 그 칭호 근거에 맞춘다. */
 function singleTitle(record: MatchRecord, match: MatchRecord): void {
   if (typeof record.signature !== "string") return;
   const hits = TITLE_RULES.filter((rule) => rule.pattern.test(record.signature));
-  if (hits.length < 2) return;
+  if (hits.length === 0 || (hits.length < 2 && !record.signature.includes("·"))) return;
   const chosen = TITLE_PRIORITY.find((id) => hits.some((rule) => rule.id === id))!;
   const chosenRule = TITLE_RULES.find((rule) => rule.id === chosen)!;
   const others = hits.filter((rule) => rule.id !== chosen);
@@ -164,10 +166,34 @@ function singleTitle(record: MatchRecord, match: MatchRecord): void {
   record.signatureSub = kept.length ? kept.join(" ") : titleFactSentence(chosen, match, record.benchmarkPercentiles);
 }
 
+// 부제에서 칭호를 어떻게 정했는지 설명하는 문장("기본 칭호가 부여되었어", "칭호 근거가 없어 …")과 판단 보류 문구는 화면에 의미가 없다.
+const TITLE_META = /칭호|배지\s*획득\s*없이/u;
+function dropTitleMeta(record: MatchRecord, fallback: string): void {
+  if (typeof record.signatureSub !== "string") return;
+  const sentences = sentencesOf(record.signatureSub);
+  const kept = sentences.filter((sentence) => !TITLE_META.test(sentence) && sentence !== COACHING_JUDGMENT_WITHHELD);
+  if (kept.length !== sentences.length) record.signatureSub = kept.length ? kept.join(" ") : fallback;
+}
+
+/** 칭호 단어가 하나도 없는 칭호(보류 문구, "미라마 무사 통과 대원" 같은 지어낸 칭호)를 근거 있는 칭호로 바꾼다. 서버 칭호·배지 이름은 그대로 둔다. */
+function replaceFreeTitle(record: MatchRecord, match: MatchRecord, judged: Record<TitleRule["id"], boolean>): boolean {
+  const badges = (Array.isArray(match.badges) ? match.badges : []).map((badge: any) => badge?.name).filter((name: unknown) => typeof name === "string");
+  const serverTitles = new Set([...badges, "화력 기여형 플레이어", "경기 기록 점검"]);
+  if (TITLE_RULES.some((rule) => rule.pattern.test(record.signature)) || serverTitles.has(record.signature.trim())) return false;
+  const supported = TITLE_PRIORITY.find((id) => judged[id]);
+  record.signature = supported ? SINGLE_TITLE[supported] : safeTitle(match);
+  // 부제는 지어낸 칭호를 설명하던 문장이라 고른 칭호의 사실 문장으로 바꾼다.
+  record.signatureSub = supported ? titleFactSentence(supported, match, record.benchmarkPercentiles) : factSentence(match);
+  return true;
+}
+
 /** 근거 없는 단어가 든 칭호를 고친다. 남은 단어가 근거 있는 칭호면 그것을 쓰고, 아니면 서버 칭호로 바꾼다. */
 function guardTitle(record: MatchRecord, match: MatchRecord): void {
   if (typeof record.signature !== "string") return;
   const judged = judgeMatchTitleKeywords(match, record.benchmarkPercentiles);
+  if (replaceFreeTitle(record, match, judged)) return;
+  const titleRule = TITLE_PRIORITY.find((id) => TITLE_RULES.find((rule) => rule.id === id)!.pattern.test(record.signature) && judged[id]);
+  dropTitleMeta(record, titleRule ? titleFactSentence(titleRule, match, record.benchmarkPercentiles) : factSentence(match));
   const blocked = blockedRules(record.signature, judged);
   if (!blocked.length) return singleTitle(record, match);
   const words = record.signature.split(/\s+/u).filter(Boolean);
