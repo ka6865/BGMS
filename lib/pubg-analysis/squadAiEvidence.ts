@@ -146,8 +146,17 @@ export function applySquadEvidencePolicy<T>(result: T, stats: Record<string, unk
   const genericWithheld = new Set<string>([COACHING_JUDGMENT_WITHHELD, ...SQUAD_SPICY_PASS_LINES]);
   // 피해량 지적 기준에 걸린 팀원을 캐리·화력 엔진으로 부르는 문장은 개인 칸 지적과 모순이라 뺀다(2026-12-06 운영 점검, 개인 칭찬과 같은 기준).
   const lowDamageNames = roleProfiles.filter(profile => hasLowSurvivedDamage(profile.records)).map(profile => profile.name.toLowerCase());
-  const carryOfLowDamage = (sentence: string) => /캐리|화력\s*엔진|혼자\s*떠안/u.test(sentence)
-    && lowDamageNames.some(name => sentence.toLowerCase().includes(name));
+  // 이름이 화력 별명과 같은 절에 있을 때만 본다. 대조 접속으로 나뉜 다른 팀원의 캐리, 킬 몫 칭찬, 이름이 더 긴 다른 팀원(AceKing)은 남긴다.
+  const DAMAGE_CARRY = /화력\s*엔진|화력의\s*중심|(?:화력|딜)[^,.!?]*?(?:혼자\s*떠안|캐리)/u;
+  const namedIn = (clause: string, name: string) => {
+    const lower = clause.toLowerCase();
+    for (let at = lower.indexOf(name); at >= 0; at = lower.indexOf(name, at + 1)) {
+      if (!/[a-z0-9_-]/u.test(lower[at - 1] ?? "") && !/[a-z0-9_-]/u.test(lower[at + name.length] ?? "")) return true;
+    }
+    return false;
+  };
+  const carryOfLowDamage = (sentence: string) => sentence.split(/지만|는데|반면|그러나|하지만|,/u)
+    .some(clause => DAMAGE_CARRY.test(clause) && lowDamageNames.some(name => namedIn(clause, name)));
   for (const field of ["summary", "strength", "weakness", "coaching"]) {
     if (typeof output[field] !== "string") continue;
     const sentences = (output[field] as string).split(/(?<=[.!?。！？])\s+/u).map(sentence => sentence.trim()).filter(Boolean);

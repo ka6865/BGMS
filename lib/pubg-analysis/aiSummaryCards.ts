@@ -1117,9 +1117,10 @@ function observationOpinions(card: SummaryCard, comparison: string): { kind: str
 function weakKindOpinion(label: string, intensity: SummaryIntensity | null): string {
   const last = label.charCodeAt(label.length - 1) - 0xac00;
   const topic = `${label}${last >= 0 && last <= 11171 && last % 28 === 0 ? "는" : "은"}`;
-  if (intensity === "weak") return `${topic} 비교 평균과 차이가 크지 않아 조금만 보태면 따라잡을 수 있는 거리입니다.`;
+  // 높을수록 좋은 지표와 낮을수록 좋은 지표(반격 시간 등)에 함께 쓰이므로 방향을 말하지 않는다.
+  if (intensity === "weak") return `${topic} 비교 평균과 차이가 크지 않은 수준입니다.`;
   if (intensity === "strong") return `${topic} 비교 평균과 차이가 커서 다음 경기에서 가장 먼저 살펴볼 지표입니다.`;
-  return `${topic} 이번 관측에서 비교 평균에 못 미쳤지만, 경기 수가 늘면 다시 확인할 수 있는 지표입니다.`;
+  return `${topic} 비교 평균과 차이가 있어 다음 경기 기록으로 다시 확인해 볼 지표입니다.`;
 }
 
 function cardCheck(topicId: SummaryTopicId): string {
@@ -1204,12 +1205,15 @@ export function buildSummaryCardFactText(card: SummaryCard): string {
     if (isDisplayedEqual(row)) return [`${row.label}: ${row.userValue}${counts}, 표시 기준으로 비교 평균과 같습니다.`];
     if (isSummaryComparisonSimilar(user, benchmark, row.unit, row.metricId)) return [`${row.label}: ${row.userValue}${counts}, 비교 평균 ${row.benchmarkValue}${withParticle(row.benchmarkValue)} 비슷한 수준입니다.`];
     // 비교 평균의 두 배 이상이면 "약 411% 높습니다" 대신 배수로 말한다. 큰 백분율은 과장처럼 읽힌다(2026-12-06 운영 사례).
-    if (row.unit !== "%" && benchmark > 0 && user / benchmark >= 2) {
+    // 표시된 비교 평균이 0이면(원시 0.004 → "0") 배수·백분율이 화면 값과 맞지 않아 차이 크기를 말하지 않는다.
+    const shownBenchmark = row.benchmarkValue === null ? null : parseDisplayValue(row.benchmarkValue, row.unit);
+    const shownZero = shownBenchmark !== null && shownBenchmark <= 0;
+    if (row.unit !== "%" && benchmark > 0 && !shownZero && user / benchmark >= 2) {
       return [`${row.label}: ${row.userValue}${counts}, 비교 평균 ${row.benchmarkValue}의 약 ${(Math.round(user / benchmark * 10) / 10).toString()}배입니다.`];
     }
     const relation = row.unit === "s" ? user < benchmark ? "빠릅니다" : "느립니다" : user > benchmark ? "높습니다" : "낮습니다";
     const gap = row.unit === "%" ? `${Math.abs(user - benchmark).toFixed(1)}%p`
-      : benchmark > 0 ? `약 ${Math.round(Math.abs(user - benchmark) / benchmark * 100)}%` : "";
+      : benchmark > 0 && !shownZero ? `약 ${Math.round(Math.abs(user - benchmark) / benchmark * 100)}%` : "";
     return [`${row.label}: ${row.userValue}${counts}, 비교 평균 ${row.benchmarkValue}보다 ${gap ? `${gap} ` : ""}${relation}.`];
   }).join(" ");
 }

@@ -312,11 +312,11 @@ describe("매운맛 개인 칭찬", () => {
       { name: "A", totalKills: 6, shares: { damage: 54, kill: 40, assist: 30, dbno: 40 }, records: records(avgA) },
       { name: "B", totalKills: 4, shares: { damage: 20, kill: 27, assist: 30, dbno: 27 }, records: records(300) },
       { name: "C", totalKills: 3, shares: { damage: 14, kill: 20, assist: 20, dbno: 20 }, records: records(300) },
-      { name: "D", totalKills: 2, shares: { damage: 12, kill: 13, assist: 20, dbno: 13 }, records: records(300) },
+      { name: "A2", totalKills: 2, shares: { damage: 12, kill: 13, assist: 20, dbno: 13 }, records: records(300) },
     ];
     expect(selectSquadMemberPunchlines({ roleProfiles: profiles(133) }).find(item => item.name === "A")?.id).toBe("member_damage_carry");
     const result = { summary: "요약", strength: "A는 팀 딜 54%를 혼자 떠안은 캐리야. 팀 킬 합이 15회야.", weakness: "", coaching: "", overallOpinion: "총평",
-      memberFeedbacks: ["A", "B", "C", "D"].map(name => ({ name, praise: "", fault: "", advice: "" })) };
+      memberFeedbacks: ["A", "B", "C", "A2"].map(name => ({ name, praise: "", fault: "", advice: "" })) };
     const stats = { avgTradeLatency: 9000, totalTradeKills: 12, totalTeammateKnocks: 41, totalRevives: 19 };
     for (const coachingStyle of ["spicy", "mild"] as const) {
       const low: any = applySquadEvidencePolicy(result, stats, "B", undefined, profiles(133), { coachingStyle });
@@ -329,6 +329,11 @@ describe("매운맛 개인 칭찬", () => {
       expect(low.strength).not.toContain("캐리");
       expect(low.strength).toContain("팀 킬 합이 15회");
       expect(enough.strength).toContain("캐리");
+      // 다른 팀원의 캐리, 이름이 더 긴 팀원, 킬 몫 별명은 남긴다.
+      const others: any = applySquadEvidencePolicy({ ...result, strength: "A가 먼저 쓰러졌지만 B가 팀을 캐리했어. A2은 팀 딜 12%를 혼자 떠안은 캐리야. A는 팀 킬 40%를 책임진 킬 캐리야." }, stats, "B", undefined, profiles(133), { coachingStyle });
+      expect(others.strength).toContain("B가 팀을 캐리했어");
+      expect(others.strength).toContain("A2은 팀 딜 12%를 혼자 떠안은 캐리야");
+      expect(others.strength).toContain("킬 캐리야");
       expect(enough.memberFeedbacks[0].praise).toMatch(/^팀 딜 54%와 킬 40%, (?!.*기록했)/u);
     }
     // 비중 값 없이 불러도 평가어를 다시 붙이지 않는다.

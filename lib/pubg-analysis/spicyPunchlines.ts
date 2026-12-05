@@ -90,8 +90,11 @@ const ALL_MATCH_LINES: readonly string[] = [...Object.values(MATCH_JABS), ...Obj
 const ADVICE_SENTENCE = /다음\s*(?:판|경기|교전)/u;
 const SOFT_ADVICE_SENTENCE = /(?:^|\s)다음\s*(?:엔|에는|에)\s.*(?:봐|보자|하자|해|줘|보렴|세요|십시오)[.!?]?$/u;
 // "다음"이 없어도 권유형으로 끝나는 문장("교전 결정력을 좀 더 다듬어 봐.")은 조언이다. "-해."처럼 서술과 겹치는 어미는 넣지 않는다.
+// 추측 종결("먼저였나 봐", "그랬던가 봐")은 권유가 아니다.
 const SUGGESTION_ENDING = /(?:봐|보자|하자|줘|보렴)[.!]?$/u;
-const isAdvice = (sentence: string) => ADVICE_SENTENCE.test(sentence) || SOFT_ADVICE_SENTENCE.test(sentence) || SUGGESTION_ENDING.test(sentence);
+const GUESS_ENDING = /(?:나|던가|는가|인가)\s*봐[.!]?$/u;
+const isAdvice = (sentence: string) => ADVICE_SENTENCE.test(sentence) || SOFT_ADVICE_SENTENCE.test(sentence)
+  || (SUGGESTION_ENDING.test(sentence) && !GUESS_ENDING.test(sentence));
 function insertJab(verdict: string, jab: string): string {
   const sentences = verdict.split(/(?<=[.!?])\s+/u).filter(Boolean);
   if (sentences.length >= 1 && isAdvice(sentences[sentences.length - 1])) {
@@ -111,8 +114,10 @@ export function applyMatchSpicyJab(text: string, match: any): string {
     if (!parsed || typeof parsed !== "object" || typeof parsed.finalVerdict !== "string") return text;
     const chicken = finite(match?.stats?.winPlace) === 1;
     // 우승 판의 치킨 인정 변형은 시드가 달라도 같은 뜻이라 지우지 않는다.
+    // 지금 짧은 문장이 은퇴한 긴 문장의 앞부분일 수 있어("…많았네." ⊂ "…많았네. 이건 인정.") 긴 문장부터 지운다.
     const stale = ALL_MATCH_LINES.filter((line) => line !== jab && parsed.finalVerdict.includes(line)
-      && !(chicken && (MATCH_HYPES.chicken as readonly string[]).includes(line)));
+      && !(chicken && (MATCH_HYPES.chicken as readonly string[]).includes(line)))
+      .sort((a, b) => b.length - a.length);
     const verdict = stale.reduce((current: string, line) => current.replace(line, ""), parsed.finalVerdict).replace(/\s{2,}/gu, " ").trim();
     // 캐시에 예전 위치(조언 뒤)로 붙은 같은 한마디는 떼었다가 지금 규칙의 위치에 다시 넣는다.
     const placed = jab && verdict.includes(jab) ? insertJab(verdict.replace(jab, "").replace(/\s{2,}/gu, " ").trim(), jab) : null;

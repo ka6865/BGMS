@@ -129,6 +129,10 @@ describe("ai summary v2 card catalog", () => {
     expect(strong).toContain("차이가 커서");
     expect(weak).not.toBe(strong);
     expect(`${strong} ${weak}`).not.toContain("지표는 이번 관측에서 비교 평균에 못 미쳤습니다");
+    // 차이 크기 문장은 방향을 말하지 않는다(낮을수록 좋은 시간 지표에도 쓰인다).
+    expect(`${strong} ${weak}`).not.toMatch(/따라잡|보태|못 미쳤/u);
+    // 표시된 비교 평균이 0이면 배수·백분율을 말하지 않는다.
+    expect(final("2", "0").reason).not.toMatch(/배|약 \d+%/u);
   });
 
   it("owns comparison reasons after validation without promoting a neutral opinion", () => {
