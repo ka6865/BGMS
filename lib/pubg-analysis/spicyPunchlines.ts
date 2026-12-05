@@ -79,11 +79,14 @@ const RETIRED_MATCH_LINES: readonly string[] = [
 const ALL_MATCH_LINES: readonly string[] = [...Object.values(MATCH_JABS), ...Object.values(MATCH_HYPES), RETIRED_MATCH_LINES].flat();
 
 // 결론이 "다음 판엔 …"처럼 조언으로 끝나면 한마디를 조언 앞에 넣어 조언으로 끝나게 한다.
-// "다음엔·다음에는"도 조언이다(2026-12-06 운영 사례: "…집중해 봐." 뒤에 한마디가 붙었다).
-const ADVICE_SENTENCE = /다음\s*(?:판|경기|교전|엔|에는|에)/u;
+// "다음엔·다음에는"은 제안·명령 어미로 끝날 때만 조언이다(2026-12-06 운영 사례: "다음에는 …집중해 봐." 뒤에 한마디가 붙었다).
+// "그다음에 상대에게 기절했어" 같은 사건 서술은 조언이 아니다.
+const ADVICE_SENTENCE = /다음\s*(?:판|경기|교전)/u;
+const SOFT_ADVICE_SENTENCE = /(?:^|\s)다음\s*(?:엔|에는|에)\s.*(?:봐|보자|하자|해|줘|보렴|세요|십시오)[.!?]?$/u;
+const isAdvice = (sentence: string) => ADVICE_SENTENCE.test(sentence) || SOFT_ADVICE_SENTENCE.test(sentence);
 function insertJab(verdict: string, jab: string): string {
   const sentences = verdict.split(/(?<=[.!?])\s+/u).filter(Boolean);
-  if (sentences.length >= 1 && ADVICE_SENTENCE.test(sentences[sentences.length - 1])) {
+  if (sentences.length >= 1 && isAdvice(sentences[sentences.length - 1])) {
     return [...sentences.slice(0, -1), jab, sentences[sentences.length - 1]].join(" ");
   }
   return `${verdict} ${jab}`.trim();

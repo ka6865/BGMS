@@ -68,6 +68,10 @@ describe("spicy punchlines", () => {
       expect(JSON.parse(fixed).finalVerdict).toBe(`이번 판은 화력 기여가 부족했어. ${jab} ${advice}`);
       expect(applyMatchSpicyJab(fixed, duel)).toBe(fixed);
     }
+    // 사건 서술의 "그다음에"는 조언이 아니어서 한마디는 끝에 붙는다.
+    const story = "첫 교전에서 피해를 줬어. 그다음에 상대에게 기절했어.";
+    expect(JSON.parse(applyMatchSpicyJab(JSON.stringify({ finalVerdict: story }), duel)).finalVerdict).toBe(`${story} ${jab}`);
+    expect(JSON.parse(applyMatchSpicyJab(JSON.stringify({ finalVerdict: `${story} ${jab}` }), duel)).finalVerdict).toBe(`${story} ${jab}`);
   });
 
   it("캐시에 남은 은퇴 한마디(붙는 족족·팀 딜 돋보기)는 다시 읽을 때 지운다", () => {
