@@ -405,7 +405,7 @@ export function squadMemberPraise(
   if (measured.length) return `${fact}를 ${spicy ? "기록했네." : "기록했습니다."}`;
   // 실측 비중이 모두 0%면 칭찬할 재료가 없어 칸을 비운다.
   if (shares) return "";
-  const praise = spicy ? pickVariant(SQUAD_MEMBER_PRAISE[punchline.id], punchline.name) : null;
+  const praise = spicy && !(lowSurvivedDamage && punchline.id === "member_damage_carry") ? pickVariant(SQUAD_MEMBER_PRAISE[punchline.id], punchline.name) : null;
   return praise ? `${fact}, ${praise}` : `${fact}${spicy ? "를 기록했네." : "를 기록했습니다."}`;
 }
 
