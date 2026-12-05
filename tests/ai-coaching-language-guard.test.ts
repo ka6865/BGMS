@@ -20,3 +20,10 @@ describe("AI 문장 영어 노출 차단", () => {
     expect(findDisallowedLatinWords("백업 속도가 good 수준이야.")).toEqual(["good"]);
   });
 });
+
+describe("닉네임 허용 순서 (2026-12-06 리뷰)", () => {
+  it("짧은 닉네임이 긴 닉네임의 앞부분이어도 긴 닉네임 전체를 허용한다", () => {
+    expect(findDisallowedLatinWords("AceKing이 화력 엔진이었어.", ["Ace", "AceKing"])).toEqual([]);
+  });
+});
+

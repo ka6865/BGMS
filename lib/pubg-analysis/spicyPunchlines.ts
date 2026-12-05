@@ -92,9 +92,10 @@ const SOFT_ADVICE_SENTENCE = /(?:^|\s)다음\s*(?:엔|에는|에)\s.*(?:봐|보�
 // "다음"이 없어도 권유형으로 끝나는 문장("교전 결정력을 좀 더 다듬어 봐.")은 조언이다. "-해."처럼 서술과 겹치는 어미는 넣지 않는다.
 // 추측 종결("먼저였나 봐", "그랬던가 봐")은 권유가 아니다.
 const SUGGESTION_ENDING = /(?:봐|보자|하자|줘|보렴)[.!]?$/u;
-const GUESS_ENDING = /(?:나|던가|는가|인가)\s*봐[.!]?$/u;
-const isAdvice = (sentence: string) => ADVICE_SENTENCE.test(sentence) || SOFT_ADVICE_SENTENCE.test(sentence)
-  || (SUGGESTION_ENDING.test(sentence) && !GUESS_ENDING.test(sentence));
+// 과거·관형 어간 뒤의 "-나/-가 봐"만 추측이다. "뒤쪽이나 봐"(또는 봐)는 권유다.
+const GUESS_ENDING = /(?:[았었였했쐈갔왔졌됐겠]|는|던)(?:나|가)\s*봐[.!]?$|인가\s*봐[.!]?$/u;
+const isAdvice = (sentence: string) => !GUESS_ENDING.test(sentence)
+  && (ADVICE_SENTENCE.test(sentence) || SOFT_ADVICE_SENTENCE.test(sentence) || SUGGESTION_ENDING.test(sentence));
 function insertJab(verdict: string, jab: string): string {
   const sentences = verdict.split(/(?<=[.!?])\s+/u).filter(Boolean);
   if (sentences.length >= 1 && isAdvice(sentences[sentences.length - 1])) {

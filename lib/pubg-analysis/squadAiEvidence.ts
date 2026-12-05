@@ -147,11 +147,15 @@ export function applySquadEvidencePolicy<T>(result: T, stats: Record<string, unk
   // 피해량 지적 기준에 걸린 팀원을 캐리·화력 엔진으로 부르는 문장은 개인 칸 지적과 모순이라 뺀다(2026-12-06 운영 점검, 개인 칭찬과 같은 기준).
   const lowDamageNames = roleProfiles.filter(profile => hasLowSurvivedDamage(profile.records)).map(profile => profile.name.toLowerCase());
   // 이름이 화력 별명과 같은 절에 있을 때만 본다. 대조 접속으로 나뉜 다른 팀원의 캐리, 킬 몫 칭찬, 이름이 더 긴 다른 팀원(AceKing)은 남긴다.
-  const DAMAGE_CARRY = /화력\s*엔진|화력의\s*중심|(?:화력|딜)[^,.!?]*?(?:혼자\s*떠안|캐리)/u;
+  // 소수점("54.5%")은 문장 끝이 아니다.
+  const DAMAGE_CARRY = /화력\s*엔진|화력의\s*중심|(?:화력|딜)(?:[^,.!?]|\.(?=\d))*?(?:혼자\s*떠안|캐리)/u;
+  // 별명을 받은 주어인지 본다: 이름 뒤에 주격·주제·관형 조사가 오거나 "캐리 이름" 꼴이다. "Ace 대신 Bravo가 …"의 Ace는 아니다.
   const namedIn = (clause: string, name: string) => {
     const lower = clause.toLowerCase();
     for (let at = lower.indexOf(name); at >= 0; at = lower.indexOf(name, at + 1)) {
-      if (!/[a-z0-9_-]/u.test(lower[at - 1] ?? "") && !/[a-z0-9_-]/u.test(lower[at + name.length] ?? "")) return true;
+      const before = lower[at - 1] ?? "", after = lower.slice(at + name.length);
+      if (/[a-z0-9_-]/u.test(before) || /^[a-z0-9_-]/u.test(after)) continue;
+      if (/^(?:은|는|이|가|의)/u.test(after) || /캐리\s*$/u.test(lower.slice(0, at))) return true;
     }
     return false;
   };

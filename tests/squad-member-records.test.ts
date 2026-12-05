@@ -334,6 +334,10 @@ describe("매운맛 개인 칭찬", () => {
       expect(others.strength).toContain("B가 팀을 캐리했어");
       expect(others.strength).toContain("A2은 팀 딜 12%를 혼자 떠안은 캐리야");
       expect(others.strength).toContain("킬 캐리야");
+      // 다른 팀원이 별명의 주어이면 남기고, 소수점 비중도 문장 안으로 본다.
+      const subject: any = applySquadEvidencePolicy({ ...result, strength: "A 대신 B가 팀 딜 20%를 혼자 떠안은 캐리야. A는 팀 딜 54.5%를 혼자 떠안은 캐리야." }, stats, "B", undefined, profiles(133), { coachingStyle });
+      expect(subject.strength).toContain("A 대신 B가");
+      expect(subject.strength).not.toContain("54.5%");
       expect(enough.memberFeedbacks[0].praise).toMatch(/^팀 딜 54%와 킬 40%, (?!.*기록했)/u);
     }
     // 비중 값 없이 불러도 평가어를 다시 붙이지 않는다.

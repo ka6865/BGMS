@@ -259,6 +259,7 @@ describe("2026-12-06 운영 말투·오타 보정", () => {
     const { sanitizeAiCoachingLanguageText } = await import("@/lib/pubg-analysis/aiCoachingQuality");
     expect(sanitizeAiCoachingLanguageText("우리 팀이 먼저 사겠했어도 교전 직후 주변 경부터 철저히 해 봐.")).toBe("우리 팀이 먼저 사격했어도 교전 직후 주변 경계부터 철저히 해 봐.");
     expect(sanitizeAiCoachingLanguageText("교전 후 주변 경을 확인해 봐.")).toBe("교전 후 주변 경계를 확인해 봐.");
+    expect(sanitizeAiCoachingLanguageText("교전 후 주변 경를 확인해 봐.")).toBe("교전 후 주변 경계를 확인해 봐.");
   });
 
   it("추측 종결 -나 봐는 조언이 아니어서 한마디가 끝에 붙는다", () => {
@@ -266,6 +267,11 @@ describe("2026-12-06 운영 말투·오타 보정", () => {
     const jab = matchSpicyJab(duel)!;
     const story = "첫 교전은 이겼어. 이번에는 기절이 먼저였나 봐.";
     expect(JSON.parse(applyMatchSpicyJab(JSON.stringify({ finalVerdict: story }), duel)).finalVerdict).toBe(`${story} ${jab}`);
+    const softGuess = "첫 교전은 이겼어. 다음엔 상대가 먼저 쐈나 봐.";
+    expect(JSON.parse(applyMatchSpicyJab(JSON.stringify({ finalVerdict: softGuess }), duel)).finalVerdict).toBe(`${softGuess} ${jab}`);
+    // "뒤쪽이나 봐"는 권유라 한마디가 앞에 들어간다.
+    const suggestion = "첫 교전은 이겼어. 왼쪽 엄폐물 뒤쪽이나 봐.";
+    expect(JSON.parse(applyMatchSpicyJab(JSON.stringify({ finalVerdict: suggestion }), duel)).finalVerdict).toBe(`첫 교전은 이겼어. ${jab} 왼쪽 엄폐물 뒤쪽이나 봐.`);
   });
 
   it("은퇴한 긴 1:1 문장은 지금의 짧은 변형보다 먼저 지워 꼬리가 남지 않는다", () => {
