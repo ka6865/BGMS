@@ -1080,16 +1080,20 @@ function observationOpinions(card: SummaryCard, comparison: string): { kind: str
     const throws = count("utility_throws"), smokes = count("utility_smokes"), lethal = count("utility_lethal_throws");
     const parts = [["연막", smokes], ["피해형 투척", lethal]]
       .flatMap(([label, value]) => typeof value === "number" ? [[label, value] as const] : []);
-    const listed = parts.map(([label, value]) => `${label} ${value}회`).join(", ");
-    // 세 지표는 따로 집계된다. 부분 합이 전체를 넘으면 "그중"으로 묶지 않는다.
-    const nested = throws !== null && parts.reduce((sum, [, value]) => sum + value, 0) <= throws;
-    const fact = throws === 0 ? "이번 관측에서 투척물 기록이 없었습니다."
-      : throws === null ? parts.length ? `${listed}가 기록됐습니다.` : ""
+    const listed = (unit: string) => parts.map(([label, value]) => `${label} ${value}${unit}`).join(", ");
+    const sum = parts.reduce((total, [, value]) => total + value, 0);
+    // 세 지표는 따로 집계된다. 부분 합이 전체를 넘으면 "그중"으로 묶지 않고, 0회라고도 말하지 않는다.
+    const nested = throws !== null && sum <= throws;
+    const none = throws === 0 && sum === 0;
+    const fact = none ? "이번 관측에서 투척물 기록이 없었습니다."
+      : throws === null ? parts.length ? `${listed("회")}가 기록됐습니다.` : ""
       : !parts.length ? `투척물을 ${throws}회 던졌습니다.`
-      : nested ? `투척물을 ${throws}회 던졌고, 그중 ${listed}였습니다.` : `투척물 ${throws}회, ${listed}가 따로 기록됐습니다.`;
+      : nested ? `투척물을 ${throws}회 던졌고, 그중 ${listed("회")}였습니다.` : `투척물 ${throws}회, ${listed("회")}가 따로 기록됐습니다.`;
     if (!fact) return null;
-    const spicyFact = throws === 0 ? "투척 기록이 없었어."
-      : smokes === null ? throws === null ? "" : `투척은 ${throws}번이야.` : throws !== null && smokes <= throws ? `투척 ${throws}번 중 연막은 ${smokes}번이야.` : `연막은 ${smokes}번 던졌어.`;
+    const spicyFact = none ? "투척 기록이 없었어."
+      : throws === null ? `${listed("번")}이야.`
+      : !parts.length ? `투척은 ${throws}번이야.`
+      : nested ? `투척 ${throws}번 중 ${listed("번")}이야.` : `투척 ${throws}번, ${listed("번")}이 따로 잡혔어.`;
     return {
       kind: [comparison, fact].filter(Boolean).join(" "),
       spicy: [comparison ? toSummarySpicyBanmal(comparison) : "", spicyFact, check].filter(Boolean).join(" "),

@@ -196,7 +196,7 @@ describe("판정 없는 관측 카드의 두 코치 의견 (2026-12-06 운영 �
     ])("utility");
     expect(card.winner).toBeNull();
     expect(card.kindOpinion).toBe("투척물을 5회 던졌고, 그중 연막 2회, 피해형 투척 3회였습니다.");
-    expect(card.spicyOpinion).toMatch(/^투척 5번 중 연막은 2번이야\. /u);
+    expect(card.spicyOpinion).toMatch(/^투척 5번 중 연막 2번, 피해형 투척 3번이야\. /u);
     expect(card.spicyOpinion).not.toContain("견주지");
   });
 
@@ -206,7 +206,7 @@ describe("판정 없는 관측 카드의 두 코치 의견 (2026-12-06 운영 �
     it("솔로 유틸리티 카드는 아군 구출 점검을 쓰지 않는다", () => {
       const card = build([duel, observed("utility_throws", "총 투척 횟수", 5, "회"), observed("utility_smokes", "연막 사용", 2, "회")], "solo")("utility");
       expect(card.spicyOpinion).not.toMatch(/아군|구출/u);
-      expect(card.spicyOpinion).toMatch(/^투척 5번 중 연막은 2번이야\. /u);
+      expect(card.spicyOpinion).toMatch(/^투척 5번 중 연막 2번이야\. /u);
     });
 
     it("총 투척이 미측정이어도 따로 측정된 연막·피해형 투척을 말한다", () => {
@@ -214,7 +214,7 @@ describe("판정 없는 관측 카드의 두 코치 의견 (2026-12-06 운영 �
         observed("utility_throws", "총 투척 횟수", 0, "회", { userValue: null, userNumericValue: null }),
         observed("utility_smokes", "연막 사용", 3, "회"), observed("utility_lethal_throws", "피해형 투척", 7, "회")])("utility");
       expect(card.kindOpinion).toBe("연막 3회, 피해형 투척 7회가 기록됐습니다.");
-      expect(card.spicyOpinion).toMatch(/^연막은 3번 던졌어\. /u);
+      expect(card.spicyOpinion).toMatch(/^연막 3번, 피해형 투척 7번이야\. /u);
     });
 
     it("표시값만 있는 행도 횟수로 읽는다", () => {
@@ -229,6 +229,22 @@ describe("판정 없는 관측 카드의 두 코치 의견 (2026-12-06 운영 �
         observed("utility_smokes", "연막 사용", 4, "회"), observed("utility_lethal_throws", "피해형 투척", 1, "회")])("utility");
       expect(card.kindOpinion).toBe("투척물 3회, 연막 4회, 피해형 투척 1회가 따로 기록됐습니다.");
       expect(card.spicyOpinion).not.toContain("중 연막");
+    });
+
+    it("총 0회인데 부분 기록이 있으면 기록 없음이라고 하지 않고, 매운맛도 그중으로 묶지 않는다", () => {
+      const zero = build([duel, observed("utility_throws", "총 투척 횟수", 0, "회"), observed("utility_smokes", "연막 사용", 2, "회")])("utility");
+      expect(`${zero.kindOpinion} ${zero.spicyOpinion}`).not.toContain("없었");
+      const over = build([duel, observed("utility_throws", "총 투척 횟수", 3, "회"),
+        observed("utility_smokes", "연막 사용", 2, "회"), observed("utility_lethal_throws", "피해형 투척", 2, "회")])("utility");
+      expect(over.spicyOpinion).toMatch(/^투척 3번, 연막 2번, 피해형 투척 2번이 따로 잡혔어\. /u);
+    });
+
+    it("피해형 투척만 관측되면 두 말투 모두 그 횟수를 말한다", () => {
+      const card = build([duel,
+        observed("utility_throws", "총 투척 횟수", 0, "회", { userValue: null, userNumericValue: null }),
+        observed("utility_lethal_throws", "피해형 투척", 7, "회")])("utility");
+      expect(card.kindOpinion).toBe("피해형 투척 7회가 기록됐습니다.");
+      expect(card.spicyOpinion).toMatch(/^피해형 투척 7번이야\. /u);
     });
 
     it("정수가 아닌 교전 횟수로는 승패를 말하지 않는다", () => {
