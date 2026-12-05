@@ -1048,6 +1048,60 @@ function observationScope(card: SummaryCard): string {
   return [scope, ...rates].filter(Boolean).join("; ");
 }
 
+/**
+ * 판정이 없는 카드(1:1 관측 카드, 유틸리티 합계·비슷한 수준 카드)의 두 코치 의견. 비교 평균과 견주지 않고 내 관측값만 말한다.
+ * 이전에는 두 코치가 같은 보류 사유("산식이 달라 비교 판정을 보류")만 되풀이해 토론 칸이 비었다. 관측값이 없으면 null이다.
+ */
+function observationOpinions(card: SummaryCard, comparison: string): { kind: string; spicy: string } | null {
+  const row = (metricId: string) => card.evidence.find(item => item.metricId === metricId && isObservedEvidence(item));
+  // 표시값만 있는 행도 쓴다(evidenceNumericValue가 표시값에서 수치를 복원한다). 횟수는 0 이상의 정수만 말한다.
+  const count = (metricId: string) => {
+    const found = row(metricId);
+    const value = found ? evidenceNumericValue(found, "user") : null;
+    return typeof value === "number" && Number.isInteger(value) && value >= 0 ? value : null;
+  };
+  // 솔로에는 구출할 아군이 없어 팀 전용 점검 문장 대신 투척 시점 점검을 쓴다.
+  const solo = /solo|솔로/iu.test(card.context.gameMode);
+  const check = toSummarySpicyBanmal(card.topicId === "utility" && solo
+    ? "다음 교전 전에 연막이나 투척물로 막을 수 있던 구간이 있었는지 확인하세요."
+    : cardCheck(card.topicId));
+  if (card.topicId === "duel") {
+    const duel = row("duel_win_rate");
+    const total = duel?.denominator, wins = duel?.numerator;
+    if (!Number.isInteger(total) || !Number.isInteger(wins) || total! <= 0 || wins! < 0 || wins! > total!) return null;
+    const losses = total! - wins!;
+    const balance = wins! > losses ? "이긴 교전이 진 교전보다 많았습니다." : wins! < losses ? "진 교전이 이긴 교전보다 많았습니다." : "이긴 교전과 진 교전이 같았습니다.";
+    return {
+      kind: `1:1 교전 ${total}번 중 ${wins}번을 이겼습니다. ${balance}`,
+      spicy: losses === 0 ? `1:1 ${total}번 붙어서 전부 이겼어. 이건 할 말이 없네.` : `1:1 ${total}번 붙어서 ${wins}번 이겼고 ${losses}번 졌어. ${check}`,
+    };
+  }
+  if (card.topicId === "utility") {
+    const throws = count("utility_throws"), smokes = count("utility_smokes"), lethal = count("utility_lethal_throws");
+    const parts = [["연막", smokes], ["피해형 투척", lethal]]
+      .flatMap(([label, value]) => typeof value === "number" ? [[label, value] as const] : []);
+    const listed = (unit: string) => parts.map(([label, value]) => `${label} ${value}${unit}`).join(", ");
+    const sum = parts.reduce((total, [, value]) => total + value, 0);
+    // 세 지표는 따로 집계된다. 부분 합이 전체를 넘으면 "그중"으로 묶지 않고, 0회라고도 말하지 않는다.
+    const nested = throws !== null && sum <= throws;
+    const none = throws === 0 && sum === 0;
+    const fact = none ? "이번 관측에서 투척물 기록이 없었습니다."
+      : throws === null ? parts.length ? `${listed("회")}가 기록됐습니다.` : ""
+      : !parts.length ? `투척물을 ${throws}회 던졌습니다.`
+      : nested ? `투척물을 ${throws}회 던졌고, 그중 ${listed("회")}였습니다.` : `투척물 ${throws}회, ${listed("회")}가 따로 기록됐습니다.`;
+    if (!fact) return null;
+    const spicyFact = none ? "투척 기록이 없었어."
+      : throws === null ? `${listed("번")}이야.`
+      : !parts.length ? `투척은 ${throws}번이야.`
+      : nested ? `투척 ${throws}번 중 ${listed("번")}이야.` : `투척 ${throws}번, ${listed("번")}이 따로 잡혔어.`;
+    return {
+      kind: [comparison, fact].filter(Boolean).join(" "),
+      spicy: [comparison ? toSummarySpicyBanmal(comparison) : "", spicyFact, check].filter(Boolean).join(" "),
+    };
+  }
+  return null;
+}
+
 function cardCheck(topicId: SummaryTopicId): string {
   const checks: Record<SummaryTopicId, string> = {
     firepower: "다음 교전이 끝난 뒤 피해를 주기 어려웠던 구간과 상대 위치를 확인한 시점을 돌아보세요.",
@@ -1572,6 +1626,12 @@ export function normalizeSummaryCardFinal(input: unknown, cards: readonly Summar
       : hasFavorable ? `${toSummarySpicyBanmal(kindComparison)} ${rebuttal ?? spicyJab}`
         : toSummarySpicyBanmal(serverCard.topicId === "positioning" && !hold
           ? conditionalCheckText(sanitizedTexts[1], true) || cardCheck(serverCard.topicId) : neutralOpinion);
+    // 판정이 없는 1:1·유틸리티 카드는 두 코치가 같은 보류 사유를 되풀이하지 않게 관측값 사실과 점검으로 나눈다.
+    const observed = !hasFavorable && !hasUnfavorable ? observationOpinions(serverCard, comparison) : null;
+    if (observed) {
+      sanitizedTexts[0] = observed.kind;
+      sanitizedTexts[1] = observed.spicy;
+    }
     // 재반박 칸: 승자와 주제를 따라 서버 문장을 쓴다. 다시 정규화해도 같은 문장이 나오게 카드 식별자로 고른다.
     const counterOpinion = winner !== null
       ? pickBySeed(counterLines(serverCard.topicId, winner), `${serverCard.context.contextId}:${serverCard.topicId}:counter`)
