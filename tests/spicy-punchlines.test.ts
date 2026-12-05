@@ -59,6 +59,21 @@ describe("spicy punchlines", () => {
     expect(JSON.parse(adviceOnly).finalVerdict).toBe(`${jab} 다음 판엔 교전 중 연막 활용부터 챙겨 봐.`);
   });
 
+  it("다음엔·다음에는으로 시작하는 조언도 조언으로 보고, 캐시에서 조언 뒤에 붙은 한마디를 앞으로 옮긴다 (2026-12-06 운영 사례)", () => {
+    const duel = { ...base, duelStats: { totalDuels: 4, wins: 3 } };
+    const jab = matchSpicyJab(duel)!;
+    for (const advice of ["다음에는 교전 시 확실하게 적을 쓰러뜨리는 것에 집중해 봐.", "교전 능력을 다듬어 다음엔 더 높이 올라가 보자."]) {
+      const cached = JSON.stringify({ finalVerdict: `이번 판은 화력 기여가 부족했어. ${advice} ${jab}` });
+      const fixed = applyMatchSpicyJab(cached, duel);
+      expect(JSON.parse(fixed).finalVerdict).toBe(`이번 판은 화력 기여가 부족했어. ${jab} ${advice}`);
+      expect(applyMatchSpicyJab(fixed, duel)).toBe(fixed);
+    }
+    // 사건 서술의 "그다음에"는 조언이 아니어서 한마디는 끝에 붙는다.
+    const story = "첫 교전에서 피해를 줬어. 그다음에 상대에게 기절했어.";
+    expect(JSON.parse(applyMatchSpicyJab(JSON.stringify({ finalVerdict: story }), duel)).finalVerdict).toBe(`${story} ${jab}`);
+    expect(JSON.parse(applyMatchSpicyJab(JSON.stringify({ finalVerdict: `${story} ${jab}` }), duel)).finalVerdict).toBe(`${story} ${jab}`);
+  });
+
   it("캐시에 남은 은퇴 한마디(붙는 족족·팀 딜 돋보기)는 다시 읽을 때 지운다", () => {
     const cached = JSON.stringify({ finalVerdict: "기록을 확인했어. 1:1 붙는 족족 상대를 로비로 돌려보냈네. 이건 인정. 팀 딜 그래프에서 네 몫은 돋보기로 찾아야 보여." });
     const plain = { ...base, matchId: "retired" };
