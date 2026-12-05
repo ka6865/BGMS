@@ -1,7 +1,7 @@
 import { COACHING_JUDGMENT_WITHHELD, findDisallowedLatinWords, requiresRescueOpportunityEvidence } from './aiCoachingQuality';
 import { isSquadWithheldCopy, SQUAD_SPICY_PASS_LINES, squadMetricWithheldCopy, squadWithheldCopy } from './squadAiPolicy';
 import { isSquadReviveRateEvaluable, isSquadTradeLatencyEvaluable } from './squadEvidenceSamples';
-import { squadMemberFaultFeedback, type SquadMemberRecords } from './squadMemberRecords';
+import { hasLowSurvivedDamage, squadMemberFaultFeedback, type SquadMemberRecords } from './squadMemberRecords';
 import { selectSquadMemberPunchlines, selectSquadPunchlines, squadMemberPraise, squadPunchlineJabVariants, squadSpicyCloser, squadOverallOpinion, toSpicySquadFact } from './squadPunchlines';
 
 // Keep absent observations out of coaching, including results read from cache.
@@ -271,7 +271,7 @@ export function applySquadEvidencePolicy<T>(result: T, stats: Record<string, unk
       };
       const fixed = profile ? fixedFeedback?.get(profile.name) : undefined;
       const punchline = profile && memberPunchlines.get(profile.name);
-      const praise = punchline ? squadMemberPraise(punchline, coachingStyle === "spicy" ? "spicy" : "mild", profile?.shares) : "";
+      const praise = punchline ? squadMemberPraise(punchline, coachingStyle === "spicy" ? "spicy" : "mild", profile?.shares, hasLowSurvivedDamage(profile?.records)) : "";
       if (fixed) return { ...member, praise, fault: fixed.fault, advice: fixed.advice };
       return { ...member, praise, fault: checkShare(member.fault), advice: checkShare(member.advice) };
     });
