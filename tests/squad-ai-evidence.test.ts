@@ -163,3 +163,60 @@ describe("스쿼드 서버 응답 품질", () => {
     expect(applySquadEvidencePolicy(once, {}, null, undefined, profiles, { coachingStyle })).toEqual(once);
   });
 });
+
+describe("스쿼드 칸 성격 정리 (2026-12-06 운영 사례)", () => {
+  const options = { coachingStyle: "spicy", matchesSummary: [{ winPlace: 1 }, { winPlace: 4 }, { winPlace: 6 }] };
+  const base = { summary: "요약이야.", strength: "", weakness: "", coaching: "", overallOpinion: "", memberFeedbacks: [] };
+
+  it("약점 칸의 칭찬 재료와 코칭 칸의 재료·점수 문장을 빼고 재적용해도 같다", () => {
+    const stats = { totalTeammateKnocks: 20, totalSmokeRescues: 2 };
+    const once = applySquadEvidencePolicy({ ...base,
+      weakness: "최근 3경기에서 우승 1회를 기록했어. 치킨 먹은 기록은 부정할 수가 없네.",
+      coaching: "연막 구출 성공 수 2회로 연막 구출 점수 24점인데 더 신중하게 던져 봐." }, stats, null, undefined, [], options);
+    expect(once.weakness).toBe("");
+    expect(once.coaching).toBe("");
+    expect(applySquadEvidencePolicy(once, stats, null, undefined, [], options)).toEqual(once);
+  });
+
+  it("강점 칸의 놀림 재료와 끝맺음 없이 잘린 조각을 뺀다", () => {
+    const once = applySquadEvidencePolicy({ ...base,
+      strength: "최근 5경기에서 우승 기록이 0회야. 우승 트로피 진열장은 아직 텅 비어 있어. 화력의 49%를 혼자 떠안은 캐리" }, {}, null, undefined, [], { ...options, matchesSummary: [{ winPlace: 4 }, { winPlace: 5 }, { winPlace: 6 }, { winPlace: 7 }, { winPlace: 8 }] });
+    expect(once.strength).toBe("");
+  });
+
+  it("팀 재료가 있으면 요약 칸의 보류 문구를 재료 사실로 바꾼다", () => {
+    const once = applySquadEvidencePolicy({ ...base, summary: "해당 평가는 행동 근거가 부족해 보류합니다." }, {}, null, undefined, [], { ...options, coachingStyle: "mild" });
+    expect(once.summary).toBe("최근 3경기에서 우승 1회를 기록했습니다.");
+  });
+});
+
+describe("스쿼드 칸 성격 정리 리뷰 반영 (PR #548)", () => {
+  const recent = [{ winPlace: 1 }, { winPlace: 4 }, { winPlace: 6 }];
+  const base = { summary: "", strength: "", weakness: "", coaching: "", overallOpinion: "", memberFeedbacks: [] };
+
+  it("매운맛 넘김 문장으로 바뀐 보류 요약도 팀 재료로 채운다", () => {
+    const sanitized = sanitizeAiCoachingLanguage({ ...base, summary: "해당 평가는 행동 근거가 부족해 보류합니다." });
+    const once = applySquadEvidencePolicy({ ...sanitized, summary: "이건 기록이 없어서 오늘은 봐준다." }, {}, null, undefined, [], { coachingStyle: "spicy", matchesSummary: recent });
+    expect(once.summary).toBe("최근 3경기에서 우승 1회를 기록했어.");
+  });
+
+  it.each(["spicy", "mild"])("대조로 이어진 약점 문장은 남긴다: %s", (coachingStyle) => {
+    const weakness = "최근 3경기에서 우승 1회를 기록했지만 나머지 두 경기에서는 첫 교전에 탈락했습니다.";
+    const once = applySquadEvidencePolicy({ ...base, summary: "요약이야.", weakness }, {}, null, undefined, [], { coachingStyle, matchesSummary: recent });
+    expect(once.weakness).toBe(weakness);
+  });
+
+  it("요약을 채울 때 상세 분석 범위를 붙인다", () => {
+    const matchesSummary = Array.from({ length: 10 }, (_, index) => ({ winPlace: index + 5 }));
+    const once = applySquadEvidencePolicy({ ...base, summary: "해당 평가는 행동 근거가 부족해 보류합니다." },
+      { totalTeammateKnocks: 12, observedMatchCount: 3 }, null, undefined, [],
+      { coachingStyle: "mild", matchesSummary, analyzedMatchCount: 3, benchmarkStats: { avgTeammateKnocks: 1 } });
+    expect(once.summary).toBe("최근 10경기 중 상세 분석 가능한 3경기 기준 팀 경기당 아군 기절 4회, 전체 팀 평균 1회로 평균보다 많습니다.");
+  });
+
+  it("마침표 없이 끝난 완결 제안은 남기고 캐리 별명 조각만 뺀다", () => {
+    const once = applySquadEvidencePolicy({ ...base, summary: "요약이야.", strength: "화력의 49%를 혼자 떠안은 캐리", coaching: "최근 3경기 기록부터 보렴" }, {}, null, undefined, [], { coachingStyle: "spicy", matchesSummary: recent });
+    expect(once.strength).toBe("");
+    expect(once.coaching).toBe("최근 3경기 기록부터 보렴");
+  });
+});
