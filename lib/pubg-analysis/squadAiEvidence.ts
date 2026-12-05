@@ -144,13 +144,17 @@ export function applySquadEvidencePolicy<T>(result: T, stats: Record<string, unk
   const NICKNAME_FRAGMENT = /^화력의\s*\d+(?:\.\d+)?%를\s*혼자\s*떠안은\s*캐리[.!]?$/u;
   // 매운맛은 일반 보류 문구가 넘김 문장으로 바뀌어 들어온다(sanitizeSquadAbilityClaims). 두 말투의 일반 보류 문구를 같이 본다.
   const genericWithheld = new Set<string>([COACHING_JUDGMENT_WITHHELD, ...SQUAD_SPICY_PASS_LINES]);
+  // 피해량 지적 기준에 걸린 팀원을 캐리·화력 엔진으로 부르는 문장은 개인 칸 지적과 모순이라 뺀다(2026-12-06 운영 점검, 개인 칭찬과 같은 기준).
+  const lowDamageNames = roleProfiles.filter(profile => hasLowSurvivedDamage(profile.records)).map(profile => profile.name.toLowerCase());
+  const carryOfLowDamage = (sentence: string) => /캐리|화력\s*엔진|혼자\s*떠안/u.test(sentence)
+    && lowDamageNames.some(name => sentence.toLowerCase().includes(name));
   for (const field of ["summary", "strength", "weakness", "coaching"]) {
     if (typeof output[field] !== "string") continue;
     const sentences = (output[field] as string).split(/(?<=[.!?。！？])\s+/u).map(sentence => sentence.trim()).filter(Boolean);
     // 보류 문구는 대신 쓸 팀 재료가 있을 때만 뺀다. 재료가 없으면 근거 없는 판단을 막은 흔적으로 남긴다.
     output[field] = sentences.filter((sentence) => !(teamPunchlines.length > 0 && genericWithheld.has(sentence))
       && !misplaced[field]?.(sentence)
-      && !NICKNAME_FRAGMENT.test(sentence)).join(" ");
+      && !NICKNAME_FRAGMENT.test(sentence) && !carryOfLowDamage(sentence)).join(" ");
   }
   // 요약이 모두 빠지면 첫 팀 재료로 채운다. 순위·우승 밖의 재료는 상세 분석 범위를 붙인다. 다시 읽을 때는 요약이 차 있어 결과가 같다.
   const scope = options.analyzedMatchCount && (options.matchesSummary?.length ?? 0) > options.analyzedMatchCount

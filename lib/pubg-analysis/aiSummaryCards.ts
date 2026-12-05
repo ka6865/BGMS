@@ -1110,6 +1110,18 @@ function observationOpinions(card: SummaryCard, comparison: string): { kind: str
   return null;
 }
 
+/**
+ * 모두 불리한 카드의 다정한 의견. 차이 크기에 따라 말을 나눈다.
+ * 이전에는 차이와 상관없이 "… 지표는 이번 관측에서 비교 평균에 못 미쳤습니다."가 운영 화력 카드 39장에 똑같이 나왔다(2026-12-06).
+ */
+function weakKindOpinion(label: string, intensity: SummaryIntensity | null): string {
+  const last = label.charCodeAt(label.length - 1) - 0xac00;
+  const topic = `${label}${last >= 0 && last <= 11171 && last % 28 === 0 ? "는" : "은"}`;
+  if (intensity === "weak") return `${topic} 비교 평균과 차이가 크지 않아 조금만 보태면 따라잡을 수 있는 거리입니다.`;
+  if (intensity === "strong") return `${topic} 비교 평균과 차이가 커서 다음 경기에서 가장 먼저 살펴볼 지표입니다.`;
+  return `${topic} 이번 관측에서 비교 평균에 못 미쳤지만, 경기 수가 늘면 다시 확인할 수 있는 지표입니다.`;
+}
+
 function cardCheck(topicId: SummaryTopicId): string {
   const checks: Record<SummaryTopicId, string> = {
     firepower: "다음 교전이 끝난 뒤 피해를 주기 어려웠던 구간과 상대 위치를 확인한 시점을 돌아보세요.",
@@ -1191,6 +1203,10 @@ export function buildSummaryCardFactText(card: SummaryCard): string {
     // 화면에 같은 값으로 보이면 내부 정밀도의 작은 차이로 높고 낮음을 말하지 않는다.
     if (isDisplayedEqual(row)) return [`${row.label}: ${row.userValue}${counts}, 표시 기준으로 비교 평균과 같습니다.`];
     if (isSummaryComparisonSimilar(user, benchmark, row.unit, row.metricId)) return [`${row.label}: ${row.userValue}${counts}, 비교 평균 ${row.benchmarkValue}${withParticle(row.benchmarkValue)} 비슷한 수준입니다.`];
+    // 비교 평균의 두 배 이상이면 "약 411% 높습니다" 대신 배수로 말한다. 큰 백분율은 과장처럼 읽힌다(2026-12-06 운영 사례).
+    if (row.unit !== "%" && benchmark > 0 && user / benchmark >= 2) {
+      return [`${row.label}: ${row.userValue}${counts}, 비교 평균 ${row.benchmarkValue}의 약 ${(Math.round(user / benchmark * 10) / 10).toString()}배입니다.`];
+    }
     const relation = row.unit === "s" ? user < benchmark ? "빠릅니다" : "느립니다" : user > benchmark ? "높습니다" : "낮습니다";
     const gap = row.unit === "%" ? `${Math.abs(user - benchmark).toFixed(1)}%p`
       : benchmark > 0 ? `약 ${Math.round(Math.abs(user - benchmark) / benchmark * 100)}%` : "";
@@ -1606,7 +1622,7 @@ export function normalizeSummaryCardFinal(input: unknown, cards: readonly Summar
     const providerKind = sanitizedTexts[0].replace(kindComparison, "").trim();
     const kindUsable = hasFavorable && providerKind && !isNeutralText(providerKind) && !sanitized[0].changed
       && !/\d|평균|비교/u.test(providerKind) && !(hasUnfavorable && STRONG_PRAISE.test(providerKind)) && !hasUnsupportedSummaryInference(kindOpinion) && !hasUnsupportedSummaryAdvice(kindOpinion);
-    sanitizedTexts[0] = [kindComparison, kindUsable ? providerKind : ""].filter(Boolean).join(" ") || (weak ? `${weak.label} 지표는 이번 관측에서 비교 평균에 못 미쳤습니다.` : neutralOpinion);
+    sanitizedTexts[0] = [kindComparison, kindUsable ? providerKind : ""].filter(Boolean).join(" ") || (weak ? weakKindOpinion(weak.label, summaryCardIntensity(serverCard).roast) : neutralOpinion);
     const intensity = summaryCardIntensity(serverCard);
     // 가장 크게 밀린 지표부터 놀린다. 강도는 그 차이 크기로 정한다.
     const spicyJab = summaryCardSpicyJab(

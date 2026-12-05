@@ -114,6 +114,23 @@ describe("ai summary v2 card catalog", () => {
     expect(reasonOf("102", "100")).toMatch(/비교 평균 102와 비슷한 수준입니다\.$/u);
   });
 
+  it("두 배 이상 격차는 배수로 쓰고, 모두 불리한 카드의 다정한 의견은 차이 크기로 나눈다 (2026-12-06 운영 사례)", () => {
+    const final = (userValue: string, benchmarkValue: string) => {
+      const cards = buildSummaryCards({ topics: ["화력", "유틸리티 활용", "포지셔닝"], context, evidence: [
+        evidence({ metricId: "damage_average", label: "평균 화력", unit: "", userValue, benchmarkValue, sampleCount: 12 }),
+        evidence({ metricId: "utility_throws", label: "총 투척 횟수", unit: "회", userValue: "4회" }),
+        evidence({ metricId: "isolation_average", label: "평균 고립 지수", unit: "", userValue: "2.5" }),
+      ] });
+      return normalizeSummaryCardFinal(providerFinal(cards), cards, { sanitizeText: text => text, hasUnsupportedMode: () => false })!.final.cards[0];
+    };
+    expect(final("218.67", "42.82").reason).toBe("평균 화력: 218.67, 비교 평균 42.82의 약 5.1배입니다.");
+    expect(final("300", "200").reason).toMatch(/약 50% 높습니다\.$/u);
+    const strong = final("100", "400").kindOpinion, weak = final("350", "400").kindOpinion;
+    expect(strong).toContain("차이가 커서");
+    expect(weak).not.toBe(strong);
+    expect(`${strong} ${weak}`).not.toContain("지표는 이번 관측에서 비교 평균에 못 미쳤습니다");
+  });
+
   it("owns comparison reasons after validation without promoting a neutral opinion", () => {
     const cards = buildFixture();
     const complete = normalizeSummaryCardFinal(providerFinal(cards, { analysisStatus: "partial" }), cards, {

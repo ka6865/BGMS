@@ -237,12 +237,12 @@ describe("서버가 쓰는 개인 못한 점과 조언", () => {
     const options = { coachingStyle: "spicy", matchesSummary: [{ winPlace: 1 }, { winPlace: 1 }, { winPlace: 4 }] };
     const praiseOnly = [roleProfiles[1], { ...roleProfiles[1], name: "C" }];
     const without: any = applySquadEvidencePolicy(modelResult, {}, "B", undefined, praiseOnly, options);
-    expect(without.overallOpinion).toMatch(/트집 잡을 데가 없어|칭찬만 하다 끝나는/u);
+    expect(without.overallOpinion).toMatch(/트집 잡을 데가 없어|칭찬만 하다 끝나는|놀릴 거리가 안 보여/u);
     const once: any = applySquadEvidencePolicy(modelResult, {}, "B", undefined, roleProfiles, options);
     expect(once.memberFeedbacks[0].fault).not.toBe("");
-    expect(once.overallOpinion).not.toMatch(/트집 잡을 데가 없어|칭찬만 하다 끝나는/u);
+    expect(once.overallOpinion).not.toMatch(/트집 잡을 데가 없어|칭찬만 하다 끝나는|놀릴 거리가 안 보여/u);
     // 팀 재료는 칭찬뿐이고 못한 점은 팀원 칸에만 있으므로 "팀은 좋았고 개인 칸에 남았다"는 마무리를 쓴다.
-    expect(once.overallOpinion).toMatch(/개인 기록부에 놀릴 거리|개인 칸에 적어 뒀어/u);
+    expect(once.overallOpinion).toMatch(/개인 기록부에 놀릴 거리|개인 칸에 적어 뒀어|개인 칸에 빨간 줄/u);
   });
 
   it("조언은 맨 앞 후보 종류에 맞는 문장 하나다", () => {
@@ -315,7 +315,7 @@ describe("매운맛 개인 칭찬", () => {
       { name: "D", totalKills: 2, shares: { damage: 12, kill: 13, assist: 20, dbno: 13 }, records: records(300) },
     ];
     expect(selectSquadMemberPunchlines({ roleProfiles: profiles(133) }).find(item => item.name === "A")?.id).toBe("member_damage_carry");
-    const result = { summary: "요약", strength: "", weakness: "", coaching: "", overallOpinion: "총평",
+    const result = { summary: "요약", strength: "A는 팀 딜 54%를 혼자 떠안은 캐리야. 팀 킬 합이 15회야.", weakness: "", coaching: "", overallOpinion: "총평",
       memberFeedbacks: ["A", "B", "C", "D"].map(name => ({ name, praise: "", fault: "", advice: "" })) };
     const stats = { avgTradeLatency: 9000, totalTradeKills: 12, totalTeammateKnocks: 41, totalRevives: 19 };
     for (const coachingStyle of ["spicy", "mild"] as const) {
@@ -325,6 +325,10 @@ describe("매운맛 개인 칭찬", () => {
       expect(applySquadEvidencePolicy(low, stats, "B", undefined, profiles(133), { coachingStyle })).toEqual(low);
       const enough: any = applySquadEvidencePolicy(result, stats, "B", undefined, profiles(300), { coachingStyle });
       expect(enough.memberFeedbacks[0].fault).toBe("");
+      // 강점 칸의 캐리 별명도 같은 기준으로 뺀다. 다른 사실은 남는다.
+      expect(low.strength).not.toContain("캐리");
+      expect(low.strength).toContain("팀 킬 합이 15회");
+      expect(enough.strength).toContain("캐리");
       expect(enough.memberFeedbacks[0].praise).toMatch(/^팀 딜 54%와 킬 40%, (?!.*기록했)/u);
     }
     // 비중 값 없이 불러도 평가어를 다시 붙이지 않는다.

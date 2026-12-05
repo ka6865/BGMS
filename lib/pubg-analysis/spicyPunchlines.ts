@@ -25,11 +25,13 @@ const MATCH_JABS = {
 } as const;
 
 const MATCH_HYPES = {
-  chicken: ["치킨은 치킨이지. 이건 인정.", "치킨 챙긴 판이네. 이건 인정.", "결국 치킨은 네 몫이었네. 이 판은 인정."],
+  // 킬 없이 이긴 판에도 쓰이므로 개인 공을 단정하는 말("치킨은 네 몫")은 쓰지 않는다.
+  chicken: ["치킨은 치킨이지. 이건 인정.", "치킨 챙긴 판이네. 할 말이 없다.", "치킨 먹은 판엔 토를 달 수가 없지."],
   recall_chicken: ["일찍 눕고도 블루칩으로 돌아와서 치킨까지 챙겼네. 팀원한테 고맙다고 해.", "한 번 로비 갈 뻔했는데 블루칩 타고 돌아와서 치킨이라니, 이건 인정."],
   // 조건은 3회 이상·승률 75% 이상이라 3승 1패도 걸린다. "붙는 족족"처럼 전승을 뜻하는 말은 쓰지 않는다.
-  duel_winning: ["1:1은 진 것보다 이긴 게 훨씬 많았네. 이건 인정.", "1:1 성적표는 자랑해도 되겠어. 이건 인정.", "1:1에선 상대를 로비로 꽤 돌려보냈네. 이건 인정."],
-  damage_carry: ["팀 딜 절반을 혼자 짊어진 화력 엔진이었어. 이건 인정."],
+  // "이건 인정."이 매운맛 결론 55건 중 27건에 붙어 끝맺음을 나눴다(2026-12-06 운영 점검).
+  duel_winning: ["1:1은 진 것보다 이긴 게 훨씬 많았네.", "1:1 성적표는 자랑해도 되겠어.", "1:1에선 상대를 로비로 꽤 돌려보냈네. 이건 인정."],
+  damage_carry: ["팀 딜 절반을 혼자 짊어진 화력 엔진이었어. 이건 인정.", "팀 딜 절반을 혼자 책임졌네. 여기엔 토 못 달겠다."],
 } as const;
 
 /** 내가 죽은 뒤 블루칩 등으로 다시 투입됐는지. 타임라인의 첫 사망 뒤 내 재투입 기록으로 본다. */
@@ -75,6 +77,10 @@ export function matchSpicyJab(match: any): string | null {
 const RETIRED_MATCH_LINES: readonly string[] = [
   "1:1 붙는 족족 상대를 로비로 돌려보냈네. 이건 인정.",
   "팀 딜 그래프에서 네 몫은 돋보기로 찾아야 보여.",
+  "치킨 챙긴 판이네. 이건 인정.",
+  "결국 치킨은 네 몫이었네. 이 판은 인정.",
+  "1:1은 진 것보다 이긴 게 훨씬 많았네. 이건 인정.",
+  "1:1 성적표는 자랑해도 되겠어. 이건 인정.",
 ];
 const ALL_MATCH_LINES: readonly string[] = [...Object.values(MATCH_JABS), ...Object.values(MATCH_HYPES), RETIRED_MATCH_LINES].flat();
 
@@ -83,7 +89,9 @@ const ALL_MATCH_LINES: readonly string[] = [...Object.values(MATCH_JABS), ...Obj
 // "그다음에 상대에게 기절했어" 같은 사건 서술은 조언이 아니다.
 const ADVICE_SENTENCE = /다음\s*(?:판|경기|교전)/u;
 const SOFT_ADVICE_SENTENCE = /(?:^|\s)다음\s*(?:엔|에는|에)\s.*(?:봐|보자|하자|해|줘|보렴|세요|십시오)[.!?]?$/u;
-const isAdvice = (sentence: string) => ADVICE_SENTENCE.test(sentence) || SOFT_ADVICE_SENTENCE.test(sentence);
+// "다음"이 없어도 권유형으로 끝나는 문장("교전 결정력을 좀 더 다듬어 봐.")은 조언이다. "-해."처럼 서술과 겹치는 어미는 넣지 않는다.
+const SUGGESTION_ENDING = /(?:봐|보자|하자|줘|보렴)[.!]?$/u;
+const isAdvice = (sentence: string) => ADVICE_SENTENCE.test(sentence) || SOFT_ADVICE_SENTENCE.test(sentence) || SUGGESTION_ENDING.test(sentence);
 function insertJab(verdict: string, jab: string): string {
   const sentences = verdict.split(/(?<=[.!?])\s+/u).filter(Boolean);
   if (sentences.length >= 1 && isAdvice(sentences[sentences.length - 1])) {
@@ -126,6 +134,8 @@ const hasBatchim = (char: string) => {
 };
 const MATCH_BANMAL_ENDINGS: ReadonlyArray<readonly [RegExp, string | ((...args: string[]) => string)]> = [
   [new RegExp(`(했|였|었|았|겠)습니다${END}`, "gu"), "$1어"],
+  // 받침이 ㅆ인 과거형은 모두 "-어"로 맞춘다(2026-12-06 운영 사례: "화력을 보탰습니다").
+  [new RegExp(`([가-힣])습니다${END}`, "gu"), (whole, prev) => (prev.charCodeAt(0) - 0xac00) % 28 === 20 ? `${prev}어` : whole],
   [new RegExp(`(없|있|적|많|같|높|낮|않)습니다${END}`, "gu"), (_m, stem) => `${stem}${["않", "많", "낮"].includes(stem) ? "아" : "어"}`],
   [new RegExp(`어렵습니다${END}`, "gu"), "어려워"],
   [new RegExp(`됩니다${END}`, "gu"), "돼"],

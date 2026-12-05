@@ -31,10 +31,17 @@ describe("spicy punchlines", () => {
     expect(variants.size).toBe(3);
   });
 
-  it.each(["우승까지 잘 마무리했네.", "이번 판 치킨을 챙겼네.", "치킨은 치킨이지. 이건 인정.", "치킨 챙긴 판이네. 이건 인정.", "결국 치킨은 네 몫이었네. 이 판은 인정."])("우승 언급과 구캐시 치킨 변형 뒤에 새 한마디를 누적하지 않는다: %s", (finalVerdict) => {
+  it.each(["우승까지 잘 마무리했네.", "이번 판 치킨을 챙겼네.", "치킨은 치킨이지. 이건 인정.", "치킨 챙긴 판이네. 할 말이 없다.", "치킨 먹은 판엔 토를 달 수가 없지."])("우승 언급과 치킨 변형 뒤에 새 한마디를 누적하지 않는다: %s", (finalVerdict) => {
     const text = JSON.stringify({ finalVerdict });
     expect(applyMatchSpicyJab(text, chicken)).toBe(text);
     expect(applyMatchSpicyJab(applyMatchSpicyJab(text, chicken), chicken)).toBe(text);
+  });
+
+  it.each(["치킨 챙긴 판이네. 이건 인정.", "결국 치킨은 네 몫이었네. 이 판은 인정."])("은퇴한 치킨 변형은 다시 읽을 때 지금 한마디로 바뀐다: %s", (finalVerdict) => {
+    const once = applyMatchSpicyJab(JSON.stringify({ finalVerdict: `기록을 확인했어. ${finalVerdict}` }), chicken);
+    expect(JSON.parse(once).finalVerdict).toBe(`기록을 확인했어. ${matchSpicyJab(chicken)}`);
+    expect(JSON.parse(once).finalVerdict).not.toMatch(/네 몫|챙긴 판이네\. 이건 인정/u);
+    expect(applyMatchSpicyJab(once, chicken)).toBe(once);
   });
 
   it.each(cases)("단일 경기 %s 한마디는 근거 정책을 다시 거쳐도 그대로 남고 한 번만 붙는다", (_id, match) => {
@@ -62,7 +69,7 @@ describe("spicy punchlines", () => {
   it("다음엔·다음에는으로 시작하는 조언도 조언으로 보고, 캐시에서 조언 뒤에 붙은 한마디를 앞으로 옮긴다 (2026-12-06 운영 사례)", () => {
     const duel = { ...base, duelStats: { totalDuels: 4, wins: 3 } };
     const jab = matchSpicyJab(duel)!;
-    for (const advice of ["다음에는 교전 시 확실하게 적을 쓰러뜨리는 것에 집중해 봐.", "교전 능력을 다듬어 다음엔 더 높이 올라가 보자."]) {
+    for (const advice of ["다음에는 교전 시 확실하게 적을 쓰러뜨리는 것에 집중해 봐.", "교전 능력을 다듬어 다음엔 더 높이 올라가 보자.", "교전 결정력을 좀 더 다듬어 봐."]) {
       const cached = JSON.stringify({ finalVerdict: `이번 판은 화력 기여가 부족했어. ${advice} ${jab}` });
       const fixed = applyMatchSpicyJab(cached, duel);
       expect(JSON.parse(fixed).finalVerdict).toBe(`이번 판은 화력 기여가 부족했어. ${jab} ${advice}`);
@@ -217,10 +224,10 @@ describe("스쿼드 총평 보정", () => {
 describe("스쿼드 매운맛 마무리", () => {
   it("놀림만 있으면 비꼬고, 칭찬만 있으면 머쓱해하고, 섞이면 양쪽을 인정한다", async () => {
     const { squadSpicyCloser } = await import("@/lib/pubg-analysis/squadPunchlines");
-    expect(squadSpicyCloser([{ kind: "roast" }], "a,b")).toMatch(/^(?:기록부가 할 말이 많은|매운맛이 할 일이 많았던)/u);
+    expect(squadSpicyCloser([{ kind: "roast" }], "a,b")).toMatch(/^(?:기록부가 할 말이 많은|매운맛이 할 일이 많았던|기록부 빨간 줄이)/u);
     // "평균보다 적어" 같은 칭찬 사실 뒤에 "매운맛이 할 일이 많았던"이 붙던 모순을 막는다.
-    expect(squadSpicyCloser([{ kind: "hype" }, { kind: "roast" }], "a,b")).toMatch(/^(?:잘한 기록도 놀릴 기록도|칭찬할 건 칭찬했고)/u);
-    expect(squadSpicyCloser([{ kind: "hype" }], "a,b")).toMatch(/^(?:트집 잡을 데가 없어|칭찬만 하다 끝나는)/u);
+    expect(squadSpicyCloser([{ kind: "hype" }, { kind: "roast" }], "a,b")).toMatch(/^(?:잘한 기록도 놀릴 기록도|칭찬할 건 칭찬했고|이번 기록은 반은 박수|좋은 숫자랑 아픈 숫자가)/u);
+    expect(squadSpicyCloser([{ kind: "hype" }], "a,b")).toMatch(/^(?:트집 잡을 데가 없어|칭찬만 하다 끝나는|이번 기록엔 놀릴 거리가 안 보여)/u);
     expect(squadSpicyCloser([], "a,b")).toBeNull();
   });
 });
@@ -239,5 +246,17 @@ describe("남은 문장 보정", () => {
   it("수치 뒤 어색한 '~면서' 연결을 '~이고'로 고친다", () => {
     const mild = applySquadEvidencePolicy({ overallOpinion: "최근 10경기 우승 기록이 2회면서 다음 경기도 기대됩니다." }, {}, null, undefined, [], { coachingStyle: "mild" }) as any;
     expect(mild.overallOpinion).toBe("최근 10경기 우승 기록이 2회이고 다음 경기도 기대됩니다.");
+  });
+});
+
+describe("2026-12-06 운영 말투·오타 보정", () => {
+  it("받침 ㅆ 과거형 존댓말을 반말로 맞춘다", () => {
+    const out = JSON.parse(applyMatchSpicyBanmal(JSON.stringify({ briefFeedback: ["우리 팀이 833의 피해를 주며 화력을 보탰습니다."] })));
+    expect(out.briefFeedback[0]).toBe("우리 팀이 833의 피해를 주며 화력을 보탰어.");
+  });
+
+  it("확인된 모델 오타를 고친다", async () => {
+    const { sanitizeAiCoachingLanguageText } = await import("@/lib/pubg-analysis/aiCoachingQuality");
+    expect(sanitizeAiCoachingLanguageText("우리 팀이 먼저 사겠했어도 교전 직후 주변 경부터 철저히 해 봐.")).toBe("우리 팀이 먼저 사격했어도 교전 직후 주변 경계부터 철저히 해 봐.");
   });
 });
