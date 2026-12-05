@@ -5,6 +5,7 @@
  * 라우트에서 옮긴 동작 불변 이동이며, 집계 규칙을 바꾸면 두 소비자가 함께 바뀐다.
  */
 import { COMBAT_ATTRIBUTION_CALCULATION_VERSION, ISOLATION_NEAREST_CALCULATION_VERSION, WEAPON_NAMES } from "./constants";
+import { normalizeMatchBadges } from "./matchBadges";
 import { firstReplyFailureRate, firstReplyLatencyMs } from "./firstReply";
 
 /** 경기의 모드 문자열(소문자, 공백 제거). 라우트의 모드 분류와 같은 필드 순서를 쓴다. */
@@ -371,7 +372,7 @@ export function aggregateMatches(matches: any[]) {
       totalTeamKillShare += teamKillShare;
       teamKillShareCount++;
     }
-    if (m.badges) allBadges.push(...m.badges);
+    if (Array.isArray(m.badges)) allBadges.push(...normalizeMatchBadges(m.badges));
 
     // 순위를 참가 팀 수 대비 백분위로 바꾼다(1위 100, 꼴찌 0). 칭호의 전장 통제자 판정에 쓴다.
     const winPlace = readObservedNonNegative(m.stats?.winPlace);

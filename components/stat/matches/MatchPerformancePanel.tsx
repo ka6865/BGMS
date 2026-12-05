@@ -6,6 +6,7 @@ import { getNextTierInfo } from "@/lib/pubg-analysis/benchmarkScore";
 import { firstReplyLatencyMs } from "@/lib/pubg-analysis/firstReply";
 import { getObservedBasicMatchStat, type MatchSummaryData } from "@/lib/pubg-analysis/matchSummary";
 import { getMatchScoreMax } from "@/lib/pubg-analysis/matchVerdict";
+import { normalizeMatchBadges } from "@/lib/pubg-analysis/matchBadges";
 import { TACTICAL_THRESHOLDS } from "@/lib/pubg-analysis/constants";
 import type { MatchData } from "@/types/stat";
 
@@ -361,7 +362,7 @@ export const MatchPerformancePanel = ({
   const scoreMax = getMatchScoreMax(mode, isTdmMatch);
   const tierEvidence = isTdmMatch ? null : buildTierEvidence(matchData);
   const teamDamageShare = Number(matchData.teamImpact?.teamDamageShare || 0);
-  const badges = matchData.badges || [];
+  const badges = normalizeMatchBadges(matchData.badges || []);
   const nextTier = benchmark ? getNextTierInfo(benchmark.score || 0) : null;
   const nextTierTarget = nextTier && benchmark ? benchmark.score + nextTier.needed : 100;
 

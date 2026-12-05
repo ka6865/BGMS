@@ -35,10 +35,12 @@ describe("단일 경기 칭호 키워드 판정", () => {
     expect(judgeMatchTitleKeywords(missing)).toMatchObject({ perfect: false, explosive: false });
   });
 
-  it("생존왕은 배지나 생존 시간 상위 20% 이내 백분위가 있을 때만 허용한다", () => {
+  it("생존왕은 생존 시간 상위 20% 이내 백분위가 있을 때만 허용한다 (자기장 피해 배지는 근거가 아니다, 2026-12-06)", () => {
     expect(judgeMatchTitleKeywords(baseMatch()).survivor).toBe(false);
     expect(judgeMatchTitleKeywords(baseMatch(), [{ metric: "survival_time", direction: "top", percent: 12 }]).survivor).toBe(true);
-    expect(judgeMatchTitleKeywords(baseMatch({ badges: [{ id: "survivor", name: "생존왕", desc: "자기장 버팀" }] })).survivor).toBe(true);
+    expect(judgeMatchTitleKeywords(baseMatch(), [{ metric: "survival_time", direction: "top", percent: 35 }]).survivor).toBe(false);
+    expect(judgeMatchTitleKeywords(baseMatch({ badges: [{ id: "survivor", name: "생존왕", desc: "자기장 버팀" }] })).survivor).toBe(false);
+    expect(judgeMatchTitleKeywords(baseMatch({ badges: [{ id: "zone_damage", name: "자기장 피해 100+", desc: "자기장에서 100 HP 이상의 피해를 받음" }] })).survivor).toBe(false);
   });
 });
 
@@ -126,8 +128,10 @@ describe("단일 경기 칭호 하나·문장 정리(운영 출력 사례)", () 
     expect(JSON.parse(applyMatchAiTitlePolicy(JSON.stringify(out), multi, "spicy"))).toEqual(out);
   });
 
-  it("단어 하나짜리 칭호는 그대로 둔다", () => {
-    expect(run({ signature: "생존왕" }, multi).signature).toBe("생존왕");
+  it("단어 하나짜리 칭호는 근거가 있으면 그대로 둔다", () => {
+    expect(run({ signature: "생존왕", benchmarkPercentiles: [{ metric: "survival_time", direction: "top", percent: 12 }] }, multi).signature).toBe("생존왕");
+    // 예전 생존왕 배지만 있는 캐시 칭호는 다시 읽을 때 바뀐다.
+    expect(run({ signature: "생존왕" }, multi).signature).not.toBe("생존왕");
   });
 
   it("중간 백분위에만 기댄 평가는 지우고 수치를 중립 문장으로 남긴다", () => {
@@ -237,8 +241,19 @@ describe("칭호 근거 문장의 배지 일치 (PR #548 리뷰)", () => {
       combatPressure: { utilityStats: { lethalThrowCount: 0, hitCount: 0, accuracyStatus: "observed" } },
       badges: [{ id: "ace", name: "에이스", desc: "벤치마크 대비 150% 이상의 영향력" }, { id: "survivor", name: "생존왕", desc: "자기장 피해 100 이상을 버팀" }],
     });
-    const out = run({ signature: "관람객" }, match);
+    const out = run({ signature: "관람객", benchmarkPercentiles: [{ metric: "survival_time", direction: "top", percent: 8 }] }, match);
     expect(out.signature).toBe("생존왕");
-    expect(out.signatureSub).toBe("생존왕 배지(자기장 피해 100 이상을 버팀)를 획득했어.");
+    expect(out.signatureSub).toBe("BGMS 기록 기준 생존 시간 상위 8%를 기록했어.");
+  });
+
+  it("자기장 피해 배지만 있으면 생존왕도, 배지 이름 칭호도, 배지 획득 문장도 쓰지 않는다 (2026-12-06)", () => {
+    for (const badge of [{ id: "survivor", name: "생존왕", desc: "자기장에서 100 HP 이상의 피해를 버티며 생존" }, { id: "zone_damage", name: "자기장 피해 100+", desc: "자기장에서 100 HP 이상의 피해를 받음" }]) {
+      const match = baseMatch({ stats: { kills: 1, damageDealt: 50, longestKill: 0 }, timeline: [],
+        combatPressure: { utilityStats: { lethalThrowCount: 0, hitCount: 0, accuracyStatus: "observed" } }, badges: [badge] });
+      const out = run({ signature: "관람객" }, match);
+      expect(out.signature).toBe("경기 기록 점검");
+      expect(out.signatureSub).not.toMatch(/배지|생존/u);
+      expect(JSON.parse(applyMatchAiTitlePolicy(JSON.stringify(out), match, "spicy"))).toEqual(out);
+    }
   });
 });
