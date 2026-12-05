@@ -461,9 +461,10 @@ describe("ai summary v2 card catalog", () => {
       sanitizeText: sanitizeAiCoachingLanguageText,
       hasUnsupportedMode: () => false,
     });
-    // 비난 문장은 지워지고, 매운맛 자리는 서버 점검으로 채워 카드를 숨기지 않는다.
+    // 비난 문장은 지워지고, 판정 없는 유틸리티 카드라 매운맛 자리는 서버가 관측값과 점검으로 채워 카드를 숨기지 않는다.
     expect(result?.cacheable).toBe(true);
-    expect(result?.final.cards[1]).toMatchObject({ analysisStatus: "ready", winner: null, evidence: cards[1].evidence, spicyOpinion: "비교 자료가 없어 관측 기록만 확인했어." });
+    expect(result?.final.cards[1]).toMatchObject({ analysisStatus: "ready", winner: null, evidence: cards[1].evidence });
+    expect(result?.final.cards[1].spicyOpinion).toMatch(/^투척은 4번이야\. /u);
     expect(JSON.stringify(result?.final)).not.toContain("국 끓여");
     expect(result?.final.cards[0].analysisStatus).toBe("ready");
     expect(result?.final.cards[2].analysisStatus).toBe("ready");
