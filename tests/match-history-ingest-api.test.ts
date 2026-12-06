@@ -1,6 +1,6 @@
 import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
 import { NextRequest } from 'next/server';
-const mocks=vi.hoisted(()=>({private:vi.fn(),history:vi.fn(),db:vi.fn<(...args:unknown[])=>any>(()=>({}))}));
+const mocks=vi.hoisted(()=>({private:vi.fn(),history:vi.fn(),rpc:vi.fn(),db:vi.fn<(...args:unknown[])=>any>(()=>({}))}));
 vi.mock('@supabase/supabase-js',()=>({createClient:mocks.db}));
 vi.mock('@/lib/pubg/privatePlayers',()=>({isPlayerPrivate:mocks.private}));
 vi.mock('@/lib/pubg/privatePlayerIdentity',()=>({resolvePrivatePlayerAccountId:vi.fn().mockResolvedValue(null)}));
@@ -17,7 +17,8 @@ beforeEach(()=>{
   vi.clearAllMocks();vi.stubEnv('NEXT_PUBLIC_SUPABASE_URL','https://example.supabase.co');vi.stubEnv('SUPABASE_SERVICE_ROLE_KEY','test');mocks.private.mockResolvedValue(false);mocks.history.mockResolvedValue({matches:[],page:2,pageSize:20,totalPages:5,totalCount:99});
   const cacheQuery:any={select:vi.fn(),eq:vi.fn(),maybeSingle:vi.fn().mockResolvedValue({data:{id:'account.zucchini'},error:null})};
   cacheQuery.select.mockReturnValue(cacheQuery);cacheQuery.eq.mockReturnValue(cacheQuery);
-  mocks.db.mockReturnValue({from:vi.fn(()=>cacheQuery)});
+  mocks.rpc.mockResolvedValue({data:[],error:null});
+  mocks.db.mockReturnValue({from:vi.fn(()=>cacheQuery),rpc:mocks.rpc});
 });
 afterEach(()=>vi.unstubAllEnvs());
 describe('stored history boundary',()=>{
@@ -25,7 +26,7 @@ describe('stored history boundary',()=>{
     const chain={select:vi.fn(),eq:vi.fn(),limit:vi.fn()};
     chain.select.mockReturnValue(chain);chain.eq.mockReturnValue(chain);
     chain.limit.mockResolvedValue({data:[{match_id:'old-match',player_id:'zucchini__',platform:'steam'}],error:null});
-    mocks.db.mockReturnValueOnce({from:vi.fn(()=>chain)});
+    mocks.db.mockReturnValueOnce({from:vi.fn(()=>chain),rpc:mocks.rpc});
     const response=await GET(req('&matchId=old-match'));
     expect(response.status).toBe(200);
     expect((await response.json()).matches).toHaveLength(1);
@@ -57,15 +58,20 @@ describe('stored history boundary',()=>{
     mocks.private.mockResolvedValue(true);
     expect((await GET(req())).status).toBe(403);expect(mocks.history).not.toHaveBeenCalled();
   });
-  it('checks discovered account IDs when the page and cache have no identity',async()=>{
+  it.each(['account.zucchini', null])('checks discovered account IDs with cached account %s',async(cachedAccountId)=>{
     mocks.private.mockImplementation(async (_platform: string, _nickname: string, accountId?: string) => accountId === 'account.hidden');
-    const cacheQuery:any={select:vi.fn(),eq:vi.fn(),maybeSingle:vi.fn().mockResolvedValue({data:null,error:null})};
+    const cacheQuery={select:vi.fn(),eq:vi.fn(),maybeSingle:vi.fn().mockResolvedValue({
+      data:cachedAccountId ? {id:cachedAccountId} : null,error:null,
+    })};
     cacheQuery.select.mockReturnValue(cacheQuery);cacheQuery.eq.mockReturnValue(cacheQuery);
-    const discoveryQuery:any={select:vi.fn(),eq:vi.fn(),ilike:vi.fn(),limit:vi.fn().mockResolvedValue({data:[{account_id:'account.hidden'}],error:null})};
-    discoveryQuery.select.mockReturnValue(discoveryQuery);discoveryQuery.eq.mockReturnValue(discoveryQuery);discoveryQuery.ilike.mockReturnValue(discoveryQuery);
-    mocks.db.mockReturnValue({from:vi.fn((table: string)=>table === 'pubg_player_match_discovery' ? discoveryQuery : cacheQuery)});
+    mocks.db.mockReturnValue({from:vi.fn(()=>cacheQuery),rpc:mocks.rpc});
+    mocks.rpc.mockResolvedValue({data:['account.hidden'],error:null});
     expect((await GET(req())).status).toBe(403);
-    expect(mocks.history).toHaveBeenCalled();
+    expect(mocks.rpc).toHaveBeenCalledWith('find_pubg_discovered_accounts',{p_platform:'steam',p_nickname:'Zucchini__'});
+  });
+  it('withholds history when discovered-account privacy cannot be checked',async()=>{
+    mocks.rpc.mockResolvedValue({data:null,error:{code:'57014'}});
+    expect((await GET(req())).status).toBe(500);
   });
   it('rejects unsupported platforms before using server credentials',async()=>{
     expect((await GET(new NextRequest('http://localhost/api/pubg/player/matches?nickname=A&platform=console'))).status).toBe(400);

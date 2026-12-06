@@ -1,9 +1,18 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { NextRequest } from 'next/server';
-const { rpc } = vi.hoisted(() => ({ rpc: vi.fn() }));
+const { rpc, cache } = vi.hoisted(() => ({ rpc: vi.fn(), cache: new Map<string, unknown>() }));
 vi.mock('@supabase/supabase-js', () => ({ createClient: () => ({ rpc }) }));
+vi.mock('next/cache', () => ({
+  unstable_cache: (fn: (...args: unknown[]) => Promise<unknown>) => async (...args: unknown[]) => {
+    const key = JSON.stringify(args);
+    if (cache.has(key)) return cache.get(key);
+    const result = await fn(...args);
+    cache.set(key, result);
+    return result;
+  },
+}));
 beforeEach(() => {
-  vi.resetModules(); rpc.mockReset();
+  vi.resetModules(); rpc.mockReset(); cache.clear();
   vi.stubEnv('NEXT_PUBLIC_SUPABASE_URL', 'https://fixture.supabase.co');
   vi.stubEnv('SUPABASE_SERVICE_ROLE_KEY','fixture');
   vi.stubEnv('PUBG_META_PATCH_VERSION','test');
@@ -24,6 +33,8 @@ describe('weapon meta aggregate report boundary', () => {
     expect(rpc).toHaveBeenCalledTimes(1);
     expect(rpc).toHaveBeenCalledWith('get_weapon_meta_patch_report',expect.objectContaining({p_patch_version:null,p_match_type:'all'}));
     expect(response.headers.get('Cache-Control')).toContain('s-maxage=60');
+    await GET(new NextRequest('http://localhost/api/pubg/meta'));
+    expect(rpc).toHaveBeenCalledTimes(1);
   });
   it('keeps the historical patch and competitive filter at the database boundary', async () => {
     rpc.mockResolvedValue({data:{comparison:[],baselineSource:'verified',dailyWeaponTrend:[],scopePickShares:[],burstCollection:{pre:{total:0,completed:0},post:{total:0,completed:0}}},error:null});
@@ -47,6 +58,8 @@ describe('weapon meta aggregate report boundary', () => {
     expect(response.status).toBe(503);
     expect((await response.json()).status).toBe('unavailable');
     expect(response.headers.get('Cache-Control')).toBeNull();
+    await GET(new NextRequest('http://localhost/api/pubg/meta'));
+    expect(rpc).toHaveBeenCalledTimes(2);
   });
 });
 

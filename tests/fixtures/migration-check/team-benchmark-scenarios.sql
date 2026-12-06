@@ -18,6 +18,10 @@ select match_id, 'steam', player_id, jsonb_build_object('fullResult', jsonb_buil
   'squadObservation', jsonb_build_object('version', 1, 'scope', 'squad', 'status', status, 'teamAccountIds', team,
     'knocks', knocks, 'revives', revives, 'tradeKills', trades, 'tradeLatencyTotalMs', latency, 'smokeRescues', smokes, 'eligibleKnocks', tradeable_knocks, 'eligibleTradeKills', tradeable_trades)))
 from team_fixture;
+-- Older duplicate observation must lose to the latest row for the same match and team.
+update public.processed_match_telemetry
+set data=jsonb_set(data,'{fullResult,squadObservation,knocks}','90'::jsonb), updated_at=now()-interval '1 day'
+where match_id='tb-1' and player_id='player_a';
 
 do $$
 declare squad record; duo record; legacy record;
