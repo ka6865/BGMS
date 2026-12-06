@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import HomeHub from '@/components/home/HomeHub';
 import { permanentRedirect } from 'next/navigation';
+import { SUPPORTED_MAP_IDS, type SupportedMapId } from '@/lib/map-ids';
 
 export const metadata: Metadata = {
   title: { absolute: 'BGMS | 배틀그라운드·LoL 게임 정보와 GTA6 지도' },
@@ -34,8 +35,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ [
       permanentRedirect(`/stats${queryString}`);
     }
     // 맵 탭인 경우
-    const maps = ["Erangel", "Miramar", "Taego", "Rondo", "Vikendi", "Deston"];
-    if (maps.includes(tab)) {
+    if (SUPPORTED_MAP_IDS.includes(tab as SupportedMapId)) {
       permanentRedirect(`/maps/${tab.toLowerCase()}${queryString}`);
     }
   }

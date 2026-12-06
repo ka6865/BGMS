@@ -340,6 +340,11 @@ export function pickVariant(variants: readonly string[] | undefined, seed: strin
   return variants[hash % variants.length];
 }
 
+/** 재료 id의 한마디 변형 전체. 모델이 한마디를 다른 칸에 옮겨 썼는지 확인할 때 쓴다. */
+export function squadPunchlineJabVariants(id: string): readonly string[] {
+  return SQUAD_PUNCHLINE_JABS[id] ?? [];
+}
+
 function squadPunchlineJab(id: string, seed: string): string | null {
   return pickVariant(SQUAD_PUNCHLINE_JABS[id], seed);
 }
@@ -351,18 +356,23 @@ const SQUAD_SPICY_CLOSERS: Readonly<Record<SquadCloserKind, readonly string[]>> 
   roast: [
     "기록부가 할 말이 많은 스쿼드네. 다음 판엔 핑계 말고 숫자로 반박해 봐.",
     "매운맛이 할 일이 많았던 기록이야. 다음 리포트는 좀 심심해지길 빈다.",
+    "기록부 빨간 줄이 꽤 길어. 다음 판엔 그 줄부터 지워 와.",
   ],
   hype: [
     "트집 잡을 데가 없어서 매운맛 체면이 구겨졌네. 다음 판에도 이 기록 그대로 들고 와.",
     "칭찬만 하다 끝나는 매운맛은 처음이야. 다음 판엔 꼬투리 하나쯤은 남겨 줘.",
+    "이번 기록엔 놀릴 거리가 안 보여. 다음 판도 이대로만 들고 와.",
   ],
   member_fault: [
     "팀 기록은 쓸 만했는데 개인 기록부에 놀릴 거리가 남았네. 다음 판엔 그쪽부터 줄여 와.",
     "팀으로는 칭찬할 게 남았고 못한 건 개인 칸에 적어 뒀어. 다음 판엔 그 칸부터 비워 와.",
+    "팀 숫자는 버텼는데 개인 칸에 빨간 줄이 남았네. 다음 판엔 그 줄부터 지워 와.",
   ],
   mixed: [
     "잘한 기록도 놀릴 기록도 골고루 남았네. 다음 판엔 놀릴 쪽을 좀 줄여 와.",
     "칭찬할 건 칭찬했고 못한 건 기록부에 그대로 남았어. 다음 판엔 못한 쪽 숫자부터 바꿔 와.",
+    "이번 기록은 반은 박수, 반은 잔소리야. 다음 판엔 잔소리 쪽을 줄여 와.",
+    "좋은 숫자랑 아픈 숫자가 같이 찍혔네. 다음 판엔 아픈 쪽부터 손봐 와.",
   ],
 };
 
@@ -381,6 +391,7 @@ export function squadMemberPraise(
   punchline: Pick<SquadMemberPunchline, "name" | "id" | "kind" | "fact"> & { metric?: string },
   coachingStyle?: string,
   shares?: Record<string, number | null>,
+  lowSurvivedDamage = false,
 ): string {
   const damage = shareOf(shares?.damage);
   const kill = shareOf(shares?.kill);
@@ -390,7 +401,8 @@ export function squadMemberPraise(
   const measured = [damage && !killOnly ? `딜 ${damage}%` : null, kill ? `킬 ${kill}%` : null].filter(Boolean);
   const spicy = coachingStyle !== "mild";
   const fact = measured.length ? `팀 ${measured.join("와 ")}` : punchline.fact.replace(/입니다\.$/u, "");
-  const high = punchline.id === "member_damage_carry" || punchline.id === "member_kill_share";
+  // 팀 딜 비중이 높아도 절대 피해량이 평균의 절반 미만이면 "화력 엔진" 같은 평가어를 붙이지 않는다. 같은 칸의 피해량 지적과 모순된다(2026-12-06 운영 사례).
+  const high = (punchline.id === "member_damage_carry" && !lowSurvivedDamage) || punchline.id === "member_kill_share";
   if (high) {
     const praise = pickVariant(SQUAD_MEMBER_PRAISE[punchline.id], punchline.name)!;
     return `${fact}, ${spicy ? praise : praise.replace(/야\.$/u, "입니다.").replace(/(?:네|어)\.$/u, "습니다.")}`;
@@ -398,7 +410,7 @@ export function squadMemberPraise(
   if (measured.length) return `${fact}를 ${spicy ? "기록했네." : "기록했습니다."}`;
   // 실측 비중이 모두 0%면 칭찬할 재료가 없어 칸을 비운다.
   if (shares) return "";
-  const praise = spicy ? pickVariant(SQUAD_MEMBER_PRAISE[punchline.id], punchline.name) : null;
+  const praise = spicy && !(lowSurvivedDamage && punchline.id === "member_damage_carry") ? pickVariant(SQUAD_MEMBER_PRAISE[punchline.id], punchline.name) : null;
   return praise ? `${fact}, ${praise}` : `${fact}${spicy ? "를 기록했네." : "를 기록했습니다."}`;
 }
 

@@ -1,6 +1,8 @@
 import { createClient } from "@supabase/supabase-js";
 import { canonicalizeLinkedPlayerPlatform } from "@/lib/pubg/linkedPlayerSync";
 
+export class DiscordAccountAlreadyLinked extends Error {}
+
 export interface DiscordUserLink {
   discord_user_id: string;
   pubg_nickname: string;
@@ -58,7 +60,8 @@ export async function getDiscordUserLink(
 export async function setDiscordUserLink(
   discordUserId: string,
   pubgNickname: string,
-  pubgPlatform: string = "steam",
+  pubgPlatform: string,
+  pubgAccountId: string,
   client?: SupabaseLikeClient,
 ): Promise<DiscordUserLink> {
   const supabase = client ?? getServiceClient();
@@ -76,6 +79,7 @@ export async function setDiscordUserLink(
         discord_user_id: discordUserId,
         pubg_nickname: trimmedNickname,
         pubg_platform: platform,
+        pubg_account_id: pubgAccountId,
         updated_at: new Date().toISOString(),
       },
       { onConflict: "discord_user_id" },
@@ -83,6 +87,9 @@ export async function setDiscordUserLink(
     .select("discord_user_id, pubg_nickname, pubg_platform, created_at, updated_at")
     .single();
 
+  if (error?.code === "23505" && error.message?.includes("discord_user_links_account_uidx")) {
+    throw new DiscordAccountAlreadyLinked();
+  }
   if (error || !data) {
     throw new Error(`discord-user-link-upsert-failed: ${error?.message || "unknown error"}`);
   }

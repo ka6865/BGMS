@@ -7359,7 +7359,8 @@ describe("AI cache route stabilization", () => {
     expect(text).not.toContain("전무");
     expect(text).not.toContain("존재감이 희미");
     expect(text).not.toContain("혼자 다 해먹");
-    expect(upsertPayload.ai_result.summary).toMatch(squadWithheldWording);
+    // 팀 재료가 있으면 요약의 일반 보류 문구(매운맛 넘김 문장)는 첫 팀 재료 사실로 바뀐다.
+    expect(upsertPayload.ai_result.summary).toBe("최근 3경기에서 우승 1회를 기록했어.");
     expect(upsertPayload.ai_result.summary).not.toContain("해당 평가는 행동 근거가 부족해 보류합니다.");
     expect(JSON.stringify(upsertPayload.ai_result)).not.toContain("혼자 다 해먹");
   });

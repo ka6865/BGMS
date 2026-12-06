@@ -25,11 +25,13 @@ const MATCH_JABS = {
 } as const;
 
 const MATCH_HYPES = {
-  chicken: ["치킨은 치킨이지. 이건 인정.", "치킨 챙긴 판이네. 이건 인정.", "결국 치킨은 네 몫이었네. 이 판은 인정."],
+  // 킬 없이 이긴 판에도 쓰이므로 개인 공을 단정하는 말("치킨은 네 몫")은 쓰지 않는다.
+  chicken: ["치킨은 치킨이지. 이건 인정.", "치킨 챙긴 판이네. 할 말이 없다.", "치킨 먹은 판엔 토를 달 수가 없지."],
   recall_chicken: ["일찍 눕고도 블루칩으로 돌아와서 치킨까지 챙겼네. 팀원한테 고맙다고 해.", "한 번 로비 갈 뻔했는데 블루칩 타고 돌아와서 치킨이라니, 이건 인정."],
   // 조건은 3회 이상·승률 75% 이상이라 3승 1패도 걸린다. "붙는 족족"처럼 전승을 뜻하는 말은 쓰지 않는다.
-  duel_winning: ["1:1은 진 것보다 이긴 게 훨씬 많았네. 이건 인정.", "1:1 성적표는 자랑해도 되겠어. 이건 인정.", "1:1에선 상대를 로비로 꽤 돌려보냈네. 이건 인정."],
-  damage_carry: ["팀 딜 절반을 혼자 짊어진 화력 엔진이었어. 이건 인정."],
+  // "이건 인정."이 매운맛 결론 55건 중 27건에 붙어 끝맺음을 나눴다(2026-12-06 운영 점검).
+  duel_winning: ["1:1은 진 것보다 이긴 게 훨씬 많았네.", "1:1 성적표는 자랑해도 되겠어.", "1:1에선 상대를 로비로 꽤 돌려보냈네. 이건 인정."],
+  damage_carry: ["팀 딜 절반을 혼자 짊어진 화력 엔진이었어. 이건 인정.", "팀 딜 절반을 혼자 책임졌네. 여기엔 토 못 달겠다."],
 } as const;
 
 /** 내가 죽은 뒤 블루칩 등으로 다시 투입됐는지. 타임라인의 첫 사망 뒤 내 재투입 기록으로 본다. */
@@ -75,14 +77,28 @@ export function matchSpicyJab(match: any): string | null {
 const RETIRED_MATCH_LINES: readonly string[] = [
   "1:1 붙는 족족 상대를 로비로 돌려보냈네. 이건 인정.",
   "팀 딜 그래프에서 네 몫은 돋보기로 찾아야 보여.",
+  "치킨 챙긴 판이네. 이건 인정.",
+  "결국 치킨은 네 몫이었네. 이 판은 인정.",
+  "1:1은 진 것보다 이긴 게 훨씬 많았네. 이건 인정.",
+  "1:1 성적표는 자랑해도 되겠어. 이건 인정.",
 ];
 const ALL_MATCH_LINES: readonly string[] = [...Object.values(MATCH_JABS), ...Object.values(MATCH_HYPES), RETIRED_MATCH_LINES].flat();
 
 // 결론이 "다음 판엔 …"처럼 조언으로 끝나면 한마디를 조언 앞에 넣어 조언으로 끝나게 한다.
+// "다음엔·다음에는"은 제안·명령 어미로 끝날 때만 조언이다(2026-12-06 운영 사례: "다음에는 …집중해 봐." 뒤에 한마디가 붙었다).
+// "그다음에 상대에게 기절했어" 같은 사건 서술은 조언이 아니다.
 const ADVICE_SENTENCE = /다음\s*(?:판|경기|교전)/u;
+const SOFT_ADVICE_SENTENCE = /(?:^|\s)다음\s*(?:엔|에는|에)\s.*(?:봐|보자|하자|해|줘|보렴|세요|십시오)[.!?]?$/u;
+// "다음"이 없어도 권유형으로 끝나는 문장("교전 결정력을 좀 더 다듬어 봐.")은 조언이다. "-해."처럼 서술과 겹치는 어미는 넣지 않는다.
+// 추측 종결("먼저였나 봐", "그랬던가 봐")은 권유가 아니다.
+const SUGGESTION_ENDING = /(?:봐|보자|하자|줘|보렴)[.!]?$/u;
+// 과거·관형 어간 뒤의 "-나/-가 봐"만 추측이다. "뒤쪽이나 봐"(또는 봐)는 권유다.
+const GUESS_ENDING = /(?:[았었였했쐈갔왔졌됐겠]|는|던)(?:나|가)\s*봐[.!]?$|인가\s*봐[.!]?$/u;
+const isAdvice = (sentence: string) => !GUESS_ENDING.test(sentence)
+  && (ADVICE_SENTENCE.test(sentence) || SOFT_ADVICE_SENTENCE.test(sentence) || SUGGESTION_ENDING.test(sentence));
 function insertJab(verdict: string, jab: string): string {
   const sentences = verdict.split(/(?<=[.!?])\s+/u).filter(Boolean);
-  if (sentences.length >= 1 && ADVICE_SENTENCE.test(sentences[sentences.length - 1])) {
+  if (sentences.length >= 1 && isAdvice(sentences[sentences.length - 1])) {
     return [...sentences.slice(0, -1), jab, sentences[sentences.length - 1]].join(" ");
   }
   return `${verdict} ${jab}`.trim();
@@ -99,8 +115,10 @@ export function applyMatchSpicyJab(text: string, match: any): string {
     if (!parsed || typeof parsed !== "object" || typeof parsed.finalVerdict !== "string") return text;
     const chicken = finite(match?.stats?.winPlace) === 1;
     // 우승 판의 치킨 인정 변형은 시드가 달라도 같은 뜻이라 지우지 않는다.
+    // 지금 짧은 문장이 은퇴한 긴 문장의 앞부분일 수 있어("…많았네." ⊂ "…많았네. 이건 인정.") 긴 문장부터 지운다.
     const stale = ALL_MATCH_LINES.filter((line) => line !== jab && parsed.finalVerdict.includes(line)
-      && !(chicken && (MATCH_HYPES.chicken as readonly string[]).includes(line)));
+      && !(chicken && (MATCH_HYPES.chicken as readonly string[]).includes(line)))
+      .sort((a, b) => b.length - a.length);
     const verdict = stale.reduce((current: string, line) => current.replace(line, ""), parsed.finalVerdict).replace(/\s{2,}/gu, " ").trim();
     // 캐시에 예전 위치(조언 뒤)로 붙은 같은 한마디는 떼었다가 지금 규칙의 위치에 다시 넣는다.
     const placed = jab && verdict.includes(jab) ? insertJab(verdict.replace(jab, "").replace(/\s{2,}/gu, " ").trim(), jab) : null;
@@ -122,6 +140,8 @@ const hasBatchim = (char: string) => {
 };
 const MATCH_BANMAL_ENDINGS: ReadonlyArray<readonly [RegExp, string | ((...args: string[]) => string)]> = [
   [new RegExp(`(했|였|었|았|겠)습니다${END}`, "gu"), "$1어"],
+  // 받침이 ㅆ인 과거형은 모두 "-어"로 맞춘다(2026-12-06 운영 사례: "화력을 보탰습니다").
+  [new RegExp(`([가-힣])습니다${END}`, "gu"), (whole, prev) => (prev.charCodeAt(0) - 0xac00) % 28 === 20 ? `${prev}어` : whole],
   [new RegExp(`(없|있|적|많|같|높|낮|않)습니다${END}`, "gu"), (_m, stem) => `${stem}${["않", "많", "낮"].includes(stem) ? "아" : "어"}`],
   [new RegExp(`어렵습니다${END}`, "gu"), "어려워"],
   [new RegExp(`됩니다${END}`, "gu"), "돼"],

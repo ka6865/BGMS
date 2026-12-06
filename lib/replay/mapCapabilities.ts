@@ -25,13 +25,14 @@ const capabilities: Record<Supported3DMapId, Replay3DMapCapability> = {
   Rondo: { id: "Rondo", displayName: "론도" },
 };
 
-const aliases: Record<string, Supported3DMapId> = {
+const aliases: Record<string, SupportedMapId> = {
   "에란겔": "Erangel",
   "미라마": "Miramar",
   "비켄디": "Vikendi",
   "태이고": "Taego",
   "데스턴": "Deston",
   "론도": "Rondo",
+  "사녹": "Sanhok",
   Baltic_Main: "Erangel",
   Erangel_Main: "Erangel",
   Desert_Main: "Miramar",
@@ -39,16 +40,19 @@ const aliases: Record<string, Supported3DMapId> = {
   Tiger_Main: "Taego",
   Kiki_Main: "Deston",
   Neon_Main: "Rondo",
+  Savage_Main: "Sanhok",
   Erangel: "Erangel",
   Miramar: "Miramar",
   Vikendi: "Vikendi",
   Taego: "Taego",
   Deston: "Deston",
   Rondo: "Rondo",
+  Sanhok: "Sanhok",
 };
 
 export function resolve3DMapCapability(mapName: string): Replay3DMapCapability | null {
-  const mapId = aliases[mapName.trim()];
+  const alias = aliases[mapName.trim()];
+  const mapId = SUPPORTED_3D_MAP_IDS.find((id) => id === alias);
   return mapId ? capabilities[mapId] : null;
 }
 

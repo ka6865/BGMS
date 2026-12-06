@@ -118,6 +118,33 @@ jobs:
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
         run: npx tsx scripts/cleanup_pubg_api_errors.ts
 
+  discord-rank-role-sync:
+    if: ${{ github.ref == 'refs/heads/main' && vars.DISCORD_RANK_ROLE_SYNC_ENABLED == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install Dependencies
+        run: npm ci --ignore-scripts
+
+      - name: Sync Discord Rank Roles
+        env:
+          NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          DISCORD_COMMAND_APPLICATION_ID: ${{ secrets.DISCORD_COMMAND_APPLICATION_ID }}
+          DISCORD_COMMAND_BOT_TOKEN: ${{ secrets.DISCORD_COMMAND_BOT_TOKEN }}
+        run: npx tsx scripts/sync_discord_rank_roles.ts
+
   maintenance:
     if: ${{ github.ref == 'refs/heads/main' }}
     outputs:
@@ -516,7 +543,7 @@ jobs:
   failure-notify:
     runs-on: ubuntu-latest
     timeout-minutes: 3
-    needs: [support-attachment-cleanup, board-write-quota-cleanup, maintenance, match-type-backfill]
+    needs: [support-attachment-cleanup, board-write-quota-cleanup, maintenance, match-type-backfill, discord-rank-role-sync]
     if: ${{ failure() }}
     permissions:
       contents: read

@@ -14,10 +14,11 @@ import {
   shouldRefreshSurvivalMastery,
 } from "@/lib/pubg/survivalMastery";
 import type { PlayerStatsResponse, StatsMode } from "@/types/stats-page";
-import { createPlayerApiClient, PlayerApiError } from "@/lib/pubg/playerApiClient";
+import { createPlayerApiClient, playerApiHeaders, PlayerApiError } from "@/lib/pubg/playerApiClient";
+import { mergePlayerSeasonStats, playerSeasonUrl, readRankedSeason, savePartialPlayerCache } from "@/lib/pubg/playerSeasonStats.server";
 import {
   isRecord, isPlayerPayload, playerPayloadIssue, isSeasonList, isSeasonsPayload,
-  isNormalPayload, isRankedPayload, selectPlayerModeBuckets, validatedCachedBuckets,
+  isNormalPayload, selectPlayerModeBuckets, validatedCachedBuckets,
   type PlayerModeBuckets, type PubgNormalPayload, type PubgRankedPayload, type PubgSeason,
 } from "@/lib/pubg/playerPayload";
 
@@ -277,11 +278,7 @@ export async function GET(request: Request) {
   }
 
   // 환경 변수에서 불필요한 공백 및 텍스트(예: "Rate Limit 10 RPM...")를 제거하고 진짜 토큰만 추출
-  const apiKey = (process.env.PUBG_API_KEY || "").split(" ")[0];
-  const headers = {
-    Authorization: `Bearer ${apiKey}`,
-    Accept: "application/vnd.api+json",
-  };
+  const headers = playerApiHeaders();
 
   const supabase = createServiceRoleSupabase();
 
@@ -438,17 +435,16 @@ export async function GET(request: Request) {
       || availableSeasons[0];
     let targetSeasonId = reqSeason || currentSeason?.id
       || (isValidSeasonId(previous?.last_season_id) ? previous.last_season_id : "");
-    const seasonUrl = (season: string) => `https://api.pubg.com/shards/${platform}/players/${encodeURIComponent(accountId)}/seasons/${encodeURIComponent(season)}`;
     type NormalOutcome = { data: PubgNormalPayload; error?: never } | { data?: never; error: unknown };
     const readNormal = async (season: string): Promise<NormalOutcome> => {
       try {
-        return { data: await api.read(seasonUrl(season), { stage: "normal", validate: isNormalPayload }) };
+        return { data: await api.read(playerSeasonUrl(platform, accountId, season), { stage: "normal", validate: isNormalPayload }) };
       } catch (error) { return { error }; }
     };
     type RankedOutcome = { data: PubgRankedPayload; error?: never } | { data?: never; error: unknown };
     const readRanked = async (season: string): Promise<RankedOutcome> => {
       try {
-        return { data: await api.read(`${seasonUrl(season)}/ranked`, { stage: "ranked", validate: isRankedPayload }) };
+        return { data: await readRankedSeason(api, platform, accountId, season) };
       } catch (error) { return { error }; }
     };
     const hasRounds = (stats: Record<string, { roundsPlayed: number } | null>) => (
@@ -577,17 +573,9 @@ export async function GET(request: Request) {
     };
 
     if (!request.signal.aborted) {
-      const updatedSeasonStats = {
-        ...(previous?.season_stats_data || {}),
-        ...(targetSeasonId && (previousSeason || statsAvailability.ranked?.status === 'ready' || statsAvailability.normal?.status === 'ready') ? {
-          [targetSeasonId]: {
-            ...(previousSeason || {}),
-            ...(statsAvailability.ranked?.status === 'ready' ? { ranked: rankedStats } : {}),
-            ...(statsAvailability.normal?.status === 'ready' ? { normal: normalStats } : {}),
-            statsAvailability,
-          },
-        } : {}),
-      };
+      const updatedSeasonStats = targetSeasonId && (previousSeason || statsAvailability.ranked?.status === "ready" || statsAvailability.normal?.status === "ready")
+        ? mergePlayerSeasonStats(previous?.season_stats_data, targetSeasonId, statsAvailability, { ranked: rankedStats, normal: normalStats })
+        : previous?.season_stats_data || {};
       const cacheUpdateData: any = {
         id: accountId, platform, nickname: actualNickname, lower_nickname: actualNickname.toLowerCase(),
         search_count: (previous?.search_count ?? 0) + 1,
@@ -607,26 +595,13 @@ export async function GET(request: Request) {
         cacheUpdateData.clan_updated_at = nowIso;
       }
       try {
-        const table = createServiceRoleClient().from('pubg_player_cache');
-        let cacheWriteError;
+        const writeClient = createServiceRoleClient();
         if (complete) {
-          ({ error: cacheWriteError } = await table.upsert(cacheUpdateData, { onConflict: 'id' }));
+          const { error } = await writeClient.from("pubg_player_cache").upsert(cacheUpdateData, { onConflict: "id" });
+          if (error) throw error;
         } else {
-          // Preserve failed modes, and never overwrite a concurrent refresh with
-          // the JSON snapshot read at the beginning of this partial request.
-          let write;
-          if (previous) {
-            write = table.update(cacheUpdateData).eq('id', accountId).eq('platform', platform);
-            write = previous.updated_at ? write.eq('updated_at', previous.updated_at) : write.is('updated_at', null);
-            write = previous.last_seen_at ? write.eq('last_seen_at', previous.last_seen_at) : write.is('last_seen_at', null);
-          } else {
-            write = table.upsert(cacheUpdateData, { onConflict: 'id', ignoreDuplicates: true });
-          }
-          const saved = await write.select('id');
-          cacheWriteError = saved.error;
-          if (!cacheWriteError && !saved.data?.length) throw new Error('player-cache-write-conflict');
+          await savePartialPlayerCache(writeClient, cacheUpdateData, previous);
         }
-        if (cacheWriteError) throw cacheWriteError;
         if (complete) {
           responseBody = {
             ...baseResponse,

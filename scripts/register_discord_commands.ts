@@ -1,16 +1,17 @@
+import { RANK_TIERS } from "../lib/discord/rankRolePolicy";
+
 /**
- * Discord API에 슬래시 커맨드(/연동, /연동해제, /전적, /방금판, /비교)와 사용자 우클릭 메뉴(전적 보기)를 글로벌 등록하는 일회성 CLI 스크립트입니다.
+ * 슬래시 커맨드와 사용자 우클릭 메뉴를 글로벌 등록하는 일회성 CLI 스크립트입니다.
  * 
  * 사용법:
  * npx tsx --env-file=.env.local scripts/register_discord_commands.ts
  *
  * 슬래시 명령 앱은 커뮤니티 검토·웹훅용 앱과 다르다. Vercel의 DISCORD_BOT_TOKEN은 검토용 앱 토큰이므로
  * 명령 앱 값은 DISCORD_COMMAND_APPLICATION_ID / DISCORD_COMMAND_BOT_TOKEN으로 따로 둔다.
- * 기존 이름(DISCORD_APPLICATION_ID / DISCORD_BOT_TOKEN)은 fallback으로만 읽는다.
  */
 
 const APPLICATION_ID = process.env.DISCORD_COMMAND_APPLICATION_ID || process.env.DISCORD_APPLICATION_ID;
-const BOT_TOKEN = process.env.DISCORD_COMMAND_BOT_TOKEN || process.env.DISCORD_BOT_TOKEN;
+const BOT_TOKEN = process.env.DISCORD_COMMAND_BOT_TOKEN;
 
 const COMMANDS = [
   {
@@ -138,6 +139,68 @@ const COMMANDS = [
     ],
   },
   {
+    name: "서버참여",
+    description: "이 서버 리더보드에 내 PUBG 닉네임과 경쟁전 RP를 공개하는 데 동의합니다.",
+    integration_types: [0],
+    contexts: [0],
+  },
+  {
+    name: "서버철회",
+    description: "이 서버에서 내 BGMS 봇 참여 동의를 철회합니다.",
+    integration_types: [0],
+    contexts: [0],
+  },
+  {
+    name: "리더보드",
+    description: "서버 참가자의 현재 시즌 경쟁전 RP 상위 10명을 표시합니다.",
+    integration_types: [0],
+    contexts: [0],
+  },
+  {
+    name: "리더보드설정",
+    description: "서버 리더보드의 경쟁전 모드와 사용 여부를 설정합니다.",
+    default_member_permissions: "32",
+    integration_types: [0],
+    contexts: [0],
+    options: [
+      {
+        name: "mode",
+        description: "경쟁전 모드 (기본값 스쿼드)",
+        type: 3,
+        choices: [
+          { name: "스쿼드", value: "squad" },
+          { name: "듀오", value: "duo" },
+          { name: "솔로", value: "solo" },
+        ],
+      },
+      { name: "enabled", description: "리더보드 사용 여부 (기본값 켜기)", type: 5 },
+    ],
+  },
+  {
+    name: "랭크역할참여",
+    description: "이 서버에서 내 PUBG 경쟁전 티어를 Discord 역할로 표시하는 데 동의합니다.",
+    integration_types: [0],
+    contexts: [0],
+  },
+  {
+    name: "랭크역할철회",
+    description: "랭크 역할 표시 동의를 철회합니다. 봇이 부여한 역할은 다음 일일 동기화에서 회수합니다.",
+    integration_types: [0],
+    contexts: [0],
+  },
+  {
+    name: "랭크역할설정",
+    description: "경쟁전 티어에 표시용 서버 역할을 연결하거나 해제합니다.",
+    default_member_permissions: "268435456",
+    integration_types: [0],
+    contexts: [0],
+    options: [
+      { name: "tier", description: "PUBG 경쟁전 티어", type: 3, required: true,
+        choices: RANK_TIERS.map((tier) => ({ name: tier, value: tier })) },
+      { name: "role", description: "표시용 역할 (생략하면 연결 해제)", type: 8 },
+    ],
+  },
+  {
     // USER 명령(서버 멤버 우클릭 → 앱)은 설명과 옵션 없이 이름만 등록한다.
     name: "전적 보기",
     type: 2,
@@ -182,8 +245,7 @@ async function registerCommands() {
   });
 
   if (!response.ok) {
-    const errorText = await response.text();
-    console.error(`커맨드 등록 실패 (${response.status}):`, errorText);
+    console.error(`커맨드 등록 실패 (${response.status})`);
     process.exit(1);
   }
 
@@ -191,7 +253,7 @@ async function registerCommands() {
   console.log(`총 ${Array.isArray(result) ? result.length : 0}개 슬래시 커맨드가 성공적으로 등록되었습니다.`);
 }
 
-registerCommands().catch((err) => {
-  console.error("예기치 않은 오류:", err);
+registerCommands().catch(() => {
+  console.error("명령어 등록 요청에 실패했습니다.");
   process.exit(1);
 });

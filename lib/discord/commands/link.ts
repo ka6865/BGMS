@@ -1,4 +1,4 @@
-import { deleteDiscordUserLink, setDiscordUserLink } from "../userLinkStore";
+import { deleteDiscordUserLink, DiscordAccountAlreadyLinked, setDiscordUserLink } from "../userLinkStore";
 import { buildLinkSuccessEmbed, escapeDiscordMarkdown } from "../embeds";
 import { resolveDiscordLinkTarget } from "../playerIdentity";
 import { parseNicknameOption } from "../nicknameOption";
@@ -34,13 +34,13 @@ export async function handleLinkCommand(interaction: any) {
   }
 
   // PUBG 계정 확인이 실패하면 연동을 저장하지 않는다.
-  let verifiedNickname: string | null;
+  let identity: Awaited<ReturnType<typeof resolveDiscordLinkTarget>>;
   try {
-    verifiedNickname = await resolveDiscordLinkTarget(platform, nickname);
+    identity = await resolveDiscordLinkTarget(platform, nickname);
   } catch {
     return { type: 4, data: { content: "PUBG 계정을 확인하지 못해 연동하지 않았습니다. 잠시 후 다시 시도해 주세요.", flags: 64 } };
   }
-  if (!verifiedNickname) {
+  if (!identity) {
     return {
       type: 4,
       data: {
@@ -51,7 +51,7 @@ export async function handleLinkCommand(interaction: any) {
   }
 
   try {
-    const saved = await setDiscordUserLink(discordUserId, verifiedNickname, platform);
+    const saved = await setDiscordUserLink(discordUserId, identity.nickname, platform, identity.accountId);
     const embedPayload = buildLinkSuccessEmbed({
       nickname: saved.pubg_nickname,
       platform: saved.pubg_platform,
@@ -61,7 +61,10 @@ export async function handleLinkCommand(interaction: any) {
       type: 4, // ChannelMessageWithSource
       data: { ...embedPayload, flags: 64 },
     };
-  } catch {
+  } catch (error) {
+    if (error instanceof DiscordAccountAlreadyLinked) {
+      return { type: 4, data: { content: "이 PUBG 계정은 이미 다른 Discord 사용자에게 연동되어 있습니다.", flags: 64 } };
+    }
     return {
       type: 4,
       data: { content: "계정을 연동하지 못했습니다. 잠시 후 다시 시도해 주세요.", flags: 64 },
@@ -83,7 +86,7 @@ export async function handleUnlinkCommand(interaction: any) {
     return {
       type: 4,
       data: {
-        content: `**${escapeDiscordMarkdown(removed.pubg_nickname)}** (${String(removed.pubg_platform).toUpperCase()}) 계정 연동을 해제했습니다.`,
+        content: `**${escapeDiscordMarkdown(removed.pubg_nickname)}** (${String(removed.pubg_platform).toUpperCase()}) 계정 연동을 해제했습니다. 봇이 부여한 랭크 역할은 다음 일일 동기화에서 회수합니다.`,
         flags: 64,
       },
     };

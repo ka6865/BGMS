@@ -6,6 +6,9 @@ import { handleRecentMatchCommand } from "@/lib/discord/commands/recentMatch";
 import { handleCompareCommand } from "@/lib/discord/commands/compare";
 import { handleUserStatsCommand, USER_STATS_COMMAND_NAME } from "@/lib/discord/commands/userStats";
 import { handleNicknameAutocomplete } from "@/lib/discord/commands/autocomplete";
+import { GUILD_LEADERBOARD_COMMANDS, handleGuildLeaderboardCommand } from "@/lib/discord/commands/guildLeaderboard";
+import { GUILD_RANK_ROLE_COMMANDS, handleRankRoleCommand } from "@/lib/discord/commands/rankRoles";
+import { getGuildCaller } from "@/lib/discord/guildContext";
 import { decideDiscordReview, getReview, syncReviewDecisionNotification } from "@/lib/community-agent/reviews";
 import {
   isDiscordInteractionToken,
@@ -198,18 +201,22 @@ function isCompareCommand(commandName: unknown): boolean {
 }
 
 const SLASH_COMMANDS = new Set(["연동", "link", "연동해제", "unlink", "전적", "stats", "방금판", "recent", "비교", "compare"]);
+const LEADERBOARD_COMMANDS = new Set<unknown>(GUILD_LEADERBOARD_COMMANDS);
+const RANK_ROLE_COMMANDS = new Set<unknown>(GUILD_RANK_ROLE_COMMANDS);
+const GUILD_COMMANDS = new Set([...LEADERBOARD_COMMANDS, ...RANK_ROLE_COMMANDS]);
 
 function isSupportedCommand(interaction: any): boolean {
   const commandName = interaction?.data?.name;
   // USER 명령(우클릭 메뉴)은 data.type 2, 슬래시 명령은 data.type 1(또는 생략)이다.
   return interaction?.data?.type === 2
     ? commandName === USER_STATS_COMMAND_NAME
-    : SLASH_COMMANDS.has(commandName);
+    : SLASH_COMMANDS.has(commandName) || GUILD_COMMANDS.has(commandName);
 }
 
 // 연동 관리 명령은 처음부터 개인 defer라 original 갱신만으로 호출자에게만 보인다.
 function isPrivateCommand(commandName: unknown): boolean {
-  return isLinkCommand(commandName) || isUnlinkCommand(commandName);
+  return isLinkCommand(commandName) || isUnlinkCommand(commandName)
+    || (GUILD_COMMANDS.has(commandName) && commandName !== "리더보드");
 }
 
 async function processSlashCommand(interaction: any, appUrl: string): Promise<void> {
@@ -221,7 +228,9 @@ async function processSlashCommand(interaction: any, appUrl: string): Promise<vo
     // shortcut: 시간 제한은 진행 중인 저장을 취소하지 않는다. 저장 취소가 필요해지면 DB 요청에 AbortSignal을 전달한다.
     const commandName = interaction.data.name;
     const response = await Promise.race([
-      isLinkCommand(commandName) ? handleLinkCommand(interaction)
+      LEADERBOARD_COMMANDS.has(commandName) ? handleGuildLeaderboardCommand(interaction)
+        : RANK_ROLE_COMMANDS.has(commandName) ? handleRankRoleCommand(interaction)
+          : isLinkCommand(commandName) ? handleLinkCommand(interaction)
         : isUnlinkCommand(commandName) ? handleUnlinkCommand(interaction)
           : commandName === USER_STATS_COMMAND_NAME ? handleUserStatsCommand(interaction, appUrl)
             : isCompareCommand(commandName) ? handleCompareCommand(interaction, appUrl)
@@ -344,6 +353,9 @@ export async function POST(request: Request) {
     if (!interactionUserId(interaction) || !isDiscordSnowflake(interaction.application_id)
       || !isDiscordInteractionToken(interaction.token)) {
       return ephemeral("유효하지 않은 Discord 상호작용입니다.");
+    }
+    if (GUILD_COMMANDS.has(commandName) && !getGuildCaller(interaction)) {
+      return ephemeral("Discord 서버 안에서 사용할 수 있는 명령어입니다.");
     }
     try {
       after(() => processSlashCommand(interaction, appUrl));

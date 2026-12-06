@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import nacl from "tweetnacl";
 
 const mocks = vi.hoisted(() => ({
-  after: vi.fn(), link: vi.fn(), unlink: vi.fn(), stats: vi.fn(), recent: vi.fn(), compare: vi.fn(), userStats: vi.fn(), autocomplete: vi.fn(),
+  after: vi.fn(), link: vi.fn(), unlink: vi.fn(), stats: vi.fn(), recent: vi.fn(), compare: vi.fn(), userStats: vi.fn(), autocomplete: vi.fn(), guild: vi.fn(),
 }));
 vi.mock("next/server", async (importOriginal) => ({ ...await importOriginal<typeof import("next/server")>(), after: mocks.after }));
 vi.mock("@/lib/discord/commands/link", () => ({ handleLinkCommand: mocks.link, handleUnlinkCommand: mocks.unlink }));
@@ -11,6 +11,10 @@ vi.mock("@/lib/discord/commands/recentMatch", () => ({ handleRecentMatchCommand:
 vi.mock("@/lib/discord/commands/compare", () => ({ handleCompareCommand: mocks.compare }));
 vi.mock("@/lib/discord/commands/userStats", () => ({ handleUserStatsCommand: mocks.userStats, USER_STATS_COMMAND_NAME: "전적 보기" }));
 vi.mock("@/lib/discord/commands/autocomplete", () => ({ handleNicknameAutocomplete: mocks.autocomplete }));
+vi.mock("@/lib/discord/commands/guildLeaderboard", async (importOriginal) => ({
+  ...await importOriginal<typeof import("@/lib/discord/commands/guildLeaderboard")>(),
+  handleGuildLeaderboardCommand: mocks.guild,
+}));
 import { POST } from "@/app/api/discord/interactions/route";
 
 describe("discord interactions route", () => {
@@ -398,6 +402,21 @@ describe("discord interactions route", () => {
     expect(await (await POST(commandRequest("전적", overrides))).json()).toEqual({ type: 4, data: { content: expect.stringContaining("유효하지 않은"), flags: 64 } });
     expect(mocks.after).not.toHaveBeenCalled();
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("defers server-only commands before storage and keeps consent private", async () => {
+    mocks.guild.mockResolvedValue({ type: 4, data: { content: "참여했습니다.", flags: 64 } });
+    const body = { type: 2, application_id: applicationId, token, data: { name: "서버참여" } };
+    const user = { id: "1486900099266248825" };
+    const dm = await POST(createSignedRequest({ ...body, user }));
+    expect(await dm.json()).toMatchObject({ type: 4, data: { flags: 64 } });
+    expect(mocks.after).not.toHaveBeenCalled();
+    const guild = { ...body, guild_id: "1486900099266248826", member: { user } };
+    const response = await POST(createSignedRequest(guild));
+    expect(await response.json()).toEqual({ type: 5, data: { flags: 64 } });
+    expect(mocks.guild).not.toHaveBeenCalled();
+    await mocks.after.mock.calls[0][0]();
+    expect(mocks.guild).toHaveBeenCalledWith(guild);
   });
 
   it("returns a safe immediate error if after cannot schedule work", async () => {

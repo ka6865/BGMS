@@ -1,6 +1,7 @@
-import { findDisallowedLatinWords } from "./aiCoachingQuality";
+import { COACHING_JUDGMENT_WITHHELD, findDisallowedLatinWords } from "./aiCoachingQuality";
 import { WEAPON_NAMES } from "./constants";
 import { toSummarySpicyBanmal } from "./spicyPunchlines";
+import { isFactBadge } from "./matchBadges";
 import { categorizeWeapon } from "./weaponMetaBurst";
 
 // 단일 경기 AI 코칭의 칭호·숫자·말투·영어를 서버 기록으로 정리한다.
@@ -42,6 +43,9 @@ const TITLE_RULES: readonly TitleRule[] = [
 
 type MatchRecord = Record<string, any>;
 
+// 칭호와 칭호 근거에 쓰는 배지. 자기장 피해 같은 사실 배지는 칭찬 근거가 아니어서 뺀다.
+const praiseBadges = (match: MatchRecord): any[] => (Array.isArray(match.badges) ? match.badges : []).filter((badge: unknown) => !isFactBadge(badge));
+
 /** 이 경기 기록으로 칭호 단어 묶음별 허용 여부를 판정한다. 근거 지표가 없으면 허용하지 않는다. */
 export function judgeMatchTitleKeywords(match: unknown, storedPercentiles?: unknown): Record<TitleRule["id"], boolean> {
   const record = (match && typeof match === "object" ? match : {}) as MatchRecord;
@@ -63,7 +67,7 @@ export function judgeMatchTitleKeywords(match: unknown, storedPercentiles?: unkn
     && ((finite(value?.kills) ?? 0) + (finite(value?.dbnos) ?? 0)) > 0)
     || events.some((event: any) => THROWABLE_WEAPON.test(String(event.weapon ?? "")));
 
-  const badgeIds = new Set((Array.isArray(record.badges) ? record.badges : []).map((badge: any) => badge?.id));
+  const badgeIds = new Set(praiseBadges(record).map((badge: any) => badge?.id));
   const percentiles = Array.isArray(storedPercentiles) ? storedPercentiles : [];
   const survivalTop = percentiles.some((item: any) => item?.metric === "survival_time" && item?.direction === "top"
     && Number(item?.percent) <= SURVIVOR_TOP_PCT);
@@ -74,7 +78,8 @@ export function judgeMatchTitleKeywords(match: unknown, storedPercentiles?: unkn
     sniper,
     perfect: lethal !== null && lethal >= PERFECT_MIN_ATTEMPTS && accuracy !== null && accuracy >= PERFECT_ACCURACY_PCT,
     slayer: (finite(stats.kills) ?? 0) >= SLAYER_KILLS || badgeIds.has("slayer"),
-    survivor: badgeIds.has("survivor") || survivalTop,
+    // 생존왕은 생존 시간 백분위로만 준다. 예전 배지는 자기장 피해량만 봐서 사망·자기장 사망 경기에도 붙었다.
+    survivor: survivalTop,
     explosive: (hits !== null && hits > 0 && accuracy !== null && accuracy >= EXPLOSIVE_ACCURACY_PCT) || throwableKill,
     melee,
   };
@@ -103,19 +108,21 @@ function blockedRules(title: string, judged: Record<TitleRule["id"], boolean>): 
 }
 
 function safeTitle(match: MatchRecord): string {
-  const badges = Array.isArray(match.badges) ? match.badges : [];
-  const badge = ["slayer", "ace", "survivor"].map((id) => badges.find((item: any) => item?.id === id)).find(Boolean);
+  const badges = praiseBadges(match);
+  const badge = ["slayer", "ace"].map((id) => badges.find((item: any) => item?.id === id)).find(Boolean);
   if (badge && typeof badge.name === "string") return badge.name;
   const damage = finite(match.stats?.damageDealt) ?? 0;
   return damage >= 100 ? "화력 기여형 플레이어" : "경기 기록 점검";
 }
 
 function factSentence(match: MatchRecord): string {
-  const badges = Array.isArray(match.badges) ? match.badges : [];
+  const badges = praiseBadges(match);
   const badge = badges.find((item: any) => typeof item?.name === "string" && typeof item?.desc === "string");
   if (badge) return `${badge.name} 배지(${badge.desc})를 획득했습니다.`;
   const kills = finite(match.stats?.kills) ?? 0, damage = finite(match.stats?.damageDealt) ?? 0;
-  return `이번 경기에서 ${kills}킬, 공식 피해량 ${Math.round(damage)}를 기록했습니다.`;
+  const rounded = Math.round(damage);
+  // 숫자를 읽은 끝소리로 조사를 고른다(이·사·오·구로 끝나면 '를').
+  return `이번 경기에서 ${kills}킬, 공식 피해량 ${rounded}${/[2459]$/u.test(String(rounded)) ? "를" : "을"} 기록했습니다.`;
 }
 
 // 근거 있는 칭호 단어가 여럿 섞이면("폭파·투척 백병전 생존왕") 서버가 이 순서로 하나만 고른다. 드문 근거를 앞에 둔다.
@@ -146,14 +153,18 @@ function titleFactSentence(id: TitleRule["id"], match: MatchRecord, percentiles:
     const top = (Array.isArray(percentiles) ? percentiles : []).find((item: any) => item?.metric === "survival_time" && item?.direction === "top");
     if (top && Number(top.percent) <= SURVIVOR_TOP_PCT) return `BGMS 기록 기준 생존 시간 상위 ${top.percent}%를 기록했습니다.`;
   }
+  // 칭호와 같은 배지가 있으면 그 배지를 근거로 쓴다. 다른 배지(예: 에이스)를 생존왕 근거로 붙이지 않는다.
+  const own = praiseBadges(match)
+    .find((badge: any) => badge?.id === id && typeof badge?.name === "string" && typeof badge?.desc === "string");
+  if (own) return `${own.name} 배지(${own.desc})를 획득했습니다.`;
   return factSentence(match);
 }
 
-/** 근거 있는 칭호 단어가 둘 이상이면 하나로 줄이고, 부제도 그 칭호 근거에 맞춘다. */
+/** 근거 있는 칭호 단어가 둘 이상이거나 프롬프트 묶음 이름("백병전·근접·근거리")을 그대로 쓰면 하나로 줄이고, 부제도 그 칭호 근거에 맞춘다. */
 function singleTitle(record: MatchRecord, match: MatchRecord): void {
   if (typeof record.signature !== "string") return;
   const hits = TITLE_RULES.filter((rule) => rule.pattern.test(record.signature));
-  if (hits.length < 2) return;
+  if (hits.length === 0 || (hits.length < 2 && !record.signature.includes("·"))) return;
   const chosen = TITLE_PRIORITY.find((id) => hits.some((rule) => rule.id === id))!;
   const chosenRule = TITLE_RULES.find((rule) => rule.id === chosen)!;
   const others = hits.filter((rule) => rule.id !== chosen);
@@ -164,10 +175,34 @@ function singleTitle(record: MatchRecord, match: MatchRecord): void {
   record.signatureSub = kept.length ? kept.join(" ") : titleFactSentence(chosen, match, record.benchmarkPercentiles);
 }
 
+// 부제에서 칭호를 어떻게 정했는지 설명하는 문장("기본 칭호가 부여되었어", "칭호 근거가 없어 …")과 판단 보류 문구는 화면에 의미가 없다.
+const TITLE_META = /칭호|배지\s*획득\s*없이/u;
+function dropTitleMeta(record: MatchRecord, fallback: string): void {
+  if (typeof record.signatureSub !== "string") return;
+  const sentences = sentencesOf(record.signatureSub);
+  const kept = sentences.filter((sentence) => !TITLE_META.test(sentence) && sentence !== COACHING_JUDGMENT_WITHHELD);
+  if (kept.length !== sentences.length) record.signatureSub = kept.length ? kept.join(" ") : fallback;
+}
+
+/** 칭호 단어가 하나도 없는 칭호(보류 문구, "미라마 무사 통과 대원" 같은 지어낸 칭호)를 근거 있는 칭호로 바꾼다. 서버 칭호·배지 이름은 그대로 둔다. */
+function replaceFreeTitle(record: MatchRecord, match: MatchRecord, judged: Record<TitleRule["id"], boolean>): boolean {
+  const badges = praiseBadges(match).map((badge: any) => badge?.name).filter((name: unknown) => typeof name === "string");
+  const serverTitles = new Set([...badges, "화력 기여형 플레이어", "경기 기록 점검"]);
+  if (TITLE_RULES.some((rule) => rule.pattern.test(record.signature)) || serverTitles.has(record.signature.trim())) return false;
+  const supported = TITLE_PRIORITY.find((id) => judged[id]);
+  record.signature = supported ? SINGLE_TITLE[supported] : safeTitle(match);
+  // 부제는 지어낸 칭호를 설명하던 문장이라 고른 칭호의 사실 문장으로 바꾼다.
+  record.signatureSub = supported ? titleFactSentence(supported, match, record.benchmarkPercentiles) : factSentence(match);
+  return true;
+}
+
 /** 근거 없는 단어가 든 칭호를 고친다. 남은 단어가 근거 있는 칭호면 그것을 쓰고, 아니면 서버 칭호로 바꾼다. */
 function guardTitle(record: MatchRecord, match: MatchRecord): void {
   if (typeof record.signature !== "string") return;
   const judged = judgeMatchTitleKeywords(match, record.benchmarkPercentiles);
+  if (replaceFreeTitle(record, match, judged)) return;
+  const titleRule = TITLE_PRIORITY.find((id) => TITLE_RULES.find((rule) => rule.id === id)!.pattern.test(record.signature) && judged[id]);
+  dropTitleMeta(record, titleRule ? titleFactSentence(titleRule, match, record.benchmarkPercentiles) : factSentence(match));
   const blocked = blockedRules(record.signature, judged);
   if (!blocked.length) return singleTitle(record, match);
   const words = record.signature.split(/\s+/u).filter(Boolean);

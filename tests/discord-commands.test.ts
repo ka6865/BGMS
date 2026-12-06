@@ -15,7 +15,11 @@ vi.mock("@/lib/discord/userResolver", () => ({ resolvePlayerNickname: mocks.reso
 vi.mock("@/lib/pubg/privatePlayerIdentity", () => ({ resolvePubgPlayerIdentity: mocks.accountId }));
 vi.mock("@/lib/pubg/privatePlayers", () => ({ isPlayerPrivate: mocks.private }));
 vi.mock("@/lib/pubg/privatePlayerCache", () => ({ resolveCachedPlayerAccountId: mocks.cachedAccountId }));
-vi.mock("@/lib/discord/userLinkStore", () => ({ setDiscordUserLink: mocks.saveLink, deleteDiscordUserLink: mocks.deleteLink }));
+vi.mock("@/lib/discord/userLinkStore", async (importOriginal) => ({
+  ...await importOriginal<typeof import("@/lib/discord/userLinkStore")>(),
+  setDiscordUserLink: mocks.saveLink,
+  deleteDiscordUserLink: mocks.deleteLink,
+}));
 
 import { handleStatsCommand } from "@/lib/discord/commands/stats";
 import { handleRecentMatchCommand } from "@/lib/discord/commands/recentMatch";
@@ -294,12 +298,12 @@ describe("/전적 aggregation", () => {
 
 describe("/연동 and registration", () => {
   it("links the exact cached nickname without calling the PUBG API", async () => {
-    const lookup = query({ nickname: "PlayerCase" });
+    const lookup = query({ id: "account.cached", nickname: "PlayerCase" });
     mocks.saveLink.mockResolvedValue({ pubg_nickname: "PlayerCase", pubg_platform: "steam" });
     expect((await handleLinkCommand(interaction)).data).toMatchObject({ embeds: expect.any(Array), flags: 64 });
     expect(lookup.eq).toHaveBeenCalledWith("lower_nickname", "player");
     expect(mocks.accountId).not.toHaveBeenCalled();
-    expect(mocks.saveLink).toHaveBeenCalledWith(interaction.user.id, "PlayerCase", "steam");
+    expect(mocks.saveLink).toHaveBeenCalledWith(interaction.user.id, "PlayerCase", "steam", "account.cached");
   });
 
   it("links the exact PUBG nickname when the player is not cached", async () => {
@@ -309,7 +313,7 @@ describe("/연동 and registration", () => {
     const kakao = { ...interaction, data: { options: [{ name: "nickname", value: "player" }, { name: "platform", value: "kakao" }] } };
     await handleLinkCommand(kakao);
     expect(mocks.accountId).toHaveBeenCalledWith("kakao", "player");
-    expect(mocks.saveLink).toHaveBeenCalledWith(interaction.user.id, "PLAYER", "kakao");
+    expect(mocks.saveLink).toHaveBeenCalledWith(interaction.user.id, "PLAYER", "kakao", "account.player");
   });
 
   it("does not link a nickname that PUBG cannot find", async () => {

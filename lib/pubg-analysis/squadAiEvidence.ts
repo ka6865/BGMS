@@ -1,8 +1,8 @@
 import { COACHING_JUDGMENT_WITHHELD, findDisallowedLatinWords, requiresRescueOpportunityEvidence } from './aiCoachingQuality';
-import { isSquadWithheldCopy, squadMetricWithheldCopy, squadWithheldCopy } from './squadAiPolicy';
+import { isSquadWithheldCopy, SQUAD_SPICY_PASS_LINES, squadMetricWithheldCopy, squadWithheldCopy } from './squadAiPolicy';
 import { isSquadReviveRateEvaluable, isSquadTradeLatencyEvaluable } from './squadEvidenceSamples';
-import { squadMemberFaultFeedback, type SquadMemberRecords } from './squadMemberRecords';
-import { selectSquadMemberPunchlines, selectSquadPunchlines, squadMemberPraise, squadSpicyCloser, squadOverallOpinion, toSpicySquadFact } from './squadPunchlines';
+import { hasLowSurvivedDamage, squadMemberFaultFeedback, type SquadMemberRecords } from './squadMemberRecords';
+import { selectSquadMemberPunchlines, selectSquadPunchlines, squadMemberPraise, squadPunchlineJabVariants, squadSpicyCloser, squadOverallOpinion, toSpicySquadFact } from './squadPunchlines';
 
 // Keep absent observations out of coaching, including results read from cache.
 const metrics = [
@@ -125,6 +125,58 @@ export function applySquadEvidencePolicy<T>(result: T, stats: Record<string, unk
   for (const field of ["summary", "strength", "weakness", "coaching", "overallOpinion"]) {
     output[field] = clean(data[field]);
   }
+  // 칸 성격에 맞지 않는 문장을 뺀다. 약점 칸의 칭찬 재료, 강점 칸의 놀림 재료, 코칭 칸의 재료 사실·한마디와 점수만 되읽는 문장이다.
+  // 재료는 사실 문장(범위 머리말·끝맺음 제외)이나 그 재료의 한마디가 문장에 들어 있으면 같은 재료로 본다.
+  const compact = (text: string) => text.replace(/\s+/gu, "");
+  const factCore = (fact: string) => compact(fact.replace(/^(?:최근 \d+경기 중 )?상세 분석 가능한 \d+경기 기준\s*/u, "")
+    .replace(/(?:느립니다|빠릅니다|높습니다|낮습니다|많습니다|적습니다|입니다|했습니다)\.$/u, ""));
+  const jabSentences = (id: string) => squadPunchlineJabVariants(id).flatMap(jab => jab.split(/(?<=[.!?])\s+/u)).map(compact);
+  const citesPunchline = (sentence: string, kinds: readonly string[]) => teamPunchlines.some(item => kinds.includes(item.kind)
+    && (compact(sentence).includes(factCore(item.fact)) || jabSentences(item.id).some(jab => compact(sentence).includes(jab))));
+  // 대조가 든 문장("우승 1회를 기록했지만 나머지 두 경기에서는 …")은 뒤 절이 칸에 맞는 내용일 수 있어 남긴다.
+  const CONTRAST = /지만|는데|반면|그러나|하지만/u;
+  const misplaced: Record<string, (sentence: string) => boolean> = {
+    strength: sentence => !CONTRAST.test(sentence) && citesPunchline(sentence, ["roast"]),
+    weakness: sentence => !CONTRAST.test(sentence) && citesPunchline(sentence, ["hype"]),
+    coaching: sentence => (!CONTRAST.test(sentence) && citesPunchline(sentence, ["roast", "hype"])) || /점수\S*\s*\d+(?:\.\d+)?\s*점/u.test(sentence),
+  };
+  // 프롬프트의 캐리 별명 틀을 이름 없이 그대로 옮긴 조각("화력의 49%를 혼자 떠안은 캐리")은 문장이 아니라 뺀다.
+  const NICKNAME_FRAGMENT = /^화력의\s*\d+(?:\.\d+)?%를\s*혼자\s*떠안은\s*캐리[.!]?$/u;
+  // 매운맛은 일반 보류 문구가 넘김 문장으로 바뀌어 들어온다(sanitizeSquadAbilityClaims). 두 말투의 일반 보류 문구를 같이 본다.
+  const genericWithheld = new Set<string>([COACHING_JUDGMENT_WITHHELD, ...SQUAD_SPICY_PASS_LINES]);
+  // 피해량 지적 기준에 걸린 팀원을 캐리·화력 엔진으로 부르는 문장은 개인 칸 지적과 모순이라 뺀다(2026-12-06 운영 점검, 개인 칭찬과 같은 기준).
+  const lowDamageNames = roleProfiles.filter(profile => hasLowSurvivedDamage(profile.records)).map(profile => profile.name.toLowerCase());
+  // 이름이 화력 별명과 같은 절에 있을 때만 본다. 대조 접속으로 나뉜 다른 팀원의 캐리, 킬 몫 칭찬, 이름이 더 긴 다른 팀원(AceKing)은 남긴다.
+  // 소수점("54.5%")은 문장 끝이 아니다.
+  const DAMAGE_CARRY = /화력\s*엔진|화력의\s*중심|(?:화력|딜)(?:[^,.!?]|\.(?=\d))*?(?:혼자\s*떠안|캐리)/u;
+  // 별명을 받은 주어인지 본다: 이름 뒤에 주격·주제·관형 조사가 오거나 "캐리 이름" 꼴이다. "Ace 대신 Bravo가 …"의 Ace는 아니다.
+  const namedIn = (clause: string, name: string) => {
+    const lower = clause.toLowerCase();
+    for (let at = lower.indexOf(name); at >= 0; at = lower.indexOf(name, at + 1)) {
+      const before = lower[at - 1] ?? "", after = lower.slice(at + name.length);
+      if (/[a-z0-9_-]/u.test(before) || /^[a-z0-9_-]/u.test(after)) continue;
+      if (/^(?:은|는|이|가|의)/u.test(after) || /캐리\s*$/u.test(lower.slice(0, at))) return true;
+    }
+    return false;
+  };
+  const carryOfLowDamage = (sentence: string) => sentence.split(/지만|는데|반면|그러나|하지만|,/u)
+    .some(clause => DAMAGE_CARRY.test(clause) && lowDamageNames.some(name => namedIn(clause, name)));
+  for (const field of ["summary", "strength", "weakness", "coaching"]) {
+    if (typeof output[field] !== "string") continue;
+    const sentences = (output[field] as string).split(/(?<=[.!?。！？])\s+/u).map(sentence => sentence.trim()).filter(Boolean);
+    // 보류 문구는 대신 쓸 팀 재료가 있을 때만 뺀다. 재료가 없으면 근거 없는 판단을 막은 흔적으로 남긴다.
+    output[field] = sentences.filter((sentence) => !(teamPunchlines.length > 0 && genericWithheld.has(sentence))
+      && !misplaced[field]?.(sentence)
+      && !NICKNAME_FRAGMENT.test(sentence) && !carryOfLowDamage(sentence)).join(" ");
+  }
+  // 요약이 모두 빠지면 첫 팀 재료로 채운다. 순위·우승 밖의 재료는 상세 분석 범위를 붙인다. 다시 읽을 때는 요약이 차 있어 결과가 같다.
+  const scope = options.analyzedMatchCount && (options.matchesSummary?.length ?? 0) > options.analyzedMatchCount
+    ? `최근 ${options.matchesSummary!.length}경기 중 상세 분석 가능한 ${options.analyzedMatchCount}경기 기준 ` : "";
+  const firstPunchline = teamPunchlines[0];
+  if (typeof output.summary === "string" && !output.summary.trim() && firstPunchline) {
+    const fact = `${scope && !["wins", "bestRank"].includes(firstPunchline.metric) ? scope : ""}${firstPunchline.fact}`;
+    output.summary = coachingStyle === "spicy" ? toSpicySquadFact(fact) : fact;
+  }
   // 우승이 1회 이상이면 뒤 사실과 대조가 아니므로 "기록했지만"으로 잇지 않고 문장을 나눈다. 0회 뒤의 대조는 그대로 둔다.
   const splitFalseContrast = (text: unknown) => typeof text === "string"
     ? text.replace(/우승\s*([1-9]\d*)\s*회를?\s*(?:기록했|거두었|거뒀|달성했)지만\s*/gu, coachingStyle === "spicy" ? "우승 $1회를 기록했네. " : "우승 $1회를 기록했습니다. ")
@@ -161,12 +213,8 @@ export function applySquadEvidencePolicy<T>(result: T, stats: Record<string, unk
       // 매운맛은 아래 마무리 한마디가 채우고, 재료가 없을 때만 짧은 마감 문장을 쓴다.
       : coachingStyle === "spicy" ? "" : "다음 경기에서도 지금의 호흡을 이어가 보세요.";
   }
-  const scope = options.analyzedMatchCount && (options.matchesSummary?.length ?? 0) > options.analyzedMatchCount
-    ? `최근 ${options.matchesSummary!.length}경기 중 상세 분석 가능한 ${options.analyzedMatchCount}경기 기준 ` : "";
   const scopedPunchlines = teamPunchlines.map(item => scope && !["wins", "bestRank"].includes(item.metric)
     ? { ...item, fact: `${scope}${item.fact}` } : item);
-  const factCore = (fact: string) => fact.replace(/^(?:최근 \d+경기 중 )?상세 분석 가능한 \d+경기 기준\s*/u, "")
-    .replace(/(?:느립니다|빠릅니다|높습니다|낮습니다|많습니다|적습니다|입니다|했습니다)\.$/u, "").replace(/\s+/gu, "");
   // 구조율과 연막 구출은 선택기에서 칭찬 재료만 만든다. 딜 분배는 재료가 아니다.
   const gap = scopedPunchlines.find(item => item.kind === "roast");
   if (coachingStyle === "spicy" && gap && typeof output.weakness === "string") {
@@ -240,7 +288,7 @@ export function applySquadEvidencePolicy<T>(result: T, stats: Record<string, unk
       };
       const fixed = profile ? fixedFeedback?.get(profile.name) : undefined;
       const punchline = profile && memberPunchlines.get(profile.name);
-      const praise = punchline ? squadMemberPraise(punchline, coachingStyle === "spicy" ? "spicy" : "mild", profile?.shares) : "";
+      const praise = punchline ? squadMemberPraise(punchline, coachingStyle === "spicy" ? "spicy" : "mild", profile?.shares, hasLowSurvivedDamage(profile?.records)) : "";
       if (fixed) return { ...member, praise, fault: fixed.fault, advice: fixed.advice };
       return { ...member, praise, fault: checkShare(member.fault), advice: checkShare(member.advice) };
     });

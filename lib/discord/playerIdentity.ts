@@ -50,18 +50,21 @@ export async function isDiscordTargetPrivate(platform: string, nickname: string)
 }
 
 /**
- * 연동할 닉네임이 실제 PUBG 계정인지 확인하고 정확한 표기를 돌려준다.
+ * 연동할 닉네임의 PUBG 계정 ID와 정확한 표기를 돌려준다.
  * 로컬 플레이어 캐시를 우선하고, 없을 때만 PUBG API로 확인한다.
  * 미발견은 null이며 DB·API 오류는 예외로 전파해 연동을 막는다.
  */
-export async function resolveDiscordLinkTarget(platform: string, nickname: string): Promise<string | null> {
+export async function resolveDiscordLinkTarget(platform: string, nickname: string): Promise<PubgPlayerIdentity | null> {
   const { data, error } = await supabaseAdmin
     .from("pubg_player_cache")
-    .select("nickname")
+    .select("id, nickname")
     .eq("platform", platform)
     .eq("lower_nickname", nickname.trim().toLowerCase())
     .maybeSingle();
   if (error) throw error;
-  if (typeof data?.nickname === "string" && data.nickname.trim()) return data.nickname.trim();
-  return (await upstreamIdentity(platform, nickname))?.nickname ?? null;
+  if (typeof data?.id === "string" && /^account\.[A-Za-z0-9_-]+$/.test(data.id)
+    && typeof data.nickname === "string" && data.nickname.trim()) {
+    return { accountId: data.id, nickname: data.nickname.trim() };
+  }
+  return upstreamIdentity(platform, nickname);
 }

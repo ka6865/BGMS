@@ -11,7 +11,7 @@ const baseMatch = (overrides: Record<string, unknown> = {}) => ({
 });
 
 const response = (fields: Record<string, unknown>) => JSON.stringify({
-  coach: "매운맛 분석가", signature: "칭호", signatureSub: "이유야.", briefFeedback: ["하나야.", "둘이야.", "셋이야."], finalVerdict: "끝이야.", actionItems: [], ...fields,
+  coach: "매운맛 분석가", signature: "경기 기록 점검", signatureSub: "이유야.", briefFeedback: ["하나야.", "둘이야.", "셋이야."], finalVerdict: "끝이야.", actionItems: [], ...fields,
 });
 
 const run = (fields: Record<string, unknown>, match: unknown = baseMatch(), style = "spicy") =>
@@ -35,10 +35,12 @@ describe("단일 경기 칭호 키워드 판정", () => {
     expect(judgeMatchTitleKeywords(missing)).toMatchObject({ perfect: false, explosive: false });
   });
 
-  it("생존왕은 배지나 생존 시간 상위 20% 이내 백분위가 있을 때만 허용한다", () => {
+  it("생존왕은 생존 시간 상위 20% 이내 백분위가 있을 때만 허용한다 (자기장 피해 배지는 근거가 아니다, 2026-12-06)", () => {
     expect(judgeMatchTitleKeywords(baseMatch()).survivor).toBe(false);
     expect(judgeMatchTitleKeywords(baseMatch(), [{ metric: "survival_time", direction: "top", percent: 12 }]).survivor).toBe(true);
-    expect(judgeMatchTitleKeywords(baseMatch({ badges: [{ id: "survivor", name: "생존왕", desc: "자기장 버팀" }] })).survivor).toBe(true);
+    expect(judgeMatchTitleKeywords(baseMatch(), [{ metric: "survival_time", direction: "top", percent: 35 }]).survivor).toBe(false);
+    expect(judgeMatchTitleKeywords(baseMatch({ badges: [{ id: "survivor", name: "생존왕", desc: "자기장 버팀" }] })).survivor).toBe(false);
+    expect(judgeMatchTitleKeywords(baseMatch({ badges: [{ id: "zone_damage", name: "자기장 피해 100+", desc: "자기장에서 100 HP 이상의 피해를 받음" }] })).survivor).toBe(false);
   });
 });
 
@@ -92,7 +94,7 @@ describe("단일 경기 숫자·말투·영어 정리", () => {
       finalVerdict: "Kar98k로 마무리했네.",
     });
     expect(result.briefFeedback[0]).toBe("Tester_01이 M416으로 먼저 쐈어.");
-    expect(result.briefFeedback[1]).toBe("이번 경기에서 1킬, 공식 피해량 183를 기록했습니다.");
+    expect(result.briefFeedback[1]).toBe("이번 경기에서 1킬, 공식 피해량 183을 기록했습니다.");
     expect(result.finalVerdict).toBe("Kar98k로 마무리했네.");
   });
 });
@@ -126,8 +128,10 @@ describe("단일 경기 칭호 하나·문장 정리(운영 출력 사례)", () 
     expect(JSON.parse(applyMatchAiTitlePolicy(JSON.stringify(out), multi, "spicy"))).toEqual(out);
   });
 
-  it("단어 하나짜리 칭호는 그대로 둔다", () => {
-    expect(run({ signature: "생존왕" }, multi).signature).toBe("생존왕");
+  it("단어 하나짜리 칭호는 근거가 있으면 그대로 둔다", () => {
+    expect(run({ signature: "생존왕", benchmarkPercentiles: [{ metric: "survival_time", direction: "top", percent: 12 }] }, multi).signature).toBe("생존왕");
+    // 예전 생존왕 배지만 있는 캐시 칭호는 다시 읽을 때 바뀐다.
+    expect(run({ signature: "생존왕" }, multi).signature).not.toBe("생존왕");
   });
 
   it("중간 백분위에만 기댄 평가는 지우고 수치를 중립 문장으로 남긴다", () => {
@@ -192,5 +196,64 @@ describe("단일 경기 칭호 하나·문장 정리(운영 출력 사례)", () 
     const out = run({ briefFeedback: ["팀 딜 비중 9%로 존재감이 미미했어.", "1:05 교전에서 맞교환이 났고, 팀 딜 비중 9%밖에 안 됐어."] });
     expect(out.briefFeedback).toEqual(["팀 내 비중은 측정 기록이 없어 평가하지 않았습니다.", "1:05 교전에서 맞교환이 났어."]);
     expect(JSON.parse(applyMatchAiTitlePolicy(JSON.stringify(out), baseMatch(), "spicy")).briefFeedback).toEqual(out.briefFeedback);
+  });
+});
+
+describe("칭호 칸의 보류 문구·지어낸 칭호·칭호 설명 정리 (2026-12-06 운영 사례)", () => {
+  const noKeyword = (overrides: Record<string, unknown> = {}) => baseMatch({
+    stats: { kills: 0, damageDealt: 0, longestKill: 0 }, timeline: [],
+    combatPressure: { utilityStats: { lethalThrowCount: 0, hitCount: 0, accuracyStatus: "observed" } }, ...overrides,
+  });
+
+  it("보류 문구나 근거 없는 지어낸 칭호는 서버 칭호와 사실 문장으로 바꾼다", () => {
+    const withheld = run({ signature: "해당 평가는 행동 근거가 부족해 보류합니다.", signatureSub: "칭호 근거가 없어 기본 기록으로 채웠어." }, noKeyword());
+    expect(withheld.signature).toBe("경기 기록 점검");
+    expect(withheld.signatureSub).toBe("이번 경기에서 0킬, 공식 피해량 0을 기록했어.");
+    expect(run({ signature: "미라마 무사 통과 대원" }, noKeyword()).signature).toBe("경기 기록 점검");
+  });
+
+  it("지어낸 칭호에 근거 있는 칭호가 있으면 그 칭호와 근거 문장을 쓴다", () => {
+    const out = run({ signature: "백스테이지 관람객", signatureSub: "전투보다 생존에 집중한 경기였어." }, noKeyword({ stats: { kills: 6, damageDealt: 500 } }));
+    expect(out.signature).toBe("슬레이어");
+    expect(out.signatureSub).toBe("이번 경기에서 6킬을 기록했어.");
+  });
+
+  it("프롬프트 묶음 이름을 그대로 쓴 칭호는 하나로 줄인다", () => {
+    const melee = noKeyword({ timeline: [{ type: "KILL", weapon: "P90", distance: 5, isMe: true }, { type: "KNOCK", weapon: "P90", distance: 12, isMe: true }] });
+    const out = run({ signature: "백병전·근접·근거리", signatureSub: "근거리 교전과 킬 기록을 바탕으로 백병전·근접·근거리 칭호를 부여했네." }, melee);
+    expect(out.signature).toBe("백병전 전문가");
+    expect(out.signatureSub).toBe("30m 안에서 처치·기절을 2회 기록했어.");
+  });
+
+  it("부제의 칭호 설명 문장만 빼고 재적용해도 결과가 같다", () => {
+    const match = noKeyword({ stats: { kills: 5, damageDealt: 400 } });
+    const text = applyMatchAiTitlePolicy(response({ signature: "슬레이어", signatureSub: "확인된 칭호 키워드가 없어 기본 칭호가 부여되었어. 5킬을 쓸어 담았잖아." }), match, "spicy");
+    expect(JSON.parse(text).signatureSub).toBe("5킬을 쓸어 담았잖아.");
+    expect(applyMatchAiTitlePolicy(text, match, "spicy")).toBe(text);
+    expect(run({ signature: "슬레이어", signatureSub: "근접 전투 기록을 바탕으로 산정된 칭호야." }, match).signatureSub).toBe("이번 경기에서 5킬을 기록했어.");
+  });
+});
+
+describe("칭호 근거 문장의 배지 일치 (PR #548 리뷰)", () => {
+  it("생존왕으로 바꿀 때 다른 배지 설명을 근거로 쓰지 않는다", () => {
+    const match = baseMatch({
+      stats: { kills: 2, damageDealt: 50, longestKill: 0 }, timeline: [],
+      combatPressure: { utilityStats: { lethalThrowCount: 0, hitCount: 0, accuracyStatus: "observed" } },
+      badges: [{ id: "ace", name: "에이스", desc: "벤치마크 대비 150% 이상의 영향력" }, { id: "survivor", name: "생존왕", desc: "자기장 피해 100 이상을 버팀" }],
+    });
+    const out = run({ signature: "관람객", benchmarkPercentiles: [{ metric: "survival_time", direction: "top", percent: 8 }] }, match);
+    expect(out.signature).toBe("생존왕");
+    expect(out.signatureSub).toBe("BGMS 기록 기준 생존 시간 상위 8%를 기록했어.");
+  });
+
+  it("자기장 피해 배지만 있으면 생존왕도, 배지 이름 칭호도, 배지 획득 문장도 쓰지 않는다 (2026-12-06)", () => {
+    for (const badge of [{ id: "survivor", name: "생존왕", desc: "자기장에서 100 HP 이상의 피해를 버티며 생존" }, { id: "zone_damage", name: "자기장 피해 100+", desc: "자기장에서 100 HP 이상의 피해를 받음" }]) {
+      const match = baseMatch({ stats: { kills: 1, damageDealt: 50, longestKill: 0 }, timeline: [],
+        combatPressure: { utilityStats: { lethalThrowCount: 0, hitCount: 0, accuracyStatus: "observed" } }, badges: [badge] });
+      const out = run({ signature: "관람객" }, match);
+      expect(out.signature).toBe("경기 기록 점검");
+      expect(out.signatureSub).not.toMatch(/배지|생존/u);
+      expect(JSON.parse(applyMatchAiTitlePolicy(JSON.stringify(out), match, "spicy"))).toEqual(out);
+    }
   });
 });

@@ -1017,6 +1017,14 @@ function evidenceNumericValue(row: SummaryEvidence, side: "user" | "benchmark"):
   return display === null ? null : parseDisplayValue(display, row.unit);
 }
 
+/** 값 뒤의 "과/와". 숫자는 읽는 소리(영·일·삼·육·칠·팔은 받침), 단위 기호(%·s·m)는 퍼센트·초·미터로 읽어 받침이 없다. */
+export function withParticle(value: string | null): "과" | "와" {
+  const last = (value ?? "").trim().slice(-1);
+  const code = last.charCodeAt(0) - 0xac00;
+  if (code >= 0 && code <= 11171) return code % 28 !== 0 ? "과" : "와";
+  return "013678".includes(last) && last !== "" ? "과" : "와";
+}
+
 export function buildSummaryCardComparisonText(card: SummaryCard): string {
   return card.evidence.flatMap((row) => {
     if (AUXILIARY_METRIC_IDS.has(row.metricId)) return [];
@@ -1046,6 +1054,73 @@ function observationScope(card: SummaryCard): string {
   const rates = rows.filter(row => row.unit === "%" && row.numerator != null && row.denominator != null && row.denominator > 0)
     .map(row => `${row.label} ${row.denominator}건 중 ${row.numerator}건`);
   return [scope, ...rates].filter(Boolean).join("; ");
+}
+
+/**
+ * 판정이 없는 카드(1:1 관측 카드, 유틸리티 합계·비슷한 수준 카드)의 두 코치 의견. 비교 평균과 견주지 않고 내 관측값만 말한다.
+ * 이전에는 두 코치가 같은 보류 사유("산식이 달라 비교 판정을 보류")만 되풀이해 토론 칸이 비었다. 관측값이 없으면 null이다.
+ */
+function observationOpinions(card: SummaryCard, comparison: string): { kind: string; spicy: string } | null {
+  const row = (metricId: string) => card.evidence.find(item => item.metricId === metricId && isObservedEvidence(item));
+  // 표시값만 있는 행도 쓴다(evidenceNumericValue가 표시값에서 수치를 복원한다). 횟수는 0 이상의 정수만 말한다.
+  const count = (metricId: string) => {
+    const found = row(metricId);
+    const value = found ? evidenceNumericValue(found, "user") : null;
+    return typeof value === "number" && Number.isInteger(value) && value >= 0 ? value : null;
+  };
+  // 솔로에는 구출할 아군이 없어 팀 전용 점검 문장 대신 투척 시점 점검을 쓴다.
+  const solo = /solo|솔로/iu.test(card.context.gameMode);
+  const check = toSummarySpicyBanmal(card.topicId === "utility" && solo
+    ? "다음 교전 전에 연막이나 투척물로 막을 수 있던 구간이 있었는지 확인하세요."
+    : cardCheck(card.topicId));
+  if (card.topicId === "duel") {
+    const duel = row("duel_win_rate");
+    const total = duel?.denominator, wins = duel?.numerator;
+    if (!Number.isInteger(total) || !Number.isInteger(wins) || total! <= 0 || wins! < 0 || wins! > total!) return null;
+    const losses = total! - wins!;
+    const balance = wins! > losses ? "이긴 교전이 진 교전보다 많았습니다." : wins! < losses ? "진 교전이 이긴 교전보다 많았습니다." : "이긴 교전과 진 교전이 같았습니다.";
+    return {
+      kind: `1:1 교전 ${total}번 중 ${wins}번을 이겼습니다. ${balance}`,
+      spicy: losses === 0 ? `1:1 ${total}번 붙어서 전부 이겼어. 이건 할 말이 없네.` : `1:1 ${total}번 붙어서 ${wins}번 이겼고 ${losses}번 졌어. ${check}`,
+    };
+  }
+  if (card.topicId === "utility") {
+    const throws = count("utility_throws"), smokes = count("utility_smokes"), lethal = count("utility_lethal_throws");
+    const parts = [["연막", smokes], ["피해형 투척", lethal]]
+      .flatMap(([label, value]) => typeof value === "number" ? [[label, value] as const] : []);
+    const listed = (unit: string) => parts.map(([label, value]) => `${label} ${value}${unit}`).join(", ");
+    const sum = parts.reduce((total, [, value]) => total + value, 0);
+    // 세 지표는 따로 집계된다. 부분 합이 전체를 넘으면 "그중"으로 묶지 않고, 0회라고도 말하지 않는다.
+    const nested = throws !== null && sum <= throws;
+    const none = throws === 0 && sum === 0;
+    const fact = none ? "이번 관측에서 투척물 기록이 없었습니다."
+      : throws === null ? parts.length ? `${listed("회")}가 기록됐습니다.` : ""
+      : !parts.length ? `투척물을 ${throws}회 던졌습니다.`
+      : nested ? `투척물을 ${throws}회 던졌고, 그중 ${listed("회")}였습니다.` : `투척물 ${throws}회, ${listed("회")}가 따로 기록됐습니다.`;
+    if (!fact) return null;
+    const spicyFact = none ? "투척 기록이 없었어."
+      : throws === null ? `${listed("번")}이야.`
+      : !parts.length ? `투척은 ${throws}번이야.`
+      : nested ? `투척 ${throws}번 중 ${listed("번")}이야.` : `투척 ${throws}번, ${listed("번")}이 따로 잡혔어.`;
+    return {
+      kind: [comparison, fact].filter(Boolean).join(" "),
+      spicy: [comparison ? toSummarySpicyBanmal(comparison) : "", spicyFact, check].filter(Boolean).join(" "),
+    };
+  }
+  return null;
+}
+
+/**
+ * 모두 불리한 카드의 다정한 의견. 차이 크기에 따라 말을 나눈다.
+ * 이전에는 차이와 상관없이 "… 지표는 이번 관측에서 비교 평균에 못 미쳤습니다."가 운영 화력 카드 39장에 똑같이 나왔다(2026-12-06).
+ */
+function weakKindOpinion(label: string, intensity: SummaryIntensity | null): string {
+  const last = label.charCodeAt(label.length - 1) - 0xac00;
+  const topic = `${label}${last >= 0 && last <= 11171 && last % 28 === 0 ? "는" : "은"}`;
+  // 높을수록 좋은 지표와 낮을수록 좋은 지표(반격 시간 등)에 함께 쓰이므로 방향을 말하지 않는다.
+  if (intensity === "weak") return `${topic} 비교 평균과 차이가 크지 않은 수준입니다.`;
+  if (intensity === "strong") return `${topic} 비교 평균과 차이가 커서 다음 경기에서 가장 먼저 살펴볼 지표입니다.`;
+  return `${topic} 비교 평균과 차이가 있어 다음 경기 기록으로 다시 확인해 볼 지표입니다.`;
 }
 
 function cardCheck(topicId: SummaryTopicId): string {
@@ -1125,13 +1200,20 @@ export function buildSummaryCardFactText(card: SummaryCard): string {
     const user = evidenceNumericValue(row, "user");
     const benchmark = evidenceNumericValue(row, "benchmark");
     if (user === null || benchmark === null) return [];
-    if (Math.abs(user - benchmark) <= 1e-9) return [`${row.label}: ${row.userValue}${counts}, 비교 평균 ${row.benchmarkValue}과 같습니다.`];
+    if (Math.abs(user - benchmark) <= 1e-9) return [`${row.label}: ${row.userValue}${counts}, 비교 평균 ${row.benchmarkValue}${withParticle(row.benchmarkValue)} 같습니다.`];
     // 화면에 같은 값으로 보이면 내부 정밀도의 작은 차이로 높고 낮음을 말하지 않는다.
     if (isDisplayedEqual(row)) return [`${row.label}: ${row.userValue}${counts}, 표시 기준으로 비교 평균과 같습니다.`];
-    if (isSummaryComparisonSimilar(user, benchmark, row.unit, row.metricId)) return [`${row.label}: ${row.userValue}${counts}, 비교 평균 ${row.benchmarkValue}과 비슷한 수준입니다.`];
+    if (isSummaryComparisonSimilar(user, benchmark, row.unit, row.metricId)) return [`${row.label}: ${row.userValue}${counts}, 비교 평균 ${row.benchmarkValue}${withParticle(row.benchmarkValue)} 비슷한 수준입니다.`];
+    // 비교 평균의 두 배 이상이면 "약 411% 높습니다" 대신 배수로 말한다. 큰 백분율은 과장처럼 읽힌다(2026-12-06 운영 사례).
+    // 표시된 비교 평균이 0이면(원시 0.004 → "0") 배수·백분율이 화면 값과 맞지 않아 차이 크기를 말하지 않는다.
+    const shownBenchmark = row.benchmarkValue === null ? null : parseDisplayValue(row.benchmarkValue, row.unit);
+    const shownZero = shownBenchmark !== null && shownBenchmark <= 0;
+    if (row.unit !== "%" && benchmark > 0 && !shownZero && user / benchmark >= 2) {
+      return [`${row.label}: ${row.userValue}${counts}, 비교 평균 ${row.benchmarkValue}의 약 ${(Math.round(user / benchmark * 10) / 10).toString()}배입니다.`];
+    }
     const relation = row.unit === "s" ? user < benchmark ? "빠릅니다" : "느립니다" : user > benchmark ? "높습니다" : "낮습니다";
     const gap = row.unit === "%" ? `${Math.abs(user - benchmark).toFixed(1)}%p`
-      : benchmark > 0 ? `약 ${Math.round(Math.abs(user - benchmark) / benchmark * 100)}%` : "";
+      : benchmark > 0 && !shownZero ? `약 ${Math.round(Math.abs(user - benchmark) / benchmark * 100)}%` : "";
     return [`${row.label}: ${row.userValue}${counts}, 비교 평균 ${row.benchmarkValue}보다 ${gap ? `${gap} ` : ""}${relation}.`];
   }).join(" ");
 }
@@ -1544,7 +1626,7 @@ export function normalizeSummaryCardFinal(input: unknown, cards: readonly Summar
     const providerKind = sanitizedTexts[0].replace(kindComparison, "").trim();
     const kindUsable = hasFavorable && providerKind && !isNeutralText(providerKind) && !sanitized[0].changed
       && !/\d|평균|비교/u.test(providerKind) && !(hasUnfavorable && STRONG_PRAISE.test(providerKind)) && !hasUnsupportedSummaryInference(kindOpinion) && !hasUnsupportedSummaryAdvice(kindOpinion);
-    sanitizedTexts[0] = [kindComparison, kindUsable ? providerKind : ""].filter(Boolean).join(" ") || (weak ? `${weak.label} 지표는 이번 관측에서 비교 평균에 못 미쳤습니다.` : neutralOpinion);
+    sanitizedTexts[0] = [kindComparison, kindUsable ? providerKind : ""].filter(Boolean).join(" ") || (weak ? weakKindOpinion(weak.label, summaryCardIntensity(serverCard).roast) : neutralOpinion);
     const intensity = summaryCardIntensity(serverCard);
     // 가장 크게 밀린 지표부터 놀린다. 강도는 그 차이 크기로 정한다.
     const spicyJab = summaryCardSpicyJab(
@@ -1572,6 +1654,12 @@ export function normalizeSummaryCardFinal(input: unknown, cards: readonly Summar
       : hasFavorable ? `${toSummarySpicyBanmal(kindComparison)} ${rebuttal ?? spicyJab}`
         : toSummarySpicyBanmal(serverCard.topicId === "positioning" && !hold
           ? conditionalCheckText(sanitizedTexts[1], true) || cardCheck(serverCard.topicId) : neutralOpinion);
+    // 판정이 없는 1:1·유틸리티 카드는 두 코치가 같은 보류 사유를 되풀이하지 않게 관측값 사실과 점검으로 나눈다.
+    const observed = !hasFavorable && !hasUnfavorable ? observationOpinions(serverCard, comparison) : null;
+    if (observed) {
+      sanitizedTexts[0] = observed.kind;
+      sanitizedTexts[1] = observed.spicy;
+    }
     // 재반박 칸: 승자와 주제를 따라 서버 문장을 쓴다. 다시 정규화해도 같은 문장이 나오게 카드 식별자로 고른다.
     const counterOpinion = winner !== null
       ? pickBySeed(counterLines(serverCard.topicId, winner), `${serverCard.context.contextId}:${serverCard.topicId}:counter`)

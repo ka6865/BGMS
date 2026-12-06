@@ -8,6 +8,7 @@ import {
   type SummaryCard,
   type SummaryEvidenceInput,
   type SummaryEvidenceContext,
+  withParticle,
 } from "@/lib/pubg-analysis/aiSummaryCards";
 
 const context: SummaryEvidenceContext = {
@@ -94,6 +95,44 @@ describe("ai summary v2 card catalog", () => {
     expect(buildSummaryCardComparisonText(cards[2])).toBe("");
     expect(buildSummaryCardComparisonText(buildFixture()[0])).toBe("평균 화력은 비교 평균과 같습니다.");
     expect(buildSummaryCardComparisonText(buildFixture()[2])).toBe("");
+  });
+
+  it("값 뒤의 과/와를 읽는 소리에 맞춘다 (2026-12-06 운영 사례: 76.4%과, 0.92s과, 5과)", () => {
+    const pick = (values: string[]) => values.map(value => `${value}${withParticle(value)}`);
+    expect(pick(["76.4%", "0.92s", "5", "9", "2", "4", "3.2회", "150m"])).toEqual(["76.4%와", "0.92s와", "5와", "9와", "2와", "4와", "3.2회와", "150m와"]);
+    expect(pick(["0", "1", "3.97", "6", "8", "42점"])).toEqual(["0과", "1과", "3.97과", "6과", "8과", "42점과"]);
+    // 실제 근거 문장 호출부도 같은 조사를 쓴다.
+    const reasonOf = (benchmarkValue: string, userValue: string) => {
+      const cards = buildSummaryCards({ topics: ["화력", "유틸리티 활용", "포지셔닝"], context, evidence: [
+        evidence({ metricId: "damage_average", label: "평균 화력", unit: "", userValue, benchmarkValue, sampleCount: 12 }),
+        evidence({ metricId: "utility_throws", label: "총 투척 횟수", unit: "회", userValue: "4회" }),
+        evidence({ metricId: "isolation_average", label: "평균 고립 지수", unit: "", userValue: "2.5" }),
+      ] });
+      return normalizeSummaryCardFinal(providerFinal(cards), cards, { sanitizeText: text => text, hasUnsupportedMode: () => false })?.final.cards[0].reason;
+    };
+    expect(reasonOf("5", "5")).toBe("평균 화력: 5, 비교 평균 5와 같습니다.");
+    expect(reasonOf("102", "100")).toMatch(/비교 평균 102와 비슷한 수준입니다\.$/u);
+  });
+
+  it("두 배 이상 격차는 배수로 쓰고, 모두 불리한 카드의 다정한 의견은 차이 크기로 나눈다 (2026-12-06 운영 사례)", () => {
+    const final = (userValue: string, benchmarkValue: string) => {
+      const cards = buildSummaryCards({ topics: ["화력", "유틸리티 활용", "포지셔닝"], context, evidence: [
+        evidence({ metricId: "damage_average", label: "평균 화력", unit: "", userValue, benchmarkValue, sampleCount: 12 }),
+        evidence({ metricId: "utility_throws", label: "총 투척 횟수", unit: "회", userValue: "4회" }),
+        evidence({ metricId: "isolation_average", label: "평균 고립 지수", unit: "", userValue: "2.5" }),
+      ] });
+      return normalizeSummaryCardFinal(providerFinal(cards), cards, { sanitizeText: text => text, hasUnsupportedMode: () => false })!.final.cards[0];
+    };
+    expect(final("218.67", "42.82").reason).toBe("평균 화력: 218.67, 비교 평균 42.82의 약 5.1배입니다.");
+    expect(final("300", "200").reason).toMatch(/약 50% 높습니다\.$/u);
+    const strong = final("100", "400").kindOpinion, weak = final("350", "400").kindOpinion;
+    expect(strong).toContain("차이가 커서");
+    expect(weak).not.toBe(strong);
+    expect(`${strong} ${weak}`).not.toContain("지표는 이번 관측에서 비교 평균에 못 미쳤습니다");
+    // 차이 크기 문장은 방향을 말하지 않는다(낮을수록 좋은 시간 지표에도 쓰인다).
+    expect(`${strong} ${weak}`).not.toMatch(/따라잡|보태|못 미쳤/u);
+    // 표시된 비교 평균이 0이면 배수·백분율을 말하지 않는다.
+    expect(final("2", "0").reason).not.toMatch(/배|약 \d+%/u);
   });
 
   it("owns comparison reasons after validation without promoting a neutral opinion", () => {
@@ -461,9 +500,10 @@ describe("ai summary v2 card catalog", () => {
       sanitizeText: sanitizeAiCoachingLanguageText,
       hasUnsupportedMode: () => false,
     });
-    // 비난 문장은 지워지고, 매운맛 자리는 서버 점검으로 채워 카드를 숨기지 않는다.
+    // 비난 문장은 지워지고, 판정 없는 유틸리티 카드라 매운맛 자리는 서버가 관측값과 점검으로 채워 카드를 숨기지 않는다.
     expect(result?.cacheable).toBe(true);
-    expect(result?.final.cards[1]).toMatchObject({ analysisStatus: "ready", winner: null, evidence: cards[1].evidence, spicyOpinion: "비교 자료가 없어 관측 기록만 확인했어." });
+    expect(result?.final.cards[1]).toMatchObject({ analysisStatus: "ready", winner: null, evidence: cards[1].evidence });
+    expect(result?.final.cards[1].spicyOpinion).toMatch(/^투척은 4번이야\. /u);
     expect(JSON.stringify(result?.final)).not.toContain("국 끓여");
     expect(result?.final.cards[0].analysisStatus).toBe("ready");
     expect(result?.final.cards[2].analysisStatus).toBe("ready");

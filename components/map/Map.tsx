@@ -46,6 +46,7 @@ const MAP_LIST: MapTab[] = [
   { id: "Rondo", label: "론도", imageUrl: "/Rondo.jpg" },
   { id: "Vikendi", label: "비켄디", imageUrl: "/Vikendi.jpg" },
   { id: "Deston", label: "데스턴", imageUrl: "/Deston.jpg" },
+  { id: "Sanhok", label: "사녹", imageUrl: "/tiles/Sanhok/0/0/-1.jpg" },
 ];
 
 interface MapProps {
