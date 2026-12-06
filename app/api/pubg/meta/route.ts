@@ -1,10 +1,25 @@
 import { NextResponse } from "next/server";
+import { unstable_cache } from "next/cache";
 import type { NextRequest } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { BURST_COMPARISON_MIN_MATCHES } from "@/lib/pubg-analysis/weaponMetaReport";
 
 const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || "";
 const supabaseKey = process.env.SUPABASE_SERVICE_ROLE_KEY || "";
+const getWeaponMetaReport = unstable_cache(
+  async (patchVersion: string | null, matchType: "all" | "official" | "competitive") => {
+    const supabase = createClient(supabaseUrl, supabaseKey);
+    const { data, error } = await supabase.rpc("get_weapon_meta_patch_report", {
+      p_patch_version: patchVersion,
+      p_match_type: matchType,
+    });
+    if (error) throw error;
+    if (!data || !Array.isArray(data.comparison)) throw new Error("Invalid weapon meta report");
+    return data;
+  },
+  ["weapon-meta-patch-report", supabaseUrl],
+  { revalidate: 60 }
+);
 type MetaRow = {
   weapon_name: string;
   weapon_category: string;
@@ -58,16 +73,15 @@ export async function GET(request: NextRequest) {
   }
 
   try {
-    const supabase = createClient(supabaseUrl, supabaseKey);
-    const { data, error } = await supabase.rpc("get_weapon_meta_patch_report", {
-      p_patch_version: patchVersion,
-      p_match_type: matchType,
-    });
-    if (error?.code === "22023") {
-      return NextResponse.json({ success: false, message: "등록되지 않은 패치입니다." }, { status: 400 });
-    }
-    if (error || !data || !Array.isArray(data.comparison)) {
-      console.error("[META API] report query failed", { code: error?.code });
+    let data;
+    try {
+      data = await getWeaponMetaReport(patchVersion, matchType);
+    } catch (error) {
+      const code = typeof error === "object" && error !== null && "code" in error ? error.code : undefined;
+      if (code === "22023") {
+        return NextResponse.json({ success: false, message: "등록되지 않은 패치입니다." }, { status: 400 });
+      }
+      console.error("[META API] report query failed", { code });
       return NextResponse.json({ success: false, status: "unavailable",
         message: "메타 집계를 불러오지 못했습니다. 잠시 후 다시 시도해 주세요.",
         patchVersion, weapons: [] }, { status: 503 });

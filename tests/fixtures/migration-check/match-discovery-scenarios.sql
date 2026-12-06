@@ -42,6 +42,41 @@ begin
 end $$;
 
 do $$
+begin
+  if has_function_privilege('anon','public.find_pubg_discovered_accounts(text,text)','EXECUTE')
+    or has_function_privilege('authenticated','public.find_pubg_discovered_accounts(text,text)','EXECUTE')
+    or not has_function_privilege('service_role','public.find_pubg_discovered_accounts(text,text)','EXECUTE') then
+    raise exception 'discovered account lookup must be server-only';
+  end if;
+  perform public.record_pubg_match_discovery('steam','account.literal','Nick_%',array['one','two','legacy','unavailable']);
+  perform public.record_pubg_match_discovery('steam','account.other','Nick_%',array['one']);
+  perform public.record_pubg_match_discovery('steam','account.wild','Nick_abc',array['one']);
+  perform public.record_pubg_match_discovery('kakao','account.cross','Nick_%',array['one']);
+  if (select array_agg(id order by id) from unnest(public.find_pubg_discovered_accounts('steam','Nick_%')) id)
+    is distinct from array['account.literal','account.other']
+    or public.find_pubg_discovered_accounts('kakao','nICK_%') is distinct from array['account.cross']
+    or public.find_pubg_discovered_accounts('steam','missing') is distinct from array[]::text[] then
+    raise exception 'discovered identity lookup must match literal nicknames, ignore case, and isolate platforms';
+  end if;
+
+  update public.pubg_player_match_discovery
+  set state = case match_id when 'two' then 'pending' when 'unavailable' then 'unavailable' else 'saved' end,
+      saved_at = case when match_id = 'one' then now() - interval '2 days' end,
+      last_seen_at = now() - interval '3 days'
+  where platform='steam' and account_id='account.literal';
+  perform public.record_pubg_match_discovery('steam','account.literal','Nick_%',array['one','two','legacy','unavailable','new']);
+  if (select count(*) from public.pubg_player_match_discovery
+      where platform='steam' and account_id='account.literal' and last_seen_at=now()) <> 4
+    or not exists (select from public.pubg_player_match_discovery
+      where platform='steam' and account_id='account.literal' and match_id='one'
+        and state='saved' and last_seen_at=now()-interval '3 days' and saved_at=now()-interval '2 days') then
+    raise exception 'rediscovery must skip completed writes and preserve active and legacy timestamps';
+  end if;
+  delete from public.pubg_player_match_discovery where account_id in ('account.literal','account.other','account.wild','account.cross');
+  raise notice 'indexed discovery identity and rediscovery scenarios passed';
+end $$;
+
+do $$
 declare ids text[]; n integer;
 begin
   -- Isolate this scenario from pending work above, including future retries.

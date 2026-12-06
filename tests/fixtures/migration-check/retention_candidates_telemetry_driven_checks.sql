@@ -32,11 +32,18 @@ begin
   values ('td_e1','steam','td-recent',now()-interval '16 hours','squad','Baltic_Main',0,0,1,'official');
   insert into public.processed_match_telemetry(match_id,platform,player_id,data)
   values ('td-recent','steam','td_e1','{}');
+  -- 경기 F의 참가자 행이 cursor 양쪽에 있다. 키를 커서 범위에서 찾더라도
+  -- 전역 최초 시각이 cursor 이전이므로 다시 반환하면 안 된다.
+  insert into public.pubg_player_matches(player_id,platform,match_id,played_at,game_mode,map_name,kills,damage,win_place,match_type)
+  values ('td_f1','steam','td-straddles-cursor',now()-interval '45 days','squad','Baltic_Main',0,0,1,'official'),
+         ('td_f2','steam','td-straddles-cursor',now()-interval '43 days','squad','Baltic_Main',0,0,1,'official');
+  insert into public.processed_match_telemetry(match_id,platform,player_id,data)
+  values ('td-straddles-cursor','steam','td_f1','{}');
 
   select array_agg(match_id||':'||player_id order by played_at, platform, match_id) into picked
   from public.list_retention_archive_candidates(1000, cutoff)
   where match_id like 'td-%';
-  if picked is distinct from array['td-map-cache:td_b1','td-processed:td_c1','td-both:td_d1'] then
+  if picked is distinct from array['td-straddles-cursor:td_f1','td-map-cache:td_b1','td-processed:td_c1','td-both:td_d1'] then
     raise exception 'unexpected candidates: %', picked;
   end if;
 
@@ -46,6 +53,14 @@ begin
   where match_id like 'td-%';
   if picked is distinct from array['td-processed','td-both'] then
     raise exception 'cursor result mismatch: %', picked;
+  end if;
+
+  select array_agg(match_id order by played_at, platform, match_id) into picked
+  from public.list_retention_archive_candidates(
+    1000, now()-interval '42 days', now()-interval '44 days', 'steam', 'td-map-cache'
+  ) where match_id like 'td-%';
+  if picked is distinct from array['td-processed'] then
+    raise exception 'narrow cursor range must still respect global earliest played_at, cursor, and cutoff: %', picked;
   end if;
 
   -- 개수 제한은 행이 아니라 경기 기준이다.

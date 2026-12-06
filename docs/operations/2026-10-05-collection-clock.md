@@ -22,4 +22,12 @@ GitHub 수집은 실행 후 약 5~6분에 성공했지만, 2026-10-05 00:10~05:5
 
 최대 처리 기회는 하루 28,800작업이다. 실제 처리량은 응답 속도·저장 여부·404 재시도에 따라 달라진다. 자동 실행을 정상화하는 것과 기존 누적 전체가 해소되는 것은 별도 결과다. 특히 공식 API에서 이미 만료된 경기를 이 수정으로 복구했다고 보고하지 않는다.
 
+## 재발견 쓰기와 전적 조회
+
+완료 시각이 기록된 `saved` 행은 다시 발견해도 `last_seen_at`을 갱신하지 않는다. 수집 대기·재시도와 완료 시각이 없는 기존 행은 새 관측 시각으로 갱신한다. 정리는 완료 시각을 우선 사용하므로 완료 행의 보존 기간은 같다.
+
+전적 조회는 `find_pubg_discovered_accounts`로 플랫폼과 닉네임을 조회한다. 기존 `(platform, lower(nickname_at_discovery))` 인덱스를 사용하고, 같은 닉네임의 과거 계정도 비공개 검사를 거친다. 조회에 실패하면 전적 응답을 보류한다. `20261206181321_pubg_discovery_indexed_lookup_and_rediscovery` migration을 경로를 사용하는 앱 배포 전에 적용한다.
+
+적용 전후 동일한 요일·시간대에서 운영 로그의 전적 닉네임 조회 타임아웃, 경기 발견 테이블 업데이트 수의 증가분, Disk I/O 잔량을 비교한다.
+
 근거: [GitHub schedule](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#schedule), [Supabase 예약 호출과 Vault](https://supabase.com/docs/guides/functions/schedule-functions).

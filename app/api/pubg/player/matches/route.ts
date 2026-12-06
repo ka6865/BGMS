@@ -87,22 +87,13 @@ async function readCachedAccountId(supabase: ReturnType<typeof getAdminClient>, 
   }
 }
 
-async function readDiscoveredAccountIds(supabase: ReturnType<typeof getAdminClient>, platform: string, nickname: string): Promise<string[]> {
-  try {
-    if (!supabase || typeof (supabase as any).from !== "function") return [];
-    const query = (supabase as any).from("pubg_player_match_discovery")
-      .select("account_id")
-      .eq("platform", platform)
-      .ilike("nickname_at_discovery", nickname.trim().replace(/[\\%_]/g, "\\$&"))
-      .limit(50);
-    const { data, error } = await query;
-    if (error || !Array.isArray(data)) return [];
-    return [...new Set(data
-      .map((row) => row && typeof row.account_id === "string" ? row.account_id : null)
-      .filter((accountId): accountId is string => Boolean(accountId && /^account\.[A-Za-z0-9_-]+$/.test(accountId))))];
-  } catch {
-    return [];
-  }
+async function readDiscoveredAccountIds(supabase: NonNullable<ReturnType<typeof getAdminClient>>, platform: string, nickname: string): Promise<string[]> {
+  const { data, error } = await supabase.rpc("find_pubg_discovered_accounts", {
+    p_platform: platform,
+    p_nickname: nickname.trim(),
+  });
+  if (error || !Array.isArray(data)) throw new Error("player-history-discovery-identity-read-failed");
+  return data.filter((id): id is string => typeof id === "string" && /^account\.[A-Za-z0-9_-]+$/.test(id));
 }
  
  export async function GET(request: NextRequest) {
@@ -154,7 +145,7 @@ async function readDiscoveredAccountIds(supabase: ReturnType<typeof getAdminClie
     }
     const discoveredAccountIds = await readDiscoveredAccountIds(supabase, platform, nickname);
     for (const discoveredAccountId of discoveredAccountIds) {
-      if (discoveredAccountId === accountId) continue;
+      if (storedAccounts.has(discoveredAccountId)) continue;
       const discoveredPrivateResponse = await blockPrivatePlayer(platform, nickname, discoveredAccountId);
       if (discoveredPrivateResponse) return discoveredPrivateResponse;
     }

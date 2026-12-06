@@ -170,6 +170,9 @@ MIGRATIONS=(
   "20261203204623_hotdrop_landing_stats"
   "20261204090000_discord_guild_leaderboards"
   "20261204091000_discord_rank_role_sync"
+  "20261206181321_pubg_discovery_indexed_lookup_and_rediscovery"
+  "20261206181420_pubg_archive_candidate_cursor_io"
+  "20261206181447_pubg_team_ranking_aggregate_io"
 )
 
 cleanup() {
@@ -451,6 +454,7 @@ fi
 "${PSQL[@]}" -f tests/fixtures/migration-check/slow-query-index-scenarios.sql
 "${PSQL[@]}" -f tests/fixtures/migration-check/bluezone-bucket-scenarios.sql
 "${PSQL[@]}" -f tests/fixtures/migration-check/team-benchmark-scenarios.sql
+"${PSQL[@]}" -f tests/fixtures/migration-check/team-ranking-aggregate-io-index-checks.sql
 "${PSQL[@]}" -f tests/fixtures/migration-check/calculation-coexistence-scenarios.sql
 "${PSQL[@]}" -f tests/fixtures/migration-check/retained-performance-scenarios.sql
 "${PSQL[@]}" -f tests/fixtures/migration-check/linked-performance-retention-scenarios.sql
