@@ -315,19 +315,22 @@ function dropJudgmentClauses(value: string): string {
   return sentences.length > 0 ? sentences.join(" ") : value;
 }
 
-// "959의 피해를 주고"처럼 주체 없이 쓴 준 피해 수치. 교전 흐름의 팀 합계와만 같고 내 피해와 다르면 팀 피해임을 밝힌다(2026-12-09 운영 사례).
-// 앞에 "내가·나는"처럼 주체가 있거나 받은 피해("입었")면 원문을 둔다. 숫자는 쉼표·소수까지 한 덩어리로 읽는다.
+// "18:42 교전에서 959의 피해를 주고"처럼 주체 없이 쓴 준 피해 수치. 같은 문장에 그 교전 시작 시각이 있고 그 교전의 팀 합계와 같으며
+// 내 피해와 다를 때만 팀 피해임을 밝힌다(2026-12-09 운영 사례). 문장 앞부분에 주체(상대·적·나)가 있거나 받은 피해면 원문을 둔다.
 const BARE_DEALT_DAMAGE = /(?<![\d.,])(\d+)의\s*피해를(?=\s*(?:주|줬|넣))/gu;
-const SUBJECT_BEFORE = /(?:내가|나는|나도|네가|너는|혼자)\s*$/u;
-// 공식 피해량과 유효 딜량이 같은 값이면 한 번만 쓴다("공식 피해량 321과 유효 딜량 321").
-const SAME_DAMAGE_PAIR = /공식\s*피해량\s*(\d+)[과와]\s*유효\s*딜량\s*(\d+)(?![\d.,])/gu;
+const SUBJECT_IN_SENTENCE = /상대|적(?:이|은|들)|내가|나는|나도|네가|너는|혼자/u;
+// 공식 피해량과 유효 딜량이 같은 값이면 한 번만 쓴다("공식 피해량 321과 유효 딜량 321"). 소수·천 단위·범위가 이어지면 두지 않는다.
+const SAME_DAMAGE_PAIR = /공식\s*피해량\s*(\d+)[과와]\s*유효\s*딜량\s*(\d+)(?![\d~\-]|[.,]\d)/gu;
 const objectParticle = (digits: string) => ("013678".includes(digits.slice(-1)) ? "을" : "를");
 
-function tidyDamageWording(value: string, teamDealt: ReadonlySet<number>, ownDamage: ReadonlySet<number>): string {
+function tidyDamageWording(value: string, fightDealtByClock: ReadonlyMap<string, number>, ownDamage: ReadonlySet<number>): string {
   return value
     .replace(BARE_DEALT_DAMAGE, (token, digits: string, offset: number, whole: string) => {
       const amount = Number(digits);
-      if (!teamDealt.has(amount) || ownDamage.has(amount) || SUBJECT_BEFORE.test(whole.slice(Math.max(0, offset - 6), offset))) return token;
+      const sentenceStart = Math.max(whole.lastIndexOf(".", offset), whole.lastIndexOf("!", offset), whole.lastIndexOf("?", offset)) + 1;
+      const before = whole.slice(sentenceStart, offset);
+      const sameFight = [...fightDealtByClock].some(([clock, dealt]) => dealt === amount && before.includes(clock));
+      if (!sameFight || ownDamage.has(amount) || SUBJECT_IN_SENTENCE.test(before)) return token;
       return `우리 팀 피해 ${digits}${objectParticle(digits)}`;
     })
     .replace(SAME_DAMAGE_PAIR, (token, official: string, effective: string) => (official === effective ? `공식 피해량 ${official}` : token));
@@ -343,11 +346,12 @@ export function applyMatchAiClockPolicy(text: string, match: unknown): string {
   const allowed = allowedMatchClocks(match);
   const distances = allowedMatchDistances(match);
   const report = readMatchReport(match);
-  const teamDealt = new Set((Array.isArray(report?.fights) ? report.fights : []).filter(isFight).map((fight) => Math.round(fight.dealt)));
+  const fightDealtByClock = new Map((Array.isArray(report?.fights) ? report.fights : []).filter(isFight)
+    .map((fight) => [formatMatchClock(fight.startMs), Math.round(fight.dealt)] as const));
   const stats = (match as { stats?: Record<string, unknown> } | null)?.stats ?? {};
   const ownDamage = new Set([stats.damageDealt, stats.processedDamageDealt].filter(finite).map((value) => Math.round(value as number)));
   const scrub = (value: unknown): unknown => (typeof value === "string"
-    ? dropJudgmentClauses(tidyDamageWording(value, teamDealt, ownDamage)
+    ? dropJudgmentClauses(tidyDamageWording(value, fightDealtByClock, ownDamage)
       .replace(SCENE_ID_TOKEN, "")
       .replace(KOREAN_CLOCK_TOKEN, (_token, minutes: string, seconds: string) => `${Number(minutes)}:${seconds.padStart(2, "0")}`)
       .replace(CLOCK_TOKEN, (token, clock: string) => (allowed.has(clock) ? token : ""))

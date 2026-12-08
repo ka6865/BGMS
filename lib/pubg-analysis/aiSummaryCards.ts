@@ -1367,12 +1367,15 @@ export interface SummaryDialogueAdoption {
 }
 
 const DIALOGUE_CELL_MAX_LENGTH = 90;
-// "아무것도 못 한 건 아니야"처럼 센 표현을 부정한 말은 놀림이 아니다.
-const NEGATED_AFTER_JAB = /^[^.!?,]{0,10}?(?:건|것은|것도|거)?\s*(?:아니|아냐|않)/u;
+// "아무것도 못 한 건 아니야."처럼 센 표현을 단정형으로 부정한 말은 놀림이 아니다. "…한 거 아니야?"·"없지 않냐?" 같은 반문은 놀림이다.
+const NEGATED_AFTER_JAB = /^[^.!?,]{0,10}?(?:건|것은|것도)\s*(?:아니|아냐)/u;
+const RHETORICAL_TAIL = /\?|냐|니\s*$/u;
 function hasStrongJab(text: string): boolean {
   const pattern = new RegExp(SUMMARY_STRONG_JAB_PATTERN.source, "gu");
   for (const match of text.matchAll(pattern)) {
-    if (!NEGATED_AFTER_JAB.test(text.slice(match.index! + match[0].length))) return true;
+    const rest = text.slice(match.index! + match[0].length);
+    const clause = rest.split(/(?<=[.!?])/u)[0] ?? rest;
+    if (!NEGATED_AFTER_JAB.test(rest) || RHETORICAL_TAIL.test(clause)) return true;
   }
   return false;
 }

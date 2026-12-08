@@ -105,6 +105,9 @@ describe('최근 요약 v37 응답 판정', () => {
     ['이번엔 차이가 보이지만, 아무것도 못 한 건 아니야.', true],
     ['이번엔 차이가 보이지만, 너무 부족했다고 볼 건 아니야.', true],
     ['1:1에선 아무것도 못 하고 밀렸잖아.', false],
+    ['아무것도 못 한 거 아니야?', false],
+    ['너무 부족한 거 아니야?', false],
+    ['하나도 없지 않냐?', false],
   ])('작은 차이 카드에서 센 표현을 부정한 매운 의견은 남긴다: %s', (spicy, kept) => {
     // 불리하지만 작은 차이: 경기별 평균 0% 대 15%(15%p, 1:1 기준 weak)
     const rows = buildSummaryCardEvidence({ totalDuelWins: 1, totalDuelLosses: 9, avgDuelMatchWinRate: 0, metricMatchCounts: { duel_win_rate: 5 } }, { ...benchmark, avgDuelWinRate: 15 });
