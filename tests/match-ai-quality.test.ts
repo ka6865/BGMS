@@ -109,6 +109,18 @@ describe("경기 흐름과 경과 시각", () => {
     expect(applyMatchAiClockPolicy(kept, spaced)).toBe(kept);
   });
 
+  it("주체 없는 피해 수치는 교전 팀 합계면 우리 팀 피해로 밝히고, 같은 값의 피해량은 한 번만 쓴다", () => {
+    const text = JSON.stringify({
+      briefFeedback: ["4:50 교전에서 250의 피해를 주고 이겼어.", "77의 피해를 넣었어.", "공식 피해량 321과 유효 딜량 321을 기록했어."],
+      finalVerdict: "공식 피해량 321과 유효 딜량 300을 기록했어.",
+    });
+    const once = applyMatchAiClockPolicy(text, match);
+    const parsed = JSON.parse(once);
+    expect(parsed.briefFeedback).toEqual(["4:50 교전에서 우리 팀 피해 250을 주고 이겼어.", "피해 77을 넣었어.", "공식 피해량 321을 기록했어."]);
+    expect(parsed.finalVerdict).toBe("공식 피해량 321과 유효 딜량 300을 기록했어.");
+    expect(applyMatchAiClockPolicy(once, match)).toBe(once);
+  });
+
   it("측정하지 않는 판단 단정은 그 쉼표 구간만 지운다", () => {
     const text = JSON.stringify({ briefFeedback: [
       "13:10 써드파티로 쓰러졌잖아, 교전 끝나고 방심하다가 누웠네.",

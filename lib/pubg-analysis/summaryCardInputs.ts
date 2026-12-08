@@ -72,7 +72,7 @@ export function summaryBenchContext(matches: readonly any[], fallbackMode: strin
 
 /**
  * 비교 기준을 경기별 구간으로 합칠 때 쓰는 경기 하나의 구간과 가중치.
- * 비율 지표는 사용자 값이 전체 성공/전체 기회라 같은 기회 수로 가중한다. 같은 정의를 쓰려고 aggregateMatches를 한 경기씩 돌린다.
+ * 비율 지표는 사용자 값이 전체 성공/전체 기회라 같은 기회 수로 가중한다(1:1 승률은 경기별 평균이라 경기 수로 센다). 같은 정의를 쓰려고 aggregateMatches를 한 경기씩 돌린다.
  */
 export function matchBenchmarkBand(match: any): MatchBand {
   const s = aggregateMatches([match]);
@@ -81,7 +81,8 @@ export function matchBenchmarkBand(match: any): MatchBand {
     tier: estimateUserTier(normalizeBenchmarkScore(match?.benchmark?.score)),
     weights: {
       avg_initiative_rate: s.totalInitiativeAttempts,
-      avg_duel_win_rate: s.totalDuelWins + s.totalDuelLosses,
+      // 사용자 값이 경기별 승률 평균이라 1:1 교전이 있었던 경기마다 한 번씩 센다.
+      avg_duel_win_rate: s.totalDuelWins + s.totalDuelLosses > 0 ? 1 : 0,
       avg_trade_rate: s.totalTeammateKnocks,
       avg_smoke_rate: s.totalTeammateKnocks,
       avg_solo_kill_rate: contributions,
@@ -106,6 +107,8 @@ export function buildSummaryCardEvidenceForMatches(cardMatches: readonly any[], 
     .filter((damage): damage is number => damage !== null);
   const evidence = applyCalculationVersionGuard(buildSummaryCardEvidence({
     ...stats,
+    // 1:1 승률은 교전이 있었던 경기만 평균하므로 관측 경기 수도 그 경기 수로 센다.
+    metricMatchCounts: { ...stats.metricMatchCounts, duel_win_rate: stats.duelRateMatches },
     totalSmokeRescues: stats.totalObservedSmokeRescues,
     totalTeammateKnocks: stats.totalObservedTeammateKnocks,
     totalTradeKills: stats.totalObservedTradeKills,

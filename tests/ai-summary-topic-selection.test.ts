@@ -38,7 +38,7 @@ describe("근거 기반 토론 주제 선택", () => {
     expect(selectSummaryCardTopics(evidence, 5)).toEqual(["교전 주도권", "화력", "유틸리티 활용"]);
   });
 
-  it("1:1 교전이 5회 이상 관측되면 관측 카드 후보가 되고, 카드에는 비교값·승자가 없다", () => {
+  it("1:1 승률은 비교 주제로 뽑히고 솔로 킬 비중만 관측값으로 남는다", () => {
     const evidence = [
       row("duel_win_rate", "1:1 교전 승률", 70, 50, "%", { numerator: 7, denominator: 10 }),
       row("solo_kill_share", "솔로 킬 비중", 80, 50, "%", { numerator: 8, denominator: 10 }),
@@ -46,9 +46,10 @@ describe("근거 기반 토론 주제 선택", () => {
     const topics = selectSummaryCardTopics(evidence, 5);
     expect(topics[0]).toBe("1:1 결정력");
     const duel = buildSummaryCards({ topics, evidence, context }).find((card) => card.topicId === "duel")!;
-    expect(duel.dataStatus).not.toBe("comparable");
-    expect(duel.evidence.every((item) => item.benchmarkValue === null)).toBe(true);
-    expect(summaryCardDebatePlan(duel).serverWinner).toBeNull();
+    expect(duel.dataStatus).toBe("comparable");
+    expect(duel.evidence.find((item) => item.metricId === "duel_win_rate")?.benchmarkValue).toBe("50%");
+    expect(duel.evidence.find((item) => item.metricId === "solo_kill_share")?.benchmarkValue).toBeNull();
+    expect(summaryCardDebatePlan(duel).serverWinner).toBe("kind");
     // 1:1 교전이 5회 미만이면 후보가 아니다.
     expect(selectSummaryCardTopics([row("duel_win_rate", "1:1 교전 승률", 50, 50, "%", { numerator: 2, denominator: 4 })], 5)).not.toContain("1:1 결정력");
   });

@@ -1,5 +1,5 @@
 import { summaryCardSpicyJab, SUMMARY_STRONG_JAB_PATTERN, toSummarySpicyBanmal } from "./spicyPunchlines";
-import { AI_SUMMARY_HIGHER_IS_BETTER, summaryComparisonHoldReason, isSummaryComparisonSimilar, summaryMinMeaningfulGap } from "./aiSummaryDebate";
+import { AI_SUMMARY_COMPARISON_POLICY, AI_SUMMARY_HIGHER_IS_BETTER, PER_MATCH_AVERAGE_RATES, summaryComparisonHoldReason, isSummaryComparisonSimilar, summaryMinMeaningfulGap } from "./aiSummaryDebate";
 import { hasUnsupportedSummaryInference, sanitizeSummaryInferenceText, hasUnsupportedSummaryAdvice, sanitizeSummaryAdviceText, summaryAdviceRuleId, summaryInferenceRuleId } from "./aiSummaryJudgment";
 import { COACHING_JUDGMENT_WITHHELD, findDisallowedLatinWords, requiresRescueOpportunityEvidence } from "./aiCoachingQuality";
 import { COMBAT_ATTRIBUTION_CALCULATION_VERSION, ISOLATION_NEAREST_CALCULATION_VERSION, POSITION_FRESHNESS_CALCULATION_VERSION } from "./constants";
@@ -140,10 +140,10 @@ const METRIC_DEFINITIONS: Readonly<Record<string, MetricDefinition>> = {
 export const AUXILIARY_METRIC_IDS: ReadonlySet<string> = new Set(["kills_average", "survival_time", "revive_rate"]);
 
 /**
- * 비교 평균과 견주지 않는 관측 카드. 1:1 결정력은 개인 합산 승률과 비교 평균의 산식이 달라 판정을 보류하고,
- * 솔로 킬 비중도 이 카드에서는 비교하지 않는다. 승자는 없고 관측값·확인 질문만 보인다.
+ * 비교 평균과 견주지 않고 관측값만 보이는 지표. 솔로 킬 비중은 높이려면 혼자 싸우라는 말이 되기 쉬워 비교하지 않는다.
+ * 1:1 승률은 비교 평균과 같은 경기별 승률 평균으로 바꿔 비교한다(2026-12-09).
  */
-export const OBSERVATION_ONLY_TOPICS: ReadonlySet<SummaryTopicId> = new Set(["duel"]);
+export const OBSERVATION_ONLY_METRIC_IDS: ReadonlySet<string> = new Set(["solo_kill_share"]);
 const OBSERVATION_ONLY_REASON = "관측 카드라 비교 평균과 견주지 않습니다.";
 
 const TOPIC_ID_BY_LABEL: Readonly<Record<string, SummaryTopicId>> = Object.fromEntries(
@@ -718,7 +718,8 @@ function validateSummaryEvidence(
   const denominator = value.denominator === null || value.denominator === undefined ? null : finiteNumber(value.denominator);
   if ((value.numerator !== null && value.numerator !== undefined && numerator === null)
     || (value.denominator !== null && value.denominator !== undefined && denominator === null)) return null;
-  if (unit === "%" && typeof value.userNumericValue === "number"
+  // 경기별 평균 비율(1:1 승률)은 합산 건수의 비율과 다를 수 있다. 건수는 전적 표시용이다.
+  if (unit === "%" && typeof value.userNumericValue === "number" && !PER_MATCH_AVERAGE_RATES.has(metricId)
     && (numerator !== null || denominator !== null)
     && (numerator === null || denominator === null || denominator <= 0
       || Math.abs(value.userNumericValue - Math.min(100, numerator / denominator * 100)) > 1e-9)) {
@@ -975,7 +976,7 @@ export function buildSummaryCards(input: {
       .map((metricId) => evidenceByMetric.get(metricId))
       .filter((item): item is SummaryEvidence => Boolean(item))
       .map(cloneEvidence)
-      .map((row) => OBSERVATION_ONLY_TOPICS.has(topicId) ? observationOnlyEvidence(row) : row);
+      .map((row) => OBSERVATION_ONLY_METRIC_IDS.has(row.metricId) ? observationOnlyEvidence(row) : row);
     const dataStatus = dataStatusForEvidence(topicEvidence);
     const observedIds = topicEvidence.filter(isObservedEvidence).map((item) => item.id);
     const analysisStatus: SummaryAnalysisStatus = dataStatus === "unavailable" ? "unavailable" : "pending";
@@ -1164,7 +1165,10 @@ function favorableGap(row: SummaryEvidence): number | null {
   const unfavorable = isUnfavorable(row);
   if (unfavorable === null) return null;
   const user = evidenceNumericValue(row, "user")!, benchmark = evidenceNumericValue(row, "benchmark")!;
-  const size = row.unit === "%" ? Math.abs(user - benchmark) * 2 : Math.abs(user - benchmark) / Math.max(Math.abs(benchmark), 1e-9) * 100;
+  // 비율은 %p 차이의 두 배를 크기로 쓰되, 의미 있는 차이를 넓게 잡은 지표(1:1 승률)는 그 폭에 맞춰 줄인다.
+  const size = row.unit === "%"
+    ? Math.abs(user - benchmark) * 2 * AI_SUMMARY_COMPARISON_POLICY.percentagePointGap / summaryMinMeaningfulGap(benchmark, row.unit, row.metricId)
+    : Math.abs(user - benchmark) / Math.max(Math.abs(benchmark), 1e-9) * 100;
   return unfavorable ? -size : size;
 }
 
@@ -1191,7 +1195,10 @@ function isDisplayedEqual(row: SummaryEvidence): boolean {
 export function buildSummaryCardFactText(card: SummaryCard): string {
   return card.evidence.flatMap((row) => {
     if (row.userValue === null) return [];
-    const counts = row.unit === "%" && row.numerator != null && row.denominator != null && row.denominator > 0 ? `(${row.denominator}건 중 ${row.numerator}건)` : "";
+    // 경기별 평균 비율은 합산 건수로 나눈 값이 아니므로 "N건 중 M건" 대신 평균한 경기 수와 전적을 함께 쓴다.
+    const counts = row.unit === "%" && row.numerator != null && row.denominator != null && row.denominator > 0
+      ? PER_MATCH_AVERAGE_RATES.has(row.metricId) ? `(${row.userMatchCount ?? "?"}경기 평균, ${row.denominator}전 ${row.numerator}승)` : `(${row.denominator}건 중 ${row.numerator}건)`
+      : "";
     const holdReason = summaryComparisonHoldReason(row.metricId, row.unit, row.userMatchCount, row.denominator);
     if (holdReason) return [`${row.label}: ${row.userValue}${counts}. ${holdReason}`];
     if (row.status !== "comparable" || row.benchmarkValue === null) return [row.unavailableReason ? `${row.label}: ${row.userValue}${counts}. ${row.unavailableReason}` : `${row.label}: ${row.userValue}${counts}, 비교 자료 없음.`];
@@ -1346,8 +1353,8 @@ function groundedVerdict(cards: SummaryCard[]): string {
     strong ? `이번 관측에서 ${strong.label} 지표가 비교 평균보다 유리하게 ${weak ? "나타났으며" : "나타났습니다"}` : "",
     weak ? `우선 ${weak.label} 지표를 다음 경기의 점검 과제로 확인해 보세요` : "",
   ].filter(Boolean).join(", ");
-  return result ? `${result}. 평균·비율만으로 원인이나 경기별 일관성을 판단할 수는 없습니다.`
-    : "이번 관측만으로는 뚜렷한 강점이나 우선 보완점을 정하지 않으며, 평균·비율만으로 원인이나 경기별 일관성을 판단할 수는 없습니다.";
+  // 모든 결론에 같은 단서 문장이 붙어 반복으로 읽혔다(2026-12-09 운영 점검 50건 중 50건). 근거 문장이 관측 범위를 이미 밝힌다.
+  return result ? `${result}.` : "이번 관측만으로는 뚜렷한 강점이나 우선 보완점을 정하지 않습니다.";
 }
 
 // 모델이 작성하는 두 코치 의견만 오류 검증 대상으로 삼는다.
@@ -1371,7 +1378,7 @@ type CounterTopicLines = Readonly<Record<"kind" | "spicy", readonly string[]>>;
 const COUNTER_TOPIC_LINES: Readonly<Record<SummaryTopicId, CounterTopicLines>> = {
   firepower: {
     kind: ["그래도 화력으로 팀을 받쳐 준 장면이 더 많았습니다.", "딜을 넣어 준 몫은 분명했어요. 지금 감각을 그대로 가져가세요.", "아쉬운 교전이 있어도 화력 기여는 강점으로 봐도 됩니다."],
-    spicy: ["화력이 부족했던 건 맞아요. 다음 경기에서는 교전마다 유효타를 먼저 확인해 보세요.", "그 지적은 인정합니다. 다음 판에서는 끝까지 사격을 이어 갔는지 챙겨 보세요.", "이번에는 딜이 아쉬웠네요. 다음 교전에서 사격 각부터 다시 점검해 보세요."],
+    spicy: ["화력이 부족했던 건 맞아요. 다음 경기에서는 교전마다 유효타를 먼저 확인해 보세요.", "그 지적은 인정합니다. 다음 판에서는 끝까지 사격을 이어 갔는지 챙겨 보세요.", "이번에는 딜이 아쉬웠네요. 다음 교전에서 피해를 넣기 시작한 거리부터 점검해 보세요."],
   },
   initiative: {
     kind: ["교전 주도권에서는 앞선 장면이 더 분명했습니다.", "교전 흐름을 쥔 감각은 이번에도 좋았어요. 그 흐름을 믿으셔도 됩니다.", "주도권을 쥔 교전이 밀린 장면보다 더 크게 남았습니다."],
@@ -1803,6 +1810,7 @@ const TOPIC_REPRESENTATIVES: Partial<Record<SummaryTopicId, readonly string[]>> 
   trade_backup: ["trade_success_rate", "backup_latency"],
   positioning: ["isolation_average"],
   survival: ["death_phase"],
+  duel: ["duel_win_rate"],
 };
 
 /** 같은 문자열이면 같은 값(FNV-1a). 관측 주제를 사용자마다 고르게 돌리는 데만 쓴다. */

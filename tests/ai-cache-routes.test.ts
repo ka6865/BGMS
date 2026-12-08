@@ -789,7 +789,7 @@ describe("AI cache route stabilization", () => {
     { label: "유효 후보와 무관한 장면", candidate: true, actionCandidateId: "third-party-790000", finalVerdict: "교전 기록을 확인해 봐." },
     { label: "후보 없는 관측 지표 점검", candidate: false, actionCandidateId: "unknown", finalVerdict: "교전 기록을 확인해 봐." },
     { label: "우승 언급", candidate: false, actionCandidateId: null, finalVerdict: "우승까지 잘 마무리했네.", winner: true },
-    { label: "구캐시 치킨 문구", candidate: false, actionCandidateId: null, finalVerdict: "치킨은 치킨이지. 이건 인정.", winner: true },
+    { label: "치킨 문구", candidate: false, actionCandidateId: null, finalVerdict: "치킨은 치킨이지. 결과는 인정.", winner: true },
     { label: "치킨 마무리 추가", candidate: false, actionCandidateId: null, finalVerdict: "화력 기록이 좋았네.", winner: true },
   ])("ai-analyze는 $label 결과를 신규·원본 캐시·2회 정규화에서 동일하게 반환한다", async ({ candidate, actionCandidateId, finalVerdict, winner }) => {
     const row = createCanonicalAnalyzeRow("match-action-contract", {

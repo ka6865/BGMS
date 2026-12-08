@@ -293,7 +293,7 @@ describe('AnalysisEngine observed benchmark contract', () => {
     });
 
     expect(playerReportSummary).toContain('팀 내 딜량 비중 측정 불가');
-    expect(playerReportSummary).toContain('위기 관리: 내가 한 소생률 측정 불가');
+    expect(playerReportSummary).toContain('위기 관리: 내 소생률 측정 불가');
     expect(playerReportSummary).toContain('교전 압박: 압박 지수 측정 불가');
     expect(playerReportSummary).not.toContain('팀 내 딜량 비중 0%');
     expect(playerReportSummary).not.toContain('소생률 0%');

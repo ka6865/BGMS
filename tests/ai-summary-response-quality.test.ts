@@ -81,18 +81,31 @@ describe('최근 요약 v37 응답 판정', () => {
     expect(normalizeSummaryCardFinal(result.final, cards, options)?.final).toEqual(result.final);
   });
 
-  it('2승/10전은 산식이 통일될 때까지 건수만 표시하며 강약점과 놀림을 만들지 않는다', () => {
-    const rows = buildSummaryCardEvidence({ totalDuelWins: 2, totalDuelLosses: 8, metricMatchCounts: { duel_win_rate: 5 } }, benchmark);
+  it('1:1 승률은 경기별 승률 평균으로 비교 평균과 견주고 전적을 함께 보인다', () => {
+    // 5경기 중 1:1이 있었던 경기의 승률 평균 25%, 합산은 10전 2승(20%). 비교 평균도 경기별 승률의 평균이다.
+    const rows = buildSummaryCardEvidence({ totalDuelWins: 2, totalDuelLosses: 8, avgDuelMatchWinRate: 25, metricMatchCounts: { duel_win_rate: 5 } }, benchmark);
     const { cards, result } = evaluate(rows);
-    const duel = result.final.cards[2];
-    expect(duel.evidence[0]).toMatchObject({ userValue: '20%', numerator: 2, denominator: 10, benchmarkValue: null });
-    expect(duel.reason).toContain('10건 중 2건');
-    expect(duel.reason).toContain('산식');
-    expect(duel.winner).toBeNull();
-    expect(duel.spicyOpinion).not.toMatch(/하이라이트|인정|트집/);
-    expect(result.final.actionItems).toEqual([]);
-    expect(result.cacheable).toBe(true);
+    const duel = result.final.cards.find(card => card.topicId === 'duel')!;
+    expect(duel.evidence[0]).toMatchObject({ userValue: '25.0%', numerator: 2, denominator: 10, benchmarkValue: '12.5%' });
+    expect(duel.reason).toContain('25.0%(5경기 평균, 10전 2승)');
+    expect(duel.reason).not.toContain('산식');
+    expect(duel.reason).not.toContain('10건 중 2건');
+    expect(duel.winner).toBe('kind');
     expect(normalizeSummaryCardFinal(result.final, cards, options)?.final).toEqual(result.final);
+  });
+
+  it('1:1 승률은 10%p 이내 차이를 비슷한 수준으로 본다', () => {
+    const rows = buildSummaryCardEvidence({ totalDuelWins: 5, totalDuelLosses: 5, avgDuelMatchWinRate: 20, metricMatchCounts: { duel_win_rate: 5 } }, benchmark);
+    const duel = evaluate(rows).result.final.cards.find(card => card.topicId === 'duel')!;
+    expect(duel.reason).toContain('비슷한 수준');
+    expect(duel.winner).toBeNull();
+  });
+
+  it('1:1 승률은 한 경기만 관측되거나 전적이 5전 미만이면 비교하지 않는다', () => {
+    const oneMatch = buildSummaryCardEvidence({ totalDuelWins: 4, totalDuelLosses: 2, avgDuelMatchWinRate: 66.7, metricMatchCounts: { duel_win_rate: 1 } }, benchmark);
+    expect(oneMatch.find(row => row.metricId === 'duel_win_rate')).toMatchObject({ benchmarkValue: null, unavailableReason: '이 지표는 1경기만 관측되어 비교 판정을 보류합니다.' });
+    const fewDuels = buildSummaryCardEvidence({ totalDuelWins: 2, totalDuelLosses: 1, avgDuelMatchWinRate: 66.7, metricMatchCounts: { duel_win_rate: 3 } }, benchmark);
+    expect(fewDuels.find(row => row.metricId === 'duel_win_rate')).toMatchObject({ benchmarkValue: null, unavailableReason: '내 관측이 3건이라 비교 평균과 견주지 않습니다.' });
   });
 
   it('유리한 카드의 매운 의견은 범위를 제한해 인정하고 점검은 행동 안내로 넘긴다', () => {
@@ -121,10 +134,10 @@ describe('최근 요약 v37 응답 판정', () => {
     expect(cached.result.final).toEqual(fresh.result.final);
     expect(cached.result.cacheable).toBe(true);
     expect(normalizeSummaryCardFinal(cached.result.final, cached.cards, options)?.final).toEqual(cached.result.final);
-    expect(String(cached.result.final.finalVerdict).match(/[.!?](?:\s|$)/g)).toHaveLength(2);
+    expect(String(cached.result.final.finalVerdict).match(/[.!?](?:\s|$)/g)).toHaveLength(1);
     const prose = cached.result.final.cards.flatMap(card => [card.reason, card.evaluation]).join(' ');
     expect(prose).not.toContain('평균·비율만으로');
-    expect(String(cached.result.final.finalVerdict).match(/평균·비율만으로/g)).toHaveLength(1);
+    expect(String(cached.result.final.finalVerdict)).not.toContain('평균·비율만으로');
     expect(cached.result.final.signatureSub).toContain('관측 2경기: 평균 화력: 150');
   });
 
