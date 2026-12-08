@@ -733,7 +733,7 @@ describe("ai summary v2 card catalog", () => {
       context,
       evidence: [
         evidence({ metricId: "damage_average", label: "평균 화력", unit: "", userValue: "100", benchmarkValue: "90", sampleCount: 12 }),
-        evidence({ metricId: "duel_win_rate", label: "1:1 교전 승률", unit: "%", userValue: "60%", benchmarkValue: "50%", sampleCount: 12 }),
+        evidence({ metricId: "duel_win_rate", label: "1:1 교전 승률", unit: "%", userValue: "75%", benchmarkValue: "50%", sampleCount: 12 }),
         evidence({ metricId: "isolation_average", label: "평균 고립 지수", unit: "", userValue: "1.0" }),
       ],
     });
@@ -747,7 +747,8 @@ describe("ai summary v2 card catalog", () => {
     expect(result?.cacheable).toBe(false);
     expect(result?.final.cards[0]).toMatchObject({ analysisStatus: "unavailable", winner: null, dataStatus: "comparable" });
     expect(result?.final.cards[0].evidence).toEqual(cards[0].evidence);
-    expect(result?.final.cards[1]).toMatchObject({ analysisStatus: "ready", winner: null });
+    // 1:1 승률은 경기별 승률 평균으로 비교 평균과 견준다.
+    expect(result?.final.cards[1]).toMatchObject({ analysisStatus: "ready", winner: "kind" });
   });
 
   it("rejects malformed card sets, duplicate IDs, and missing evidenceIds strictly", () => {
@@ -956,17 +957,17 @@ describe("ai summary v2 card catalog", () => {
       evidence: [
         evidence({ metricId: "damage_average", label: "평균 화력", unit: "", userValue: "337", benchmarkValue: "296", sampleCount: 12 }),
         evidence({ metricId: "pressure_index", label: "압박 지수", unit: "", userValue: "3.03", benchmarkValue: "3.14", sampleCount: 12 }),
-        evidence({ metricId: "duel_win_rate", label: "1:1 교전 승률", unit: "%", userValue: "60%", benchmarkValue: "50%", sampleCount: 12 }),
+        evidence({ metricId: "duel_win_rate", label: "1:1 교전 승률", unit: "%", userValue: "75%", benchmarkValue: "50%", sampleCount: 12 }),
       ],
     });
     const result = normalizeSummaryCardFinal(providerFinal(cards, { finalVerdict }), cards, {
       sanitizeText: text => text, hasUnsupportedMode: () => false,
     });
     expect(result).toMatchObject({ usable: true, cacheable: true, final: { analysisStatus: "complete" } });
-    // 종합 평가는 적격인 대표 강점만 쓰고 미미한 차이와 산식 불일치는 보류한다.
-    expect(result?.final.finalVerdict).toContain("이번 관측에서 평균 화력 지표가 비교 평균보다 유리하게 나타났습니다");
+    // 종합 평가는 적격인 대표 강점만 쓰고 미미한 차이는 보류한다. 1:1 승률은 경기별 평균이라 비교한다.
+    expect(result?.final.finalVerdict).toMatch(/^이번 관측에서 (?:평균 화력|1:1 교전 승률) 지표가 비교 평균보다 유리하게 나타났습니다\.$/u);
     expect(result?.final.finalVerdict).not.toContain("압박 지수");
-    expect(result?.final.cards[2].winner).toBeNull();
+    expect(result?.final.cards[2].winner).toBe("kind");
     expect(result?.final.finalVerdict).not.toMatch(/^(kind|spicy|draw)$/);
   });
 
@@ -1141,7 +1142,7 @@ describe("summary prose grounded in card evidence", () => {
     expect(result?.final.actionItems).toEqual([
       { icon: "target", title: "평균 화력 유지 확인", desc: "다음 경기에서도 같은 기록이 이어지는지 확인해 보세요." },
     ]);
-    expect(result?.final.finalVerdict).toContain("평균·비율만으로 원인이나 경기별 일관성을 판단할 수는 없습니다.");
+    expect(result?.final.finalVerdict).not.toContain("경기별 일관성");
   });
 
   it("keeps an action item for a card whose comparison is unfavourable", () => {
@@ -1194,7 +1195,7 @@ describe("action items cover cards with a weakness", () => {
   it("adds server checks for weak cards the provider actions did not cover", () => {
     const result = run([{ icon: "target", title: "교전 거리 점검", desc: "다음 교전에서 아군과의 위치와 지원 가능 거리를 확인해 보세요." }]);
     expect(titles(result)).toEqual(["평균 화력 점검", "평균 사망 페이즈 점검", "교전 거리 점검"]);
-    expect(result?.final.finalVerdict).toContain("평균·비율만으로 원인이나 경기별 일관성을 판단할 수는 없습니다.");
+    expect(result?.final.finalVerdict).not.toContain("경기별 일관성");
   });
 
   it("does not duplicate a weak card the provider already covers and keeps that action first", () => {

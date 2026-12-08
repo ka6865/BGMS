@@ -315,9 +315,18 @@ function dropJudgmentClauses(value: string): string {
   return sentences.length > 0 ? sentences.join(" ") : value;
 }
 
+// 공식 피해량과 유효 딜량이 같은 값이면 한 번만 쓴다("공식 피해량 321과 유효 딜량 321", 2026-12-09 운영 사례).
+// 숫자 바로 뒤가 조사 하나 + 띄어쓰기·문장부호이거나 문장부호일 때만 합친다. 범위·하한("321~350", "321에서 350 사이", "321 이상")이나
+// 소수·천 단위가 이어지면 다른 값일 수 있어 두지 않는다.
+const SAME_DAMAGE_PAIR = /공식\s*피해량\s*(\d+)[과와]\s*유효\s*딜량\s*(\d+)(?=(?:을|를|이|가|은|는|으로|로|의|도)(?=[\s.,!?]|$)|[.,!?](?!\d)|$)/gu;
+
+function tidyDamageWording(value: string): string {
+  return value.replace(SAME_DAMAGE_PAIR, (token, official: string, effective: string) => (official === effective ? `공식 피해량 ${official}` : token));
+}
+
 /**
  * 응답 문장의 경과 시각·거리를 이 경기의 장면·흐름 값으로 검증한다. 목록에 없는 값은 지워 모델이 시점과 거리를
- * 지어내지 못하게 하고, 문장에 섞인 장면 ID와 측정하지 않는 판단 단정 구간도 지운다. JSON이 아니면 그대로 둔다. 재적용해도 결과가 같다.
+ * 지어내지 못하게 하고, 문장에 섞인 장면 ID와 측정하지 않는 판단 단정 구간도 지운다. 같은 값의 피해량 반복도 정리한다. JSON이 아니면 그대로 둔다. 재적용해도 결과가 같다.
  */
 export function applyMatchAiClockPolicy(text: string, match: unknown): string {
   const record = parseRecord(text);
@@ -325,7 +334,7 @@ export function applyMatchAiClockPolicy(text: string, match: unknown): string {
   const allowed = allowedMatchClocks(match);
   const distances = allowedMatchDistances(match);
   const scrub = (value: unknown): unknown => (typeof value === "string"
-    ? dropJudgmentClauses(value
+    ? dropJudgmentClauses(tidyDamageWording(value)
       .replace(SCENE_ID_TOKEN, "")
       .replace(KOREAN_CLOCK_TOKEN, (_token, minutes: string, seconds: string) => `${Number(minutes)}:${seconds.padStart(2, "0")}`)
       .replace(CLOCK_TOKEN, (token, clock: string) => (allowed.has(clock) ? token : ""))

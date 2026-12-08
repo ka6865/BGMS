@@ -236,13 +236,15 @@ export const AI_SUMMARY_HIGHER_IS_BETTER: Readonly<Record<string, boolean>> = {
   counter_failure_rate: false,
 };
 
+// 사용자 값이 합산 비율이 아니라 경기별 비율의 평균인 지표. 모집단 평균(benchmark_stats_by_tier_v2)도 경기별 비율의 평균이다.
+export const PER_MATCH_AVERAGE_RATES: ReadonlySet<string> = new Set(["duel_win_rate"]);
+
 // 제품 정책이며 통계적 유의성 기준이 아님. 비율은 %p, 연속형은 비교 평균 대비 상대 차이를 쓴다.
 export const AI_SUMMARY_COMPARISON_POLICY = { relativeGap: 0.05, percentagePointGap: 3, minContinuousMatches: 2, minRateEvents: 5 } as const;
 
 export function summaryComparisonHoldReason(metricId: string, unit: string, userMatchCount?: number, denominator?: number | null): string | null {
-  // shortcut: 개인 합산 승률과 경기별 승률 평균의 통계량이 다름, 산식을 통일한 뒤 비교를 재개한다.
-  if (metricId === "duel_win_rate") return "개인 합산 승률과 비교 평균의 산식이 달라 비교 판정을 보류합니다.";
-  if (unit !== "%" && unit !== "회" && userMatchCount !== undefined && userMatchCount < AI_SUMMARY_COMPARISON_POLICY.minContinuousMatches) {
+  // 1:1 승률은 경기별 승률의 평균이라 연속형처럼 관측 경기 수도 본다.
+  if ((unit !== "%" || metricId === "duel_win_rate") && unit !== "회" && userMatchCount !== undefined && userMatchCount < AI_SUMMARY_COMPARISON_POLICY.minContinuousMatches) {
     return `이 지표는 ${userMatchCount}경기만 관측되어 비교 판정을 보류합니다.`;
   }
   if (unit === "%" && denominator != null && denominator < AI_SUMMARY_COMPARISON_POLICY.minRateEvents) {
@@ -253,6 +255,12 @@ export function summaryComparisonHoldReason(metricId: string, unit: string, user
 
 // 연속형 지표의 최소 의미 차이 하한. 비교 평균이 작으면 5%만으로는 표시 반올림 수준의 차이도 강약으로 읽힌다.
 // 주제 선택과 카드 판정이 같은 기준을 써야 선택에서는 비슷한데 카드에서는 강점이 되는 모순이 없다. 편집 기준이며 유의성 검정이 아니다.
+// 비율 지표 중 경기별 비율의 평균은 1:1이 한두 번뿐인 경기가 0%·100%로 튀어 차이가 쉽게 커진다. 같은 3%p로 보면
+// 거의 모든 요약에서 1:1이 가장 큰 차이가 돼(운영 재생 50건 중 40건) 의미 있는 차이를 넓게 잡는다.
+export const SUMMARY_MIN_PERCENTAGE_POINT_GAP: Readonly<Record<string, number>> = {
+  duel_win_rate: 10,
+};
+
 export const SUMMARY_MIN_ABSOLUTE_GAP: Readonly<Record<string, number>> = {
   damage_average: 20,
   kills_average: 0.3,
@@ -266,7 +274,7 @@ export const SUMMARY_MIN_ABSOLUTE_GAP: Readonly<Record<string, number>> = {
 
 /** 이 차이 이하면 비교 평균과 비슷한 수준이다. 비율은 3%p, 연속형은 max(비교 평균의 5%, 지표별 하한). */
 export function summaryMinMeaningfulGap(benchmark: number, unit: string, metricId?: string): number {
-  if (unit === "%") return AI_SUMMARY_COMPARISON_POLICY.percentagePointGap;
+  if (unit === "%") return (metricId ? SUMMARY_MIN_PERCENTAGE_POINT_GAP[metricId] : undefined) ?? AI_SUMMARY_COMPARISON_POLICY.percentagePointGap;
   return Math.max(Math.abs(benchmark) * AI_SUMMARY_COMPARISON_POLICY.relativeGap, metricId ? SUMMARY_MIN_ABSOLUTE_GAP[metricId] ?? 0 : 0);
 }
 

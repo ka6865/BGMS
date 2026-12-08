@@ -131,6 +131,8 @@ export function aggregateMatches(matches: any[]) {
   // 팀 피해 비중을 공정 분담(100 / 인원 수) 대비 배수로 바꾼 값의 경기별 합
   let fairTeamDamageSum = 0, fairTeamDamageCount = 0;
   let totalDuelWins = 0, totalDuelLosses = 0, totalReversalWins = 0, totalReversalAttempts = 0;
+  // 비교 평균(경기별 1:1 승률의 평균)과 같은 산식으로 쓰려고 1:1 교전이 있었던 경기의 승률을 따로 모은다.
+  let duelMatchRateSum = 0, duelRateMatches = 0;
   const metricMatchCounts: Record<string, number> = { initiative_rate: 0, duel_win_rate: 0, solo_kill_share: 0 };
   const observedUtilityThrows: Array<number | null> = [];
   const observedLethalThrows: Array<number | null> = [];
@@ -285,6 +287,11 @@ export function aggregateMatches(matches: any[]) {
         totalDuelWins += duelWins;
         totalDuelLosses += duelLosses;
         metricMatchCounts.duel_win_rate++;
+        if (duelWins + duelLosses > 0) {
+          // 모집단(global_benchmarks.duel_win_rate)은 경기별 승률을 정수로 반올림해 저장하므로 같은 정밀도로 더한다.
+          duelMatchRateSum += Math.round(duelWins / (duelWins + duelLosses) * 100);
+          duelRateMatches++;
+        }
       }
       if (reversals !== null) totalReversalWins += reversals;
       if (reversalAttempts !== null || reversals !== null) {
@@ -490,6 +497,7 @@ export function aggregateMatches(matches: any[]) {
     : null;
   const totalDuels = totalDuelWins + totalDuelLosses;
   const avgDuelWinRate = totalDuels > 0 ? Math.max(0, Math.min(100, Math.round((totalDuelWins / totalDuels) * 100))) : null;
+  const avgDuelMatchWinRate = duelRateMatches > 0 ? duelMatchRateSum / duelRateMatches : null;
   const avgDeathPhase = deathPhaseCount > 0 ? Math.max(0, Number((totalDeathPhase / deathPhaseCount).toFixed(1))) : null;
   const avgPressureIndex = pressureIndexCount > 0
     ? Math.max(0, Number((totalPressureIndex / pressureIndexCount).toFixed(2)))
@@ -580,7 +588,7 @@ export function aggregateMatches(matches: any[]) {
     },
     mLen, avgDamage, avgKills, avgDamageImpact, avgTeamDamageShare, avgTeamDamageShareFair, avgTeamKillShare, avgPlacementPct, topBadges,
     totalWins, totalTeamWipesCalc5,
-    userInitiativeRate, userReversalRate, avgBackupLatency, avgReactionLatency, avgMeasuredReactionLatency, counterFailureMatches, counterObservedMatches, counterFailureRate, avgCoverRate, avgDuelWinRate,
+    userInitiativeRate, userReversalRate, avgBackupLatency, avgReactionLatency, avgMeasuredReactionLatency, counterFailureMatches, counterObservedMatches, counterFailureRate, avgCoverRate, avgDuelWinRate, avgDuelMatchWinRate, duelRateMatches,
     totalDuelWins, totalDuelLosses, totalReversalWins, totalReversalAttempts, avgDeathPhase,
     avgPressureIndex, totalLethalThrows, totalUtilityThrows, avgUtilityEfficiency, avgMinDistStr, avgHeightDiffStr,
     avgIsolationStr, avgCombatIsolationStr, avgDeathIsolationStr, goldenTimeAvg, soloKillRate, latestMatchTime, killContribFinal,

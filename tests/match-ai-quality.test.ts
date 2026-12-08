@@ -109,6 +109,31 @@ describe("경기 흐름과 경과 시각", () => {
     expect(applyMatchAiClockPolicy(kept, spaced)).toBe(kept);
   });
 
+  it("공식 피해량과 유효 딜량이 같은 값이면 한 번만 쓰고, 주체 없는 피해 수치는 그대로 둔다", () => {
+    const text = JSON.stringify({
+      briefFeedback: ["4:50 교전에서 250의 피해를 주고 이겼어.", "공식 피해량 321과 유효 딜량 321을 기록했어.", "공식 피해량 321과 유효 딜량 321."],
+      finalVerdict: "공식 피해량 321과 유효 딜량 321, 이후 교전이 끝났어.",
+    });
+    const once = applyMatchAiClockPolicy(text, match);
+    const parsed = JSON.parse(once);
+    expect(parsed.briefFeedback).toEqual(["4:50 교전에서 250의 피해를 주고 이겼어.", "공식 피해량 321을 기록했어.", "공식 피해량 321."]);
+    expect(parsed.finalVerdict).toBe("공식 피해량 321, 이후 교전이 끝났어.");
+    expect(applyMatchAiClockPolicy(once, match)).toBe(once);
+  });
+
+  it.each([
+    "공식 피해량 321과 유효 딜량 300을 기록했어.",
+    "공식 피해량 321과 유효 딜량 321.5를 기록했어.",
+    "공식 피해량 321과 유효 딜량 321,500을 기록했어.",
+    "공식 피해량 321과 유효 딜량 321~350을 기록했어.",
+    "공식 피해량 321과 유효 딜량 321 ~ 350을 기록했어.",
+    "공식 피해량 321과 유효 딜량 321–350을 기록했어.",
+    "공식 피해량 321과 유효 딜량 321에서 350 사이를 기록했어.",
+    "공식 피해량 321과 유효 딜량 321 이상을 기록했어.",
+  ])("값이 다르거나 이어지는 숫자가 있으면 피해량을 합치지 않는다: %s", (sentence) => {
+    expect(JSON.parse(applyMatchAiClockPolicy(JSON.stringify({ finalVerdict: sentence }), match)).finalVerdict).toBe(sentence);
+  });
+
   it("측정하지 않는 판단 단정은 그 쉼표 구간만 지운다", () => {
     const text = JSON.stringify({ briefFeedback: [
       "13:10 써드파티로 쓰러졌잖아, 교전 끝나고 방심하다가 누웠네.",

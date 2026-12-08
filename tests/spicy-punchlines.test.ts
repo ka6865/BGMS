@@ -31,16 +31,16 @@ describe("spicy punchlines", () => {
     expect(variants.size).toBe(3);
   });
 
-  it.each(["우승까지 잘 마무리했네.", "이번 판 치킨을 챙겼네.", "치킨은 치킨이지. 이건 인정.", "치킨 챙긴 판이네. 할 말이 없다.", "치킨 먹은 판엔 토를 달 수가 없지."])("우승 언급과 치킨 변형 뒤에 새 한마디를 누적하지 않는다: %s", (finalVerdict) => {
+  it.each(["우승까지 잘 마무리했네.", "이번 판 치킨을 챙겼네.", "치킨은 치킨이지. 결과는 인정.", "치킨 챙긴 판이네. 결과는 인정.", "치킨 먹은 판이니 결과는 인정이야."])("우승 언급과 치킨 변형 뒤에 새 한마디를 누적하지 않는다: %s", (finalVerdict) => {
     const text = JSON.stringify({ finalVerdict });
     expect(applyMatchSpicyJab(text, chicken)).toBe(text);
     expect(applyMatchSpicyJab(applyMatchSpicyJab(text, chicken), chicken)).toBe(text);
   });
 
-  it.each(["치킨 챙긴 판이네. 이건 인정.", "결국 치킨은 네 몫이었네. 이 판은 인정."])("은퇴한 치킨 변형은 다시 읽을 때 지금 한마디로 바뀐다: %s", (finalVerdict) => {
+  it.each(["치킨 챙긴 판이네. 이건 인정.", "결국 치킨은 네 몫이었네. 이 판은 인정.", "치킨은 치킨이지. 이건 인정.", "치킨 챙긴 판이네. 할 말이 없다.", "치킨 먹은 판엔 토를 달 수가 없지."])("은퇴한 치킨 변형은 다시 읽을 때 지금 한마디로 바뀐다: %s", (finalVerdict) => {
     const once = applyMatchSpicyJab(JSON.stringify({ finalVerdict: `기록을 확인했어. ${finalVerdict}` }), chicken);
     expect(JSON.parse(once).finalVerdict).toBe(`기록을 확인했어. ${matchSpicyJab(chicken)}`);
-    expect(JSON.parse(once).finalVerdict).not.toMatch(/네 몫|챙긴 판이네\. 이건 인정/u);
+    expect(JSON.parse(once).finalVerdict).not.toMatch(/네 몫|이건 인정|할 말이 없다|토를 달/u);
     expect(applyMatchSpicyJab(once, chicken)).toBe(once);
   });
 
@@ -260,6 +260,7 @@ describe("2026-12-06 운영 말투·오타 보정", () => {
     expect(sanitizeAiCoachingLanguageText("우리 팀이 먼저 사겠했어도 교전 직후 주변 경부터 철저히 해 봐.")).toBe("우리 팀이 먼저 사격했어도 교전 직후 주변 경계부터 철저히 해 봐.");
     expect(sanitizeAiCoachingLanguageText("교전 후 주변 경을 확인해 봐.")).toBe("교전 후 주변 경계를 확인해 봐.");
     expect(sanitizeAiCoachingLanguageText("교전 후 주변 경를 확인해 봐.")).toBe("교전 후 주변 경계를 확인해 봐.");
+    expect(sanitizeAiCoachingLanguageText("팀원이 쓰러졌는데 내가 한 소생률은 0%였어.")).toBe("팀원이 쓰러졌는데 내 소생률은 0%였어.");
   });
 
   it("추측 종결 -나 봐는 조언이 아니어서 한마디가 끝에 붙는다", () => {
@@ -283,5 +284,14 @@ describe("2026-12-06 운영 말투·오타 보정", () => {
     }
     const none = applyMatchSpicyJab(JSON.stringify({ finalVerdict: "기록을 확인했어. 1:1 성적표는 자랑해도 되겠어. 이건 인정." }), { ...base, matchId: "none" });
     expect(JSON.parse(none).finalVerdict).toBe("기록을 확인했어.");
+  });
+});
+
+describe("2026-12-09 운영 점검 보정", () => {
+  it("차이가 작은 카드에 쓰면 안 되는 센 놀림을 잡는다", () => {
+    for (const text of ["연막 활용이 너무 부족해서 아군이 기절했을 때 아무것도 못 하고 있잖아.", "구출이 하나도 없잖아.", "연막을 안 깔면 어떡해."]) {
+      expect(SUMMARY_STRONG_JAB_PATTERN.test(text)).toBe(true);
+    }
+    expect(SUMMARY_STRONG_JAB_PATTERN.test("연막 구출 기록이 살짝 적었네.")).toBe(false);
   });
 });

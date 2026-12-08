@@ -1,4 +1,4 @@
-import { AI_SUMMARY_COMPARISON_POLICY, summaryComparisonHoldReason } from "./aiSummaryDebate";
+import { AI_SUMMARY_COMPARISON_POLICY, PER_MATCH_AVERAGE_RATES, summaryComparisonHoldReason } from "./aiSummaryDebate";
 import { hasComparableBenchmarkMetric, hasObservedBenchmarkMetric, MIN_COMPARISON_SAMPLE_COUNT, type NormalizedBenchmark, type ObservedBenchmark } from './benchmarkAdapter';
 import type { SummaryEvidenceInput } from './aiSummaryCards';
 
@@ -24,7 +24,8 @@ export function buildSummaryCardEvidence(stats: Record<string, unknown>, benchma
     const counts = stats.metricMatchCounts as Record<string, number> | undefined;
     const userMatchCount = counts?.[metricId] ?? (typeof stats.mLen === 'number' ? stats.mLen : undefined);
     const rawValues = stats.rawMetricValues as Record<string, unknown> | undefined;
-    const value = unit === '%' && numerator !== undefined && denominator !== undefined
+    // 1:1 승률은 비교 평균과 같은 경기별 승률 평균을 쓴다. 승·전 수는 표시와 소표본 판정에만 쓴다.
+    const value = unit === '%' && numerator !== undefined && denominator !== undefined && !PER_MATCH_AVERAGE_RATES.has(metricId)
       ? rate(numerator, denominator)
       : numberOrNull(rawValues && Object.hasOwn(rawValues, metricId) ? rawValues[metricId] : user);
     const benchmarkObserved = benchmarkKey !== undefined && hasComparableBenchmarkMetric(benchmark, benchmarkKey);
@@ -72,7 +73,7 @@ export function buildSummaryCardEvidence(stats: Record<string, unknown>, benchma
   add('kills_average', '평균 킬', stats.avgKills, '', 'avgKills');
   add('initiative_rate', '선제 타격 성공률', stats.userInitiativeRate, '%', 'avgInitiativeRate', stats.totalInitiativeSuccess, stats.totalInitiativeAttempts);
   const duelCount = numberOrNull(stats.totalDuelWins) !== null && numberOrNull(stats.totalDuelLosses) !== null ? Number(stats.totalDuelWins) + Number(stats.totalDuelLosses) : null;
-  add('duel_win_rate', '1:1 교전 승률', stats.avgDuelWinRate, '%', 'avgDuelWinRate', stats.totalDuelWins, duelCount);
+  add('duel_win_rate', '1:1 교전 승률', stats.avgDuelMatchWinRate, '%', 'avgDuelWinRate', stats.totalDuelWins, duelCount);
   add('pressure_index', '평균 압박 지수', stats.avgPressureIndex, '', 'avgPressureIndex');
   // 3초 패널티 경기는 반응 시간이 아니므로 실측 평균과 실패율을 따로 비교한다.
   add('reaction_latency', '반격 소요 시간', stats.avgMeasuredReactionLatency, 's', 'avgFirstReplyLatency');
