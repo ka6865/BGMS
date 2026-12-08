@@ -333,7 +333,6 @@ export function applyMatchAiClockPolicy(text: string, match: unknown): string {
   if (!record) return text;
   const allowed = allowedMatchClocks(match);
   const distances = allowedMatchDistances(match);
-  const report = readMatchReport(match);
   const scrub = (value: unknown): unknown => (typeof value === "string"
     ? dropJudgmentClauses(tidyDamageWording(value)
       .replace(SCENE_ID_TOKEN, "")
