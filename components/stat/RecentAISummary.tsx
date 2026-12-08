@@ -572,7 +572,8 @@ function neutralBenchmarkLabel(
   const benchmarkLabel = formatBenchmarkDisplayLabel({
     gameMode: scope?.gameMode,
     matchType: scope?.matchType,
-    tier: scope?.tier,
+    // 카드 tier는 계정 티어가 아니라 경기마다 붙인 점수 구간의 모음이다("A/B+/B").
+    tier: scope?.tier ? `점수대 ${scope.tier}` : undefined,
   });
   const normalized = label.replace(
     /(?:상위권|엘리트|benchmark|벤치마크|동일\s*조건\s*[·ㆍ・.]?\s*동일\s*티어|동일\s*티어)(?:\s*평균)?/gi,

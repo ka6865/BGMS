@@ -47,7 +47,7 @@ export function buildSummaryCardEvidence(stats: Record<string, unknown>, benchma
       userNumericValue: userValue === null ? null : value,
       benchmarkNumericValue: comparison,
       ...(userMatchCount !== undefined ? { userMatchCount } : {}),
-      benchmarkLabel: `비슷한 점수대 평균 ${label.replace(/^평균 /, '')}`,
+      benchmarkLabel: `동일 티어 평균 ${label.replace(/^평균 /, '')}`,
       benchmarkValue: comparison === null ? null : format(comparison),
       unit,
       sampleCount: comparison !== null && benchmarkKey ? benchmark?.metricSampleCounts?.[benchmarkKey] ?? null : null,

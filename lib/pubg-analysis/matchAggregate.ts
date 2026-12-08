@@ -288,7 +288,8 @@ export function aggregateMatches(matches: any[]) {
         totalDuelLosses += duelLosses;
         metricMatchCounts.duel_win_rate++;
         if (duelWins + duelLosses > 0) {
-          duelMatchRateSum += duelWins / (duelWins + duelLosses) * 100;
+          // 모집단(global_benchmarks.duel_win_rate)은 경기별 승률을 정수로 반올림해 저장하므로 같은 정밀도로 더한다.
+          duelMatchRateSum += Math.round(duelWins / (duelWins + duelLosses) * 100);
           duelRateMatches++;
         }
       }

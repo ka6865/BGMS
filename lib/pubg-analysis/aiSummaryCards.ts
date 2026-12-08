@@ -1367,6 +1367,15 @@ export interface SummaryDialogueAdoption {
 }
 
 const DIALOGUE_CELL_MAX_LENGTH = 90;
+// "아무것도 못 한 건 아니야"처럼 센 표현을 부정한 말은 놀림이 아니다.
+const NEGATED_AFTER_JAB = /^[^.!?,]{0,10}?(?:건|것은|것도|거)?\s*(?:아니|아냐|않)/u;
+function hasStrongJab(text: string): boolean {
+  const pattern = new RegExp(SUMMARY_STRONG_JAB_PATTERN.source, "gu");
+  for (const match of text.matchAll(pattern)) {
+    if (!NEGATED_AFTER_JAB.test(text.slice(match.index! + match[0].length))) return true;
+  }
+  return false;
+}
 const SPICY_FORMAL_ENDING = /(?:니다|세요|십시오)[.!?]?$/u;
 const SPICY_CONCEDES = /인정/u;
 
@@ -1435,7 +1444,7 @@ function dialogueCellIssue(text: string, rules: {
   if (findDisallowedLatinWords(trimmed).length) return "latin";
   if (SPICY_FORMAL_ENDING.test(trimmed)) return "tone";
   if (hasUnsupportedSummaryInference(trimmed) || hasUnsupportedSummaryAdvice(trimmed) || cardConclusionRuleId(trimmed, rules.card)) return "judgment";
-  if (rules.roast === "weak" && SUMMARY_STRONG_JAB_PATTERN.test(trimmed)) return "intensity";
+  if (rules.roast === "weak" && hasStrongJab(trimmed)) return "intensity";
   if (rules.mustConcede && !SPICY_CONCEDES.test(trimmed)) return "direction";
   return null;
 }
@@ -1835,7 +1844,8 @@ export function selectSummaryCardTopics(evidence: readonly SummaryEvidenceInput[
   for (const raw of evidence) {
     if (!isRecord(raw as unknown)) continue;
     const normalized = normalizeEvidenceInput({ ...raw, userMatchCount: raw.userMatchCount ?? userMatchCount }, "topic-selection");
-    if (normalized && !rows.has(normalized.metricId)) rows.set(normalized.metricId, normalized);
+    // 카드에서 비교값을 떼는 관측 전용 지표는 주제 선택·승자 예측에도 쓰지 않는다.
+    if (normalized && !rows.has(normalized.metricId)) rows.set(normalized.metricId, OBSERVATION_ONLY_METRIC_IDS.has(normalized.metricId) ? observationOnlyEvidence(normalized) : normalized);
   }
   const order = (topicId: SummaryTopicId) => TOPIC_ORDER.indexOf(topicId);
   const observedOf = (row: SummaryEvidence) => row.unit === "%" ? row.denominator ?? 0 : row.userMatchCount ?? userMatchCount;

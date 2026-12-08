@@ -116,9 +116,26 @@ describe("경기 흐름과 경과 시각", () => {
     });
     const once = applyMatchAiClockPolicy(text, match);
     const parsed = JSON.parse(once);
-    expect(parsed.briefFeedback).toEqual(["4:50 교전에서 우리 팀 피해 250을 주고 이겼어.", "피해 77을 넣었어.", "공식 피해량 321을 기록했어."]);
+    expect(parsed.briefFeedback).toEqual(["4:50 교전에서 우리 팀 피해 250을 주고 이겼어.", "77의 피해를 넣었어.", "공식 피해량 321을 기록했어."]);
     expect(parsed.finalVerdict).toBe("공식 피해량 321과 유효 딜량 300을 기록했어.");
     expect(applyMatchAiClockPolicy(once, match)).toBe(once);
+  });
+
+  it.each([
+    ["주체가 나", "내가 250의 피해를 줬어."],
+    ["받은 피해", "250의 피해를 입었어."],
+    ["쉼표 숫자", "1,250의 피해를 줬어."],
+    ["소수 유효 딜량", "공식 피해량 321과 유효 딜량 321.5를 기록했어."],
+    ["쉼표 유효 딜량", "공식 피해량 321과 유효 딜량 321,500을 기록했어."],
+  ])("피해 문구 보정은 %s이면 원문을 둔다", (_label, sentence) => {
+    const text = JSON.stringify({ finalVerdict: sentence });
+    expect(JSON.parse(applyMatchAiClockPolicy(text, match)).finalVerdict).toBe(sentence);
+  });
+
+  it("교전 팀 합계가 내 피해와 같으면 주체를 바꾸지 않는다", () => {
+    const solo = { ...match, stats: { ...match.stats, damageDealt: 250 } };
+    const text = JSON.stringify({ finalVerdict: "250의 피해를 주고 이겼어." });
+    expect(JSON.parse(applyMatchAiClockPolicy(text, solo)).finalVerdict).toBe("250의 피해를 주고 이겼어.");
   });
 
   it("측정하지 않는 판단 단정은 그 쉼표 구간만 지운다", () => {

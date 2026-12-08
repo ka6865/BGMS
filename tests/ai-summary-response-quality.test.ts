@@ -101,6 +101,25 @@ describe('최근 요약 v37 응답 판정', () => {
     expect(duel.winner).toBeNull();
   });
 
+  it.each([
+    ['이번엔 차이가 보이지만, 아무것도 못 한 건 아니야.', true],
+    ['이번엔 차이가 보이지만, 너무 부족했다고 볼 건 아니야.', true],
+    ['1:1에선 아무것도 못 하고 밀렸잖아.', false],
+  ])('작은 차이 카드에서 센 표현을 부정한 매운 의견은 남긴다: %s', (spicy, kept) => {
+    // 불리하지만 작은 차이: 경기별 평균 0% 대 15%(15%p, 1:1 기준 weak)
+    const rows = buildSummaryCardEvidence({ totalDuelWins: 1, totalDuelLosses: 9, avgDuelMatchWinRate: 0, metricMatchCounts: { duel_win_rate: 5 } }, { ...benchmark, avgDuelWinRate: 15 });
+    const cards = buildSummaryCards({ topics: ['화력', '교전 주도권', '1:1 결정력'], context, evidence: rows });
+    const duelCard = cards.find(card => card.topicId === 'duel')!;
+    const provider = {
+      signature: '화력 장인',
+      debateIssues: cards.map(card => ({ topicId: card.topicId, evidenceIds: card.evidenceIds, kindOpinion: '이번 지표의 관측 범위를 확인했습니다.', spicyOpinion: card.topicId === 'duel' ? spicy : '관측 기록을 봤어.' })),
+      actionItems: [],
+    };
+    const result = normalizeSummaryCardFinal(provider, cards, options)!;
+    expect(duelCard.dataStatus).toBe('comparable');
+    expect(result.final.cards.find(card => card.topicId === 'duel')!.spicyOpinion.includes(spicy)).toBe(kept);
+  });
+
   it('1:1 승률은 한 경기만 관측되거나 전적이 5전 미만이면 비교하지 않는다', () => {
     const oneMatch = buildSummaryCardEvidence({ totalDuelWins: 4, totalDuelLosses: 2, avgDuelMatchWinRate: 66.7, metricMatchCounts: { duel_win_rate: 1 } }, benchmark);
     expect(oneMatch.find(row => row.metricId === 'duel_win_rate')).toMatchObject({ benchmarkValue: null, unavailableReason: '이 지표는 1경기만 관측되어 비교 판정을 보류합니다.' });

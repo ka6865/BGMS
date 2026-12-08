@@ -54,6 +54,19 @@ describe("근거 기반 토론 주제 선택", () => {
     expect(selectSummaryCardTopics([row("duel_win_rate", "1:1 교전 승률", 50, 50, "%", { numerator: 2, denominator: 4 })], 5)).not.toContain("1:1 결정력");
   });
 
+  it("관측 전용 솔로 킬 비중은 주제 선택의 승자 예측에도 쓰지 않는다", () => {
+    const evidence = [
+      row("damage_average", "평균 화력", 500, 300),
+      row("duel_win_rate", "1:1 교전 승률", 70, 50, "%", { numerator: 7, denominator: 10 }),
+      row("solo_kill_share", "솔로 킬 비중", 0, 90, "%", { numerator: 0, denominator: 10 }),
+      row("death_phase", "평균 사망 페이즈", 3.4, 4),
+    ];
+    const withSolo = selectSummaryCardTopics(evidence, 5);
+    const withoutSolo = selectSummaryCardTopics(evidence.map((item) => item.metricId === "solo_kill_share" ? { ...item, benchmarkValue: null, benchmarkNumericValue: null, sampleCount: null } : item), 5);
+    expect(withSolo).toEqual(withoutSolo);
+    expect(withSolo).toContain("생존 운영");
+  });
+
   it("보조 지표는 승자·강도를 뒤집지 않고 근거 문장에서는 수치만 보인다", () => {
     const evidence = [
       row("damage_average", "평균 화력", 400, 300),
