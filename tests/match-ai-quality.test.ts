@@ -128,6 +128,8 @@ describe("경기 흐름과 경과 시각", () => {
     "공식 피해량 321과 유효 딜량 321~350을 기록했어.",
     "공식 피해량 321과 유효 딜량 321 ~ 350을 기록했어.",
     "공식 피해량 321과 유효 딜량 321–350을 기록했어.",
+    "공식 피해량 321과 유효 딜량 321에서 350 사이를 기록했어.",
+    "공식 피해량 321과 유효 딜량 321 이상을 기록했어.",
   ])("값이 다르거나 이어지는 숫자가 있으면 피해량을 합치지 않는다: %s", (sentence) => {
     expect(JSON.parse(applyMatchAiClockPolicy(JSON.stringify({ finalVerdict: sentence }), match)).finalVerdict).toBe(sentence);
   });

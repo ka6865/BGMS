@@ -316,9 +316,9 @@ function dropJudgmentClauses(value: string): string {
 }
 
 // 공식 피해량과 유효 딜량이 같은 값이면 한 번만 쓴다("공식 피해량 321과 유효 딜량 321", 2026-12-09 운영 사례).
-// 소수·천 단위·범위(~·-·–·—, 앞 공백 포함)가 이어지면 다른 값일 수 있어 두지 않는다.
-// 주체 없는 팀 피해 수치("959의 피해를 주고")는 문장만으로 교전·주체를 확정할 수 없어 바꾸지 않는다(프롬프트 [피해 기준]이 막는다).
-const SAME_DAMAGE_PAIR = /공식\s*피해량\s*(\d+)[과와]\s*유효\s*딜량\s*(\d+)(?!\d|[.,]\d|\s*[~\-–—])/gu;
+// 숫자 바로 뒤가 조사 하나 + 띄어쓰기·문장부호이거나 문장부호일 때만 합친다. 범위·하한("321~350", "321에서 350 사이", "321 이상")이나
+// 소수·천 단위가 이어지면 다른 값일 수 있어 두지 않는다.
+const SAME_DAMAGE_PAIR = /공식\s*피해량\s*(\d+)[과와]\s*유효\s*딜량\s*(\d+)(?=(?:을|를|이|가|은|는|으로|로|의|도)(?=[\s.,!?]|$)|[.,!?](?!\d)|$)/gu;
 
 function tidyDamageWording(value: string): string {
   return value.replace(SAME_DAMAGE_PAIR, (token, official: string, effective: string) => (official === effective ? `공식 피해량 ${official}` : token));
