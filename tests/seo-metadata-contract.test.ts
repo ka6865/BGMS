@@ -20,6 +20,8 @@ vi.mock("@/utils/supabase/server", () => {
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/lol/champions.server", () => ({ getLolChampions: async () => ({ version: "16.22.1", champions: [{ id: 157, imageId: "Yasuo", name: "야스오" }] }) }));
 vi.mock("@/lib/stats/playerSeo.server", () => ({ listPublicPlayersForSitemap: async () => [{ platform: "steam", nickname: "Player One", updatedAt: "2026-11-10T00:00:00Z" }] }));
+vi.mock("@/lib/lol/augments/patchNotes.server", () => ({ loadPublicMayhemPatchNotes: async () => [
+  { displayPatch: "26.24", publishedAt: "2026-12-08T19:00:00Z" }, { displayPatch: "26.23", publishedAt: "2026-11-17T19:00:00Z" }] }));
 vi.mock("@/lib/lol/mayhemTips.server", () => ({ listMayhemTipSitemap: async () => [{ id: 7, kind: "tip", comment_count: 0, created_at: "2026-11-10T00:00:00Z", updated_at: null }] }));
 
 const read = (path: string) => readFileSync(resolve(path), "utf8");
@@ -65,14 +67,15 @@ describe("SEO 메타데이터 계약", () => {
     }
   });
 
-  it("LoL 공개 시 증바람 본 화면·챔피언별·제보 글만 사이트맵에 싣는다", async () => {
+  it("LoL 공개 시 증바람 본 화면·챔피언별·제보 글·패치노트만 사이트맵에 싣는다", async () => {
     const { default: sitemap } = await import("@/app/sitemap");
     expect((await sitemap()).map((entry) => new URL(entry.url).pathname).filter((path) => path.startsWith("/lol"))).toEqual([]);
     vi.stubEnv("LOL_PUBLIC_ENABLED", "true");
     vi.stubEnv("LOL_MAYHEM_TIPS_ENABLED", "true");
     try {
       const urls = (await sitemap()).map((entry) => new URL(entry.url).pathname).filter((path) => path.startsWith("/lol"));
-      expect(urls).toEqual(["/lol/kr/aram-mayhem", "/lol/kr/aram-mayhem/champions/yasuo", "/lol/kr/aram-mayhem/tips/7"]);
+      expect(urls).toEqual(["/lol/kr/aram-mayhem", "/lol/kr/aram-mayhem/patch-notes", "/lol/kr/aram-mayhem/patch-notes/26-23",
+        "/lol/kr/aram-mayhem/champions/yasuo", "/lol/kr/aram-mayhem/tips/7"]);
     } finally { vi.unstubAllEnvs(); }
   });
 

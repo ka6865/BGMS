@@ -15,7 +15,7 @@ export default async function LolAramMayhemPage({ searchParams }: Props) {
   const { view } = await searchParams;
   const data = await loadMayhemPage();
   return <LolMayhemView catalog={data.catalog?.view ?? null} error={data.catalog === undefined} dataset={data.dataset} champions={data.champions?.champions} championStatsEnabled={data.championStatsEnabled}
-    championVersion={data.champions?.version} itemsEnabled={data.itemsEnabled} championTiers={data.championTiers} patchRankingsEnabled patchNotes={data.patchNotes} tipItems={data.tipItems}
+    championVersion={data.champions?.version} itemsEnabled={data.itemsEnabled} championTiers={data.championTiers} patchRankingsEnabled hasPatchNotes={data.patchNotes.length > 0} tipItems={data.tipItems}
     offerRules={data.offerRules} initialView={typeof view === "string" ? view : undefined}>
     <LolMayhemChampionLinks champions={data.champions?.champions ?? []} />
   </LolMayhemView>;

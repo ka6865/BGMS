@@ -425,6 +425,11 @@ DB 게시 gate는 패치 행 잠금 안에서 실행 ID 일치·마지막 실행
 
 공개 페이지 `/lol/kr/aram-mayhem`과 아이콘 허용 목록은 `getCachedLolAugmentCatalog`를 함께 쓴다. 토큰을 뺀 화면용 값만 1시간 캐시하고 조회 실패는 캐시하지 않으며, 관리자 게시 시 `lol-augment-catalog` 태그로 비운다.
 
+공개 패치노트는 `/lol/kr/aram-mayhem/patch-notes`(최신 패치)와 `/patch-notes/26-23` 형식(지난 패치)으로 서버 렌더링하고 사이트맵에 싣는다. 최신 패치의 패치별 주소는 목록 주소로 영구 이동한다.
+승인된 변경 기록을 스냅샷 툴팁으로 비교하고, 비교할 줄이 없으면 저장된 `display_text`, `dataValues`, 계산식의 고정값·레벨 구간 순으로 대신한다.
+스냅샷에는 문자열 테이블이 없어 `{{키}}` 참조는 지우고, 채우지 못한 값(…)이 바뀐 줄은 쓰지 않는다. 툴팁 펼침 표시 설정(`mExpandedTooltipCalculationDisplay`)은 수치 변경으로 보지 않는다.
+이전 패치에 있던 증강이 다시 들어오면 신규가 아닌 `재등장` 변경으로 보인다. 아이템·별도 스펠·스크립트에만 있는 변경은 `lib/lol/augments/patchNotes.ts`의 `OFFICIAL_ONLY`에 공식 노트 문구로 넣고 `공식 노트`로 표시한다.
+
 운영 적용 순서: `20261031020000_lol_augment_icons_bucket` 적용 → 버킷 설정 확인 → `icons_only` dry-run과 실제 실행(`lol-augment-icons` 객체 수가 개수와 같은지 확인) → 코드 배포 → 아이콘을 두 번 요청해 `x-vercel-cache: HIT` 확인.
 
 `.github/workflows/lol-augments-sync.yml`의 수동 실행은 dry_run 기본 true다.

@@ -7,9 +7,11 @@ type Change<T> = { before: T; after: T; fields: ChangedField[] };
 type Bucket<T> = { added: T[]; removed: T[]; changed: Change<T>[] };
 
 // 클라이언트 자료가 해시로만 남긴 이름을 다음 패치에서 평문으로 풀어도 같은 값으로 본다.
+// 툴팁 펼침 표시 설정은 게임 수치가 아니라서 비교에서 뺀다.
 function hashed(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(hashed);
-  if (value !== null && typeof value === "object") return Object.fromEntries(Object.entries(value).map(([key, item]) => [binHash(key), hashed(item)]));
+  if (value !== null && typeof value === "object") return Object.fromEntries(Object.entries(value)
+    .filter(([key]) => key !== "mExpandedTooltipCalculationDisplay").map(([key, item]) => [binHash(key), hashed(item)]));
   return typeof value === "string" ? binHash(value) : value;
 }
 
