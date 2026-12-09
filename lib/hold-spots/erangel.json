@@ -1,0 +1,485 @@
+{
+  "matches": 61,
+  "from": "2026-11-30",
+  "to": "2026-12-08",
+  "cellMeters": 256,
+  "minMatches": 3,
+  "spots": [
+    {
+      "x": 5760,
+      "y": 4224,
+      "matches": 6,
+      "holds": 7,
+      "survived": 7
+    },
+    {
+      "x": 3968,
+      "y": 3456,
+      "matches": 5,
+      "holds": 8,
+      "survived": 8
+    },
+    {
+      "x": 6016,
+      "y": 4736,
+      "matches": 5,
+      "holds": 8,
+      "survived": 7
+    },
+    {
+      "x": 6016,
+      "y": 4224,
+      "matches": 4,
+      "holds": 8,
+      "survived": 8
+    },
+    {
+      "x": 3712,
+      "y": 6016,
+      "matches": 4,
+      "holds": 7,
+      "survived": 6
+    },
+    {
+      "x": 5760,
+      "y": 4736,
+      "matches": 4,
+      "holds": 7,
+      "survived": 7
+    },
+    {
+      "x": 3456,
+      "y": 3968,
+      "matches": 4,
+      "holds": 6,
+      "survived": 6
+    },
+    {
+      "x": 3712,
+      "y": 3200,
+      "matches": 4,
+      "holds": 6,
+      "survived": 4
+    },
+    {
+      "x": 6272,
+      "y": 4224,
+      "matches": 4,
+      "holds": 6,
+      "survived": 5
+    },
+    {
+      "x": 1664,
+      "y": 4736,
+      "matches": 4,
+      "holds": 5,
+      "survived": 5
+    },
+    {
+      "x": 3200,
+      "y": 3456,
+      "matches": 4,
+      "holds": 5,
+      "survived": 5
+    },
+    {
+      "x": 3968,
+      "y": 1664,
+      "matches": 4,
+      "holds": 5,
+      "survived": 4
+    },
+    {
+      "x": 5504,
+      "y": 2432,
+      "matches": 4,
+      "holds": 5,
+      "survived": 5
+    },
+    {
+      "x": 5760,
+      "y": 4480,
+      "matches": 4,
+      "holds": 5,
+      "survived": 4
+    },
+    {
+      "x": 1920,
+      "y": 4480,
+      "matches": 4,
+      "holds": 4,
+      "survived": 4
+    },
+    {
+      "x": 2944,
+      "y": 5760,
+      "matches": 4,
+      "holds": 4,
+      "survived": 4
+    },
+    {
+      "x": 3456,
+      "y": 3456,
+      "matches": 4,
+      "holds": 4,
+      "survived": 3
+    },
+    {
+      "x": 3456,
+      "y": 6528,
+      "matches": 4,
+      "holds": 4,
+      "survived": 4
+    },
+    {
+      "x": 3968,
+      "y": 2944,
+      "matches": 4,
+      "holds": 4,
+      "survived": 4
+    },
+    {
+      "x": 4480,
+      "y": 1408,
+      "matches": 4,
+      "holds": 4,
+      "survived": 4
+    },
+    {
+      "x": 6016,
+      "y": 4480,
+      "matches": 4,
+      "holds": 4,
+      "survived": 4
+    },
+    {
+      "x": 6528,
+      "y": 4224,
+      "matches": 4,
+      "holds": 4,
+      "survived": 4
+    },
+    {
+      "x": 4224,
+      "y": 3456,
+      "matches": 3,
+      "holds": 8,
+      "survived": 8
+    },
+    {
+      "x": 7296,
+      "y": 4480,
+      "matches": 3,
+      "holds": 7,
+      "survived": 7
+    },
+    {
+      "x": 3456,
+      "y": 3200,
+      "matches": 3,
+      "holds": 6,
+      "survived": 5
+    },
+    {
+      "x": 3712,
+      "y": 3712,
+      "matches": 3,
+      "holds": 6,
+      "survived": 6
+    },
+    {
+      "x": 4480,
+      "y": 1664,
+      "matches": 3,
+      "holds": 6,
+      "survived": 6
+    },
+    {
+      "x": 5504,
+      "y": 4992,
+      "matches": 3,
+      "holds": 6,
+      "survived": 6
+    },
+    {
+      "x": 6272,
+      "y": 3712,
+      "matches": 3,
+      "holds": 6,
+      "survived": 6
+    },
+    {
+      "x": 7296,
+      "y": 4224,
+      "matches": 3,
+      "holds": 6,
+      "survived": 6
+    },
+    {
+      "x": 3712,
+      "y": 6272,
+      "matches": 3,
+      "holds": 5,
+      "survived": 5
+    },
+    {
+      "x": 4224,
+      "y": 1664,
+      "matches": 3,
+      "holds": 5,
+      "survived": 5
+    },
+    {
+      "x": 4992,
+      "y": 4480,
+      "matches": 3,
+      "holds": 5,
+      "survived": 5
+    },
+    {
+      "x": 5504,
+      "y": 4480,
+      "matches": 3,
+      "holds": 5,
+      "survived": 5
+    },
+    {
+      "x": 5760,
+      "y": 2432,
+      "matches": 3,
+      "holds": 5,
+      "survived": 5
+    },
+    {
+      "x": 5760,
+      "y": 4992,
+      "matches": 3,
+      "holds": 5,
+      "survived": 5
+    },
+    {
+      "x": 6016,
+      "y": 3968,
+      "matches": 3,
+      "holds": 5,
+      "survived": 3
+    },
+    {
+      "x": 3456,
+      "y": 6272,
+      "matches": 3,
+      "holds": 4,
+      "survived": 4
+    },
+    {
+      "x": 3712,
+      "y": 3968,
+      "matches": 3,
+      "holds": 4,
+      "survived": 4
+    },
+    {
+      "x": 3712,
+      "y": 6528,
+      "matches": 3,
+      "holds": 4,
+      "survived": 4
+    },
+    {
+      "x": 3968,
+      "y": 1152,
+      "matches": 3,
+      "holds": 4,
+      "survived": 4
+    },
+    {
+      "x": 4224,
+      "y": 1408,
+      "matches": 3,
+      "holds": 4,
+      "survived": 2
+    },
+    {
+      "x": 4224,
+      "y": 1920,
+      "matches": 3,
+      "holds": 4,
+      "survived": 3
+    },
+    {
+      "x": 4224,
+      "y": 6784,
+      "matches": 3,
+      "holds": 4,
+      "survived": 4
+    },
+    {
+      "x": 5248,
+      "y": 2432,
+      "matches": 3,
+      "holds": 4,
+      "survived": 4
+    },
+    {
+      "x": 5248,
+      "y": 6272,
+      "matches": 3,
+      "holds": 4,
+      "survived": 4
+    },
+    {
+      "x": 5760,
+      "y": 3712,
+      "matches": 3,
+      "holds": 4,
+      "survived": 4
+    },
+    {
+      "x": 7040,
+      "y": 4224,
+      "matches": 3,
+      "holds": 4,
+      "survived": 3
+    },
+    {
+      "x": 7552,
+      "y": 4736,
+      "matches": 3,
+      "holds": 4,
+      "survived": 4
+    },
+    {
+      "x": 1664,
+      "y": 4480,
+      "matches": 3,
+      "holds": 3,
+      "survived": 3
+    },
+    {
+      "x": 1664,
+      "y": 5248,
+      "matches": 3,
+      "holds": 3,
+      "survived": 3
+    },
+    {
+      "x": 1920,
+      "y": 4736,
+      "matches": 3,
+      "holds": 3,
+      "survived": 2
+    },
+    {
+      "x": 2432,
+      "y": 3712,
+      "matches": 3,
+      "holds": 3,
+      "survived": 3
+    },
+    {
+      "x": 2432,
+      "y": 5248,
+      "matches": 3,
+      "holds": 3,
+      "survived": 3
+    },
+    {
+      "x": 2944,
+      "y": 2944,
+      "matches": 3,
+      "holds": 3,
+      "survived": 3
+    },
+    {
+      "x": 3200,
+      "y": 3712,
+      "matches": 3,
+      "holds": 3,
+      "survived": 3
+    },
+    {
+      "x": 3200,
+      "y": 3968,
+      "matches": 3,
+      "holds": 3,
+      "survived": 3
+    },
+    {
+      "x": 3712,
+      "y": 7040,
+      "matches": 3,
+      "holds": 3,
+      "survived": 3
+    },
+    {
+      "x": 3968,
+      "y": 7040,
+      "matches": 3,
+      "holds": 3,
+      "survived": 3
+    },
+    {
+      "x": 4736,
+      "y": 3712,
+      "matches": 3,
+      "holds": 3,
+      "survived": 3
+    },
+    {
+      "x": 5248,
+      "y": 4736,
+      "matches": 3,
+      "holds": 3,
+      "survived": 3
+    },
+    {
+      "x": 5248,
+      "y": 4992,
+      "matches": 3,
+      "holds": 3,
+      "survived": 3
+    },
+    {
+      "x": 5504,
+      "y": 4736,
+      "matches": 3,
+      "holds": 3,
+      "survived": 3
+    },
+    {
+      "x": 6272,
+      "y": 3968,
+      "matches": 3,
+      "holds": 3,
+      "survived": 3
+    },
+    {
+      "x": 6784,
+      "y": 2688,
+      "matches": 3,
+      "holds": 3,
+      "survived": 3
+    },
+    {
+      "x": 6784,
+      "y": 4480,
+      "matches": 3,
+      "holds": 3,
+      "survived": 3
+    },
+    {
+      "x": 7040,
+      "y": 3968,
+      "matches": 3,
+      "holds": 3,
+      "survived": 2
+    },
+    {
+      "x": 7040,
+      "y": 4992,
+      "matches": 3,
+      "holds": 3,
+      "survived": 3
+    }
+  ]
+}

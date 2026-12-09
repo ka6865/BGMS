@@ -17,6 +17,9 @@ import "leaflet/dist/leaflet.css";
 import type { MapTab, MapMarker, AuthUser, PendingVehicle } from "../../types/map";
 import ReportForm from "./ReportForm";
 import HotDropLayer from "./HotDropLayer";
+import HoldSpotsLayer from "./HoldSpotsLayer";
+import type { SupportedMapId } from "@/lib/map-ids";
+import type { HoldSpotSnapshot } from "@/lib/hold-spots/snapshot";
 import { supabase } from "../../lib/supabase";
 import { MAP_DIMENSIONS } from "../../lib/map_config";
 import { heightmapElevationMeters, heightmapUrl, leafletToHeightmapPixel } from "../../lib/heightmapCoords";
@@ -227,6 +230,7 @@ interface MapViewProps {
   filters: Record<string, boolean>;
   telemetryData?: any;
   isHotDropOn?: boolean;
+  holdSpots?: { map: SupportedMapId; snapshot: HoldSpotSnapshot };
   simulatorStep?: number;
   simulatorPhases?: L.LatLng[];
   setSimulatorStep?: React.Dispatch<React.SetStateAction<number>>;
@@ -264,6 +268,7 @@ const MapView = memo(
     filters,
     telemetryData,
     isHotDropOn = false,
+    holdSpots,
     simulatorStep = 0,
     simulatorPhases = [],
     setSimulatorStep,
@@ -728,6 +733,7 @@ const MapView = memo(
 
         {/*  핫드랍 히트맵 레이어 */}
         <HotDropLayer mapName={activeMapId} visible={isHotDropOn} />
+        {holdSpots && <HoldSpotsLayer map={holdSpots.map} snapshot={holdSpots.snapshot} />}
 
         {/*  시뮬레이터 레이어 */}
         <SimulatorLayer 
