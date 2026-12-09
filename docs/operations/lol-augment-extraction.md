@@ -387,7 +387,7 @@ JSON은 데이터로만 파싱하며 HTML 패치 노트는 이름·발행일 대
 `record_lol_augment_patch_notes(p_run_id, p_client_patch, p_locale, p_notes)`는 유효한 실행 lease 아래에서
 `lol_augment_patch_notes`에 URL·발행일·신규/삭제 이름 배열·파싱 상태·조회 시각을 저장한다.
 `ko_kr`/`en_us`별 패치당 1행, JSON 1 MiB·목록별 1000개·이름 1~256자 제한이며 service_role 전용이다.
-공식 아수라장 절의 신규 `p/strong`·목록, 삭제 목록을 이름으로 대조한다. 내부 항목은 자동 승인하지 않는다.
+공식 아수라장 절의 신규 `p/strong`·목록, 삭제 목록을 이름으로 대조한다. 26.23처럼 `증강` 절에서 신규 항목과 밸런스 변경을 함께 소개하면 `신규`로 시작하는 강조 문단의 이름을 추출한다. 26.24처럼 증강 절은 있으나 신규·삭제 항목이 없으면 `ok`로 두고, 증강 절을 찾지 못한 경우만 `failed`다. 내부 항목은 자동 승인하지 않는다.
 이름 일치만 `official=true/approved`, 불일치와 불완전한 파싱은 `pending`이다. 이름으로 연결할 수 없는 노트는 패치 전체 검토 항목 하나에 모은다.
 발행일을 확인하지 못하면 패치 매핑도 미검증으로 남으므로 게시 RPC가 거부한다.
 
@@ -433,6 +433,8 @@ DB 게시 gate는 패치 행 잠금 안에서 실행 ID 일치·마지막 실행
 운영 적용 순서: `20261031020000_lol_augment_icons_bucket` 적용 → 버킷 설정 확인 → `icons_only` dry-run과 실제 실행(`lol-augment-icons` 객체 수가 개수와 같은지 확인) → 코드 배포 → 아이콘을 두 번 요청해 `x-vercel-cache: HIT` 확인.
 
 `.github/workflows/lol-augments-sync.yml`의 수동 실행은 dry_run 기본 true다.
+26.23 수동 수집은 파서 변경이 반영된 `main`에서 `patch=16.23`, `dry_run=true`로 시작한다. CommunityDragon의 `16.23` 원본을 내려받을 수 있고 `validation.ok=true`이면 `notes.added_names`를 공식 노트의 신규 증강 4종과 대조한다. 요새화, 신비한 방호, 점액 천지, 더욱 굳건한 태세가 일치하면 `dry_run=false`로 관리자 검토 후보를 저장한다. 삭제 목록이 없어 파싱 결과는 `partial`이며 패치 검토 화면에서 확인한다. [Riot 26.23 패치 노트](https://www.leagueoflegends.com/ko-kr/news/game-updates/league-of-legends-patch-26-23-notes/)
+
 일일 schedule은 main에서 저장소 변수 `LOL_AUGMENT_SYNC_ENABLED=true`일 때만 실행한다.
 쓰기 활성화는 별도 변수 `LOL_AUGMENT_INGEST_ENABLED=true`로 제어한다. 두 변수는 기본 비활성이다.
 시크릿 이름은 기존 워크플로와 같은 `NEXT_PUBLIC_SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`다.
