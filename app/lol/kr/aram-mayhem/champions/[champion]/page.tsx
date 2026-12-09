@@ -41,7 +41,7 @@ export default async function LolMayhemChampionPage({ params }: Props) {
   const top = (stats?.rows ?? []).filter(row => row.reportedPickRate !== null && names.has(row.augmentPlatformId))
     .sort((a, b) => Number(b.reportedPickRate) - Number(a.reportedPickRate)).slice(0, 10);
   return <LolMayhemView catalog={data.catalog?.view ?? null} error={data.catalog === undefined} dataset={data.dataset} champions={data.champions?.champions} championStatsEnabled={data.championStatsEnabled}
-    championVersion={data.champions?.version} itemsEnabled={data.itemsEnabled} championTiers={data.championTiers} patchRankingsEnabled patchNotes={data.patchNotes} tipItems={data.tipItems}
+    championVersion={data.champions?.version} itemsEnabled={data.itemsEnabled} championTiers={data.championTiers} patchRankingsEnabled hasPatchNotes={data.patchNotes.length > 0} tipItems={data.tipItems}
     offerRules={data.offerRules} title={`${champion.name} 증바람 증강`} initialChampionId={champion.id}>
     {top.length > 0 && <section className="mt-8">
       <h2 className="text-base font-semibold">{champion.name} 증바람 많이 고르는 증강</h2>

@@ -4,7 +4,8 @@ import { postBasePath } from '@/lib/gta6/guides';
 import { getLolChampions } from '@/lib/lol/champions.server';
 import { listMayhemTipSitemap } from '@/lib/lol/mayhemTips.server';
 import { listPublicPlayersForSitemap } from '@/lib/stats/playerSeo.server';
-import { MAYHEM_PATH, mayhemChampionPath, mayhemTipPath } from '@/lib/lol/mayhemSeo';
+import { MAYHEM_PATCH_NOTES_PATH, MAYHEM_PATH, mayhemChampionPath, mayhemPatchNotesPath, mayhemTipPath } from '@/lib/lol/mayhemSeo';
+import { loadPublicMayhemPatchNotes } from '@/lib/lol/augments/patchNotes.server';
 import { SUPPORTED_MAP_IDS } from '@/lib/map-ids';
 
 export const dynamic = 'force-dynamic';
@@ -114,10 +115,14 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const mayhemEntries: MetadataRoute.Sitemap = [];
   if (process.env.LOL_PUBLIC_ENABLED === 'true') {
     mayhemEntries.push({ url: `${siteUrl}${MAYHEM_PATH}`, changeFrequency: 'daily', priority: 0.7 });
-    const [champions, tips] = await Promise.all([
+    const [champions, tips, patchNotes] = await Promise.all([
       getLolChampions().catch(() => null),
       process.env.LOL_MAYHEM_TIPS_ENABLED === 'true' ? listMayhemTipSitemap().catch(() => []) : [],
+      loadPublicMayhemPatchNotes(),
     ]);
+    // 최신 패치는 목록 주소로, 지난 패치는 패치별 주소로 싣는다.
+    patchNotes.forEach((note, i) => mayhemEntries.push({ url: `${siteUrl}${i === 0 ? MAYHEM_PATCH_NOTES_PATH : mayhemPatchNotesPath(note.displayPatch)}`,
+      ...(note.publishedAt ? { lastModified: new Date(note.publishedAt) } : {}), changeFrequency: i === 0 ? 'daily' : 'monthly', priority: i === 0 ? 0.6 : 0.4 }));
     for (const champion of champions?.champions ?? []) {
       mayhemEntries.push({ url: `${siteUrl}${mayhemChampionPath(champion.imageId)}`, changeFrequency: 'daily', priority: 0.6 });
     }
