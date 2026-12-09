@@ -20,7 +20,7 @@ export const getMayhemPatchNotes = unstable_cache(async (upTo: string) => {
   if (texts.error || states.error || texts.data.length >= 5000 || states.data.length >= 5000) throw new Error("patch_notes_unavailable");
   return buildMayhemPatchNotes({ changes: changes.data, notes: notes.data, texts: texts.data as PatchTextRow[], states: states.data as PatchStateRow[], upTo,
     snapshots: await loadSnapshots(db, [...new Set(changes.data.map(c => c.client_patch))]) });
-}, ["lol-mayhem-patch-notes-v6"], { revalidate: 3600, tags: [LOL_AUGMENT_CATALOG_TAG] });
+}, ["lol-mayhem-patch-notes-v7"], { revalidate: 3600, tags: [LOL_AUGMENT_CATALOG_TAG] });
 
 // 공개 도감 패치까지의 노트다. 부가 정보라 읽지 못하면 빈 목록으로 둔다.
 export async function loadPublicMayhemPatchNotes() {

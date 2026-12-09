@@ -122,6 +122,8 @@ const OFFICIAL_ONLY: Record<string, Array<{ name: string; lines: MayhemPatchNote
       { before: "사용 시 피해량: 대상 최대 체력의 6% + 다른 적 최대 체력의 10%", after: "사용 시 피해량: 대상 최대 체력의 4% + 다른 적 최대 체력의 7%" },
       { before: "기본 지속 효과 피해량: 공격력의 80% + 최대 체력의 2%", after: "기본 지속 효과 피해량: 공격력의 60% + 최대 체력의 2%" }] },
     { name: "원 히트 원더", lines: [{ before: null, after: "스킬 가속에 더해 스킬별 스킬 가속도 변환합니다." }] },
+    // 클라이언트 Cooldown 값(75)은 공식 노트(60초)와 달라 공식 수치를 덧붙인다.
+    { name: "방출 역장", lines: [{ before: null, after: "재사용 대기시간: 60초 (영역이 사라진 뒤부터 시작)" }] },
     { name: "전부 다 무너뜨려", replace: true, lines: [{ before: "발동 시 피해량: 잃은 체력의 17%", after: "발동 시 피해량: 75~275 + 잃은 체력의 10%" }] },
   ],
 };
