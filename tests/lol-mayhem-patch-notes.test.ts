@@ -75,7 +75,7 @@ describe('증바람 패치노트', () => {
     expect(Object.fromEntries(note.changed.map(e => [e.name, { fields: e.fields, lines: e.lines, trend: e.trend }]))).toEqual({
       '갈라진 하늘': { fields: ['수치'], lines: [{ before: '잃은 체력의 9%만큼 회복합니다.', after: '잃은 체력의 15%만큼 회복합니다.' }], trend: 'up' },
       '튕기는 꿀벌': { fields: ['수치'], lines: [{ before: '세부 계수: 50~100%', after: '세부 계수: 60%' }], trend: 'mixed' },
-      '방출 역장': { fields: ['재등장', '설명'], lines: [{ before: '역장', after: '새 역장' }], trend: null },
+      '방출 역장': { fields: ['재등장', '설명'], lines: [{ before: '역장', after: '새 역장' }, { before: null, after: '재사용 대기시간: 60초 (영역이 사라진 뒤부터 시작)' }], trend: null },
       '궁극의 히드라': expect.objectContaining({ fields: ['공식 노트'], trend: 'down' }),
       '원 히트 원더': expect.objectContaining({ fields: ['공식 노트'] }),
       '전부 다 무너뜨려': expect.objectContaining({ fields: ['공식 노트'], lines: [{ before: '발동 시 피해량: 잃은 체력의 17%', after: '발동 시 피해량: 75~275 + 잃은 체력의 10%' }] }),
