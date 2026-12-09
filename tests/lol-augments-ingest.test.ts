@@ -94,6 +94,26 @@ describe("증강 수집·공식 대조", () => {
       <h4>삭제된 증강</h4><ul><li>타오르는 이자</li></ul>`, notes.url);
     expect(result).toMatchObject({ published_at: "2026-10-20T18:00:00.000Z", added_names: ["푸른 방어막"], removed_names: ["타오르는 이자"], parse_status: "ok" });
   });
+  it("26.23 증강 절의 신규 항목을 읽고 밸런스 조정과 헤드라이너는 분리한다", () => {
+    const result = parsePatchNotes(`<time dateTime="2026-11-17T19:00:00Z"></time><h2>무작위 총력전: 아수라장</h2>
+      <h4>증강</h4>
+      <p><span><strong>신규 </strong></span><strong>요새화</strong></p>
+      <p><span><strong>신규 </strong></span><strong>신비한 방호</strong></p>
+      <p><span><strong>신규 </strong></span><strong>점액 천지</strong></p>
+      <p><span><strong>신규 </strong></span><strong>더욱 굳건한 태세</strong></p>
+      <p><strong>붐 앤 베이스</strong></p>
+      <h4>헤드라이너</h4><p><span><strong>신규 </strong></span><strong>아케이드</strong></p>
+      <h2>다른 모드</h2><h4>증강</h4><p><strong>신규 무관</strong></p>`, notesUrl("16.23"));
+    expect(result).toMatchObject({ published_at: "2026-11-17T19:00:00.000Z", parse_status: "partial",
+      added_names: ["요새화", "신비한 방호", "점액 천지", "더욱 굳건한 태세"], removed_names: [] });
+  });
+  it("26.24처럼 증강 절에 밸런스 조정만 있으면 신규·삭제 없음으로 정상 처리하고 증강 절이 없으면 실패로 둔다", () => {
+    const balance = parsePatchNotes(`<time dateTime="2026-12-08T19:00:00Z"></time><h2>무작위 총력전: 아수라장</h2>
+      <h4>증강</h4><h4>아티스트 보호</h4><ul><li>최대 사거리 적중 시 추가 피해량: 15% ⇒ 22%</li></ul>
+      <h4>버그 수정</h4><ul><li>버그를 수정했습니다.</li></ul>`, notesUrl("16.24"));
+    expect(balance).toMatchObject({ added_names: [], removed_names: [], parse_status: "ok" });
+    expect(parsePatchNotes(`<h2>무작위 총력전: 아수라장</h2><h4>챔피언</h4><ul><li>헤카림</li></ul>`, notesUrl("16.24")).parse_status).toBe("failed");
+  });
   it("쓰기 플래그가 없으면 네트워크·DB 진입 전에 거부한다", async () => {
     const original = process.env.LOL_AUGMENT_INGEST_ENABLED;
     delete process.env.LOL_AUGMENT_INGEST_ENABLED;

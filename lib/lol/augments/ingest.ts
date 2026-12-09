@@ -28,7 +28,7 @@ export function notesUrl(patch: string) {
   return `https://www.leagueoflegends.com/ko-kr/news/game-updates/league-of-legends-patch-${toDisplayPatch(patch)?.replace(".", "-")}-notes/`;
 }
 
-// shortcut: 공식 노트의 제목·p/strong·li 구조만 처리하며 구조가 바뀌면 파서를 갱신한다.
+// shortcut: 공식 노트의 제목·강조 문단·목록 구조만 처리하며 구조가 바뀌면 파서를 갱신한다.
 export function parsePatchNotes(html: string, url: string): PatchNotes {
   const root = parse(html);
   const date = root.querySelector('meta[property="article:published_time"]')?.getAttribute("content")
@@ -46,7 +46,8 @@ export function parsePatchNotes(html: string, url: string): PatchNotes {
   }
   const result: PatchNotes = { url, published_at, added_names: [], removed_names: [], parse_status: "failed" };
   let mayhem = false;
-  let mode: "added_names" | "removed_names" | null = null;
+  let mode: "added_names" | "removed_names" | "augment_section" | null = null;
+  let sawAugments = false;
   for (const node of root.querySelectorAll("h2,h3,h4,p,li")) {
     const text = node.textContent.replace(/\s+/g, " ").trim();
     if (node.tagName === "H2") {
@@ -54,10 +55,18 @@ export function parsePatchNotes(html: string, url: string): PatchNotes {
     }
     if (!mayhem) continue;
     if (/^H[34]$/.test(node.tagName)) {
-      mode = /신규.*증강|새로운 증강/.test(text) ? "added_names" : /삭제.*증강|제거.*증강/.test(text) ? "removed_names" : null;
+      mode = /신규.*증강|새로운 증강/.test(text) ? "added_names" : /삭제.*증강|제거.*증강/.test(text) ? "removed_names"
+        : text === "증강" ? "augment_section" : null;
+      sawAugments ||= mode !== null;
       continue;
     }
     if (!mode) continue;
+    if (mode === "augment_section") {
+      if (node.tagName !== "P" || !node.querySelector("strong,b")) continue;
+      const name = /^신규 (.{1,256})$/.exec(text)?.[1];
+      if (name) result.added_names.push(name);
+      continue;
+    }
     if (node.tagName === "P") {
       if (mode !== "added_names") continue;
       for (const strong of node.querySelectorAll("strong,b")) {
@@ -71,8 +80,9 @@ export function parsePatchNotes(html: string, url: string): PatchNotes {
   }
   result.added_names = [...new Set(result.added_names)].slice(0, 1000);
   result.removed_names = [...new Set(result.removed_names)].slice(0, 1000);
+  // 26.24처럼 증강 절에 밸런스 조정만 있으면 신규·삭제가 없는 정상 노트다. 이름이 맞지 않는 증강은 여전히 검토로 남는다.
   result.parse_status = result.added_names.length && result.removed_names.length ? "ok"
-    : result.added_names.length || result.removed_names.length ? "partial" : "failed";
+    : result.added_names.length || result.removed_names.length ? "partial" : sawAugments ? "ok" : "failed";
   return result;
 }
 
