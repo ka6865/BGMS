@@ -1,0 +1,9 @@
+{
+  "Erangel": { "rawIds": ["Baltic_Main", "Erangel_Main"], "sizeCm": 819200 },
+  "Miramar": { "rawIds": ["Desert_Main"], "sizeCm": 819200 },
+  "Taego": { "rawIds": ["Tiger_Main"], "sizeCm": 819200 },
+  "Rondo": { "rawIds": ["Neon_Main"], "sizeCm": 819200 },
+  "Vikendi": { "rawIds": ["DihorOtok_Main"], "sizeCm": 819200 },
+  "Deston": { "rawIds": ["Kiki_Main"], "sizeCm": 819200 },
+  "Sanhok": { "rawIds": ["Savage_Main"], "sizeCm": 409600 }
+}
