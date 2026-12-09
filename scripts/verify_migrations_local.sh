@@ -173,6 +173,9 @@ MIGRATIONS=(
   "20261206181321_pubg_discovery_indexed_lookup_and_rediscovery"
   "20261206181420_pubg_archive_candidate_cursor_io"
   "20261206181447_pubg_team_ranking_aggregate_io"
+  "20261209205347_pubg_rankings_exclude_tdm_maps"
+  "20261209205349_pubg_rankings_candidate_presence_index"
+  "20261209205351_pubg_rankings_skip_empty_aggregate"
 )
 
 cleanup() {
@@ -449,6 +452,8 @@ fi
 "${PSQL[@]}" -f tests/fixtures/migration-check/suggest-similar-players-scenarios.sql
 "${PSQL[@]}" -f tests/fixtures/migration-check/ranking-searched-players-scenarios.sql
 "${PSQL[@]}" -f tests/fixtures/migration-check/ranking-performance-scenarios.sql
+"${PSQL[@]}" -f tests/fixtures/migration-check/ranking-arcade-eligibility-scenarios.sql
+"${PSQL[@]}" -f tests/fixtures/migration-check/ranking-empty-aggregate-scenarios.sql
 "${PSQL[@]}" -f tests/fixtures/migration-check/ranking-cache-scenarios.sql
 "${PSQL[@]}" -f tests/fixtures/migration-check/ranking-background-refresh-scenarios.sql
 "${PSQL[@]}" -f tests/fixtures/migration-check/slow-query-index-scenarios.sql
