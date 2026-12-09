@@ -1,0 +1,48 @@
+name: PUBG Hold Spots Collect
+on:
+  workflow_dispatch:
+    inputs:
+      write:
+        description: '일별 집계를 R2에 저장'
+        type: boolean
+        default: false
+      max_matches:
+        description: '확인할 대상 경기 수 상한'
+        type: number
+        default: 1200
+  schedule:
+    - cron: '23 21 * * *'
+permissions:
+  contents: read
+concurrency:
+  group: pubg-hold-spots-collect
+  cancel-in-progress: false
+jobs:
+  collect:
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'workflow_dispatch' || vars.PUBG_HOLD_SPOTS_COLLECT_ENABLED == 'true')
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "22"
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - name: Collect hold-spot observations
+        env:
+          WRITE: ${{ github.event_name == 'schedule' || inputs.write }}
+          MAX_MATCHES: ${{ inputs.max_matches || 1200 }}
+          PUBG_API_KEY: ${{ secrets.PUBG_API_KEY }}
+          CLOUDFLARE_R2_ENDPOINT: ${{ secrets.CLOUDFLARE_R2_ENDPOINT }}
+          CLOUDFLARE_R2_ACCESS_KEY_ID: ${{ secrets.CLOUDFLARE_R2_ACCESS_KEY_ID }}
+          CLOUDFLARE_R2_SECRET_ACCESS_KEY: ${{ secrets.CLOUDFLARE_R2_SECRET_ACCESS_KEY }}
+          CLOUDFLARE_R2_BUCKET_NAME: ${{ secrets.CLOUDFLARE_R2_BUCKET_NAME }}
+        run: |
+          args=("--max-matches=$MAX_MATCHES")
+          if [ "$WRITE" = true ]; then args+=(--write); fi
+          npx tsx scripts/collect_hold_spots.ts "${args[@]}"
