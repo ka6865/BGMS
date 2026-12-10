@@ -176,6 +176,7 @@ MIGRATIONS=(
   "20261209205347_pubg_rankings_exclude_tdm_maps"
   "20261209205349_pubg_rankings_candidate_presence_index"
   "20261209205351_pubg_rankings_skip_empty_aggregate"
+  "20261210100000_push_tokens"
 )
 
 cleanup() {
@@ -468,6 +469,7 @@ fi
 "${PSQL[@]}" -f tests/fixtures/migration-check/match-discovery-scenarios.sql
 "${PSQL[@]}" -f tests/fixtures/migration-check/scoped-match-discovery-scenarios.sql
 "${PSQL[@]}" -f tests/fixtures/migration-check/mobile-board-likes-scenarios.sql
+"${PSQL[@]}" -f tests/fixtures/migration-check/push-tokens-scenarios.sql
 "${PSQL[@]}" -f tests/fixtures/migration-check/board-public-write-boundaries.sql
 # 이미 적용된 DB 에 다시 실행해도 권한 상태가 같아야 한다.
 "${PSQL[@]}" -f supabase/migrations/20261014090000_restrict_public_board_writes.sql

@@ -11,6 +11,7 @@ const mocks = vi.hoisted(() => ({
   }),
   consumeQuota: vi.fn(),
   verifyTurnstile: vi.fn(),
+  queueCommentPush: vi.fn(),
   hash: vi.fn(async () => "password-hash"),
 }));
 
@@ -33,6 +34,10 @@ vi.mock("../lib/board/writeQuota.server", () => ({
 
 vi.mock("../lib/board/turnstile.server", () => ({
   verifyTurnstileToken: mocks.verifyTurnstile,
+}));
+
+vi.mock("../lib/push/commentPush.server", () => ({
+  queueCommentPush: mocks.queueCommentPush,
 }));
 
 vi.mock("bcryptjs", () => ({
@@ -318,6 +323,10 @@ describe("댓글 Turnstile 저장 경계", () => {
     expect(mocks.consumeQuota.mock.invocationCallOrder[0]).toBeLessThan(
       mocks.hash.mock.invocationCallOrder[0],
     );
+    expect(mocks.queueCommentPush).toHaveBeenCalledWith(admin.supabaseAdmin, "post-owner", {
+      senderName: "비회원", type: "comment", postId: 7, postTitle: "게시글 제목",
+    });
+    expect(admin.insertNotification).not.toHaveBeenCalled();
   });
 
   it.each([
@@ -367,6 +376,7 @@ describe("댓글 Turnstile 저장 경계", () => {
       p_user_id: "admin-user",
       p_author: "관리자",
     }));
+    expect(mocks.queueCommentPush).not.toHaveBeenCalled();
   });
 
   it("게시글 조회 장애는 원본 오류를 노출하지 않고 저장 전에 503으로 fail-closed 처리한다", async () => {
