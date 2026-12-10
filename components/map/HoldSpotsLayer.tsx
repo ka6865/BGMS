@@ -7,9 +7,8 @@ import styles from "./HoldSpotsLayer.module.css";
 
 // API가 지킨 횟수 내림차순으로 준다. 색은 순위 구간만 뜻한다.
 const LEVELS = [
-  { label: "1~10위", top: 10, color: "#f97316", fill: 0.55 },
-  { label: "11~30위", top: 30, color: "#fb923c", fill: 0.35 },
-  { label: "31~50위", top: Infinity, color: "#fdba74", fill: 0.18 },
+  { label: "1~5위", top: 5, color: "#f97316", fill: 0.55 },
+  { label: "6위 이하", top: Infinity, color: "#fdba74", fill: 0.22 },
 ];
 
 const SIZES = [{ size: 1, label: "솔로" }, { size: 2, label: "듀오" }, { size: 4, label: "스쿼드" }] as const;
@@ -95,7 +94,7 @@ const HoldSpotsLayer = memo(function HoldSpotsLayer({ map, data }: { map: Suppor
       <Rectangle
         key={`${spot.x}:${spot.y}`}
         bounds={[corner(spot.x, spot.y), corner(spot.x + 1, spot.y + 1)]}
-        pathOptions={{ color: level.color, weight: index < 10 ? 2 : 1, opacity: 0.95, fillColor: level.color, fillOpacity: level.fill }}
+        pathOptions={{ color: level.color, weight: index < 5 ? 2 : 1, opacity: 0.95, fillColor: level.color, fillOpacity: level.fill }}
       >
         <Popup className="hold-spot-popup" maxWidth={250} autoPanPadding={[24, 48]}>
           <div className="break-keep text-xs leading-5 text-slate-800">

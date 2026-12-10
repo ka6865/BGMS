@@ -32,6 +32,6 @@
 
 ## 지도 공개 파일
 
-수집 워크플로가 저장(`write`)한 뒤 `scripts/publish_hold_spots.ts --write`로 최근 60일 일별 파일을 합쳐 `hold-spots/v2/public.json` 하나를 만든다. 맵·경기 종류·팀 규모(TPP/FPP 합침)마다 10경기·15회 이상 지켜진 칸 중 많이 지켜진 50곳을 남긴다. `/api/pubg/hold-spots?map=&size=1|2|4&mode=auto|competitive|official`은 이 파일만 읽고, `auto`는 경기가 많은 쪽을 고른다. 파일이 없으면 `null`을 돌려준다.
+수집 워크플로가 저장(`write`)한 뒤 `scripts/publish_hold_spots.ts --write`로 최근 60일 일별 파일을 합쳐 `hold-spots/v2/public.json` 하나를 만든다. 맵·경기 종류·팀 규모(TPP/FPP 합침)마다 10경기·15회 이상 지켜진 칸 중 많이 지켜진 순으로 맵 칸 수의 2%(8km 맵 20곳, 최소 8곳)만 남긴다. `/api/pubg/hold-spots?map=&size=1|2|4&mode=auto|competitive|official`은 이 파일만 읽고, `auto`는 경기가 많은 쪽을 고른다. 파일이 없으면 `null`을 돌려준다.
 
 지도에서는 도구 메뉴의 "꿀자리"로 켠다. 처음 온 사용자에게는 도구 버튼과 꿀자리 항목에 NEW를 보여주고, 도구를 열거나 꿀자리를 켜면 각각 지운다(`localStorage`의 `bgms_new_hold_spots_v1_*`). NEW는 2027-01-15 이후 모두에게 숨긴다.

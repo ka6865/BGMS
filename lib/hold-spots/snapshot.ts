@@ -7,7 +7,11 @@ import maps from "./maps.json";
 export const PUBLIC_DAYS = 60;
 export const MIN_SPOT_MATCHES = 10;
 export const MIN_SPOT_HOLDS = 15;
-export const MAX_SPOTS = 50;
+// 맵 칸의 2%만 보여준다(8km 맵 20곳). 작은 맵도 최소 8곳.
+const SPOT_SHARE = 0.02;
+const MIN_SPOTS = 8;
+export const MAX_SPOTS = 20;
+const spotLimit = (map: SupportedMapId) => Math.max(MIN_SPOTS, Math.round((maps[map].sizeCm / (CELL_METERS * 100)) ** 2 * SPOT_SHARE));
 export const PUBLIC_HOLD_SPOTS_KEY = "hold-spots/v2/public.json";
 
 export type HoldSpot = { x: number; y: number; holds: number; matches: number };
@@ -45,7 +49,7 @@ export function buildPublicHoldSpots(files: DailyHoldFile[], generatedAt: string
       })
       .filter((spot) => spot.matches >= MIN_SPOT_MATCHES && spot.holds >= MIN_SPOT_HOLDS)
       .sort((a, b) => b.holds - a.holds || a.y - b.y || a.x - b.x)
-      .slice(0, MAX_SPOTS);
+      .slice(0, spotLimit(group.split("|")[0] as SupportedMapId));
     cohorts[group] = { matches: g.matches, from: g.from, to: g.to, cellMeters: CELL_METERS, minMatches: MIN_SPOT_MATCHES, spots };
   }
   return { version: 2, generatedAt, cohorts };
