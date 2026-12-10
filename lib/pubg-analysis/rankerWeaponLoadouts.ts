@@ -14,6 +14,8 @@ export type RankerLoadoutReport = {
 
 const weaponAliases: Record<string, string> = { duncanshk416: "M416", lunchmeatsak47: "AKM", famasg2: "파마스" };
 const partId = /^Item_Attach_Weapon_[A-Za-z0-9_]+_C$/;
+// 집계 RPC에도 같은 파츠 종류 규칙을 적용한다.
+const partFamilyVariant = /^(Item_Attach_Weapon_(?:Magazine_(?:ExtendedQuickDraw|Extended|QuickDraw)|Muzzle_(?:Compensator|FlashHider|Suppressor)))_(?:Large|Medium|Small|SniperRifle)_C$/;
 
 export function getTopFiveRankers(match: unknown, id: string, day: string, rankers: ReadonlySet<string>) {
   const source = record(match);
@@ -68,7 +70,7 @@ export function summarizeRankerLoadouts(rawEvents: unknown, matchId: string, acc
     const sample = samples.get(key) ?? { name, combinations: new Map() };
     samples.set(key, sample);
 
-    const parts = [...new Set(rawParts)].sort();
+    const parts = [...new Set(rawParts.map(part => part.replace(partFamilyVariant, "$1_C")))].sort();
     const combination = JSON.stringify(parts);
     const observation = sample.combinations.get(combination) ?? { parts, count: 0, lastShot: at };
     observation.count++;

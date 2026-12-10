@@ -28,7 +28,7 @@ const getWeaponMetaReport = unstable_cache(
     }
     return { ...data, rankerLoadouts };
   },
-  ["weapon-meta-patch-report-with-loadouts", supabaseUrl, String(RANKER_LOADOUT_LIMIT)],
+  ["weapon-meta-patch-report-with-loadouts", supabaseUrl, String(RANKER_LOADOUT_LIMIT), "part-families"],
   { revalidate: 60 }
 );
 type MetaRow = {

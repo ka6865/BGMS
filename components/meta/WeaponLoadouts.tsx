@@ -8,7 +8,7 @@ import { useWeaponMetaReport, type WeaponMetaReportHeader } from "./useWeaponMet
 const attachmentNames: Record<string, string> = {
   Lower_AngledForeGrip: "앵글 손잡이", Lower_Foregrip: "수직 손잡이", Lower_HalfGrip: "하프 그립",
   Lower_LaserPointer: "레이저 사이트", Lower_LightweightForeGrip: "라이트 그립", Lower_ThumbGrip: "엄지 그립",
-  Lower_TiltedGrip: "기울어진 손잡이", Lower_QuickDraw_Large_Crossbow: "석궁용 퀵드로우 화살통",
+  Lower_TiltedGrip: "틸티드 그립", Lower_QuickDraw_Large_Crossbow: "석궁용 퀵드로우 화살통",
   Magazine_ExtendedQuickDraw: "대용량 퀵드로우 탄창", Magazine_Extended: "대용량 탄창", Magazine_QuickDraw: "퀵드로우 탄창",
   Muzzle_Choke: "초크", Muzzle_Compensator: "보정기", Muzzle_Duckbill: "덕빌",
   Muzzle_FlashHider: "소염기", Muzzle_Suppressor: "소음기", Muzzle_AR_MuzzleBrake: "제동기",

@@ -25,8 +25,23 @@ INSERT INTO public.ranker_weapon_loadout_matches VALUES
   ('first', '2026-06-03T04:00:00Z', 'season', '2026-06-07T00:00:00Z',
     '[{"weapon_name":"M416","parts":["top100"],"votes":3}]', 100);
 
+INSERT INTO public.ranker_weapon_loadout_matches VALUES
+  ('mk12-before-grouping', '2026-06-05T04:00:00Z', 'season', '2026-06-07T00:00:00Z',
+    '[
+      {"weapon_name":"Mk12","parts":["Item_Attach_Weapon_Magazine_ExtendedQuickDraw_Large_C","Item_Attach_Weapon_Muzzle_Suppressor_SniperRifle_C","Item_Attach_Weapon_Upper_CQBSS_C"],"votes":4},
+      {"weapon_name":"Mk12","parts":["Item_Attach_Weapon_Muzzle_Suppressor_Large_C","Item_Attach_Weapon_Upper_CQBSS_C","Item_Attach_Weapon_Magazine_ExtendedQuickDraw_SniperRifle_C"],"votes":3},
+      {"weapon_name":"Mk12","parts":["Item_Attach_Weapon_Magazine_ExtendedQuickDraw_Large_C","Item_Attach_Weapon_Muzzle_Compensator_Large_C","Item_Attach_Weapon_Upper_CQBSS_C"],"votes":5},
+      {"weapon_name":"Mk12","parts":["Item_Attach_Weapon_Muzzle_Suppressor_Large_C","Item_Attach_Weapon_Magazine_Extended_Large_C","Item_Attach_Weapon_Upper_CQBSS_C"],"votes":5},
+      {"weapon_name":"Mk12","parts":["Item_Attach_Weapon_Muzzle_Suppressor_Large_C","Item_Attach_Weapon_Magazine_ExtendedQuickDraw_Large_C","Item_Attach_Weapon_Upper_Scope6x_C"],"votes":5},
+      {"weapon_name":"Mk12","parts":["Item_Attach_Weapon_Muzzle_AR_MuzzleBrake_C"],"votes":5},
+      {"weapon_name":"Mk12","parts":[],"votes":5}
+    ]', 100);
+
 DO $$
-DECLARE report jsonb := public.get_ranker_weapon_loadout_report('ranker-test');
+DECLARE
+  report jsonb := public.get_ranker_weapon_loadout_report('ranker-test');
+  top100 jsonb := public.get_ranker_weapon_loadout_report('ranker-test', 100);
+  mk12 jsonb := top100 -> 0;
 BEGIN
   IF jsonb_array_length(report) <> 1 OR (report #>> '{0,sample_count}')::integer <> 10
      OR jsonb_array_length(report #> '{0,combinations}') <> 5
@@ -34,9 +49,17 @@ BEGIN
      OR report #> '{0,combinations,1}' <> '{"parts":[],"votes":2}'::jsonb THEN
     RAISE EXCEPTION 'Invalid ranker loadout report: %', report;
   END IF;
-  IF (public.get_ranker_weapon_loadout_report('ranker-test', 100) #>> '{0,sample_count}') IS DISTINCT FROM '3'
+  IF (top100 #>> '{1,sample_count}') IS DISTINCT FROM '3'
      OR public.get_ranker_weapon_loadout_report('ranker-test', 50) <> '[]'::jsonb THEN
     RAISE EXCEPTION 'Ranker cohorts must be isolated';
+  END IF;
+  IF jsonb_array_length(mk12 -> 'combinations') <> 5
+     OR mk12 ->> 'weapon_name' IS DISTINCT FROM 'Mk12'
+     OR mk12 ->> 'sample_count' IS DISTINCT FROM '32'
+     OR mk12 #> '{combinations,0}' IS DISTINCT FROM
+        '{"parts":["Item_Attach_Weapon_Magazine_ExtendedQuickDraw_C","Item_Attach_Weapon_Muzzle_Suppressor_C","Item_Attach_Weapon_Upper_CQBSS_C"],"votes":7}'::jsonb
+     OR NOT (mk12 -> 'combinations' @> '[{"parts":["Item_Attach_Weapon_Magazine_ExtendedQuickDraw_C","Item_Attach_Weapon_Muzzle_Compensator_C","Item_Attach_Weapon_Upper_CQBSS_C"],"votes":5}]'::jsonb) THEN
+    RAISE EXCEPTION 'Expected part variants to merge before selecting the top five: %', mk12;
   END IF;
   IF public.get_ranker_weapon_loadout_report('absent') <> '[]'::jsonb
      OR public.get_ranker_weapon_loadout_report('ranker-test-next') <> '[]'::jsonb THEN

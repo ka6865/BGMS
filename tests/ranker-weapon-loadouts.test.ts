@@ -58,6 +58,19 @@ describe("ranker weapon loadouts", () => {
     expect(summarizeRankerLoadouts(events.filter(event => event._T !== "LogPhaseChange"), "match-a", top.accounts)).toEqual([]);
     expect(() => summarizeRankerLoadouts(events, "wrong-match", top.accounts)).toThrow("telemetry_match_mismatch");
   });
+
+  it("groups magazine and muzzle variants before choosing each player's most-used loadout", () => {
+    const events = [
+      { _T: "LogMatchDefinition", MatchId: "match.bro.official.pc-test.steam.squad.as.match-a" },
+      { _T: "LogPhaseChange", _D: timestamp(20), phase: 4 },
+      shot("account.a", 21, [grip, "Item_Attach_Weapon_Magazine_ExtendedQuickDraw_Large_C", "Item_Attach_Weapon_Muzzle_Suppressor_Large_C"]),
+      shot("account.a", 22, ["Item_Attach_Weapon_Muzzle_Suppressor_SniperRifle_C", grip, "Item_Attach_Weapon_Magazine_ExtendedQuickDraw_SniperRifle_C"]),
+      shot("account.a", 23, [grip, "Item_Attach_Weapon_Magazine_ExtendedQuickDraw_Large_C", "Item_Attach_Weapon_Muzzle_Compensator_Large_C"]),
+    ];
+    expect(summarizeRankerLoadouts(events, "match-a", rankers)).toEqual([
+      { weapon_name: "M416", parts: [grip, "Item_Attach_Weapon_Magazine_ExtendedQuickDraw_C", "Item_Attach_Weapon_Muzzle_Suppressor_C"], votes: 1 },
+    ]);
+  });
 });
 
 it.each([
