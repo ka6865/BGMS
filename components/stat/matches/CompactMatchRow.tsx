@@ -5,6 +5,7 @@ import { getObservedBasicMatchStat, getObservedMovementStat } from "@/lib/pubg-a
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ChevronDown, X } from "lucide-react";
 import type { MatchSummaryData } from "@/lib/pubg-analysis/matchSummary";
+import { isArcadeBasicOnlyMode } from "@/lib/pubg/arcadeMatchMode";
 import { classifyMatchMode } from "@/lib/stats/statsPageModel";
 import { getMapDisplayName } from "@/lib/stats/mapDisplayName";
 import { estimateUserTier } from "@/lib/pubg-analysis/benchmarkScore";
@@ -31,6 +32,9 @@ const MODE_LABELS = {
   normal: "일반전",
   casual: "캐주얼",
   tdm: "팀 데스매치",
+  demolition: "폭파모드",
+  ibr: "인텐스 배틀로얄",
+  arcade: "아케이드",
   unknown: "확인 중",
   unavailable: "확인 불가",
 } as const;
@@ -39,7 +43,7 @@ const MODE_LABELS = {
 // 불투명 값을 써야 행 안의 white/50 이상 작은 글자가 4.5:1 대비를 유지한다(치킨 4.95:1, 상위권 5.09:1).
 export function getMatchRowStatus(summary: MatchSummaryData): { label: string; border: string; background: string } {
   const mode = classifyMatchMode(summary);
-  if (mode === "tdm") {
+  if (mode === "tdm" || mode === "demolition") {
     return summary.stats.winPlace === 1
       ? { label: "승리", border: "border-l-rose-400", background: "bg-[#241b1d]" }
       : { label: "패배", border: "border-l-red-400", background: "bg-[#161616]" };
@@ -80,6 +84,8 @@ function formatMode(gameMode: string) {
 
 export function CompactMatchRow({ summary, isExpanded, isMobile, onToggle, repeatKillerOrdinal, onNicknameClick }: CompactMatchRowProps) {
   const mode = classifyMatchMode(summary);
+  const basicArcade = isArcadeBasicOnlyMode(mode);
+  const usesWinLoss = mode === "tdm" || mode === "demolition";
   const knocks = getObservedBasicMatchStat(summary, "DBNOs");
   const survivalSeconds = getObservedBasicMatchStat(summary, "timeSurvived");
   const survivalMinutes = survivalSeconds === null ? null : Math.floor(survivalSeconds / 60);
@@ -89,7 +95,7 @@ export function CompactMatchRow({ summary, isExpanded, isMobile, onToggle, repea
   const death = summary.death;
   const deathWeapon = death?.weapon ? `, ${getWeaponDisplayName(death.weapon)}` : "";
   const status = getMatchRowStatus(summary);
-  const tier = summary.benchmark ? estimateUserTier(summary.benchmark.score) : null;
+  const tier = !basicArcade && summary.benchmark ? estimateUserTier(summary.benchmark.score) : null;
   const performanceLabel = ({ pending: "성과 계산 대기", running: "성과 계산 중", retry: "성과 재시도 대기", unavailable: "성과 계산 불가", excluded: "성과 산정 제외", done: "성과 불러오는 중" } as const)[summary.performanceState ?? "done"];
   const total = summary.totalTeams || summary.totalPlayers || 0;
   const matchDate = (summary as any).playedAt || summary.createdAt || summary.matchInfo?.date || "";
@@ -200,11 +206,11 @@ export function CompactMatchRow({ summary, isExpanded, isMobile, onToggle, repea
 
       <div className="pointer-events-none relative z-10 flex min-h-11 w-full items-center gap-3 p-3 text-left md:gap-4 md:p-4">
         <div className="flex h-12 min-w-[3.5rem] shrink-0 flex-col items-center justify-center rounded-lg border border-white/5 bg-white/5 px-2.5">
-          <span className="text-xs font-black text-white/75">{mode === "tdm" ? "결과" : "순위"}</span>
+          <span className="text-xs font-black text-white/75">{usesWinLoss ? "결과" : "순위"}</span>
           <strong className="my-0.5 text-base font-black leading-none text-white md:text-lg">
-            {mode === "tdm" ? status.label : `#${summary.stats.winPlace}`}
+            {usesWinLoss ? status.label : `#${summary.stats.winPlace}`}
           </strong>
-          {mode !== "tdm" && total > 0 && <span className="text-xs text-white/70">/ {total}</span>}
+          {!usesWinLoss && total > 0 && <span className="text-xs text-white/70">/ {total}</span>}
         </div>
 
         <div className="min-w-0 flex-1">
@@ -223,7 +229,11 @@ export function CompactMatchRow({ summary, isExpanded, isMobile, onToggle, repea
             }`}>
               {MODE_LABELS[mode]}
             </span>
-            <span className="hidden text-xs font-bold text-white/70 sm:inline">{formatMode(summary.gameMode || "")}</span>
+            {mode === "demolition" ? (
+              <span className="whitespace-nowrap text-xs font-bold text-white/70">5대5 1인칭</span>
+            ) : !basicArcade && (
+              <span className="hidden text-xs font-bold text-white/70 sm:inline">{formatMode(summary.gameMode || "")}</span>
+            )}
             {playedAtAgo && (
               <time
                 dateTime={matchDate}
@@ -388,7 +398,7 @@ export function CompactMatchRow({ summary, isExpanded, isMobile, onToggle, repea
                 </div>
               )}
             </div>
-          ) : (
+          ) : !basicArcade && (
             <span
               aria-label={summary.performanceState ? performanceLabel : "티어 미산정"}
               className="whitespace-nowrap text-xs font-bold text-white/70"

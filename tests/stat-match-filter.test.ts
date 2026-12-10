@@ -79,6 +79,30 @@ describe("recent match classification and filtering", () => {
     expect(classifyMatchMode({ gameMode: " squad-fpp ", matchType: "official", mapName: "  italy_tdm_main " })).toBe("tdm");
   });
 
+  it.each([
+    ["mordor-fpp", "event", "Paradise_M_Main", "demolition"],
+    ["mordor-fpp", "event", "Hacienda_M_Main", "demolition"],
+    ["squad-fpp", "official", "  PARADISE_M_MAIN ", "demolition"],
+    ["ibr", "event", "Neon_Main", "ibr"],
+    ["tdm", "arcade", "DihorOtok_Main", "tdm"],
+    ["future-mode", "event", "Tiger_Main", "arcade"],
+    ["squad", "official", "Neon_Main", "normal"],
+    ["squad-fpp", "competitive", "DihorOtok_Main", "ranked"],
+    ["squad-fpp", "official", "Tiger_Main", "normal"],
+    ["tdm-ai", "event", "Tiger_Main", "casual"],
+  ])("uses mode/type evidence for %s / %s / %s", (gameMode, matchType, mapName, expected) => {
+    expect(classifyMatchMode({ gameMode, matchType, mapName })).toBe(expected);
+  });
+
+  it("includes arcade subtypes in the arcade filter and keeps the TDM shortcut", () => {
+    const demolition = { ...matches[3], matchId: "demolition", gameMode: "mordor-fpp", matchType: "event", mapName: "Paradise_M_Main" };
+    const intense = { ...matches[3], matchId: "ibr", gameMode: "ibr", matchType: "event", mapName: "Neon_Main" };
+    const ready = [...matches, demolition, intense];
+    expect(filterRenderableMatches(ready, ["missing-1"], "arcade").map(match => match.matchId)).toEqual(["tdm-1", "demolition", "ibr"]);
+    expect(filterRenderableMatches(ready, ["missing-1"], "tdm").map(match => match.matchId)).toEqual(["tdm-1"]);
+    expect(filterRenderableMatches(ready, ["missing-1"], "normal").map(match => match.matchId)).toEqual(["casual-1", "normal-1"]);
+  });
+
   it("filters by classified mode and never renders missing summaries", () => {
     expect(filterRenderableMatches(matches, ["missing-1"], "ranked").map((match) => match.matchId)).toEqual(["ranked-1"]);
     expect(filterRenderableMatches(matches, ["missing-1"], "tdm").map((match) => match.matchId)).toEqual(["tdm-1"]);

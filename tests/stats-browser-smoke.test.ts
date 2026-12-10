@@ -934,6 +934,50 @@ describeBrowser("stats browser smoke", () => {
     }
   }, 30_000);
 
+  it.each([{ width: 375, height: 667 }, { width: 390, height: 844 }, { width: 430, height: 932 }, { width: 1440, height: 900 }])(
+    "filters arcade history and opens basic demolition records at $width x $height", async viewport => {
+      await withStatsBrowserPage({ browser, baseUrl, scenarioName: "arcade-filter", clock, viewport,
+        run: async ({ page, dispatcher }) => {
+          const filterButtons = '[aria-label="매치 유형 필터"] button';
+          const selectFilter = (label: string) => page.$$eval(filterButtons, (buttons, value) => {
+            const button = buttons.find(element => element.textContent?.trim() === value);
+            if (!(button instanceof HTMLButtonElement)) throw new Error(`Missing match filter: ${value}`);
+            button.click();
+          }, label);
+          await goToPlayer(page, dispatcher, baseUrl, "steam", "FixturePlayer");
+          await waitForStatsSelector({ dispatcher, page, selector: '[data-compact-match-id="match-normal"]' });
+          await selectFilter("아케이드");
+          await waitForStatsText({ dispatcher, page, text: "저장된 전적 3경기" });
+          const cards = () => page.$$eval("[data-compact-match-id]", rows => rows.map(row => row.getAttribute("data-compact-match-id")));
+          expect(await cards()).toEqual(["match-demolition", "match-intense", "match-team-deathmatch"]);
+          const demolition = '[data-compact-match-id="match-demolition"]';
+          const demolitionText = await page.$eval(demolition, row => row.textContent);
+          expect(demolitionText).toContain("폭파모드");
+          expect(demolitionText).toContain("5대5 1인칭");
+          expect(demolitionText).not.toContain("티어 미산정");
+          await page.click(`${demolition} button[aria-label="매치 상세 펼치기"]`);
+          await waitForStatsText({ dispatcher, page, text: "이 아케이드 모드는 기본 전적만 제공됩니다." });
+          expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+          const fits = await page.$$eval(filterButtons, buttons => buttons.every(button => {
+            const bounds = button.getBoundingClientRect();
+            const group = button.parentElement!.getBoundingClientRect();
+            return bounds.left >= group.left && bounds.right <= group.right && bounds.height >= 44;
+          }));
+          expect(fits).toBe(true);
+          await page.screenshot({ path: screenshotPath("arcade-filter", viewport), fullPage: true });
+          await selectFilter("TDM");
+          await waitForStatsText({ dispatcher, page, text: "저장된 전적 1경기" });
+          expect(await cards()).toEqual(["match-team-deathmatch"]);
+          await selectFilter("일반전");
+          await waitForStatsSelector({ dispatcher, page, selector: '[data-compact-match-id="match-normal"]' });
+          expect(await cards()).toEqual(["match-normal"]);
+          expect(dispatcher.ledger.count({ pathname: "/api/pubg/match" })).toBe(0);
+          dispatcher.ledger.assertNoUnexpected();
+        },
+      });
+    }, 60_000,
+  );
+
   it.each([{width:375,height:667},{width:390,height:844},{width:430,height:932},{width:1440,height:900}])('missing stats remain distinct from zero at $width x $height', async (viewport) => {
     await withStatsBrowserPage({ browser, baseUrl, scenarioName: 'missing-stats', clock, viewport,
       run: async ({ page, dispatcher }) => {

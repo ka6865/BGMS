@@ -4,6 +4,8 @@ import { useEffect, useRef, useState } from "react";
 import type { MatchSummaryData } from "@/lib/pubg-analysis/matchSummary";
 import type { MatchData } from "@/types/stat";
 import { normalizeName } from "@/lib/pubg-analysis/utils";
+import { isArcadeBasicOnlyMode } from "@/lib/pubg/arcadeMatchMode";
+import { classifyMatchMode } from "@/lib/stats/statsPageModel";
 import { CompactMatchRow } from "@/components/stat/matches/CompactMatchRow";
 import dynamic from "next/dynamic";
 
@@ -63,6 +65,11 @@ export function MatchCard(props: MatchCardProps) {
   const summaryMatchType = initialMatchData?.matchType;
   const summaryMapName = initialMatchData?.mapName;
   const hasInitialSummary = Boolean(initialMatchData);
+  const basicArcade = isArcadeBasicOnlyMode(classifyMatchMode({
+    gameMode: summaryGameMode,
+    matchType: summaryMatchType,
+    mapName: summaryMapName,
+  }));
 
   useEffect(() => {
     setDetailData(null);
@@ -111,19 +118,25 @@ export function MatchCard(props: MatchCardProps) {
       hidden={!isExpanded}
       aria-hidden={!isExpanded}
     >
-      <ExpandedMatchDetails
-        key={identity}
-        matchId={matchId}
-        nickname={nickname}
-        platform={platform}
-        summary={initialMatchData}
-        onNicknameClick={props.onNicknameClick}
-        repeatKillerOrdinal={props.repeatKillerOrdinal}
-        onModeDetected={onModeDetected}
-        onDetailReady={setDetailData}
-        onFailure={props.onFailure}
-        onRecovery={props.onRecovery}
-      />
+      {basicArcade ? (
+        <p className="rounded-b-2xl border border-t-0 border-white/10 bg-white/5 p-4 text-sm text-white/70">
+          이 아케이드 모드는 기본 전적만 제공됩니다.
+        </p>
+      ) : (
+        <ExpandedMatchDetails
+          key={identity}
+          matchId={matchId}
+          nickname={nickname}
+          platform={platform}
+          summary={initialMatchData}
+          onNicknameClick={props.onNicknameClick}
+          repeatKillerOrdinal={props.repeatKillerOrdinal}
+          onModeDetected={onModeDetected}
+          onDetailReady={setDetailData}
+          onFailure={props.onFailure}
+          onRecovery={props.onRecovery}
+        />
+      )}
     </div>
   ) : null;
 
