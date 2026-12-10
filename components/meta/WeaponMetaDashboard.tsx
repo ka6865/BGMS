@@ -1,8 +1,10 @@
 "use client";
 
-import React, { useEffect, useState, useMemo } from "react";
+import React, { useState, useMemo } from "react";
 import { ArrowDownRight, ArrowRight, ArrowUpRight, ChevronDown, Minus, RefreshCw } from "lucide-react";
 import { CartesianGrid, Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+
+import { useWeaponMetaReport, type WeaponMetaReportHeader, type WeaponMetaMatchType } from "./useWeaponMetaReport";
 
 interface WeaponComparisonItem {
   id?: number;
@@ -103,33 +105,20 @@ const signedDelta = (value: number, decimals: number, unit: string) => {
 };
 
 export default function WeaponMetaDashboard() {
-  const [data, setData] = useState<{ patches?: { version: string; startsAt: string }[]; preStartedAt?: string; preEndedAt?: string; postEndedAt?: string; timingStatus?: string; patchVersion?: string; patchStartedAt?: string; weapons?: WeaponComparisonItem[]; dailyWeaponTrend?: DailyWeaponTrendPoint[]; scopePickShares?: ScopePickShare[]; burstCollection?: { pre: { total: number; completed: number }; post: { total: number; completed: number } } | null; status?: string; message?: string } | null>(null);
-  const [loading, setLoading] = useState(true);
   const [preferredCategory, setCategory] = useState("ALL");
   const [selectedTrendWeapon, setSelectedTrendWeapon] = useState<string>("ALL");
-  const [metaMatchType, setMetaMatchType] = useState<"all" | "official" | "competitive">("all");
-
-  const [selectedPatch, setSelectedPatch] = useState("");
-  const [loadError, setLoadError] = useState("");
-  const [reload, setReload] = useState(0);
-
-  useEffect(() => {
-    const controller = new AbortController();
-    setLoading(true);
-    setLoadError("");
-    fetch(`/api/pubg/meta?matchType=${metaMatchType}${selectedPatch ? `&patch=${encodeURIComponent(selectedPatch)}` : ""}`, { signal: controller.signal })
-      .then(async (res) => {
-        const body = await res.json();
-        if (!res.ok || body.success === false) throw new Error(body.message || "메타 집계를 불러오지 못했습니다.");
-        return body;
-      })
-      .then((resData) => {
-        if (!controller.signal.aborted) setData(resData);
-      })
-      .catch((error) => { if (!controller.signal.aborted) { setData(null); setLoadError(error instanceof Error ? error.message : "메타 집계를 불러오지 못했습니다."); } })
-      .finally(() => { if (!controller.signal.aborted) setLoading(false); });
-    return () => controller.abort();
-  }, [metaMatchType, selectedPatch, reload]);
+  const [metaMatchType, setMetaMatchType] = useState<WeaponMetaMatchType>("all");
+  const { data, loading, loadError, retry, selectedPatch, setSelectedPatch } = useWeaponMetaReport<WeaponMetaReportHeader & {
+    preStartedAt?: string;
+    preEndedAt?: string;
+    postEndedAt?: string;
+    timingStatus?: string;
+    patchStartedAt?: string;
+    weapons?: WeaponComparisonItem[];
+    dailyWeaponTrend?: DailyWeaponTrendPoint[];
+    scopePickShares?: ScopePickShare[];
+    burstCollection?: { pre: { total: number; completed: number }; post: { total: number; completed: number } } | null;
+  }>(metaMatchType, "메타 집계를 불러오지 못했습니다.");
   const weapons = useMemo(() => data?.weapons || [], [data?.weapons]);
   const categories = ["ALL", ...new Set(weapons.map((weapon) => weapon.weapon_category))];
   const selectedCategory = categories.includes(preferredCategory) ? preferredCategory : "ALL";
@@ -183,7 +172,7 @@ export default function WeaponMetaDashboard() {
   }
 
   if (loadError) return <div role="alert" className="rounded-xl border border-amber-700/40 p-4 text-sm text-amber-100">
-    <p>{loadError}</p><button className="mt-3 min-h-11 rounded-lg bg-white/10 px-4" onClick={() => setReload(value => value + 1)}>다시 불러오기</button>
+    <p>{loadError}</p><button className="mt-3 min-h-11 rounded-lg bg-white/10 px-4" onClick={retry}>다시 불러오기</button>
   </div>;
 
   const controlClass = "min-h-11 min-w-0 w-full rounded-md border border-slate-600 bg-slate-950 px-2.5 text-slate-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400";

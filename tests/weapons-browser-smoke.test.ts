@@ -92,10 +92,25 @@ describe.skipIf(process.env.RUN_WEAPONS_BROWSER_SMOKE !== "true")("도감 실제
       if (url.pathname === "/api/pubg/meta") {
         await request.respond({ status: 200, contentType: "application/json", body: JSON.stringify({
           success: true,
-          patchVersion: "44.2",
+          patchVersion: url.searchParams.get("patch") ?? "44.2",
           patchStartedAt,
-          patches: [{ version: "44.2", startsAt: patchStartedAt }],
+          patches: [{ version: "44.2", startsAt: patchStartedAt }, { version: "44.1", startsAt: "2026-11-18T07:16:00Z" }],
           weapons: metaWeapons,
+          rankerLoadouts: url.searchParams.get("matchType") === "official" ? undefined
+            : url.searchParams.get("patch") === "44.1" ? [] : [
+              { weapon_name: "M416", sample_count: 10, combinations: [
+                {
+                  parts: ["Item_Attach_Weapon_Upper_DotSight_01_C", "Item_Attach_Weapon_Lower_ThumbGrip_C",
+                    "Item_Attach_Weapon_Magazine_ExtendedQuickDraw_Large_C", "Item_Attach_Weapon_Stock_AR_Composite_C",
+                    "Item_Attach_Weapon_Muzzle_AR_MuzzleBrake_C"], votes: 6,
+                },
+                {
+                  parts: ["Item_Attach_Weapon_Upper_Scope3x_C", "Item_Attach_Weapon_Muzzle_Compensator_Large_C"], votes: 4,
+                },
+              ] },
+              { weapon_name: "AUG", sample_count: 3, combinations: [{ parts: [], votes: 3 }] },
+              { weapon_name: "M24", sample_count: 1, combinations: [{ parts: ["Item_Attach_Weapon_Upper_CQBSS_C"], votes: 1 }] },
+            ],
           dailyWeaponTrend: [
             ...["ALL", "CROSSBOW"].map((category) => ({ scope: "category", weapon_name: category, weapon_category: category })),
             ...metaWeapons.map(({ weapon_name, weapon_category }) => ({ scope: "weapon", weapon_name, weapon_category })),
@@ -264,6 +279,37 @@ describe.skipIf(process.env.RUN_WEAPONS_BROWSER_SMOKE !== "true")("도감 실제
       await page.waitForSelector(`${list} button`);
       await button(page, "메타", 'nav[aria-label="도감 분류"] button');
       await page.waitForFunction(() => document.querySelector('[aria-label="패치 선택"]')?.textContent?.includes("44.2"));
+      const loadouts = 'section[aria-labelledby="weapon-loadout-title"]';
+      expect(await page.$(loadouts)).toBeNull();
+      await page.waitForSelector("#weapon-meta-compare-title");
+      await button(page, "파츠 조합", 'nav[aria-label="도감 분류"] button');
+      await page.waitForSelector(`${loadouts} table`);
+      expect(await page.$("#weapon-meta-compare-title")).toBeNull();
+      expect(await page.$('[aria-label="경기 종류"]')).toBeNull();
+      expect(await page.$eval(loadouts, section => section.textContent)).toContain("60%");
+      expect(await page.$eval(loadouts, section => section.textContent)).toContain("표본 10건");
+      expect(await page.$$eval(`${loadouts} thead th`, cells => cells.map(cell => cell.textContent)))
+        .toEqual(["순위", "총구", "손잡이", "탄창", "개머리판", "조준기", "사용 비율"]);
+      expect(await page.$$eval(`${loadouts} tbody tr`, rows => rows.map(row =>
+        Array.from(row.querySelectorAll("td"), cell => cell.querySelector(".sr-only")?.textContent ?? cell.textContent?.trim()),
+      ))).toEqual([
+        ["제동기", "엄지 그립", "대용량 퀵드로우 탄창", "전술 개머리판", "레드 도트 사이트", "6건 · 60%"],
+        ["보정기", "미장착", "미장착", "미장착", "3배율 스코프", "4건 · 40%"],
+      ]);
+      await page.$eval(loadouts, section => section.scrollIntoView({ block: "center", behavior: "instant" }));
+      await (await page.$(loadouts))!.screenshot({ path: `tmp/weapons-browser-qa/ranker-loadouts-${viewport.width}.png` });
+      expect(await page.$$eval(`${loadouts} label:nth-child(2) option`, options => options.map(option => option.textContent)))
+        .toEqual(["M416", "AUG"]);
+      await page.select(`${loadouts} label:nth-child(2) select`, "AUG");
+      await page.waitForFunction(selector => document.querySelectorAll(`${selector} tbody .sr-only`).length === 5, {}, loadouts);
+      await checkLayout(page);
+      await page.select(`${loadouts} [aria-label="패치 선택"]`, "44.1");
+      await page.waitForFunction(selector => document.querySelector(selector)?.textContent?.includes("집계된 파츠 조합이 아직 없습니다"), {}, loadouts);
+      await page.select(`${loadouts} [aria-label="패치 선택"]`, "44.2");
+      await page.waitForSelector(`${loadouts} table`);
+      await button(page, "메타", 'nav[aria-label="도감 분류"] button');
+      await page.waitForSelector("#weapon-meta-compare-title");
+      expect(await page.$(loadouts)).toBeNull();
       await page.select("#weapon-meta-category", "CROSSBOW");
       expect(await page.$$eval("#weapon-meta-chart-weapon option", (options) => options.map((option) => option.textContent)))
         .toEqual(["분류 전체", "석궁", "연발 석궁"]);
@@ -271,10 +317,10 @@ describe.skipIf(process.env.RUN_WEAPONS_BROWSER_SMOKE !== "true")("도감 실제
       await page.select("#weapon-meta-chart-weapon", "연발 석궁");
       await page.waitForFunction(() => document.querySelector("#weapon-meta-trend-title")?.textContent === "일별 채용률 · 연발 석궁");
       expect(await page.$eval(".weapon-meta-chart", (chart) => chart.textContent)).toContain("축 범위 0–10%");
-      const rowNames = viewport.width < 1024 ? '[aria-label="무기별 모바일 비교"] h4' : "table tbody th";
+      const rowNames = viewport.width < 1024 ? '[aria-label="무기별 모바일 비교"] h4' : "#weapon-meta-compare-title ~ div table tbody th";
       expect(await page.$$eval(rowNames, (cells) => cells.map((cell) => cell.firstChild?.textContent)))
         .toEqual(["석궁", "연발 석궁"]);
-      const rows = viewport.width < 1024 ? '[aria-label="무기별 모바일 비교"] li' : "table tbody tr";
+      const rows = viewport.width < 1024 ? '[aria-label="무기별 모바일 비교"] li' : "#weapon-meta-compare-title ~ div table tbody tr";
       const changes = await page.$$eval(rows, (items) => items.map((row) =>
         Array.from(row.querySelectorAll<HTMLElement>("[data-direction]"), (change) => [change.dataset.direction, change.lastChild?.textContent]),
       ));

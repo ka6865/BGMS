@@ -1,0 +1,49 @@
+name: Ranker Weapon Loadouts
+
+on:
+  schedule:
+    - cron: '23 5 * * *'
+  workflow_dispatch:
+    inputs:
+      day_kst:
+        description: '경기 날짜 (KST, YYYY-MM-DD). 비우면 전날.'
+        required: false
+        type: string
+      apply:
+        description: '집계 결과 저장'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ranker-weapon-loadouts
+  cancel-in-progress: false
+
+jobs:
+  collect:
+    if: ${{ github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - name: Collect ranked squad loadouts
+        env:
+          PUBG_API_KEY: ${{ secrets.PUBG_API_KEY }}
+          NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          DAY_KST: ${{ inputs.day_kst }}
+          APPLY: ${{ github.event_name == 'schedule' || inputs.apply }}
+        run: |
+          args=()
+          if [ -n "$DAY_KST" ]; then args+=("--day=$DAY_KST"); fi
+          if [ "$APPLY" = true ]; then args+=(--apply); fi
+          npx tsx scripts/collect_ranker_weapon_loadouts.ts "${args[@]}"
