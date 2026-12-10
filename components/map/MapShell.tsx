@@ -5,7 +5,7 @@ import L from "leaflet";
 import Sidebar from "../Sidebar";
 import MobileBottomSheet from "./MobileBottomSheet";
 import MapView from "./MapView";
-import { X, Hammer, Map as MapIcon, Crosshair, SlidersHorizontal, Menu, Flame, MapPin, Target } from 'lucide-react';
+import { X, Hammer, Map as MapIcon, Crosshair, SlidersHorizontal, Menu, Flame, MapPin, ShieldCheck, Target } from 'lucide-react';
 import type { MapTab, MapMarker, AuthUser, PendingVehicle } from "../../types/map";
 import { useTelemetry } from "../../hooks/useTelemetry";
 import { collectTeamEngagements, findFightStarts, nextFightSeekMs, recentOpponents } from "../../lib/replay/replayEngagements";
@@ -21,6 +21,10 @@ import { BgmsIcon } from "@/components/common/BgmsIcon";
 import { InlineIconLabel } from "@/components/common/InlineIconLabel";
 import { SimulatorPanel } from "./SimulatorPanel";
 import { HeatmapLegend } from "./HeatmapLegend";
+import { HoldSpotsLegend } from "./HoldSpotsLayer";
+import { resolveMapIdFromSlug } from "@/lib/map-ids";
+import type { HoldSpotFilter, HoldSpotResponse } from "@/lib/hold-spots/snapshot";
+import holdSpotsStyles from "./HoldSpotsLayer.module.css";
 import type { TelemetryMode, TelemetryPlatform } from "../../lib/pubg-analysis/telemetryIdentity";
 import { parseReplayStartMs } from "../../lib/pubg-analysis/replay3dRequest";
 import { getRankerLesson, lessonMatchesReplay, type RankerScene } from "../../lib/learn/lessons";
@@ -68,6 +72,36 @@ const formatTime = (ms: number) => {
   const m = Math.floor(s / 60);
   return `${m}:${(s % 60).toString().padStart(2, "0")}`;
 };
+
+// 꿀자리 NEW 표시: 도구 메뉴를 열면 도구 배지, 꿀자리를 켜면 항목 배지가 사라진다. 기간이 지나면 모두에게 숨긴다.
+const HOLD_SPOTS_NEW_UNTIL = Date.parse("2027-01-15T00:00:00+09:00");
+const HOLD_SPOTS_NEW_KEYS = { tools: "bgms_new_hold_spots_v1_tools", item: "bgms_new_hold_spots_v1_item" } as const;
+type HoldSpotsNewKey = keyof typeof HOLD_SPOTS_NEW_KEYS;
+
+function readNewBadge(key: HoldSpotsNewKey): boolean {
+  if (Date.now() >= HOLD_SPOTS_NEW_UNTIL) return false;
+  try {
+    return localStorage.getItem(HOLD_SPOTS_NEW_KEYS[key]) !== "seen";
+  } catch {
+    return true;
+  }
+}
+
+function markNewBadgeSeen(key: HoldSpotsNewKey) {
+  try {
+    localStorage.setItem(HOLD_SPOTS_NEW_KEYS[key], "seen");
+  } catch {
+    // 저장소를 쓸 수 없으면 다음에도 NEW가 보일 뿐이다.
+  }
+}
+
+function NewBadge({ className = "" }: { className?: string }) {
+  return (
+    <span aria-hidden="true" className={`pointer-events-none rounded-full bg-emerald-400 px-1.5 py-px text-[9px] font-black leading-[14px] tracking-tight text-slate-950 shadow ${className}`}>
+      NEW
+    </span>
+  );
+}
 
 const MapShell = memo(({
     activeMapId, currentMap, bounds, visibleVehicles, icons, imageHeight, imageWidth,
@@ -129,6 +163,62 @@ const MapShell = memo(({
     const [isVehicleFilterOn, setIsVehicleFilterOn] = useState(false);
     const [isGridOn, setIsGridOn] = useState(true);
     const [isHotDropOn, setIsHotDropOn] = useState(false);
+    const [showHoldSpots, setShowHoldSpots] = useState(searchParams?.get("layer") === "hold_spots");
+    const holdSpotMap = resolveMapIdFromSlug(activeMapId);
+    const supportsHoldSpots = holdSpotMap !== null && !playbackId;
+    const isHoldSpotsOn = supportsHoldSpots && showHoldSpots;
+    const displayHoldSpots = isHoldSpotsOn && activeMode === "none";
+    const [holdSpotFilter, setHoldSpotFilter] = useState<HoldSpotFilter>({ size: 4, mode: "auto" });
+    const holdSpotKey = `${holdSpotMap}|${holdSpotFilter.size}|${holdSpotFilter.mode}`;
+    const [holdSpots, setHoldSpots] = useState<{ map: string; data: HoldSpotResponse; error: boolean }>();
+    const mapHoldSpots = holdSpots?.map === holdSpotKey ? holdSpots : undefined;
+    useEffect(() => {
+      if (!displayHoldSpots || !holdSpotMap) return;
+      const request = new AbortController();
+      fetch(`/api/pubg/hold-spots?map=${holdSpotMap}&size=${holdSpotFilter.size}&mode=${holdSpotFilter.mode}`, { signal: request.signal })
+        .then((response): Promise<HoldSpotResponse> => {
+          if (!response.ok) throw new Error("Hold-spot request failed");
+          return response.json();
+        })
+        .then((data) => {
+          if (!request.signal.aborted) setHoldSpots({ map: holdSpotKey, data, error: false });
+        })
+        .catch(() => {
+          if (!request.signal.aborted) setHoldSpots({ map: holdSpotKey, data: null, error: true });
+        });
+      return () => request.abort();
+    }, [displayHoldSpots, holdSpotMap, holdSpotKey, holdSpotFilter]);
+
+    const [newBadges, setNewBadges] = useState({ tools: false, item: false });
+    useEffect(() => {
+      // 링크로 꿀자리를 켜고 들어온 사용자는 이미 본 것으로 본다.
+      if (showHoldSpots) {
+        markNewBadgeSeen("tools");
+        markNewBadgeSeen("item");
+      }
+      setNewBadges({ tools: readNewBadge("tools"), item: readNewBadge("item") });
+      // eslint-disable-next-line react-hooks/exhaustive-deps -- 첫 화면에서 한 번만 읽는다.
+    }, []);
+    const seeNewBadge = (key: HoldSpotsNewKey) => {
+      if (!newBadges[key]) return;
+      markNewBadgeSeen(key);
+      setNewBadges((badges) => ({ ...badges, [key]: false }));
+    };
+    const toggleToolMenu = () => {
+      if (!isMenuOpen) seeNewBadge("tools");
+      setIsMenuOpen(!isMenuOpen);
+    };
+
+    const toggleHoldSpots = () => {
+      if (!showHoldSpots) seeNewBadge("item");
+      setShowHoldSpots((visible) => !visible);
+      if (mapHoldSpots?.error) setHoldSpots(undefined);
+      setIsHotDropOn(false);
+    };
+    const toggleHotDrop = () => {
+      setIsHotDropOn((visible) => !visible);
+      setShowHoldSpots(false);
+    };
     const [isMenuOpen, setIsMenuOpen] = useState(false);
     const [showZone, setShowZone] = useState(true);
     const [showCombatDots, setShowCombatDots] = useState(false);
@@ -314,9 +404,21 @@ const MapShell = memo(({
                   <div className="absolute z-[1000] bottom-[72px] left-6 right-6 pointer-events-none flex flex-col gap-3 safe-bottom">
                     {isMenuOpen && (
                       <div className="pointer-events-auto w-full bg-black/90 backdrop-blur-xl border border-white/10 rounded-2xl px-2 py-3 shadow-[0_12px_40px_rgba(0,0,0,0.6)] flex justify-around items-center gap-1 animate-in slide-in-from-bottom-4 duration-300">
+                        {/* 꿀자리 */}
+                        {supportsHoldSpots && <button
+                          type="button"
+                          onClick={toggleHoldSpots}
+                          aria-pressed={isHoldSpotsOn}
+                          className={`relative flex flex-col items-center gap-1.5 flex-1 py-1 rounded-xl transition-all active:scale-90 ${isHoldSpotsOn ? "text-emerald-300 font-bold" : "text-gray-400"}`}
+                        >
+                          {newBadges.item && <NewBadge className="absolute -top-2 left-1/2 ml-1" />}
+                          <ShieldCheck size={18} strokeWidth={2.5} className={isHoldSpotsOn ? "text-emerald-300" : ""} />
+                          <span className="text-[10px] tracking-tight">꿀자리<span className="sr-only">{newBadges.item ? " 새 기능" : ""}</span></span>
+                        </button>}
+
                         {/* 핫드랍 */}
                         <button 
-                          onClick={() => setIsHotDropOn(!isHotDropOn)} 
+                          onClick={toggleHotDrop}
                           className={`flex flex-col items-center gap-1.5 flex-1 py-1 rounded-xl transition-all active:scale-90 ${isHotDropOn ? "text-orange-500 font-bold" : "text-gray-400"}`}
                         >
                           <Flame size={18} strokeWidth={2.5} className={isHotDropOn ? "animate-pulse text-orange-500" : ""} />
@@ -370,13 +472,14 @@ const MapShell = memo(({
                         <SlidersHorizontal size={22} strokeWidth={2.5} />
                       </button>
                       <button 
-                        onClick={() => setIsMenuOpen(!isMenuOpen)} 
-                        className={`pointer-events-auto flex items-center gap-2 px-5 shadow-[0_12px_40px_rgba(0,0,0,0.4)] active:scale-90 transition-all duration-300 border border-white/5 bg-black/80 backdrop-blur-xl h-[52px] rounded-2xl ${isMenuOpen ? "text-red-500 border-red-500/20" : "text-[#F2A900]"}`}
+                        onClick={toggleToolMenu}
+                        aria-expanded={isMenuOpen}
+                        className={`relative pointer-events-auto flex items-center gap-2 px-5 shadow-[0_12px_40px_rgba(0,0,0,0.4)] active:scale-90 transition-all duration-300 border border-white/5 bg-black/80 backdrop-blur-xl h-[52px] rounded-2xl ${isMenuOpen ? "text-red-500 border-red-500/20" : "text-[#F2A900]"}`}
                       >
                         {isMenuOpen ? (
                           <><X size={18} strokeWidth={3} /><span className="font-black uppercase tracking-tight text-xs">닫기</span></>
                         ) : (
-                          <><Hammer size={18} strokeWidth={3} /><span className="font-black uppercase tracking-tight text-xs">도구</span></>
+                          <><Hammer size={18} strokeWidth={3} /><span className="font-black uppercase tracking-tight text-xs">도구</span>{newBadges.tools && supportsHoldSpots && <><NewBadge className="absolute -top-2 -right-2" /><span className="sr-only">새 기능 있음</span></>}</>
                         )}
                       </button>
                     </div>
@@ -395,20 +498,33 @@ const MapShell = memo(({
                         </button>
                       )}
                       <div className="flex flex-col gap-3 items-end pointer-events-auto">
-                        <button 
-                          onClick={() => setIsMenuOpen(!isMenuOpen)} 
-                          className={`pointer-events-auto flex items-center gap-2 px-6 shadow-[0_12px_40px_rgba(0,0,0,0.4)] active:scale-90 transition-all duration-300 border border-white/5 ${isMenuOpen ? "bg-red-600 text-white h-[52px] rounded-2xl text-sm" : "bg-black/80 backdrop-blur-xl text-[#F2A900] h-[52px] rounded-2xl text-base"}`}
-                        >
-                          {isMenuOpen ? (
-                            <><X size={18} strokeWidth={3} /><span className="font-black uppercase tracking-tight text-xs">닫기</span></>
-                          ) : (
-                            <><Hammer size={18} strokeWidth={3} /><span className="font-black uppercase tracking-tight text-xs">지도 도구</span></>
-                          )}
-                        </button>
+                        <div className="flex items-center gap-2">
+                          <button
+                            onClick={toggleToolMenu}
+                            aria-expanded={isMenuOpen}
+                            className={`relative pointer-events-auto flex items-center gap-2 px-6 shadow-[0_12px_40px_rgba(0,0,0,0.4)] active:scale-90 transition-all duration-300 border border-white/5 ${isMenuOpen ? "bg-red-600 text-white h-[52px] rounded-2xl text-sm" : "bg-black/80 backdrop-blur-xl text-[#F2A900] h-[52px] rounded-2xl text-base"}`}
+                          >
+                            {isMenuOpen ? (
+                              <><X size={18} strokeWidth={3} /><span className="font-black uppercase tracking-tight text-xs">닫기</span></>
+                            ) : (
+                              <><Hammer size={18} strokeWidth={3} /><span className="font-black uppercase tracking-tight text-xs">지도 도구</span>{newBadges.tools && supportsHoldSpots && <><NewBadge className="absolute -top-2 -right-2" /><span className="sr-only">새 기능 있음</span></>}</>
+                            )}
+                          </button>
+                        </div>
                         {isMenuOpen && (
                           <div className="flex flex-col gap-2.5 items-end animate-in fade-in slide-in-from-bottom-4 duration-300">
+                            {supportsHoldSpots && <button
+                              type="button"
+                              onClick={toggleHoldSpots}
+                              aria-pressed={isHoldSpotsOn}
+                              className={`relative pointer-events-auto flex items-center gap-2.5 px-5 py-3.5 border rounded-xl font-black text-xs shadow-2xl transition-all active:scale-95 ${isHoldSpotsOn ? "bg-emerald-300 text-slate-950 border-emerald-200" : "bg-[#1a1a1a] text-emerald-300 border-emerald-400/30 hover:text-emerald-200"}`}
+                            >
+                              {newBadges.item && <><NewBadge className="absolute -top-2 -left-2" /><span className="sr-only">새 기능</span></>}
+                              <ShieldCheck size={16} strokeWidth={3} />
+                              <span className="uppercase tracking-tighter">꿀자리 {isHoldSpotsOn ? "ON" : "OFF"}</span>
+                            </button>}
                             <button 
-                              onClick={() => setIsHotDropOn(!isHotDropOn)} 
+                              onClick={toggleHotDrop}
                               className={`pointer-events-auto flex items-center gap-2.5 px-5 py-3.5 border border-white/10 rounded-xl font-black text-xs shadow-2xl transition-all active:scale-95 ${isHotDropOn ? "bg-gradient-to-r from-orange-500 to-red-600 text-white border-orange-400" : "bg-[#1a1a1a] text-orange-500 hover:text-orange-400"}`}
                             >
                               <Flame size={16} strokeWidth={3} />
@@ -507,7 +623,7 @@ const MapShell = memo(({
             )}
 
             {/* 지도 캔버스는 남은 높이를 채우고, 하단 광고 영역과 높이를 나눠 갖는다. */}
-            <div className="flex-1 min-h-0 relative">
+            <div className={`flex-1 min-h-0 relative ${holdSpotsStyles.mapFrame}`}>
             <MapView
               activeMapId={activeMapId} currentMap={currentMap} bounds={bounds} icons={icons} imageHeight={imageHeight} imageWidth={imageWidth}
               activeMode={activeMode} mortarPoints={mortarPoints} flightPoints={flightPoints} flightPolygonCoords={flightPolygonCoords}
@@ -515,6 +631,8 @@ const MapShell = memo(({
               setFlightPoints={setFlightPoints} setIsVehicleFilterOn={setIsVehicleFilterOn} setActiveMode={setActiveMode}
               setReportLocation={setReportLocation} reportLocation={reportLocation} currentUser={currentUser} isAdmin={isAdmin}
               pendingVehicles={playbackId ? [] : pendingVehicles} filters={filters} isHotDropOn={isHotDropOn}
+              holdSpots={displayHoldSpots && holdSpotMap && mapHoldSpots?.data
+                ? { map: holdSpotMap, data: mapHoldSpots.data } : undefined}
               telemetryData={telemetryData}
               simulatorStep={simulatorStep}
               simulatorPhases={simulatorPhases}
@@ -523,6 +641,14 @@ const MapShell = memo(({
             />
 
             {/*  히트맵 범례 (핫드랍 또는 시뮬레이터 활성화 시) */}
+            {displayHoldSpots && (
+              <HoldSpotsLegend
+                data={mapHoldSpots?.data ?? null}
+                filter={holdSpotFilter}
+                onFilter={setHoldSpotFilter}
+                status={mapHoldSpots?.error ? "error" : mapHoldSpots ? "ready" : "loading"}
+              />
+            )}
             <HeatmapLegend 
               visible={isHotDropOn} 
               type="hotdrop" 

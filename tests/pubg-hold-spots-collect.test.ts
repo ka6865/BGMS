@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import maps from "@/lib/hold-spots/maps.json";
 import { matchHolds, parseGameMode } from "@/lib/hold-spots/compute";
 import { addMatch, emptyDailyFile, evaluateCohort, parseDailyFile, type DailyCohort } from "@/lib/hold-spots/daily";
+import { buildPublicHoldSpots, parsePublicHoldSpots, selectHoldSpots } from "@/lib/hold-spots/snapshot";
 import { SUPPORTED_MAP_IDS } from "@/lib/map-ids";
 import { MAP_IDS, MAP_SIZES } from "@/lib/pubg-analysis/constants";
 
@@ -113,5 +114,36 @@ describe("daily hold-spot files", () => {
     const result = evaluateCohort([day(9), day(8), day(9), day(8)]);
     expect(result).toMatchObject({ matches: 40, holds: 160, spots: 4, good: 1, bad: 1, liftSplitCells: 4 });
     expect(result.liftSplitR).toBeGreaterThan(0.9);
+  });
+});
+
+describe("public hold-spot snapshot", () => {
+  const cohort = (holds: number, matches: number): DailyCohort => ({
+    matches: 30,
+    cells: { "3:4:3:inside": [holds, 1], "3:4:4:edge": [holds, 0], "9:9:3:inside": [12, 1] },
+    cellMatches: { "3:4": matches, "9:9": 12 },
+  });
+  const day = (date: string, official: DailyCohort, competitive?: DailyCohort) => ({
+    version: 2 as const, date, matchIds: [],
+    cohorts: { "Erangel|official|4|tpp": official, "Erangel|official|4|fpp": official, ...(competitive ? { "Erangel|competitive|4|tpp": competitive } : {}) },
+  });
+
+  it("ranks cells by holds across days and TPP/FPP, keeping only cells with enough matches", () => {
+    const file = buildPublicHoldSpots([day("2026-12-01", cohort(5, 6)), day("2026-12-02", cohort(5, 6), cohort(1, 1))], "2026-12-02T00:00:00Z");
+    expect(file.cohorts["Erangel|official|4"]).toMatchObject({ matches: 120, from: "2026-12-01", to: "2026-12-02", spots: [{ x: 3, y: 4, holds: 40, matches: 24 }, { x: 9, y: 9, holds: 48, matches: 48 }].sort((a, b) => b.holds - a.holds) });
+    expect(file.cohorts["Erangel|competitive|4"].spots).toEqual([]);
+    expect(parsePublicHoldSpots(JSON.parse(JSON.stringify(file)))).toEqual(file);
+    expect(selectHoldSpots(file, "Erangel", { size: 4, mode: "auto" })?.mode).toBe("official");
+    expect(selectHoldSpots(file, "Erangel", { size: 4, mode: "competitive" })?.snapshot.matches).toBe(30);
+    expect(selectHoldSpots(file, "Erangel", { size: 1, mode: "auto" })).toBeNull();
+  });
+
+  it("rejects cells outside the map and impossible counts", () => {
+    const file = buildPublicHoldSpots([day("2026-12-01", cohort(10, 10))], "2026-12-01T00:00:00Z");
+    const spots = file.cohorts["Erangel|official|4"].spots;
+    const withSpot = (spot: object) => ({ ...file, cohorts: { "Erangel|official|4": { ...file.cohorts["Erangel|official|4"], spots: [{ ...spots[0], ...spot }] } } });
+    expect(() => parsePublicHoldSpots(withSpot({ x: 32 }))).toThrow();
+    expect(() => parsePublicHoldSpots(withSpot({ holds: 1 }))).toThrow();
+    expect(() => parsePublicHoldSpots({ ...file, cohorts: { "Paramo|official|4": file.cohorts["Erangel|official|4"] } })).toThrow();
   });
 });
