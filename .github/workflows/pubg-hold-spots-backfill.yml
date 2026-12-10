@@ -1,0 +1,38 @@
+name: PUBG Hold Spots Backfill
+on:
+  workflow_dispatch:
+    inputs:
+      write:
+        description: '12-08 이전 경기 일별 집계를 R2에 저장(기존 파일이 있으면 중단)'
+        type: boolean
+        default: false
+permissions:
+  contents: read
+concurrency:
+  group: pubg-hold-spots-backfill
+  cancel-in-progress: false
+jobs:
+  backfill:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "22"
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - name: Backfill hold-spot observations from stored match sources
+        env:
+          WRITE: ${{ inputs.write }}
+          CLOUDFLARE_R2_ENDPOINT: ${{ secrets.CLOUDFLARE_R2_ENDPOINT }}
+          CLOUDFLARE_R2_ACCESS_KEY_ID: ${{ secrets.CLOUDFLARE_R2_ACCESS_KEY_ID }}
+          CLOUDFLARE_R2_SECRET_ACCESS_KEY: ${{ secrets.CLOUDFLARE_R2_SECRET_ACCESS_KEY }}
+          CLOUDFLARE_R2_BUCKET_NAME: ${{ secrets.CLOUDFLARE_R2_BUCKET_NAME }}
+        run: |
+          args=()
+          if [ "$WRITE" = true ]; then args+=(--write); fi
+          npx tsx scripts/backfill_hold_spots.ts "${args[@]}"
