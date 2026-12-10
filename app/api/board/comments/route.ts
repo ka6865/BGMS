@@ -5,6 +5,7 @@ import { checkProfanity } from "@/lib/board/profanityFilter";
 import { TURNSTILE_ACTIONS } from "@/lib/board/turnstileContract";
 import { verifyTurnstileToken } from "@/lib/board/turnstile.server";
 import { consumeBoardWriteQuota } from "@/lib/board/writeQuota.server";
+import { queueCommentPush } from "@/lib/push/commentPush.server";
 import { withOptionalAuth } from "@/utils/supabase/guard";
 
 const CONTENT_MAX_LENGTH = 5000;
@@ -284,19 +285,33 @@ export async function POST(request: Request) {
       return jsonError("게시글을 찾을 수 없습니다.", 404);
     }
 
-    if (user) {
-      const target = parentTarget ?? postTarget;
-      if (target.user_id && target.user_id !== user.id) {
-        await supabaseAdmin
-          .from("notifications")
-          .insert([{
-            user_id: target.user_id,
-            sender_id: user.id,
-            sender_name: author,
-            type: body.parent_id ? "reply" : "comment",
-            post_id: body.post_id,
-            preview_text: parentTarget ? parentTarget.content : postTarget.title,
-          }]);
+    const target = parentTarget ?? postTarget;
+    if (target.user_id && target.user_id !== user?.id) {
+      const type = parentTarget ? "reply" : "comment";
+      if (post.status === "published") {
+        queueCommentPush(supabaseAdmin, target.user_id, {
+          senderName: author,
+          type,
+          postId: body.post_id,
+          postTitle: postTarget.title,
+        });
+      }
+      if (user) {
+        try {
+          const { error: notificationError } = await supabaseAdmin
+            .from("notifications")
+            .insert([{
+              user_id: target.user_id,
+              sender_id: user.id,
+              sender_name: author,
+              type,
+              post_id: body.post_id,
+              preview_text: parentTarget ? parentTarget.content : postTarget.title,
+            }]);
+          if (notificationError) throw notificationError;
+        } catch {
+          console.warn("[board] 댓글 알림 저장 실패", { postId: body.post_id });
+        }
       }
     }
 
