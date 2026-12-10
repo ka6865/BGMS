@@ -1,0 +1,10 @@
+.mapFrame:has(:global(.hold-spot-popup)) .legend {
+  visibility: hidden;
+}
+
+.mapFrame :global(.leaflet-container .hold-spot-popup .leaflet-popup-close-button) {
+  display: grid;
+  width: 44px;
+  height: 44px;
+  place-items: center;
+}
