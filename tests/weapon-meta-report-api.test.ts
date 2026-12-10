@@ -52,7 +52,7 @@ describe('weapon meta aggregate report boundary', () => {
     const { GET } = await import('../app/api/pubg/meta/route');
     const competitive = await GET(new NextRequest('http://localhost/api/pubg/meta?patch=44.2&matchType=competitive'));
     expect((await competitive.json()).rankerLoadouts).toEqual(loadouts);
-    expect(rpc).toHaveBeenCalledWith('get_ranker_weapon_loadout_report', { p_patch_version: '44.2' });
+    expect(rpc).toHaveBeenCalledWith('get_ranker_weapon_loadout_report', { p_patch_version: '44.2', p_ranker_limit: 100 });
     const all = await GET(new NextRequest('http://localhost/api/pubg/meta?patch=44.2'));
     expect(all.status).toBe(200);
     expect((await all.json()).rankerLoadouts).toBeNull();

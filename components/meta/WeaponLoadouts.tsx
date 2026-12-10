@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { RefreshCw } from "lucide-react";
-import type { RankerLoadoutReport } from "@/lib/pubg-analysis/rankerWeaponLoadouts";
+import { RANKER_LOADOUT_LIMIT, type RankerLoadoutReport } from "@/lib/pubg-analysis/rankerWeaponLoadouts";
 import { useWeaponMetaReport, type WeaponMetaReportHeader } from "./useWeaponMetaReport";
 
 const attachmentNames: Record<string, string> = {
@@ -65,7 +65,7 @@ export default function WeaponLoadouts() {
     <section className="min-w-0 space-y-4 text-zinc-100" aria-labelledby="weapon-loadout-title">
       <header>
         <h2 id="weapon-loadout-title" className="text-xl font-black leading-snug sm:text-2xl">랭커 파츠 조합</h2>
-        <p className="mt-1 break-keep text-sm leading-relaxed text-zinc-300">스팀 아시아 스쿼드 랭킹 상위 20명 · 경기 최종 1~5위 · 4페이즈 이후 사격</p>
+        <p className="mt-1 break-keep text-sm leading-relaxed text-zinc-300">스팀 아시아 스쿼드 랭킹 상위 {RANKER_LOADOUT_LIMIT}명 · 경기 최종 1~5위 · 4페이즈 이후 사격</p>
       </header>
       {data && <div className="flex flex-wrap items-end gap-x-4 gap-y-2">
         <label className="min-w-0 flex-1 space-y-1 text-sm font-medium text-zinc-300 sm:max-w-40">

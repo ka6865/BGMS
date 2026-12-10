@@ -17,9 +17,9 @@ export function validDay(value: string): boolean {
   return /^\d{4}-\d{2}-\d{2}$/.test(value) && kstDate(new Date(`${value}T00:00:00+09:00`)) === value;
 }
 
-export async function readJson(url: string, headers: Record<string, string>, maxBytes: number, timeoutMs = 30_000, onResponse?: () => void): Promise<unknown> {
+export async function readJson(url: string, headers: Record<string, string>, maxBytes: number, timeoutMs = 30_000, onResponse?: (response: Response) => void): Promise<unknown> {
   const response = await fetch(url, { headers, redirect: "error", signal: AbortSignal.timeout(timeoutMs) });
-  onResponse?.();
+  onResponse?.(response);
   if (!response.ok) throw new Error(`upstream_${response.status}:${new URL(url).pathname.slice(0, 90)}`);
   const length = Number(response.headers.get("content-length"));
   if (length > maxBytes) throw new Error("payload_too_large");

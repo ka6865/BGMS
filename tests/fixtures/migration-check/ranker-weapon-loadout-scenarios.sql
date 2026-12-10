@@ -19,7 +19,11 @@ INSERT INTO public.ranker_weapon_loadout_matches VALUES
 INSERT INTO public.ranker_weapon_loadout_matches VALUES
   ('first', '2026-06-03T04:00:00Z', 'season', '2026-06-07T00:00:00Z',
     '[{"weapon_name":"M416","parts":[],"votes":128}]')
-  ON CONFLICT (match_id) DO NOTHING;
+  ON CONFLICT (match_id, ranker_limit) DO NOTHING;
+
+INSERT INTO public.ranker_weapon_loadout_matches VALUES
+  ('first', '2026-06-03T04:00:00Z', 'season', '2026-06-07T00:00:00Z',
+    '[{"weapon_name":"M416","parts":["top100"],"votes":3}]', 100);
 
 DO $$
 DECLARE report jsonb := public.get_ranker_weapon_loadout_report('ranker-test');
@@ -30,6 +34,10 @@ BEGIN
      OR report #> '{0,combinations,1}' <> '{"parts":[],"votes":2}'::jsonb THEN
     RAISE EXCEPTION 'Invalid ranker loadout report: %', report;
   END IF;
+  IF (public.get_ranker_weapon_loadout_report('ranker-test', 100) #>> '{0,sample_count}') IS DISTINCT FROM '3'
+     OR public.get_ranker_weapon_loadout_report('ranker-test', 50) <> '[]'::jsonb THEN
+    RAISE EXCEPTION 'Ranker cohorts must be isolated';
+  END IF;
   IF public.get_ranker_weapon_loadout_report('absent') <> '[]'::jsonb
      OR public.get_ranker_weapon_loadout_report('ranker-test-next') <> '[]'::jsonb THEN
     RAISE EXCEPTION 'Empty report must not show another patch or maintenance samples';
@@ -37,7 +45,9 @@ BEGIN
   IF has_table_privilege('anon', 'public.ranker_weapon_loadout_matches', 'SELECT')
      OR has_table_privilege('authenticated', 'public.ranker_weapon_loadout_matches', 'SELECT')
      OR has_function_privilege('anon', 'public.get_ranker_weapon_loadout_report(text)', 'EXECUTE')
-     OR has_function_privilege('authenticated', 'public.get_ranker_weapon_loadout_report(text)', 'EXECUTE') THEN
+     OR has_function_privilege('authenticated', 'public.get_ranker_weapon_loadout_report(text)', 'EXECUTE')
+     OR has_function_privilege('anon', 'public.get_ranker_weapon_loadout_report(text, integer)', 'EXECUTE')
+     OR has_function_privilege('authenticated', 'public.get_ranker_weapon_loadout_report(text, integer)', 'EXECUTE') THEN
     RAISE EXCEPTION 'Ranker matches or report grants exposed to clients';
   END IF;
 END $$;

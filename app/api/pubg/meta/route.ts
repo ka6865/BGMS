@@ -4,6 +4,8 @@ import type { NextRequest } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { BURST_COMPARISON_MIN_MATCHES } from "@/lib/pubg-analysis/weaponMetaReport";
 
+import { RANKER_LOADOUT_LIMIT } from "@/lib/pubg-analysis/rankerWeaponLoadouts";
+
 const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || "";
 const supabaseKey = process.env.SUPABASE_SERVICE_ROLE_KEY || "";
 const getWeaponMetaReport = unstable_cache(
@@ -20,13 +22,13 @@ const getWeaponMetaReport = unstable_cache(
       if (data.scheduled) {
         rankerLoadouts = [];
       } else {
-        const loadouts = await supabase.rpc("get_ranker_weapon_loadout_report", { p_patch_version: data.patchVersion });
+        const loadouts = await supabase.rpc("get_ranker_weapon_loadout_report", { p_patch_version: data.patchVersion, p_ranker_limit: RANKER_LOADOUT_LIMIT });
         if (!loadouts.error && Array.isArray(loadouts.data)) rankerLoadouts = loadouts.data;
       }
     }
     return { ...data, rankerLoadouts };
   },
-  ["weapon-meta-patch-report-with-loadouts", supabaseUrl],
+  ["weapon-meta-patch-report-with-loadouts", supabaseUrl, String(RANKER_LOADOUT_LIMIT)],
   { revalidate: 60 }
 );
 type MetaRow = {
