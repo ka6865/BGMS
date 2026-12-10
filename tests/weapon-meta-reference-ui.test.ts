@@ -2,6 +2,7 @@
 import { createElement } from 'react';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
+import WeaponLoadouts from '../components/meta/WeaponLoadouts';
 import WeaponMetaDashboard from '../components/meta/WeaponMetaDashboard';
 const metric={match_count:100,pick_share:25,avg_damage:100,sustained_hits:2,burst_sample_count:30,burst_available:true,kill_efficiency:10};
 const data={success:true,patchVersion:'43.1',patches:[{version:'43.1',startsAt:'2026-09-10T08:30:00Z'},{version:'42.3',startsAt:'2026-08-12T03:00:00Z'}],weapons:[{weapon_name:'AKM',weapon_category:'AR',pre_patch:metric,post_patch:metric}],dailyWeaponTrend:[],scopePickShares:[],burstCollection:{pre:{total:100,completed:80},post:{total:5000,completed:4500}}};
@@ -65,4 +66,38 @@ it('falls back to available weapons when a patch no longer contains the selected
  expect((screen.getByLabelText('무기 분류') as HTMLSelectElement).value).toBe('ALL');
  expect(screen.getByText('선택한 범위의 일별 자료가 없습니다.')).toBeTruthy();
  expect(within(screen.getByLabelText('무기별 모바일 비교')).getByRole('heading', { name: 'M249' })).toBeTruthy();
+});
+
+it('retries a failed ranker report in the standalone loadout tab', async () => {
+ const fetchMock = vi.fn()
+  .mockResolvedValueOnce(Response.json({ ...data, rankerLoadouts: null }))
+  .mockResolvedValueOnce(Response.json({ ...data, rankerLoadouts: [{ weapon_name: 'AUG', sample_count: 1, combinations: [{ parts: [], votes: 1 }] }] }));
+ vi.stubGlobal('fetch', fetchMock);
+ render(createElement(WeaponLoadouts));
+ expect(await screen.findByRole('alert')).toBeTruthy();
+ fireEvent.click(screen.getByRole('button', { name: '다시 불러오기' }));
+ expect(await screen.findByRole('table', { name: 'AUG 랭커 파츠 조합' })).toBeTruthy();
+ expect(fetchMock.mock.calls.map(([url]) => url)).toEqual(['/api/pubg/meta?matchType=competitive', '/api/pubg/meta?matchType=competitive']);
+});
+
+
+it('only offers the twelve selected weapons with samples and excludes sniper rifles', async () => {
+ const supported = ['AUG', 'M416', '베릴 M762', '뮤턴트', 'Mk12', 'Mk14', 'ACE32', 'MP5K', 'Mini14', 'SLR', '드라구노프', '파마스'];
+ const report = (weapon_name: string, sample_count = 1) => ({
+  weapon_name, sample_count, combinations: [{ parts: ['Item_Attach_Weapon_Upper_DotSight_01_C'], votes: 1 }],
+ });
+ const unsupported = [report('P90'), report('M24'), report('Kar98k')];
+ const initial = [...unsupported, ...supported.map(name => report(name))];
+ const historical = [...unsupported, report('AUG', 0)];
+ vi.stubGlobal('fetch', vi.fn()
+  .mockResolvedValueOnce(Response.json({ ...data, rankerLoadouts: initial }))
+  .mockResolvedValueOnce(Response.json({ ...data, patchVersion: '42.3', rankerLoadouts: historical })));
+ render(createElement(WeaponLoadouts));
+ const select = await screen.findByLabelText('무기 선택') as HTMLSelectElement;
+ expect(Array.from(select.options, option => option.value)).toEqual(supported);
+ fireEvent.change(select, { target: { value: '파마스' } });
+ expect(screen.getByRole('table', { name: '파마스 랭커 파츠 조합' })).toBeTruthy();
+ fireEvent.change(screen.getByLabelText('패치 선택'), { target: { value: '42.3' } });
+ expect(await screen.findByText('이 패치에서 집계된 파츠 조합이 아직 없습니다.')).toBeTruthy();
+ expect(screen.queryByLabelText('무기 선택')).toBeNull();
 });

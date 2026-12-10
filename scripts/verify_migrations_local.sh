@@ -177,6 +177,7 @@ MIGRATIONS=(
   "20261209205349_pubg_rankings_candidate_presence_index"
   "20261209205351_pubg_rankings_skip_empty_aggregate"
   "20261210100000_push_tokens"
+  "20261211100000_ranker_weapon_loadouts"
 )
 
 cleanup() {
@@ -291,6 +292,7 @@ done
 echo "▶ RPC 동작 시나리오 실행"
 "${PSQL[@]}" -f tests/fixtures/migration-check/weapon-patch-revert-scenarios.sql
 "${PSQL[@]}" -f tests/fixtures/migration-check/weapon-meta-alias-scenarios.sql
+"${PSQL[@]}" -f tests/fixtures/migration-check/ranker-weapon-loadout-scenarios.sql
 "${PSQL[@]}" -f tests/fixtures/migration-check/daily-ranker-stories-scenarios.sql
 "${PSQL[@]}" -f tests/fixtures/migration-check/hotdrop-landing-stats-scenarios.sql
 "${PSQL[@]}" -f tests/fixtures/migration-check/discord-leaderboard-scenarios.sql

@@ -43,6 +43,23 @@ describe('weapon meta aggregate report boundary', () => {
     expect((await response.json()).weapons).toEqual([]);
     expect(rpc).toHaveBeenCalledWith('get_weapon_meta_patch_report',expect.objectContaining({p_patch_version:'42.3',p_match_type:'competitive'}));
   });
+  it('loads the selected patch ranker combinations and keeps the general report available on a loadout query error', async () => {
+    const meta = { data: { patchVersion: '44.2', comparison: [] }, error: null };
+    const loadouts = [{ weapon_name: 'M416', sample_count: 6, combinations: [{ parts: [], votes: 4 }] }];
+    rpc.mockResolvedValueOnce(meta).mockResolvedValueOnce({ data: loadouts })
+      .mockResolvedValueOnce(meta).mockResolvedValueOnce({ error: { code: 'PGRST202' } })
+      .mockResolvedValueOnce(meta);
+    const { GET } = await import('../app/api/pubg/meta/route');
+    const competitive = await GET(new NextRequest('http://localhost/api/pubg/meta?patch=44.2&matchType=competitive'));
+    expect((await competitive.json()).rankerLoadouts).toEqual(loadouts);
+    expect(rpc).toHaveBeenCalledWith('get_ranker_weapon_loadout_report', { p_patch_version: '44.2' });
+    const all = await GET(new NextRequest('http://localhost/api/pubg/meta?patch=44.2'));
+    expect(all.status).toBe(200);
+    expect((await all.json()).rankerLoadouts).toBeNull();
+    const normal = await GET(new NextRequest('http://localhost/api/pubg/meta?patch=44.2&matchType=official'));
+    expect((await normal.json()).rankerLoadouts).toBeUndefined();
+    expect(rpc).toHaveBeenCalledTimes(5);
+  });
   it('keeps a legacy-only report collecting while the post-patch period is empty', async () => {
     rpc.mockResolvedValue({data:{baselineSource:'legacy_reference',comparison:[{weapon_name:'AKM',weapon_category:'AR',period:'pre',player_match_count:10,active_pick_count:5,total_damage:500}],burstCollection:{pre:{total:10,completed:0},post:{total:0,completed:0}},dailyWeaponTrend:[],scopePickShares:[]},error:null});
     const {GET}=await import('../app/api/pubg/meta/route');

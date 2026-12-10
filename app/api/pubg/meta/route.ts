@@ -15,9 +15,18 @@ const getWeaponMetaReport = unstable_cache(
     });
     if (error) throw error;
     if (!data || !Array.isArray(data.comparison)) throw new Error("Invalid weapon meta report");
-    return data;
+    let rankerLoadouts = null;
+    if (matchType !== "official" && typeof data.patchVersion === "string") {
+      if (data.scheduled) {
+        rankerLoadouts = [];
+      } else {
+        const loadouts = await supabase.rpc("get_ranker_weapon_loadout_report", { p_patch_version: data.patchVersion });
+        if (!loadouts.error && Array.isArray(loadouts.data)) rankerLoadouts = loadouts.data;
+      }
+    }
+    return { ...data, rankerLoadouts };
   },
-  ["weapon-meta-patch-report", supabaseUrl],
+  ["weapon-meta-patch-report-with-loadouts", supabaseUrl],
   { revalidate: 60 }
 );
 type MetaRow = {
@@ -123,6 +132,7 @@ export async function GET(request: NextRequest) {
       scopePickShares: data.scopePickShares,
       burstCollection: data.burstCollection,
       weapons,
+      rankerLoadouts: matchType === "official" ? undefined : data.rankerLoadouts,
       updatedAt: new Date().toISOString(),
     }, { headers: { "Cache-Control": "public, s-maxage=60, stale-while-revalidate=120" } });
   } catch (error) {
