@@ -33,6 +33,17 @@ node --env-file=.env.r2-recovery.local --import tsx scripts/r2_recovery_archive.
 
 복호화된 원문은 현재 객체의 ETag와 확인한 복구 대상에 한해 사용한다. 보관 파일을 무조건 덮어쓰는 복원 작업은 실행하지 않는다.
 
+## 실패한 핵심 백업의 조각 정리
+
+`R2 Core Backup Orphan Cleanup`은 main에서 수동 실행한다. 입력을 비우면 `backups/core-` 범위에서 목록 파일이 없고 생성·최종 수정 후 7일이 지난 백업 조각을 집계한다. `snapshot`만 지정하면 해당 백업만 조사한다. 두 조회 모두 기본 dry-run이다.
+
+```bash
+npx tsx scripts/cleanup_r2_orphan_core_backups.ts
+npx tsx scripts/cleanup_r2_orphan_core_backups.ts 2026-10-13T15-07-54-445Z
+```
+
+적용은 확인한 `snapshot`과 dry-run의 `fingerprint`를 함께 입력한다. 목록을 다시 읽어 버킷, 키, ETag, 크기와 수정 시각을 대조한다. 실제 삭제 요청 전 각 조각의 JSON 메타데이터와 목록 파일 부재를 확인한 뒤 최대 100개를 정리하고 개별 HEAD로 부재를 확인한다. 목록 파일이 있는 백업, 최근 조각 및 이미지 경로는 보호한다. 일부 삭제나 부재 확인 실패가 발생하면 남은 조각을 dry-run으로 다시 조회한다.
+
 ## 검증과 운영 결과
 
 로컬 집중 검증 38개와 전체 단위 테스트 3,329개가 통과했다(기존 제외 84개). `verify:core`는 오류 0개·기존 경고 44개였고 새 workflow의 actionlint 검사도 통과했다. 독립 코드 리뷰에서 암호화 복구 사본의 선행 저장·검증과 조건부 교체 경로를 확인했으며 남은 P1/P2 차단 사항은 없었다.

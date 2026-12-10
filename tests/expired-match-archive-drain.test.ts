@@ -16,7 +16,7 @@ function report(reason = "end-of-pass", startedFromBeginning = true): Array<Reco
     { mode: "r2-usage", phase: 'after', bytes: 800, objects: 16 },
   ];
 }
-const asLog = (records = report()) => records.map(r => "retain\tSTEP\t2026-10-08T03:00:00Z " + JSON.stringify(r)).join("\n");
+const asLog = (records: object[] = report()) => records.map(r => "retain\tSTEP\t2026-10-08T03:00:00Z " + JSON.stringify(r)).join("\n");
 const folders: string[] = [];
 afterEach(async () => {
   vi.restoreAllMocks();
@@ -50,6 +50,15 @@ describe("one-off archive drain", () => {
     expect(summarizeDrainRun(asLog(incomplete.slice(0, 2)), false)).toMatchObject({
       deletedObjects: 5, removedBytes: 400, beforeBytes: 1000, afterBytes: null,
     });
+  });
+
+  it("계측 실패가 명시된 성공 배치는 삭제량을 회수하고 순감소량을 계산하지 않는다", () => {
+    const [before, progress, after] = report();
+    const unavailable = { mode: "r2-usage", phase: "before", unavailable: true };
+    expect(summarizeDrainRun(asLog([unavailable, progress, after]))).toMatchObject({
+      deletedObjects: 5, removedBytes: 400, beforeBytes: null, afterBytes: 800,
+    });
+    expect(() => summarizeDrainRun(asLog([{ ...before, unavailable: true }, progress, after]))).toThrow();
   });
 
   async function fakeGh(success: boolean, starts: boolean[] = [true]) {

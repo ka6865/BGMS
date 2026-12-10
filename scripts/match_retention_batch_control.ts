@@ -11,6 +11,7 @@ export type RetentionBatchState = {
   mode: "apply" | "dry-run"; maxBatches: number; startedAt: number;
   completedBatches: number; deletedObjects: number; removedBytes: number; backupBytes: number;
   lastCursor: string | null; stopReason: StopReason | null;
+  scannedMatches: number; reasonCounts: Record<string, number>;
   startedFromBeginning?: boolean;
 };
 type BatchManifest = {
@@ -18,7 +19,7 @@ type BatchManifest = {
   nextCursor?: { played_at: string; platform: string; match_id: string } | null;
   startedFromBeginning?: boolean;
 };
-type BatchResult = { mode: string; deletedObjects?: number; removedBytes?: number; backupBytes?: number };
+type BatchResult = { mode: string; deletedObjects?: number; removedBytes?: number; backupBytes?: number; reasonCounts?: Record<string, number> };
 
 function nonnegative(value: unknown): value is number {
   return Number.isSafeInteger(value) && Number(value) >= 0;
@@ -30,7 +31,7 @@ export function createRetentionBatchState(mode: string, maxBatches: number, now 
   }
   return { mode: mode as RetentionBatchState["mode"], maxBatches: mode === "dry-run" ? 1 : maxBatches,
     startedAt: now, completedBatches: 0, deletedObjects: 0, removedBytes: 0, backupBytes: 0,
-    lastCursor: null, stopReason: null };
+    lastCursor: null, stopReason: null, scannedMatches: 0, reasonCounts: {} };
 }
 export function checkRetentionBatchBudget(state: RetentionBatchState, now = Date.now()): RetentionBatchState {
   if (state.stopReason) return state;
@@ -52,7 +53,13 @@ export function completeRetentionBatch(state: RetentionBatchState, manifest: Bat
   result: BatchResult, now = Date.now()): RetentionBatchState {
   if (state.stopReason || !Array.isArray(manifest.objects) || !Array.isArray(manifest.matches)
     || manifest.objects.length > MAX_RETENTION_BATCH_OBJECTS || result.mode !== state.mode) throw new Error("retention-run-result-invalid");
+  const reasonCounts = new Map(Object.entries(state.reasonCounts));
+  for (const [reason, count] of Object.entries(result.reasonCounts ?? {})) {
+    if (!nonnegative(count)) throw new Error("retention-run-result-invalid");
+    reasonCounts.set(reason, (reasonCounts.get(reason) ?? 0) + count);
+  }
   let updated = { ...state, completedBatches: state.completedBatches + 1,
+    scannedMatches: state.scannedMatches + manifest.matches.length, reasonCounts: Object.fromEntries(reasonCounts),
     startedFromBeginning: state.completedBatches === 0 ? manifest.startedFromBeginning === true : state.startedFromBeginning };
   if (state.mode === "dry-run") return { ...updated, stopReason: "dry-run" };
   if (![result.deletedObjects, result.removedBytes, result.backupBytes].every(nonnegative)
@@ -75,7 +82,8 @@ function formatProgress(state: RetentionBatchState, failed = false) {
   return JSON.stringify({ mode: "continuous-retention", completedBatches: state.completedBatches,
     scope: "completed-batches", failed,
     startedFromBeginning: state.startedFromBeginning === true,
-    maxBatches: state.maxBatches, deletedObjects: state.deletedObjects, removedBytes: state.removedBytes,
+    maxBatches: state.maxBatches, scannedMatches: state.scannedMatches, reasonCounts: state.reasonCounts,
+    deletedObjects: state.deletedObjects, removedBytes: state.removedBytes,
     backupBytes: state.backupBytes, netBytesIncludingTemporaryBackup: state.removedBytes - state.backupBytes,
     stopReason: state.stopReason });
 }

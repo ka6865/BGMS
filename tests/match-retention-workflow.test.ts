@@ -53,11 +53,15 @@ describe("PUBG archive retention workflow contract", () => {
     expect(actionSource).toContain("--prepare-backup --preserve-performance");
     expect(actionSource.match(/--cutoff "\$OP_CUTOFF"/g)).toHaveLength(2);
     expect(actionSource).toContain('cmp "$OP_BATCH_DIRECTORY/backup.enc" "$OP_BATCH_DIRECTORY/readback/backup.enc"');
-    expect(actionSource).toContain("--apply --backup-upload-verified");
+    expect(upload.if).toContain("steps.prepare.outputs.has_objects == 'true'");
+    expect(actionSource).toContain('args+=(--backup-upload-verified)');
+    expect(actionSource).toContain('args+=(--advance-empty "$OP_EMPTY_PLAN_SHA256")');
     const verify = steps.findIndex((s: any) => s.name === "Verify uploaded backup bytes before deletion");
     const apply = steps.findIndex((s: any) => s.name === "Apply exact plan and verify object absence");
     expect(verify).toBeGreaterThan(steps.findIndex((s: any) => s.id === "backup"));
     expect(apply).toBeGreaterThan(verify);
+    expect(steps[apply].if).toContain("steps.prepare.outputs.has_objects == 'false' || steps.readback.outcome == 'success'");
+    expect(steps[apply].env.OP_BACKUP_VERIFIED).toContain("steps.readback.outcome == 'success'");
     for (const step of steps.slice(1)) {
       expect(step.if).toContain("steps.gate.outputs.enabled == 'true'");
       expect(step.if).not.toMatch(/always\(|failure\(/);
@@ -73,7 +77,9 @@ describe("PUBG archive retention workflow contract", () => {
     expect(after).toBeGreaterThan(first);
     for (const index of [before, after]) {
       const step = workflow.jobs.retain.steps[index];
-      expect(step.run).toContain('--measure-usage');
+      expect(step.run).toContain('if ! timeout 60s npx tsx scripts/cleanup_expired_match_archives.ts --measure-usage');
+      expect(step.run).toContain('"unavailable":true');
+      expect(step.run).toContain('::warning::R2 usage unavailable');
       expect(step.env.CLOUDFLARE_R2_BUCKET_NAME).toContain('secrets.CLOUDFLARE_R2_BUCKET_NAME');
       expect(step['continue-on-error']).toBeUndefined();
     }

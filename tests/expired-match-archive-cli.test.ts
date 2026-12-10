@@ -501,10 +501,12 @@ describe("expired match archive CLI apply protocol", () => {
     harness.tables.pubg_archive_cleanup_cursor[0].match_id = matchId;
     const scope = ['--platform', 'all', '--limit', '1', '--manifest', manifestPath,
       '--backup-artifact', backupPath, '--cutoff', '2026-09-22T00:00:00.000Z'];
+    const info = vi.spyOn(console, 'info').mockImplementation(() => {});
     await cleanup(['--prepare-backup', ...scope], env);
     const plan = JSON.parse(await readFile(manifestPath, 'utf8'));
     expect(plan).toMatchObject({ matches: [], objects: [], startedFromBeginning: false, nextCursor: null });
-    await cleanup(['--apply', '--backup-upload-verified', ...scope], env);
+    const { emptyPlanSha256 } = JSON.parse(info.mock.calls[0][0]);
+    await cleanup(['--apply', '--advance-empty', emptyPlanSha256, ...scope], env);
     expect(harness.tables.pubg_archive_cleanup_cursor[0]).toMatchObject({ played_at: null, generation: 5 });
     expect(r2.deletePersonal).not.toHaveBeenCalled();
   });
