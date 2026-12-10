@@ -1,6 +1,11 @@
 import { describe, expect, it, vi } from "vitest";
+import { setTimeout as wait } from "node:timers/promises";
 import { collectRankerWeaponLoadouts } from "../scripts/collect_ranker_weapon_loadouts";
 import { getTopFiveRankers, summarizeRankerLoadouts } from "../lib/pubg-analysis/rankerWeaponLoadouts";
+
+vi.mock("node:timers/promises", async importOriginal => ({
+  ...await importOriginal<typeof import("node:timers/promises")>(), setTimeout: vi.fn(),
+}));
 
 const rankers = new Set(["account.a", "account.b", "account.c"]);
 const participant = (playerId: string, winPlace: number) => ({ type: "participant", attributes: { stats: { playerId, winPlace } } });
@@ -55,44 +60,71 @@ describe("ranker weapon loadouts", () => {
   });
 });
 
-it("collects a shared match and its telemetry only once, counting both eligible rankers in dry-run", async () => {
+it.each([
+  { label: "deduplicates a shared single-day match and includes rank 100", options: {}, playerFailures: 0, matchFailures: 0 },
+  { label: "retries once on rate limits and respects the date range cap", options: { fromDay: "2026-12-09", maxMatches: 1 }, playerFailures: 1, matchFailures: 1 },
+  { label: "fails after the match retry is rate limited again", options: {}, playerFailures: 0, matchFailures: 2 },
+])("$label", async ({ options, playerFailures, matchFailures }) => {
   vi.setSystemTime(new Date("2026-12-11T08:00:00Z"));
   vi.stubEnv("PUBG_API_KEY", "fixture-key");
   const shared = { type: "match", id: "match-a" };
+  const old = { type: "match", id: "match-old" };
   const asset = { type: "asset", id: "asset-a" };
   const responses: Record<string, unknown> = {
     "/shards/steam/seasons": { data: [{ id: "season-a", attributes: { isCurrentSeason: true } }] },
     "/shards/pc-as/leaderboards/season-a/squad": {
       data: { type: "leaderboard", attributes: { shardId: "pc-as" } },
-      included: ["account.a", "account.b"].map((id, i) => ({ id, type: "player", attributes: { name: id, rank: i + 1 } })),
+      included: ["account.a", "account.b", "account.other"].map((id, i) => ({ id, type: "player", attributes: { name: id, rank: 99 + i } })),
     },
-    "/shards/steam/players": { data: ["account.a", "account.b"].map(id => ({ id, type: "player", relationships: { matches: { data: [shared] } } })) },
+    "/shards/steam/players": { data: ["account.a", "account.b"].map(id => ({ id, type: "player", relationships: { matches: { data: [old, shared] } } })) },
     "/shards/steam/matches/match-a": {
       data: { ...match.data, relationships: { assets: { data: [asset] } } },
       included: [...match.included, { ...asset, attributes: { URL: "https://telemetry-cdn.pubg.com/pc-as/asset-a-telemetry.json" } }],
     },
+    "/shards/steam/matches/match-old": {
+      data: { ...match.data, id: old.id, attributes: { ...match.data.attributes, createdAt: "2026-12-09T12:00:00Z" },
+        relationships: { assets: { data: [{ type: "asset", id: "asset-old" }] } } },
+      included: [...match.included, { type: "asset", id: "asset-old", attributes: { URL: "https://telemetry-cdn.pubg.com/pc-as/asset-old-telemetry.json" } }],
+    },
     "/pc-as/asset-a-telemetry.json": [
       { _T: "LogMatchDefinition", MatchId: "match.bro.official.pc-test.steam.squad.as.match-a" },
       { _T: "LogPhaseChange", _D: timestamp(20), phase: 4 },
-      shot("account.a", 25, [sight]), shot("account.b", 25, [sight]),
+      shot("account.a", 25, [sight]), shot("account.b", 25, [sight]), shot("account.other", 25, [sight]),
     ],
   };
+  vi.mocked(wait).mockClear();
+  let playersRequested = 0;
+  let newestMatchRequested = 0;
   const fetchMock = vi.fn(async (url: string, options?: RequestInit) => {
-    if (new URL(url).pathname.includes("/matches/")) {
+    const path = new URL(url).pathname;
+    if (path.includes("/matches/")) {
       const requestedHeaders = new Headers(options?.headers);
       if (requestedHeaders.get("accept") !== "application/vnd.api+json" || requestedHeaders.has("authorization")) {
         return new Response(null, { status: 415 });
       }
     }
-    const body = responses[new URL(url).pathname];
+    if ((path.endsWith("/players") && ++playersRequested <= playerFailures)
+      || (path.endsWith("/matches/match-a") && ++newestMatchRequested <= matchFailures)) {
+      return new Response(null, { status: 429, headers: { "x-ratelimit-reset": String(Date.now() / 1000) } });
+    }
+    const body = responses[path];
     return body ? Response.json(body) : new Response(null, { status: 404 });
   });
   vi.stubGlobal("fetch", fetchMock);
   try {
-    await expect(collectRankerWeaponLoadouts("2026-12-10", false)).resolves.toMatchObject({
-      mode: "dry-run", matchesWithVotes: 1, votes: 2,
-    });
-    expect(fetchMock).toHaveBeenCalledTimes(5);
+    const collection = collectRankerWeaponLoadouts("2026-12-10", false, options);
+    if (matchFailures === 2) {
+      await expect(collection).rejects.toThrow("upstream_429:/shards/steam/matches/match-a");
+    } else {
+      await expect(collection).resolves.toMatchObject({
+        mode: "dry-run", rankerLimit: 100, matchesWithVotes: 1, votes: 2,
+      });
+    }
+    expect(playersRequested).toBe(1 + playerFailures);
+    expect(newestMatchRequested).toBe(matchFailures ? 2 : 1);
+    expect(fetchMock.mock.calls.filter(([url]) => url.endsWith("/matches/match-old"))).toHaveLength(1);
+    expect(fetchMock.mock.calls.filter(([url]) => url.endsWith("-telemetry.json")).map(([url]) => url))
+      .toEqual(matchFailures === 2 ? [] : ["https://telemetry-cdn.pubg.com/pc-as/asset-a-telemetry.json"]);
   } finally {
     vi.useRealTimers();
     vi.unstubAllGlobals();

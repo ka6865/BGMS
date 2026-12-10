@@ -95,6 +95,7 @@ it('only offers the twelve selected weapons with samples and excludes sniper rif
  render(createElement(WeaponLoadouts));
  const select = await screen.findByLabelText('무기 선택') as HTMLSelectElement;
  expect(Array.from(select.options, option => option.value)).toEqual(supported);
+ expect(screen.getByText(/상위 100명/)).toBeTruthy();
  fireEvent.change(select, { target: { value: '파마스' } });
  expect(screen.getByRole('table', { name: '파마스 랭커 파츠 조합' })).toBeTruthy();
  fireEvent.change(screen.getByLabelText('패치 선택'), { target: { value: '42.3' } });

@@ -6,7 +6,15 @@ on:
   workflow_dispatch:
     inputs:
       day_kst:
-        description: '경기 날짜 (KST, YYYY-MM-DD). 비우면 전날.'
+        description: '수집 마지막 날짜 (KST, YYYY-MM-DD). 비우면 전날.'
+        required: false
+        type: string
+      from_day_kst:
+        description: '수집 시작 날짜 (KST, YYYY-MM-DD). 비우면 하루만 수집.'
+        required: false
+        type: string
+      max_matches:
+        description: '저장할 경기 수 상한. 비우면 수집한 경기를 모두 저장.'
         required: false
         type: string
       apply:
@@ -41,9 +49,13 @@ jobs:
           NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
           DAY_KST: ${{ inputs.day_kst }}
+          FROM_DAY_KST: ${{ inputs.from_day_kst }}
+          MAX_MATCHES: ${{ inputs.max_matches }}
           APPLY: ${{ github.event_name == 'schedule' || inputs.apply }}
         run: |
           args=()
           if [ -n "$DAY_KST" ]; then args+=("--day=$DAY_KST"); fi
+          if [ -n "$FROM_DAY_KST" ]; then args+=("--from-day=$FROM_DAY_KST"); fi
+          if [ -n "$MAX_MATCHES" ]; then args+=("--max-matches=$MAX_MATCHES"); fi
           if [ "$APPLY" = true ]; then args+=(--apply); fi
           npx tsx scripts/collect_ranker_weapon_loadouts.ts "${args[@]}"

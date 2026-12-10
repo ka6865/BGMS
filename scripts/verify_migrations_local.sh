@@ -178,6 +178,7 @@ MIGRATIONS=(
   "20261209205351_pubg_rankings_skip_empty_aggregate"
   "20261210100000_push_tokens"
   "20261211100000_ranker_weapon_loadouts"
+  "20261211110000_ranker_weapon_loadouts_top100"
 )
 
 cleanup() {
