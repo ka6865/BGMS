@@ -70,6 +70,7 @@ export type StatsBrowserScenarioName =
   | "summary-retry"
   | "detail-retry"
   | "missing-stats"
+  | "arcade-filter"
   | "squad"
   | "expired"
   | "autocomplete-abort"
@@ -92,6 +93,12 @@ const SUMMARY_BODY_KEYS = ["matchIds", "nickname", "platform"] as const;
 const MATCH_QUERY_KEYS = new Set(["matchId", "nickname", "platform"]);
 const SQUAD_QUERY_KEYS = new Set(["nickname", "platform", "groupKey"]);
 const DEFAULT_MATCH_ID = "match-fixture-1";
+const ARCADE_FILTER_MATCHES = [
+  { match_id: "match-demolition", game_mode: "mordor-fpp", match_type: "event", map_name: "Paradise_M_Main" },
+  { match_id: "match-intense", game_mode: "ibr", match_type: "event", map_name: "Neon_Main" },
+  { match_id: "match-team-deathmatch", game_mode: "tdm", match_type: "arcade", map_name: "Neon_Main" },
+  { match_id: "match-normal", game_mode: "squad", match_type: "official", map_name: "Neon_Main" },
+] as const;
 const EXPIRED_MATCH_IDS = ["match-age-13", "match-age-15", "match-age-91"] as const;
 const MANY_MATCH_IDS = Array.from({ length: 16 }, (_, index) => `match-many-${index + 1}`);
 const TEAMMATE_NAMES = ["TeammateA", "TeammateB", "TeammateC"];
@@ -298,6 +305,7 @@ function exactBodyKeys(body: unknown, expectedKeys: readonly string[]): asserts 
 }
 
 function expectedMatchIds(name: StatsBrowserScenarioName, nickname: string): readonly string[] {
+  if (name === "arcade-filter") return ARCADE_FILTER_MATCHES.map(match => match.match_id);
   if (name === "expired" || nickname === "ExpiredPlayer") return EXPIRED_MATCH_IDS;
   if (nickname === "EmptyPlayer") return [];
   if (nickname === "ManyMatches") return MANY_MATCH_IDS;
@@ -479,6 +487,13 @@ export function createStatsBrowserScenario(input: {
         playedAt: input.name === "expired" ? input.clock.daysAgo([13, 15, 91][index] as 13 | 15 | 91) : undefined,
       }),
     ]));
+    if (input.name === "arcade-filter") {
+      for (const match of ARCADE_FILTER_MATCHES) {
+        Object.assign(summaries[match.match_id], {
+          gameMode: match.game_mode, matchType: match.match_type, mapName: match.map_name,
+        });
+      }
+    }
     if (teammateScenario) {
       for (const summary of Object.values(summaries)) {
         summary.summarySource = "pubg_match_performance";
@@ -564,6 +579,18 @@ export function createStatsBrowserScenario(input: {
         if (!supportedIdentities.has(identityKey(nickname, platform))) throw new Error("History identity was not resolved");
         const page = Number(request.query.page ?? 1);
         if (!Number.isSafeInteger(page) || page < 1) throw new Error("Invalid history page");
+        if (input.name === "arcade-filter") {
+          const filter = request.query.filter ?? "all";
+          const matches = ARCADE_FILTER_MATCHES.filter(match => (
+            filter === "all" || (filter === "arcade" && match.match_type !== "official")
+            || (filter === "normal" && match.match_type === "official")
+            || (filter === "tdm" && match.game_mode === "tdm")
+          )).map(match => ({
+            ...match, player_id: nickname.toLowerCase(), platform, played_at: input.clock.readyIso,
+            kills: 19, damage: 1303, win_place: 1, knocks: 0, survival_time: 960,
+          }));
+          return jsonResponse(200, { matches, page, pageSize: 20, totalCount: matches.length, totalPages: matches.length ? 1 : 0 });
+        }
         if (teammateScenario) {
           const summary = cloneSummaryForRequest({ matchId: DEFAULT_MATCH_ID, nickname, clock: input.clock });
           const stats = summary.stats as Record<string, unknown>;

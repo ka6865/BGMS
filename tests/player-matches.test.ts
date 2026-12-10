@@ -64,6 +64,7 @@ import {
     ["ranked", "ranked"],
     ["casual", "casual"],
     ["tdm", "tdm"],
+    ["arcade", "arcade"],
     ["normal", "normal"],
     ["unknown", "all"],
     [null, "all"],
@@ -128,6 +129,47 @@ import {
 
     expect(query.or).toHaveBeenCalledWith(expect.stringContaining("competitive"));
     expect(ranked).toMatchObject({ totalCount: 7, totalPages: 1 });
+  });
+
+  it("applies arcade evidence and the account scope before counting or paging", async () => {
+    const query = {
+      select: vi.fn().mockReturnThis(),
+      eq: vi.fn().mockReturnThis(),
+      or: vi.fn().mockReturnThis(),
+      order: vi.fn().mockReturnThis(),
+      range: vi.fn().mockResolvedValue({ data: [], error: null, count: 21 }),
+    };
+    const db = { from: () => query } as never;
+    const page = await fetchPlayerMatchesPaginated(db, "testuser", "steam", 2, 20, "arcade", "account.test");
+    const [identityFilter, arcadeFilter] = query.or.mock.calls.map(([value]) => value);
+    expect(identityFilter).toContain("account_id.eq.account.test");
+    expect(arcadeFilter).toContain("and(not.or(");
+    expect(arcadeFilter).toContain("mordor-fpp");
+    expect(arcadeFilter).toContain("paradise_m_main|hacienda_m_main");
+    expect(arcadeFilter).toContain("event|arcade");
+    expect(arcadeFilter).toContain("game_mode.imatch.\"tdm\"");
+    expect(query.or.mock.invocationCallOrder[1]).toBeLessThan(query.range.mock.invocationCallOrder[0]);
+    expect(query.range).toHaveBeenCalledWith(20, 39);
+    expect(page).toMatchObject({ totalCount: 21, totalPages: 2 });
+  });
+
+  it("excludes arcade evidence from the normal filter and keeps the TDM shortcut scoped", async () => {
+    const query = {
+      select: vi.fn().mockReturnThis(),
+      eq: vi.fn().mockReturnThis(),
+      or: vi.fn().mockReturnThis(),
+      order: vi.fn().mockReturnThis(),
+      range: vi.fn().mockResolvedValue({ data: [], error: null, count: 0 }),
+    };
+    const db = { from: () => query } as never;
+    await fetchPlayerMatchesPaginated(db, "testuser", "steam", 1, 20, "normal");
+    await fetchPlayerMatchesPaginated(db, "testuser", "steam", 1, 20, "tdm");
+    const [normal, tdm] = query.or.mock.calls.map(([value]) => value);
+    expect(normal).toContain("and(not.or(game_mode.imatch.\"tdm\"");
+    expect(normal).toContain("match_type.not.imatch");
+    expect(tdm).toContain("pillarcompound_main|italy_tdm_main");
+    expect(tdm).not.toContain("mordor-fpp");
+    expect(tdm).not.toContain("event|arcade");
   });
 
   it('reads earlier nicknames by account while limiting legacy rows to the requested name', async () => {

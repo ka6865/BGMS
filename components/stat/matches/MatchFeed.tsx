@@ -54,6 +54,7 @@ const FILTERS: readonly { value: StatsMatchFilter; label: string }[] = [
   { value: "normal", label: "일반전" },
   { value: "ranked", label: "경쟁전" },
   { value: "casual", label: "캐주얼" },
+  { value: "arcade", label: "아케이드" },
   { value: "tdm", label: "TDM" },
 ];
 
@@ -66,6 +67,7 @@ const EMPTY_MESSAGES: Record<StatsMatchFilter, string> = {
   normal: "BGMS에 저장된 일반전 기록이 없습니다.",
   ranked: "BGMS에 저장된 경쟁전(랭크전) 기록이 없습니다.",
   casual: "BGMS에 저장된 캐주얼 모드 기록이 없습니다.",
+  arcade: "BGMS에 저장된 아케이드 기록이 없습니다.",
   tdm: "BGMS에 저장된 팀 데스매치(TDM) 기록이 없습니다.",
 };
 

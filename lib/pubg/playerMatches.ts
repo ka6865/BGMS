@@ -1,6 +1,8 @@
  import type { SupabaseClient } from "@supabase/supabase-js";
  import { normalizeName } from "@/lib/pubg-analysis/utils";
  import { normalizePlatform } from "@/lib/pubg-analysis/cacheIdentity";
+import type { StatsMatchFilter, StatsMatchModeMeta } from "@/types/stats-page";
+import { ARCADE_MATCH_RULES, type MatchModePattern } from "./arcadeMatchMode";
 import { isPlayerMatchTeammateList, type PlayerMatchTeammate } from "./playerMatchTeammateList";
 
 export type { PlayerMatchTeammate } from "./playerMatchTeammateList";
@@ -38,7 +40,7 @@ export interface PlayerMatchesPage {
   totalPages: number;
 }
 
-export type PlayerMatchHistoryFilter = "all" | "normal" | "ranked" | "casual" | "tdm";
+export type PlayerMatchHistoryFilter = StatsMatchFilter;
 
 export function buildPlayerMatchIdentityFilter(nickname: string, accountId?: string | null): string | null {
   if (!accountId || !/^account\.[A-Za-z0-9_-]+$/.test(accountId)) return null;
@@ -51,6 +53,7 @@ const PLAYER_MATCH_HISTORY_FILTERS = new Set<PlayerMatchHistoryFilter>([
   "ranked",
   "casual",
   "tdm",
+  "arcade",
 ]);
 
 export function normalizePlayerMatchHistoryFilter(value: unknown): PlayerMatchHistoryFilter {
@@ -172,6 +175,39 @@ export async function upsertPlayerMatches(
    return true;
  }
  
+const MATCH_FILTER_COLUMNS = {
+  gameMode: "game_mode",
+  matchType: "match_type",
+  mapName: "map_name",
+} satisfies Record<keyof StatsMatchModeMeta, string>;
+
+function matchFilterTerms(patterns: readonly MatchModePattern[]): string[] {
+  return patterns.map(([field, pattern]) =>
+    `${MATCH_FILTER_COLUMNS[field]}.imatch.${JSON.stringify(pattern.source)}`);
+}
+
+const arcadeTerms = matchFilterTerms(ARCADE_MATCH_RULES.flatMap(rule => rule.patterns));
+const tdmTerms = matchFilterTerms(ARCADE_MATCH_RULES.filter(rule => rule.mode === "tdm").flatMap(rule => rule.patterns));
+const casualTerms = matchFilterTerms([
+  ["gameMode", /(^|[^a-z0-9])(ai|aimatch|airoyale|bot|botmatch|seasonal)([^a-z0-9]|$)/i],
+  ["matchType", /(^|[^a-z0-9])(ai|aimatch|airoyale|bot|botmatch)([^a-z0-9]|$)|^\s*seasonal([^a-z0-9]|$)/i],
+]);
+const rankedTerms = matchFilterTerms([["gameMode", /competitive|ranked/i], ["matchType", /competitive|ranked/i]]);
+const notCasual = `not.or(${casualTerms.join(",")})`;
+const notArcade = `not.or(${arcadeTerms.join(",")})`;
+const unknownType = /^\s*(unknown|unavailable)?\s*$/;
+
+const HISTORY_FILTERS: Record<Exclude<PlayerMatchHistoryFilter, "all">, string> = {
+  arcade: `and(${notCasual},or(${arcadeTerms.join(",")}))`,
+  tdm: `and(${notCasual},or(${tdmTerms.join(",")}))`,
+  ranked: `and(${notCasual},${notArcade},or(${rankedTerms.join(",")}))`,
+  casual: casualTerms.join(","),
+  normal: [
+    ...casualTerms,
+    `and(${notArcade},not.or(${rankedTerms.join(",")}),match_type.not.imatch.${JSON.stringify(unknownType.source)})`,
+  ].join(","),
+};
+
 export async function fetchPlayerMatchesPaginated(
   supabase: SupabaseClient,
   nickname: string,
@@ -195,22 +231,7 @@ export async function fetchPlayerMatchesPaginated(
   const identityFilter = buildPlayerMatchIdentityFilter(nickname, accountId);
   query = identityFilter ? query.or(identityFilter) : query.eq("player_id", playerId);
 
-  if (filter === "ranked") {
-    query = query.or("match_type.ilike.%competitive%,match_type.ilike.%ranked%,game_mode.ilike.%competitive%,game_mode.ilike.%ranked%");
-  } else if (filter === "casual") {
-    query = query.or("match_type.ilike.%airoyale%,match_type.ilike.%botmatch%,game_mode.ilike.%-ai,game_mode.ilike.ai-%,game_mode.ilike.%-ai-%,game_mode.ilike.%-bot,game_mode.ilike.bot-%,game_mode.ilike.%-bot-%");
-  } else if (filter === "tdm") {
-    query = query.or("game_mode.ilike.%tdm%,map_name.ilike.PillarCompound_Main,map_name.ilike.Italy_TDM_Main");
-  } else if (filter === "normal") {
-    query = query
-      .not("match_type", "ilike", "%competitive%")
-      .not("match_type", "ilike", "%ranked%")
-      .not("match_type", "in", "(unknown,unavailable)")
-      .not("game_mode", "ilike", "%competitive%")
-      .not("game_mode", "ilike", "%ranked%")
-      .not("game_mode", "ilike", "%tdm%")
-      .not("map_name", "in", "(PillarCompound_Main,Italy_TDM_Main)");
-  }
+  if (filter !== "all") query = query.or(HISTORY_FILTERS[filter]);
 
   const { data, error, count } = await query
     .order("played_at", { ascending: false })

@@ -12,10 +12,10 @@ import type {
   StatsPlatform,
   StatsSectionTab,
 } from "@/types/stats-page";
+import { classifyArcadeMatch, isArcadeBasicOnlyMode } from "@/lib/pubg/arcadeMatchMode";
 import { isAiOrBotMatch } from "@/lib/pubg-analysis/matchEligibility";
 
 const PARTY_SIZES: readonly StatsPartySize[] = ["squad", "duo", "solo"];
-const TDM_MAP_NAMES = new Set(["pillarcompound_main", "italy_tdm_main"]);
 const UNAVAILABLE_STATS_MESSAGE = "이 모드 전적을 조회하지 못해 현재 수치를 표시할 수 없습니다.";
 
 function normalizeMatchToken(value: unknown): string {
@@ -48,13 +48,13 @@ export function normalizeStoredNames(values: readonly unknown[]): string[] {
 export function classifyMatchMode(input: StatsMatchModeMeta): StatsMatchClassification {
   const gameMode = normalizeMatchToken(input.gameMode);
   const matchType = normalizeMatchToken(input.matchType);
-  const mapName = normalizeMatchToken(input.mapName);
 
   // AI/bot aliases take precedence over ranked/TDM markers (e.g. ranked-ai,
   // tdm-ai). Keep these rows available to ordinary detail/history views while
   // preventing them from being mislabeled as competitive or TDM.
   if (isCasualMatch(input)) return "casual";
-  if (gameMode.includes("tdm") || TDM_MAP_NAMES.has(mapName)) return "tdm";
+  const arcadeMode = classifyArcadeMatch(input);
+  if (arcadeMode) return arcadeMode;
   if (
     gameMode.includes("competitive") ||
     gameMode.includes("ranked") ||
@@ -81,6 +81,7 @@ export function filterRenderableMatches(
     if (filter === "all") return true;
     const mode = classifyMatchMode(match);
     if (filter === "normal") return mode === "normal" || mode === "casual";
+    if (filter === "arcade") return mode === "tdm" || isArcadeBasicOnlyMode(mode);
     return mode === filter;
   });
 }
