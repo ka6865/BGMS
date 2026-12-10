@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
 const {
+  mockQueueCommentPush,
   mockCreateSupabaseAdminClient,
   mockWithAuthGuard,
   mockWithOptionalAuth,
@@ -150,6 +151,7 @@ const {
   const mockWriteBoardPost = vi.fn();
 
   return {
+    mockQueueCommentPush: vi.fn(),
     mockCreateSupabaseAdminClient,
     mockWithAuthGuard,
     mockWithOptionalAuth,
@@ -194,6 +196,10 @@ vi.mock("@/lib/board/profanityFilter", () => ({
 
 vi.mock("@/lib/board/writeQuota.server", () => ({
   consumeBoardWriteQuota: mockConsumeBoardWriteQuota,
+}));
+
+vi.mock("@/lib/push/commentPush.server", () => ({
+  queueCommentPush: mockQueueCommentPush,
 }));
 
 import {
@@ -473,6 +479,11 @@ describe("mobile board API", () => {
         post_id: 10,
       }),
     ]);
+    expect(mockQueueCommentPush).toHaveBeenCalledWith(
+      expect.anything(),
+      "post-author",
+      expect.objectContaining({ senderName: "Tester", type: "reply", postId: 10 }),
+    );
   });
 
   it("모바일 댓글은 원자 RPC에만 저장하고 서버 전용 필드를 응답하지 않는다", async () => {

@@ -3,6 +3,7 @@ import { withAuthGuard, withOptionalAuth } from "@/utils/supabase/guard";
 import { checkProfanity } from "@/lib/board/profanityFilter";
 import { extractClientIp, checkIpBlacklist } from "@/lib/board/ipUtils";
 import { consumeBoardWriteQuota } from "@/lib/board/writeQuota.server";
+import { queueCommentPush } from "@/lib/push/commentPush.server";
 
 function jsonError(message: string, status: number) {
   return NextResponse.json({ error: message }, { status });
@@ -209,6 +210,13 @@ export async function POST(
 
   const notificationTarget = parentId !== null ? parentComment : post;
   if (notificationTarget?.user_id && notificationTarget.user_id !== auth.user.id) {
+    const type = parentId !== null ? "reply" : "comment";
+    queueCommentPush(auth.supabaseAdmin, notificationTarget.user_id, {
+      senderName: profile?.nickname || "익명",
+      type,
+      postId: id,
+      postTitle: post.title,
+    });
     // Notification delivery must not turn a stored comment into a retry that
     // can duplicate the comment. The recipient is known from the same post/
     // parent validation above.
@@ -217,7 +225,7 @@ export async function POST(
         user_id: notificationTarget.user_id,
         sender_id: auth.user.id,
         sender_name: author,
-        type: parentId !== null ? "reply" : "comment",
+        type,
         post_id: id,
         preview_text: parentId !== null ? parentComment?.content : post.title,
       }]);
