@@ -17,14 +17,19 @@ const partId = /^Item_Attach_Weapon_[A-Za-z0-9_]+_C$/;
 // 집계 RPC에도 같은 파츠 종류 규칙을 적용한다.
 const partFamilyVariant = /^(Item_Attach_Weapon_(?:Magazine_(?:ExtendedQuickDraw|Extended|QuickDraw)|Muzzle_(?:Compensator|FlashHider|Suppressor)))_(?:Large|Medium|Small|SniperRifle)_C$/;
 
-export function getTopFiveRankers(match: unknown, id: string, day: string, rankers: ReadonlySet<string>) {
+// 참가 단위 수가 달라도 상위 약 30% 입상이 되도록 모드별 최종 순위 컷을 둔다.
+const placementCut: Record<string, number> = { solo: 20, duo: 10, squad: 5 };
+
+export function getPlacedRankers(match: unknown, id: string, day: string, rankers: ReadonlySet<string>) {
   const source = record(match);
   const data = record(source?.data);
   const attr = record(data?.attributes);
-  if (data?.type !== "match" || data.id !== id || attr?.shardId !== "steam" || attr.gameMode !== "squad"
+  if (data?.type !== "match" || data.id !== id || attr?.shardId !== "steam" || typeof attr.gameMode !== "string"
+    || !Object.hasOwn(placementCut, attr.gameMode)
     || attr.matchType !== "competitive" || attr.isCustomMatch !== false || typeof attr.createdAt !== "string"
     || !Number.isFinite(Date.parse(attr.createdAt)) || kstDate(new Date(attr.createdAt)) !== day) return null;
 
+  const cut = placementCut[attr.gameMode as string];
   const accounts = new Set<string>();
   if (!Array.isArray(source?.included)) return null;
   for (const item of source.included) {
@@ -33,7 +38,7 @@ export function getTopFiveRankers(match: unknown, id: string, day: string, ranke
     const id = stats?.playerId;
     const place = stats?.winPlace;
     if (player?.type === "participant" && typeof id === "string" && rankers.has(id)
-      && typeof place === "number" && Number.isInteger(place) && place >= 1 && place <= 5) accounts.add(id);
+      && typeof place === "number" && Number.isInteger(place) && place >= 1 && place <= cut) accounts.add(id);
   }
   return accounts.size ? { playedAt: attr.createdAt, accounts } : null;
 }
