@@ -33,7 +33,7 @@ export default function CatalogTabs() {
 
   return <main className="min-h-screen bg-[#0e0e0e] px-4 py-8 text-white sm:px-6 sm:py-12">
     <div className="mx-auto max-w-7xl">
-      <h1 className="text-3xl font-black tracking-tight sm:text-4xl">도감</h1>
+      <h1 className="text-3xl font-black tracking-tight sm:text-4xl">도감 및 메타</h1>
       <nav aria-label="도감 분류" className="mt-6 flex flex-wrap gap-x-6 border-b border-zinc-700">
         {([['weapons','무기'],['meta','메타'],['loadouts','파츠 조합'],['vehicles','탈것']] as const).map(([value,label]) => <button key={value} type="button" aria-pressed={tab === value} onClick={() => { setTab(value); if (value === "vehicles") setVehiclesVisited(true); }} className={`min-h-12 min-w-11 border-b-2 px-1 text-sm font-bold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 ${tab === value ? "border-amber-400 text-amber-400" : "border-transparent text-zinc-400 hover:text-white"}`}>{label}</button>)}
       </nav>
