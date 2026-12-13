@@ -286,47 +286,53 @@ describe.skipIf(process.env.RUN_WEAPONS_BROWSER_SMOKE !== "true")("도감 실제
     } finally { await page.close(); }
   });
 
-  it.each(viewports)("파츠 조합 탭의 파츠별 명중률 비교 $width×$height", async (viewport) => {
+  it.each(viewports)("파츠별 명중률 접기 및 파츠·조합별 표 $width×$height", async (viewport) => {
     const page = await open(viewport);
     try {
       await page.waitForSelector(`${list} button`);
       await button(page, "파츠 조합", 'nav[aria-label="도감 분류"] button');
       const loadouts = 'section[aria-labelledby="weapon-loadout-title"]';
       await page.waitForSelector(`${loadouts} table`);
-      expect(await page.$eval('[aria-label="파츠 조합 보기"] button[aria-pressed="true"]', (element) => element.textContent)).toBe("랭커 조합");
-      await button(page, "파츠별 명중률", '[aria-label="파츠 조합 보기"] button');
-      await page.waitForSelector(`${loadouts} caption::-p-text(M416 총구 파츠별 명중률)`);
-      expect(await page.$$eval(`${loadouts} tbody tr`, (rows) => rows.map((row) =>
-        Array.from(row.querySelectorAll("th,td"), (cell) => cell.textContent?.trim()).slice(1)))).toEqual([
-        ["보정기", "2,600", "338", "22", "13.0%", "+0.6%p"],
-        ["제동기", "1,300", "156", "11", "12.0%", "−0.4%p"],
-        ["미장착", "1,200", "120", "9", "10.0%", "−2.4%p"],
-        ["소염기", "100", "30", "2", "표본 부족", "—비교 불가"],
-      ]);
-      for (const name of ["보정기", "미장착"]) {
-        await page.focus(`${loadouts} input[aria-label="${name} 비교 선택"]`);
-        await page.keyboard.press("Space");
+      const toggle = 'button[aria-controls="part-accuracy"]';
+      if (viewport.width < 640) {
+        await page.waitForSelector(toggle, { visible: true });
+        expect(await page.$eval(toggle, el => el.getAttribute("aria-expanded"))).toBe("false");
+        expect(await page.$eval("#part-accuracy", el => el.hasAttribute("hidden"))).toBe(true);
+        await page.focus(toggle);
+        await page.keyboard.press("Enter");
+        await page.waitForSelector(`${toggle}[aria-expanded="true"]`);
+      } else {
+        expect(await page.$eval(toggle, el => el.getBoundingClientRect().width)).toBe(0);
+        await button(page, "파츠별 명중률", '[aria-label="파츠 조합 보기"] button');
       }
-      const compare = 'section[aria-labelledby="part-accuracy-compare-title"]';
-      await page.waitForSelector(`${compare} ul`);
-      expect(await page.$$eval(`${compare} li span[style]`, (bars) => bars.map((bar) => (bar as HTMLElement).style.width.slice(0, 5))))
-        .toEqual(["100%", "76.92"]);
+      await page.waitForSelector('#part-accuracy table', { visible: true });
+      expect(await page.$$eval("#part-accuracy tbody tr", (rows) => rows.map((row) =>
+        Array.from(row.querySelectorAll("th,td"), (cell) => cell.textContent?.trim())))).toEqual([
+        ["보정기", "13.0%", "+0.6%p", "2,600", "338", "22"],
+        ["제동기", "12.0%", "−0.4%p", "1,300", "156", "11"],
+        ["미장착", "10.0%", "−2.4%p", "1,200", "120", "9"],
+        ["소염기", "표본 부족", "—비교 불가", "100", "30", "2"],
+      ]);
+      expect(await page.$$eval("#part-accuracy tbody span[style]", bars => bars.map(bar => (bar as HTMLElement).style.width)))
+        .toEqual(["13%", "12%", "10%"]);
       await checkLayout(page);
+      expect(await page.$eval("#part-accuracy thead th:nth-child(4)", cell =>
+        cell.getBoundingClientRect().right <= cell.closest('[role="region"]')!.getBoundingClientRect().right)).toBe(true);
       await page.$eval(loadouts, (section) => section.scrollIntoView({ block: "start", behavior: "instant" }));
       await page.screenshot({ path: `tmp/weapons-browser-qa/part-accuracy-${viewport.width}.png` });
-      await (await page.$(compare))!.screenshot({ path: `tmp/weapons-browser-qa/part-accuracy-compare-${viewport.width}.png` });
-      await button(page, "조합별", '[aria-label="명중률 비교 단위"] button');
-      await page.waitForSelector(`${loadouts} caption::-p-text(조합별 명중률)`);
-      expect(await page.$$eval(`${loadouts} tbody th`, (cells) => cells.map((cell) => cell.textContent)))
+      await button(page, "조합별", '[aria-label="명중률 집계 단위"] button');
+      await page.waitForSelector('#part-accuracy caption::-p-text(조합별 명중률)');
+      expect(await page.$$eval("#part-accuracy tbody th", (cells) => cells.map((cell) => cell.textContent)))
         .toEqual(["보정기 + 수직 손잡이", "제동기 + 틸티드 그립", "총구 없음 + 손잡이 없음", "보정기 + 하프 그립"]);
-      for (const name of ["보정기 + 수직 손잡이", "제동기 + 틸티드 그립", "보정기 + 하프 그립"]) {
-        await page.focus(`${loadouts} input[aria-label="${name} 비교 선택"]`);
-        await page.keyboard.press("Space");
-      }
-      await page.waitForFunction((selector) => document.querySelectorAll(`${selector} li`).length === 3, {}, compare);
-      expect(await page.$eval(compare, (section) => section.textContent)).toContain("14.0%");
+      expect(await page.$eval("#part-accuracy tbody td", el => el.textContent)).toBe("14.0%");
       await checkLayout(page);
-      await (await page.$(compare))!.screenshot({ path: `tmp/weapons-browser-qa/combo-accuracy-compare-${viewport.width}.png` });
+      if (viewport.width < 640) {
+        await page.click(toggle);
+        await page.waitForSelector(`${toggle}[aria-expanded="false"]`);
+        await page.waitForSelector('[aria-label="파츠 조합 표 스크롤"]', { visible: true });
+        await page.click(toggle);
+        await page.waitForSelector("#part-accuracy table", { visible: true });
+      }
       await page.select(`${loadouts} label:nth-child(2) select`, "AUG");
       await page.waitForSelector(`${loadouts} ::-p-text(AUG의 명중률 표본이 아직 없습니다.)`);
       await page.select(`${loadouts} [aria-label="패치 선택"]`, "44.1");

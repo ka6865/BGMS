@@ -75,32 +75,22 @@ describe("명중률 UI", () => {
     expect(screen.getByText("이 슬롯의 사격 표본이 없습니다.")).toBeVisible();
   });
 
-  it("조합별로 바꿔 총구+손잡이 조합을 비교하고 기준을 바꾸면 선택을 비운다", () => {
+  it("조합 기준별로 표 안에 명중률 막대를 표시하고 표본 부족은 제외한다", () => {
     renderView(report);
     fireEvent.click(screen.getByRole("button", { name: "조합별" }));
     expect(rowNames()).toEqual(["보정기 + 틸티드", "총구 없음 + 손잡이 없음", "제동기 + 틸티드", "보정기 + 수직 손잡이", "제동기 + 손잡이 없음"]);
-    fireEvent.click(screen.getByRole("checkbox", { name: "보정기 + 틸티드 비교 선택" }));
-    fireEvent.click(screen.getByRole("checkbox", { name: "제동기 + 틸티드 비교 선택" }));
-    fireEvent.click(screen.getByRole("checkbox", { name: "보정기 + 수직 손잡이 비교 선택" }));
-    expect(screen.getByRole("checkbox", { name: "총구 없음 + 손잡이 없음 비교 선택 (최대 3개)" })).toBeDisabled();
-    expect(screen.getByRole("checkbox", { name: "제동기 + 손잡이 없음 비교 선택 (표본 부족)" })).toBeDisabled();
-    const compare = screen.getByRole("region", { name: /명중률 비교/ });
-    expect(compare).toHaveTextContent("16.7%");
-    expect(compare.querySelector('[style*="width: 100%"]')).not.toBeNull();
-    fireEvent.click(within(compare).getByRole("button", { name: "제동기 + 틸티드 비교에서 빼기" }));
-    expect(screen.getByRole("checkbox", { name: "제동기 + 틸티드 비교 선택" })).not.toBeChecked();
+    expect(screen.queryByRole("checkbox")).toBeNull();
+    expect(screen.queryByText(/명중률 비교/)).toBeNull();
+    const first = screen.getByRole("row", { name: /^보정기 \+ 틸티드/ });
+    expect(first).toHaveTextContent("16.7%");
+    expect(first.querySelector("[style]")).toHaveStyle({ width: "16.7%" });
+    expect(screen.getByRole("row", { name: /^제동기 \+ 손잡이 없음/ }).querySelector("[style]")).toBeNull();
     fireEvent.change(screen.getByLabelText("조합 기준"), { target: { value: "" } });
     expect(rowNames()).toContain("보정기 + 틸티드 + 전술 개머리판");
     expect(rowNames()).toContain("파츠 없음");
-    expect(screen.getByText(/2~3개 선택하면/)).toBeVisible();
   });
 
-  it("최대 3개 선택 중 같은 값이면 동점을 알리고, 무기 표본이 없으면 빈 상태를 안내한다", () => {
-    renderView({ ...report, parts: report.parts.map((part) => part.part === brake ? { ...part, hits: 260, shots: 2000, players: 20 } : part) });
-    fireEvent.click(screen.getByRole("checkbox", { name: "보정기 비교 선택" }));
-    fireEvent.click(screen.getByRole("checkbox", { name: "제동기 비교 선택" }));
-    expect(screen.getByRole("region", { name: /명중률 비교/ })).toHaveTextContent("선택한 항목의 명중률이 같습니다.");
-    cleanup();
+  it("무기 표본이 없으면 빈 상태를 안내한다", () => {
     renderView(undefined);
     expect(screen.getByText("M416의 명중률 표본이 아직 없습니다.")).toBeVisible();
   });
