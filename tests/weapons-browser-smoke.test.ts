@@ -111,6 +111,19 @@ describe.skipIf(process.env.RUN_WEAPONS_BROWSER_SMOKE !== "true")("도감 실제
               { weapon_name: "AUG", sample_count: 3, combinations: [{ parts: [], votes: 3 }] },
               { weapon_name: "M24", sample_count: 1, combinations: [{ parts: ["Item_Attach_Weapon_Upper_CQBSS_C"], votes: 1 }] },
             ],
+          rankerPartAccuracy: url.searchParams.get("matchType") === "official" ? undefined
+            : url.searchParams.get("patch") === "44.1" ? [] : [{ weapon_name: "M416", matches: 14, shots: 5200, parts: [
+              { slot: "Muzzle", part: null, shots: 1200, hits: 120, players: 9 },
+              { slot: "Muzzle", part: "Item_Attach_Weapon_Muzzle_Compensator_C", shots: 2600, hits: 338, players: 22 },
+              { slot: "Muzzle", part: "Item_Attach_Weapon_Muzzle_AR_MuzzleBrake_C", shots: 1300, hits: 156, players: 11 },
+              { slot: "Muzzle", part: "Item_Attach_Weapon_Muzzle_FlashHider_C", shots: 100, hits: 30, players: 2 },
+              { slot: "Lower", part: "Item_Attach_Weapon_Lower_ThumbGrip_C", shots: 5200, hits: 644, players: 40 },
+            ], hits: 644, combinations: [
+              { basis: "Muzzle,Lower", parts: ["Item_Attach_Weapon_Muzzle_AR_MuzzleBrake_C", "Item_Attach_Weapon_Lower_TiltedGrip_C"], shots: 1300, hits: 156, players: 11 },
+              { basis: "Muzzle,Lower", parts: ["Item_Attach_Weapon_Muzzle_Compensator_C", "Item_Attach_Weapon_Lower_Foregrip_C"], shots: 1600, hits: 224, players: 12 },
+              { basis: "Muzzle,Lower", parts: ["Item_Attach_Weapon_Muzzle_Compensator_C", "Item_Attach_Weapon_Lower_HalfGrip_C"], shots: 1000, hits: 114, players: 10 },
+              { basis: "Muzzle,Lower", parts: [null, null], shots: 1300, hits: 150, players: 11 },
+            ] }],
           dailyWeaponTrend: [
             ...["ALL", "CROSSBOW"].map((category) => ({ scope: "category", weapon_name: category, weapon_category: category })),
             ...metaWeapons.map(({ weapon_name, weapon_category }) => ({ scope: "weapon", weapon_name, weapon_category })),
@@ -269,6 +282,55 @@ describe.skipIf(process.env.RUN_WEAPONS_BROWSER_SMOKE !== "true")("도감 실제
       const patchSpecs = await detail!.$eval('a[href="https://pubg.com/ko/news/11419"]', (element) => element.parentElement?.textContent);
       expect(patchSpecs).toContain("장전 7발 · 발사 속도 80 RPM · 초속 160 m/s");
       expect(patchSpecs).toContain("전술 개머리판만 장착 가능 · 중량형 및 탄창 장착 불가 · 조준경 최대 6배율");
+      await checkLayout(page);
+    } finally { await page.close(); }
+  });
+
+  it.each(viewports)("파츠 조합 탭의 파츠별 명중률 비교 $width×$height", async (viewport) => {
+    const page = await open(viewport);
+    try {
+      await page.waitForSelector(`${list} button`);
+      await button(page, "파츠 조합", 'nav[aria-label="도감 분류"] button');
+      const loadouts = 'section[aria-labelledby="weapon-loadout-title"]';
+      await page.waitForSelector(`${loadouts} table`);
+      expect(await page.$eval('[aria-label="파츠 조합 보기"] button[aria-pressed="true"]', (element) => element.textContent)).toBe("랭커 조합");
+      await button(page, "파츠별 명중률", '[aria-label="파츠 조합 보기"] button');
+      await page.waitForSelector(`${loadouts} caption::-p-text(M416 총구 파츠별 명중률)`);
+      expect(await page.$$eval(`${loadouts} tbody tr`, (rows) => rows.map((row) =>
+        Array.from(row.querySelectorAll("th,td"), (cell) => cell.textContent?.trim()).slice(1)))).toEqual([
+        ["보정기", "2,600", "338", "22", "13.0%", "+0.6%p"],
+        ["제동기", "1,300", "156", "11", "12.0%", "−0.4%p"],
+        ["미장착", "1,200", "120", "9", "10.0%", "−2.4%p"],
+        ["소염기", "100", "30", "2", "표본 부족", "—비교 불가"],
+      ]);
+      for (const name of ["보정기", "미장착"]) {
+        await page.focus(`${loadouts} input[aria-label="${name} 비교 선택"]`);
+        await page.keyboard.press("Space");
+      }
+      const compare = 'section[aria-labelledby="part-accuracy-compare-title"]';
+      await page.waitForSelector(`${compare} ul`);
+      expect(await page.$$eval(`${compare} li span[style]`, (bars) => bars.map((bar) => (bar as HTMLElement).style.width.slice(0, 5))))
+        .toEqual(["100%", "76.92"]);
+      await checkLayout(page);
+      await page.$eval(loadouts, (section) => section.scrollIntoView({ block: "start", behavior: "instant" }));
+      await page.screenshot({ path: `tmp/weapons-browser-qa/part-accuracy-${viewport.width}.png` });
+      await (await page.$(compare))!.screenshot({ path: `tmp/weapons-browser-qa/part-accuracy-compare-${viewport.width}.png` });
+      await button(page, "조합별", '[aria-label="명중률 비교 단위"] button');
+      await page.waitForSelector(`${loadouts} caption::-p-text(조합별 명중률)`);
+      expect(await page.$$eval(`${loadouts} tbody th`, (cells) => cells.map((cell) => cell.textContent)))
+        .toEqual(["보정기 + 수직 손잡이", "제동기 + 틸티드 그립", "총구 없음 + 손잡이 없음", "보정기 + 하프 그립"]);
+      for (const name of ["보정기 + 수직 손잡이", "제동기 + 틸티드 그립", "보정기 + 하프 그립"]) {
+        await page.focus(`${loadouts} input[aria-label="${name} 비교 선택"]`);
+        await page.keyboard.press("Space");
+      }
+      await page.waitForFunction((selector) => document.querySelectorAll(`${selector} li`).length === 3, {}, compare);
+      expect(await page.$eval(compare, (section) => section.textContent)).toContain("14.0%");
+      await checkLayout(page);
+      await (await page.$(compare))!.screenshot({ path: `tmp/weapons-browser-qa/combo-accuracy-compare-${viewport.width}.png` });
+      await page.select(`${loadouts} label:nth-child(2) select`, "AUG");
+      await page.waitForSelector(`${loadouts} ::-p-text(AUG의 명중률 표본이 아직 없습니다.)`);
+      await page.select(`${loadouts} [aria-label="패치 선택"]`, "44.1");
+      await page.waitForFunction((selector) => document.querySelector(selector)?.textContent?.includes("집계된 파츠 조합이 아직 없습니다"), {}, loadouts);
       await checkLayout(page);
     } finally { await page.close(); }
   });

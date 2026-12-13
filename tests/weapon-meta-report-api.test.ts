@@ -43,22 +43,28 @@ describe('weapon meta aggregate report boundary', () => {
     expect((await response.json()).weapons).toEqual([]);
     expect(rpc).toHaveBeenCalledWith('get_weapon_meta_patch_report',expect.objectContaining({p_patch_version:'42.3',p_match_type:'competitive'}));
   });
-  it('loads the selected patch ranker combinations and keeps the general report available on a loadout query error', async () => {
+  it('loads the selected patch ranker combinations and part accuracy, keeping the general report on their query errors', async () => {
     const meta = { data: { patchVersion: '44.2', comparison: [] }, error: null };
     const loadouts = [{ weapon_name: 'M416', sample_count: 6, combinations: [{ parts: [], votes: 4 }] }];
-    rpc.mockResolvedValueOnce(meta).mockResolvedValueOnce({ data: loadouts })
-      .mockResolvedValueOnce(meta).mockResolvedValueOnce({ error: { code: 'PGRST202' } })
+    const accuracy = [{ weapon_name: 'M416', matches: 2, shots: 40, parts: [{ slot: 'Muzzle', part: null, shots: 40, hits: 6, players: 2 }] }];
+    rpc.mockResolvedValueOnce(meta).mockResolvedValueOnce({ data: loadouts }).mockResolvedValueOnce({ data: accuracy })
+      .mockResolvedValueOnce(meta).mockResolvedValueOnce({ error: { code: 'PGRST202' } }).mockResolvedValueOnce({ error: { code: 'PGRST202' } })
       .mockResolvedValueOnce(meta);
     const { GET } = await import('../app/api/pubg/meta/route');
-    const competitive = await GET(new NextRequest('http://localhost/api/pubg/meta?patch=44.2&matchType=competitive'));
-    expect((await competitive.json()).rankerLoadouts).toEqual(loadouts);
+    const competitive = await (await GET(new NextRequest('http://localhost/api/pubg/meta?patch=44.2&matchType=competitive'))).json();
+    expect(competitive.rankerLoadouts).toEqual(loadouts);
+    expect(competitive.rankerPartAccuracy).toEqual(accuracy);
     expect(rpc).toHaveBeenCalledWith('get_ranker_weapon_loadout_report', { p_patch_version: '44.2', p_ranker_limit: 500 });
+    expect(rpc).toHaveBeenCalledWith('get_ranker_part_accuracy_report', { p_patch_version: '44.2', p_ranker_limit: 500 });
     const all = await GET(new NextRequest('http://localhost/api/pubg/meta?patch=44.2'));
     expect(all.status).toBe(200);
-    expect((await all.json()).rankerLoadouts).toBeNull();
-    const normal = await GET(new NextRequest('http://localhost/api/pubg/meta?patch=44.2&matchType=official'));
-    expect((await normal.json()).rankerLoadouts).toBeUndefined();
-    expect(rpc).toHaveBeenCalledTimes(5);
+    const allBody = await all.json();
+    expect(allBody.rankerLoadouts).toBeNull();
+    expect(allBody.rankerPartAccuracy).toBeNull();
+    const normal = await (await GET(new NextRequest('http://localhost/api/pubg/meta?patch=44.2&matchType=official'))).json();
+    expect(normal.rankerLoadouts).toBeUndefined();
+    expect(normal.rankerPartAccuracy).toBeUndefined();
+    expect(rpc).toHaveBeenCalledTimes(7);
   });
   it('keeps a legacy-only report collecting while the post-patch period is empty', async () => {
     rpc.mockResolvedValue({data:{baselineSource:'legacy_reference',comparison:[{weapon_name:'AKM',weapon_category:'AR',period:'pre',player_match_count:10,active_pick_count:5,total_damage:500}],burstCollection:{pre:{total:10,completed:0},post:{total:0,completed:0}},dailyWeaponTrend:[],scopePickShares:[]},error:null});
