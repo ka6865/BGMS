@@ -26,6 +26,10 @@ INSERT INTO public.ranker_weapon_loadout_matches VALUES
     '[{"weapon_name":"M416","parts":["top100"],"votes":3}]', 100);
 
 INSERT INTO public.ranker_weapon_loadout_matches VALUES
+  ('first', '2026-06-03T04:00:00Z', 'season', '2026-06-07T00:00:00Z',
+    '[{"weapon_name":"M416","parts":["top500"],"votes":7}]', 500);
+
+INSERT INTO public.ranker_weapon_loadout_matches VALUES
   ('mk12-before-grouping', '2026-06-05T04:00:00Z', 'season', '2026-06-07T00:00:00Z',
     '[
       {"weapon_name":"Mk12","parts":["Item_Attach_Weapon_Magazine_ExtendedQuickDraw_Large_C","Item_Attach_Weapon_Muzzle_Suppressor_SniperRifle_C","Item_Attach_Weapon_Upper_CQBSS_C"],"votes":4},
@@ -50,6 +54,7 @@ BEGIN
     RAISE EXCEPTION 'Invalid ranker loadout report: %', report;
   END IF;
   IF (top100 #>> '{1,sample_count}') IS DISTINCT FROM '3'
+     OR public.get_ranker_weapon_loadout_report('ranker-test', 500) <> '[{"weapon_name":"M416","sample_count":7,"combinations":[{"parts":["top500"],"votes":7}]}]'::jsonb
      OR public.get_ranker_weapon_loadout_report('ranker-test', 50) <> '[]'::jsonb THEN
     RAISE EXCEPTION 'Ranker cohorts must be isolated';
   END IF;

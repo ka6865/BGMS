@@ -82,7 +82,7 @@ describe("ranker weapon loadouts", () => {
 });
 
 it.each([
-  { label: "deduplicates a shared single-day match and includes rank 100", options: {}, playerFailures: 0, matchFailures: 0 },
+  { label: "deduplicates a shared single-day match and includes rank 500", options: {}, playerFailures: 0, matchFailures: 0 },
   { label: "retries once on rate limits and respects the date range cap", options: { fromDay: "2026-12-09", maxMatches: 1 }, playerFailures: 1, matchFailures: 1 },
   { label: "fails after the match retry is rate limited again", options: {}, playerFailures: 0, matchFailures: 2 },
 ])("$label", async ({ options, playerFailures, matchFailures }) => {
@@ -95,7 +95,7 @@ it.each([
     "/shards/steam/seasons": { data: [{ id: "season-a", attributes: { isCurrentSeason: true } }] },
     "/shards/pc-as/leaderboards/season-a/squad": {
       data: { type: "leaderboard", attributes: { shardId: "pc-as" } },
-      included: ["account.a", "account.b", "account.other"].map((id, i) => ({ id, type: "player", attributes: { name: id, rank: 99 + i } })),
+      included: ["account.a", "account.b", "account.other"].map((id, i) => ({ id, type: "player", attributes: { name: id, rank: 499 + i } })),
     },
     "/shards/steam/players": { data: ["account.a", "account.b"].map(id => ({ id, type: "player", relationships: { matches: { data: [old, shared] } } })) },
     "/shards/steam/matches/match-a": {
@@ -138,7 +138,7 @@ it.each([
       await expect(collection).rejects.toThrow("upstream_429:/shards/steam/matches/match-a");
     } else {
       await expect(collection).resolves.toMatchObject({
-        mode: "dry-run", rankerLimit: 100, matchesWithVotes: 1, votes: 2,
+        mode: "dry-run", rankerLimit: 500, matchesWithVotes: 1, votes: 2,
       });
     }
     expect(playersRequested).toBe(1 + playerFailures);
