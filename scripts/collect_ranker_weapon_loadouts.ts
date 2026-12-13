@@ -2,7 +2,7 @@ import "dotenv/config";
 import { setTimeout as wait } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
 import { createClient } from "@supabase/supabase-js";
-import { getTopFiveRankers, RANKER_LOADOUT_LIMIT, summarizeRankerLoadouts } from "../lib/pubg-analysis/rankerWeaponLoadouts";
+import { getPlacedRankers, RANKER_LOADOUT_LIMIT, summarizeRankerLoadouts } from "../lib/pubg-analysis/rankerWeaponLoadouts";
 import { parseOrdinaryTelemetryUrl, relationshipBoundTelemetryAsset } from "../lib/pubg-analysis/telemetrySource";
 import { getPrivatePlayersList, matchesPrivatePlayer } from "../lib/pubg/privatePlayers";
 import { kstDate, parseLeaderboard, previousKstDay, PUBG_BASE, PUBG_RANKED_REGION, pubgHeaders, readJson, record, validDay } from "../lib/pubg/rankerSource";
@@ -91,7 +91,7 @@ export async function collectRankerWeaponLoadouts(day: string, apply: boolean, o
         const createdAt = record(matchData?.attributes)?.createdAt;
         const playedAt = typeof createdAt === "string" ? Date.parse(createdAt) : NaN;
         if (!(playedAt >= startsAt && playedAt < endsAt)) return null;
-        const eligible = getTopFiveRankers(match, id, kstDate(new Date(playedAt)), rankers);
+        const eligible = getPlacedRankers(match, id, kstDate(new Date(playedAt)), rankers);
         if (!eligible) return null;
         const binding = relationshipBoundTelemetryAsset(match);
         if (!binding) throw new Error("match_telemetry_asset_missing");
