@@ -12,7 +12,7 @@ const PUBG_LINKS = [
   { href: "/maps/erangel", label: "지도" },
   { href: "/stats", label: "AI 전적" },
   { href: "/rankings", label: "랭킹" },
-  { href: "/weapons", label: "무기 도감" },
+  { href: "/weapons", label: "도감 및 메타" },
   { href: "/backpack", label: "가방 계산기" },
   { href: "/board", label: "커뮤니티" },
 ];

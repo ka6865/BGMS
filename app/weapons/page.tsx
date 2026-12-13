@@ -7,7 +7,7 @@ export default async function WeaponsPage() {
   const jsonLd: JsonLdProps[] = [
     getBreadcrumbJsonLd([
       { name: "홈", item: "/" },
-      { name: "도감", item: "/weapons" }
+      { name: "도감 및 메타", item: "/weapons" }
     ]) as JsonLdProps
   ];
 
