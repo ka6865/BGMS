@@ -3,7 +3,7 @@ import { WEAPON_NAMES } from "./constants";
 import { hasMatchingTelemetryDefinition } from "./telemetrySource";
 import { categorizeWeapon } from "./weaponMetaBurst";
 
-export const RANKER_LOADOUT_LIMIT = 100;
+export const RANKER_LOADOUT_LIMIT = 500;
 
 export type RankerLoadoutVote = { weapon_name: string; parts: string[]; votes: number };
 export type RankerLoadoutReport = {
