@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { setTimeout as wait } from "node:timers/promises";
 import { collectRankerWeaponLoadouts } from "../scripts/collect_ranker_weapon_loadouts";
-import { getTopFiveRankers, summarizeRankerLoadouts } from "../lib/pubg-analysis/rankerWeaponLoadouts";
+import { getPlacedRankers, summarizeRankerLoadouts } from "../lib/pubg-analysis/rankerWeaponLoadouts";
 
 vi.mock("node:timers/promises", async importOriginal => ({
   ...await importOriginal<typeof import("node:timers/promises")>(), setTimeout: vi.fn(),
@@ -22,16 +22,24 @@ const grip = "Item_Attach_Weapon_Lower_ThumbGrip_C";
 const sight = "Item_Attach_Weapon_Upper_DotSight_01_C";
 
 describe("ranker weapon loadouts", () => {
-  it("matches only Steam squad competitive rankers who placed in the top five on the target KST day", () => {
-    expect(getTopFiveRankers(match, "match-a", "2026-12-10", rankers)).toEqual({
+  it("matches Steam competitive rankers who placed within the mode cut on the target KST day", () => {
+    expect(getPlacedRankers(match, "match-a", "2026-12-10", rankers)).toEqual({
       playedAt: match.data.attributes.createdAt, accounts: new Set(["account.a", "account.b"]),
     });
-    expect(getTopFiveRankers(match, "wrong-match", "2026-12-10", rankers)).toBeNull();
-    expect(getTopFiveRankers(match, "match-a", "2026-12-11", rankers)).toBeNull();
-    for (const override of [{ shardId: "kakao" }, { matchType: "official" }, { gameMode: "duo" }, { isCustomMatch: true }]) {
-      expect(getTopFiveRankers({ ...match, data: { ...match.data, attributes: { ...match.data.attributes, ...override } } },
+    expect(getPlacedRankers(match, "wrong-match", "2026-12-10", rankers)).toBeNull();
+    expect(getPlacedRankers(match, "match-a", "2026-12-11", rankers)).toBeNull();
+    for (const override of [{ shardId: "kakao" }, { matchType: "official" }, { gameMode: "squad-fpp" }, { gameMode: "tdm" }, { isCustomMatch: true }]) {
+      expect(getPlacedRankers({ ...match, data: { ...match.data, attributes: { ...match.data.attributes, ...override } } },
         "match-a", "2026-12-10", rankers)).toBeNull();
     }
+    const withMode = (gameMode: string, places: number[]) => ({
+      data: { ...match.data, attributes: { ...match.data.attributes, gameMode } },
+      included: places.map((place, index) => participant(["account.a", "account.b", "account.c"][index], place)),
+    });
+    expect(getPlacedRankers(withMode("duo", [10, 11, 1]), "match-a", "2026-12-10", rankers)?.accounts)
+      .toEqual(new Set(["account.a", "account.c"]));
+    expect(getPlacedRankers(withMode("solo", [20, 21, 6]), "match-a", "2026-12-10", rankers)?.accounts)
+      .toEqual(new Set(["account.a", "account.c"]));
   });
 
   it("uses observed late combinations once per ranker and weapon, with the latest shot breaking a tie", () => {
@@ -48,7 +56,7 @@ describe("ranker weapon loadouts", () => {
       shot("account.c", 24, [grip]),
       shot("account.a", 25, [grip], "Item_Weapon_C4_C"),
     ];
-    const top = getTopFiveRankers(match, "match-a", "2026-12-10", rankers)!;
+    const top = getPlacedRankers(match, "match-a", "2026-12-10", rankers)!;
     expect(summarizeRankerLoadouts(events, "match-a", top.accounts)).toEqual([
       { weapon_name: "M416", parts: [grip, sight], votes: 1 },
       { weapon_name: "M416", parts: [], votes: 1 },
