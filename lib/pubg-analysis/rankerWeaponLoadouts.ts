@@ -109,8 +109,8 @@ export const PART_ACCURACY_SLOTS = ["Muzzle", "Lower", "Magazine", "Stock", "Upp
 export type RankerPartAccuracy = { weapon_name: string; slot: string; part: string | null; shots: number; hits: number; players: number };
 
 /**
- * 발사 1건(LogPlayerAttack)마다 같은 attackId로 적 플레이어에게 총기 피해(LogPlayerTakeDamage)를 준 적이 있으면 명중 1건이다.
- * 산탄처럼 한 발에 피해가 여러 번 기록돼도 1건으로 세고, 같은 팀 피해는 제외한다.
+ * 발사 1건(LogPlayerAttack)마다 같은 attackId로 적 플레이어에게 양의 총기 피해(LogPlayerTakeDamage)를 준 적이 있으면 명중 1건이다.
+ * 산탄처럼 한 발에 피해가 여러 번 기록돼도 1건으로 센다. players는 경기 안의 고유 선수 수(선수·경기 단위)다.
  */
 function scoredRankerShots(rawEvents: unknown, matchId: string, accounts: ReadonlySet<string>) {
   const { events, shots } = lateRankerShots(rawEvents, matchId, accounts);
@@ -120,9 +120,12 @@ function scoredRankerShots(rawEvents: unknown, matchId: string, accounts: Readon
     const attacker = record(event.attacker);
     const victim = record(event.victim);
     const account = attacker?.accountId;
-    if (typeof account !== "string" || !accounts.has(account) || victim?.accountId === account
-      || (attacker?.teamId !== undefined && victim?.teamId === attacker.teamId)) continue;
-    if (typeof event.attackId === "number") hits.add(`${account}|${event.attackId}`);
+    // 적 플레이어에게 양의 피해를 준 기록만 명중이다. 이미 기절한 적을 맞힌 탄은 피해량 0으로 남아 빠진다.
+    if (typeof account !== "string" || !accounts.has(account) || typeof event.attackId !== "number"
+      || typeof event.damage !== "number" || !(event.damage > 0)
+      || typeof victim?.accountId !== "string" || victim.accountId === account
+      || typeof attacker?.teamId !== "number" || typeof victim.teamId !== "number" || victim.teamId === attacker.teamId) continue;
+    hits.add(`${account}|${event.attackId}`);
   }
   return shots.filter(shot => typeof shot.attackId === "number")
     .map(shot => ({ ...shot, hit: hits.has(`${shot.account}|${shot.attackId}`) ? 1 : 0 }));
@@ -138,8 +141,8 @@ function tally<T extends object>(rows: Map<string, T & { shots: number; hits: nu
 const withPlayers = <T extends { accounts: Set<string> }>(rows: Iterable<T>) => [...rows].map(({ accounts, ...row }) => ({ ...row, players: accounts.size }));
 
 /**
- * 발사 1건(LogPlayerAttack)마다 같은 attackId로 적 플레이어에게 총기 피해(LogPlayerTakeDamage)를 준 적이 있으면 명중 1건이다.
- * 산탄처럼 한 발에 피해가 여러 번 기록돼도 1건으로 세고, 같은 팀 피해는 제외한다.
+ * 발사 1건(LogPlayerAttack)마다 같은 attackId로 적 플레이어에게 양의 총기 피해(LogPlayerTakeDamage)를 준 적이 있으면 명중 1건이다.
+ * 산탄처럼 한 발에 피해가 여러 번 기록돼도 1건으로 센다. players는 경기 안의 고유 선수 수(선수·경기 단위)다.
  */
 export function summarizeRankerPartAccuracy(rawEvents: unknown, matchId: string, accounts: ReadonlySet<string>): RankerPartAccuracy[] {
   const rows = new Map<string, { weapon_name: string; slot: string; part: string | null; shots: number; hits: number; accounts: Set<string> }>();
@@ -152,13 +155,18 @@ export function summarizeRankerPartAccuracy(rawEvents: unknown, matchId: string,
   return withPlayers(rows.values());
 }
 
-export type RankerComboAccuracy = { weapon_name: string; parts: string[]; shots: number; hits: number; players: number };
+// 조합 기준(빈 문자열은 전체 파츠). 경기 안 고유 선수 수가 정확하도록 수집 단계에서 기준별로 묶는다.
+export const COMBO_ACCURACY_BASES = ["Muzzle,Lower", "Muzzle,Lower,Stock", ""] as const;
+export type RankerComboAccuracy = { weapon_name: string; basis: string; parts: (string | null)[]; shots: number; hits: number; players: number };
 
-/** 사격 당시 장착한 전체 파츠 조합별 발사·명중 수. 화면에서 원하는 슬롯만 남겨 다시 묶는다. */
+/** 기준 슬롯만 남긴 조합별 발사·명중 수(빈 슬롯은 null, 전체 파츠 기준은 장착 파츠 그대로). */
 export function summarizeRankerComboAccuracy(rawEvents: unknown, matchId: string, accounts: ReadonlySet<string>): RankerComboAccuracy[] {
-  const rows = new Map<string, { weapon_name: string; parts: string[]; shots: number; hits: number; accounts: Set<string> }>();
+  const rows = new Map<string, { weapon_name: string; basis: string; parts: (string | null)[]; shots: number; hits: number; accounts: Set<string> }>();
   for (const shot of scoredRankerShots(rawEvents, matchId, accounts)) {
-    tally(rows, JSON.stringify([shot.name, shot.parts]), { weapon_name: shot.name, parts: shot.parts }, shot.account, shot.hit);
+    for (const basis of COMBO_ACCURACY_BASES as readonly string[]) {
+      const parts = basis ? basis.split(",").map(slot => shot.parts.find(id => id.split("_", 4)[3] === slot) ?? null) : shot.parts;
+      tally(rows, JSON.stringify([shot.name, basis, parts]), { weapon_name: shot.name, basis, parts }, shot.account, shot.hit);
+    }
   }
   return withPlayers(rows.values());
 }
@@ -168,9 +176,10 @@ export type RankerPartAccuracyReport = {
   parts: Omit<RankerPartAccuracy, "weapon_name">[];
   combinations?: Omit<RankerComboAccuracy, "weapon_name">[];
 };
-// 한 사람의 연사가 표본을 좌우하지 않도록 발사 수와 사용 인원(경기별 합계)을 함께 본다.
+// 한 사람의 연사가 표본을 좌우하지 않도록 발사 수와 선수·경기 수(경기마다 고유 선수 수의 합)를 함께 본다.
+// 고유 선수 ID는 저장하지 않으므로 같은 선수가 여러 경기에 나오면 경기마다 따로 센다.
 export const PART_ACCURACY_MIN_SHOTS = 300;
-export const PART_ACCURACY_MIN_PLAYERS = 5;
+export const PART_ACCURACY_MIN_PLAYER_MATCHES = 5;
 export type AccuracyRow = { key: string; parts: (string | null)[]; shots: number; hits: number; players: number; rate: number | null; diff: number | null };
 
 const roundRate = (shots: number, hits: number) => Math.round(1000 * hits / shots) / 10;
@@ -184,7 +193,7 @@ export function weaponAccuracy(report: RankerPartAccuracyReport | undefined): nu
 function finish(groups: Map<string, { parts: (string | null)[]; shots: number; hits: number; players: number }>, report: RankerPartAccuracyReport | undefined): AccuracyRow[] {
   const average = weaponAccuracy(report);
   return [...groups].map(([key, row]) => {
-    const rate = row.shots >= PART_ACCURACY_MIN_SHOTS && row.players >= PART_ACCURACY_MIN_PLAYERS ? roundRate(row.shots, row.hits) : null;
+    const rate = row.shots >= PART_ACCURACY_MIN_SHOTS && row.players >= PART_ACCURACY_MIN_PLAYER_MATCHES ? roundRate(row.shots, row.hits) : null;
     return { key, ...row, rate, diff: rate !== null && average !== null ? Math.round(10 * (rate - average)) / 10 : null };
   });
 }
@@ -198,21 +207,11 @@ export function partAccuracyRows(report: RankerPartAccuracyReport | undefined, s
   return finish(groups, report);
 }
 
-/**
- * 전체 조합을 고른 슬롯만 남겨 다시 묶는다(빈 슬롯은 null). slots가 비면 전체 조합 그대로다.
- * 사용 인원은 원래 조합별 합이라 다시 묶으면 같은 선수가 중복될 수 있다.
- */
-export function comboAccuracyRows(report: RankerPartAccuracyReport | undefined, slots: readonly string[]): AccuracyRow[] {
+/** 수집 단계에서 기준별로 묶인 조합을 그대로 돌려준다. */
+export function comboAccuracyRows(report: RankerPartAccuracyReport | undefined, basis: string): AccuracyRow[] {
   const groups = new Map<string, { parts: (string | null)[]; shots: number; hits: number; players: number }>();
   for (const combo of report?.combinations ?? []) {
-    if (!(combo.shots > 0)) continue;
-    const parts = slots.length ? slots.map(slot => combo.parts.find(id => id.split("_", 4)[3] === slot) ?? null) : combo.parts;
-    const key = JSON.stringify(parts);
-    const row = groups.get(key) ?? { parts, shots: 0, hits: 0, players: 0 };
-    row.shots += combo.shots;
-    row.hits += combo.hits;
-    row.players += combo.players;
-    groups.set(key, row);
+    if (combo.basis === basis && combo.shots > 0) groups.set(JSON.stringify(combo.parts), { parts: combo.parts, shots: combo.shots, hits: combo.hits, players: combo.players });
   }
   return finish(groups, report);
 }

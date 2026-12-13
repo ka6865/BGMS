@@ -119,10 +119,10 @@ describe.skipIf(process.env.RUN_WEAPONS_BROWSER_SMOKE !== "true")("도감 실제
               { slot: "Muzzle", part: "Item_Attach_Weapon_Muzzle_FlashHider_C", shots: 100, hits: 30, players: 2 },
               { slot: "Lower", part: "Item_Attach_Weapon_Lower_ThumbGrip_C", shots: 5200, hits: 644, players: 40 },
             ], hits: 644, combinations: [
-              { parts: ["Item_Attach_Weapon_Lower_TiltedGrip_C", "Item_Attach_Weapon_Muzzle_AR_MuzzleBrake_C"], shots: 1300, hits: 156, players: 11 },
-              { parts: ["Item_Attach_Weapon_Lower_Foregrip_C", "Item_Attach_Weapon_Muzzle_Compensator_C"], shots: 1600, hits: 224, players: 12 },
-              { parts: ["Item_Attach_Weapon_Lower_HalfGrip_C", "Item_Attach_Weapon_Muzzle_Compensator_C"], shots: 1000, hits: 114, players: 10 },
-              { parts: [], shots: 1300, hits: 150, players: 11 },
+              { basis: "Muzzle,Lower", parts: ["Item_Attach_Weapon_Muzzle_AR_MuzzleBrake_C", "Item_Attach_Weapon_Lower_TiltedGrip_C"], shots: 1300, hits: 156, players: 11 },
+              { basis: "Muzzle,Lower", parts: ["Item_Attach_Weapon_Muzzle_Compensator_C", "Item_Attach_Weapon_Lower_Foregrip_C"], shots: 1600, hits: 224, players: 12 },
+              { basis: "Muzzle,Lower", parts: ["Item_Attach_Weapon_Muzzle_Compensator_C", "Item_Attach_Weapon_Lower_HalfGrip_C"], shots: 1000, hits: 114, players: 10 },
+              { basis: "Muzzle,Lower", parts: [null, null], shots: 1300, hits: 150, players: 11 },
             ] }],
           dailyWeaponTrend: [
             ...["ALL", "CROSSBOW"].map((category) => ({ scope: "category", weapon_name: category, weapon_category: category })),
@@ -298,10 +298,10 @@ describe.skipIf(process.env.RUN_WEAPONS_BROWSER_SMOKE !== "true")("도감 실제
       await page.waitForSelector(`${loadouts} caption::-p-text(M416 총구 파츠별 명중률)`);
       expect(await page.$$eval(`${loadouts} tbody tr`, (rows) => rows.map((row) =>
         Array.from(row.querySelectorAll("th,td"), (cell) => cell.textContent?.trim()).slice(1)))).toEqual([
-        ["보정기", "2,600", "338", "13.0%", "+0.6%p"],
-        ["제동기", "1,300", "156", "12.0%", "−0.4%p"],
-        ["미장착", "1,200", "120", "10.0%", "−2.4%p"],
-        ["소염기", "100", "30", "표본 부족", "—비교 불가"],
+        ["보정기", "2,600", "338", "22", "13.0%", "+0.6%p"],
+        ["제동기", "1,300", "156", "11", "12.0%", "−0.4%p"],
+        ["미장착", "1,200", "120", "9", "10.0%", "−2.4%p"],
+        ["소염기", "100", "30", "2", "표본 부족", "—비교 불가"],
       ]);
       for (const name of ["보정기", "미장착"]) {
         await page.focus(`${loadouts} input[aria-label="${name} 비교 선택"]`);

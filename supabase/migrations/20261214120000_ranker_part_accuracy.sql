@@ -1,4 +1,5 @@
--- 랭커 파츠 조합과 같은 표본에서 무기·슬롯·파츠별, 무기·전체 조합별 발사/명중 수를 함께 저장한다. 기존 행은 null로 두고 집계에서 제외한다.
+-- 랭커 파츠 조합과 같은 표본에서 무기·슬롯·파츠별, 무기·조합 기준·조합별 발사/명중 수를 함께 저장한다. 기존 행은 null로 두고 집계에서 제외한다.
+-- players는 경기 안 고유 선수 수이며, 합계는 선수·경기 단위다(같은 선수가 여러 경기에 나오면 경기마다 센다).
 ALTER TABLE public.ranker_weapon_loadout_matches
   ADD COLUMN part_accuracy jsonb CHECK (part_accuracy IS NULL OR jsonb_typeof(part_accuracy) = 'array'),
   ADD COLUMN combo_accuracy jsonb CHECK (combo_accuracy IS NULL OR jsonb_typeof(combo_accuracy) = 'array');
@@ -25,11 +26,11 @@ RETURNS jsonb LANGUAGE sql STABLE SECURITY INVOKER SET search_path = '' AS $$
     FROM observed
     GROUP BY weapon_name, slot, part
   ), combos AS (
-    SELECT c.weapon_name, c.parts, sum(c.shots) AS shots, sum(c.hits) AS hits, sum(c.players) AS players
+    SELECT c.weapon_name, c.basis, c.parts, sum(c.shots) AS shots, sum(c.hits) AS hits, sum(c.players) AS players
     FROM sample s
-    CROSS JOIN LATERAL jsonb_to_recordset(coalesce(s.combo_accuracy, '[]'::jsonb)) AS c(weapon_name text, parts jsonb, shots integer, hits integer, players integer)
-    WHERE c.weapon_name IS NOT NULL AND jsonb_typeof(c.parts) = 'array' AND c.shots > 0 AND c.hits BETWEEN 0 AND c.shots AND c.players > 0
-    GROUP BY c.weapon_name, c.parts
+    CROSS JOIN LATERAL jsonb_to_recordset(coalesce(s.combo_accuracy, '[]'::jsonb)) AS c(weapon_name text, basis text, parts jsonb, shots integer, hits integer, players integer)
+    WHERE c.weapon_name IS NOT NULL AND c.basis IS NOT NULL AND jsonb_typeof(c.parts) = 'array' AND c.shots > 0 AND c.hits BETWEEN 0 AND c.shots AND c.players > 0
+    GROUP BY c.weapon_name, c.basis, c.parts
   ), per_weapon AS (
     SELECT p.weapon_name,
       (SELECT count(DISTINCT o.match_id) FROM observed o WHERE o.weapon_name = p.weapon_name) AS matches,
@@ -38,8 +39,8 @@ RETURNS jsonb LANGUAGE sql STABLE SECURITY INVOKER SET search_path = '' AS $$
       sum(p.hits) FILTER (WHERE p.slot = 'Muzzle') AS hits,
       jsonb_agg(jsonb_build_object('slot', p.slot, 'part', p.part, 'shots', p.shots, 'hits', p.hits, 'players', p.players)
         ORDER BY p.slot, p.shots DESC, p.part NULLS FIRST) AS parts,
-      (SELECT coalesce(jsonb_agg(jsonb_build_object('parts', c.parts, 'shots', c.shots, 'hits', c.hits, 'players', c.players)
-        ORDER BY c.shots DESC, c.parts), '[]'::jsonb) FROM combos c WHERE c.weapon_name = p.weapon_name) AS combinations
+      (SELECT coalesce(jsonb_agg(jsonb_build_object('basis', c.basis, 'parts', c.parts, 'shots', c.shots, 'hits', c.hits, 'players', c.players)
+        ORDER BY c.basis, c.shots DESC, c.parts), '[]'::jsonb) FROM combos c WHERE c.weapon_name = p.weapon_name) AS combinations
     FROM parts p
     GROUP BY p.weapon_name
   )

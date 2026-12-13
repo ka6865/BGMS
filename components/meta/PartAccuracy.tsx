@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { X } from "lucide-react";
 import {
-  PART_ACCURACY_MIN_PLAYERS, PART_ACCURACY_MIN_SHOTS, PART_ACCURACY_SLOTS, comboAccuracyRows, partAccuracyRows, weaponAccuracy,
+  PART_ACCURACY_MIN_PLAYER_MATCHES, PART_ACCURACY_MIN_SHOTS, PART_ACCURACY_SLOTS, comboAccuracyRows, partAccuracyRows, weaponAccuracy,
   type AccuracyRow, type RankerPartAccuracyReport,
 } from "@/lib/pubg-analysis/rankerWeaponLoadouts";
 
@@ -42,7 +42,7 @@ export default function PartAccuracy({ report, weaponName, patchVersion, partLab
     return row.parts.map((part, index) => part ? partLabel(part) : `${SLOT_LABELS[basisSlots[index]]} 없음`).join(" + ");
   };
 
-  const rows = (mode === "parts" ? partAccuracyRows(report, slot) : comboAccuracyRows(report, basisSlots)).sort((a, b) => sort === "rate"
+  const rows = (mode === "parts" ? partAccuracyRows(report, slot) : comboAccuracyRows(report, basis)).sort((a, b) => sort === "rate"
     ? (b.rate ?? -1) - (a.rate ?? -1) || b.shots - a.shots
     : b.shots - a.shots || (b.rate ?? -1) - (a.rate ?? -1));
   const shown = expanded ? rows : rows.slice(0, PREVIEW_ROWS);
@@ -54,9 +54,9 @@ export default function PartAccuracy({ report, weaponName, patchVersion, partLab
 
   return <div className="space-y-4">
     <dl className="grid gap-x-4 gap-y-1 rounded-lg border border-slate-700/80 bg-slate-900/60 p-3 text-xs leading-5 text-zinc-300 sm:grid-cols-[auto_1fr]">
-      <dt className="font-bold text-zinc-100">명중률</dt><dd>적 플레이어에게 피해를 준 탄 ÷ 쏜 탄. 산탄은 한 발로 세고, 같은 팀 피해와 차량 피해는 빼며 기절한 적에게 맞힌 탄은 포함합니다.</dd>
+      <dt className="font-bold text-zinc-100">명중률</dt><dd>적 플레이어에게 피해를 준 탄 ÷ 쏜 탄. 산탄은 한 발로 셉니다. 같은 팀·차량 피해와, 피해량 0으로 기록되는 이미 기절한 적 명중은 빼며 그 탄은 쏜 탄에만 남습니다.</dd>
       <dt className="font-bold text-zinc-100">표본·출처</dt><dd>위 랭커 조합과 같은 표본(PUBG 랭크 경기 텔레메트리, 4페이즈 이후 사격) · {patchVersion} 패치. 명중률 집계를 시작한 뒤 수집된 경기만 포함합니다.</dd>
-      <dt className="font-bold text-zinc-100">해석</dt><dd>교전 거리, 상황, 사용자 실력이 함께 반영된 관찰값으로, 파츠 성능만의 차이나 추천을 뜻하지 않습니다. 평균 대비는 이 무기 전체 명중률과의 차이입니다. 발사 {number(PART_ACCURACY_MIN_SHOTS)}발·사용 {PART_ACCURACY_MIN_PLAYERS}명 미만은 표본 부족으로 표시합니다.</dd>
+      <dt className="font-bold text-zinc-100">해석</dt><dd>교전 거리, 상황, 사용자 실력이 함께 반영된 관찰값으로, 파츠 성능만의 차이나 추천을 뜻하지 않습니다. 평균 대비는 이 무기 전체 명중률과의 차이입니다. 발사 {number(PART_ACCURACY_MIN_SHOTS)}발 또는 선수·경기 {PART_ACCURACY_MIN_PLAYER_MATCHES}건 미만은 표본 부족으로 표시합니다. 선수·경기는 경기마다 사용한 선수 수의 합으로, 같은 선수가 여러 경기에 나오면 경기마다 셉니다.</dd>
     </dl>
     {!report ? <p role="status" className="text-sm text-zinc-300">{weaponName}의 명중률 표본이 아직 없습니다.</p> : <>
       <div role="group" aria-label="명중률 비교 단위" className="inline-flex rounded-lg border border-zinc-700 p-1">
@@ -84,7 +84,7 @@ export default function PartAccuracy({ report, weaponName, patchVersion, partLab
       {rows.length === 0 ? <p role="status" className="text-sm text-zinc-300">{mode === "parts" ? "이 슬롯의 사격 표본이 없습니다." : "조합별 표본이 아직 없습니다."}</p> : <>
         <div role="region" aria-label="명중률 표 스크롤" tabIndex={0}
           className="relative max-w-full overflow-x-auto rounded-xl border border-slate-700/80 bg-slate-800/80 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400">
-          <table className={`w-full border-collapse text-left text-sm ${mode === "combos" ? "min-w-[40rem]" : "min-w-[34rem]"}`}>
+          <table className={`w-full border-collapse text-left text-sm ${mode === "combos" ? "min-w-[44rem]" : "min-w-[38rem]"}`}>
             <caption className="sr-only">{weaponName} {scope} {mode === "parts" ? "파츠별" : "조합별"} 명중률</caption>
             <thead className="border-b border-slate-700/80 text-sky-100">
               <tr>
@@ -92,6 +92,7 @@ export default function PartAccuracy({ report, weaponName, patchVersion, partLab
                 <th scope="col" className="px-2 py-3">{mode === "parts" ? "파츠" : "조합"}</th>
                 <th scope="col" aria-sort={sort === "shots" ? "descending" : undefined} className="px-2 py-3 text-right">발사</th>
                 <th scope="col" className="px-2 py-3 text-right">명중</th>
+                <th scope="col" className="px-2 py-3 text-right">선수·경기</th>
                 <th scope="col" aria-sort={sort === "rate" ? "descending" : undefined} className="px-2 py-3 text-right">명중률</th>
                 <th scope="col" className="px-2 py-3 text-right">평균 대비</th>
               </tr>
@@ -112,6 +113,7 @@ export default function PartAccuracy({ report, weaponName, patchVersion, partLab
                   <th scope="row" className="break-keep px-2 py-2 font-semibold">{name}</th>
                   <td className="whitespace-nowrap px-2 py-2 text-right tabular-nums">{number(row.shots)}</td>
                   <td className="whitespace-nowrap px-2 py-2 text-right tabular-nums">{number(row.hits)}</td>
+                  <td className="whitespace-nowrap px-2 py-2 text-right tabular-nums text-zinc-300">{number(row.players)}</td>
                   <td className="whitespace-nowrap px-2 py-2 text-right tabular-nums">{row.rate === null ? <span className="text-zinc-400">표본 부족</span> : <strong>{fixed(row.rate)}%</strong>}</td>
                   <td className="whitespace-nowrap px-2 py-2 text-right tabular-nums text-zinc-300">{row.diff === null ? <span className="text-zinc-400">—<span className="sr-only">비교 불가</span></span> : signed(row.diff)}</td>
                 </tr>;
@@ -135,7 +137,7 @@ export default function PartAccuracy({ report, weaponName, patchVersion, partLab
               <button type="button" onClick={() => toggle(row.key)} aria-label={`${nameOf(row)} 비교에서 빼기`} className="flex size-11 items-center justify-center rounded-full text-zinc-400 hover:text-white focus-visible:outline-2 focus-visible:outline-amber-400"><X aria-hidden="true" className="size-4" /></button>
             </li>)}
           </ul>
-          <p className="mt-3 text-xs leading-5 text-zinc-400">{tie ? "선택한 항목의 명중률이 같습니다. " : ""}막대는 선택한 항목 중 가장 높은 명중률을 최대 길이로 둔 상대 길이입니다. 차이가 작으면 우연일 수 있습니다.{mode === "combos" && basisSlots.length > 0 && " 조합을 슬롯 기준으로 다시 묶을 때 사용 인원은 같은 선수가 중복될 수 있습니다."}</p>
+          <p className="mt-3 text-xs leading-5 text-zinc-400">{tie ? "선택한 항목의 명중률이 같습니다. " : ""}막대는 선택한 항목 중 가장 높은 명중률을 최대 길이로 둔 상대 길이입니다. 차이가 작으면 우연일 수 있습니다.</p>
         </>}
       </section>
     </>}

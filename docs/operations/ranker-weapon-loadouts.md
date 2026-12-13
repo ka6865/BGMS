@@ -19,8 +19,9 @@
 같은 표본(순위 컷 안의 랭커, 4페이즈 이후 총기 사격)에서 무기·슬롯·파츠별(`part_accuracy`)과 무기·전체 파츠 조합별(`combo_accuracy`) 발사 수와 명중 수를 함께 저장한다(`ranker_weapon_loadout_matches`, migration `20261214120000_ranker_part_accuracy.sql`).
 
 - 발사: `LogPlayerAttack` 1건. 랭크 경기 텔레메트리는 사격 1발마다 기록되고 피해 이벤트가 `attackId`로 모두 연결됨을 2026-12-14 실제 경기로 확인했다. 일반 경기는 사격 기록이 표본 추출돼 쓸 수 없으므로 이 지표는 랭크 경기 표본에만 둔다.
-- 명중: 같은 선수·같은 `attackId`로 `damageTypeCategory = Damage_Gun`인 `LogPlayerTakeDamage`가 하나라도 있으면 1건. 산탄 여러 피해는 1건으로 세고, 자기 자신과 같은 팀 피해는 제외한다. 기절한 적에게 준 피해는 포함한다.
-- 슬롯은 파츠 ID 네 번째 토큰(`Muzzle`, `Lower`, `Magazine`, `Stock`, `Upper`, `SideRail`)이며, 사격마다 슬롯별로 장착 파츠 또는 미장착(`part = null`) 한 행에 더한다. 파츠 종류 통일은 조합 집계와 같다. `players`는 경기별 사용 인원의 합이다.
-- `get_ranker_part_accuracy_report(patch, ranker_limit)`가 패치 구간 합계(무기 전체 발사·명중, 파츠별, 전체 조합별)를 돌려주고 `/api/pubg/meta`의 `rankerPartAccuracy`로 노출된다. 도감은 파츠별·조합별 두 보기를 두고, 조합별은 전체 조합을 총구+손잡이 등 고른 슬롯 기준으로 다시 묶는다(이때 사용 인원은 중복될 수 있다). 발사 300발·사용 5명 미만은 표본 부족으로 표시하고 무기 전체 명중률 대비 %p 차이를 보인다. 관찰값이며 파츠 성능의 인과 추정이 아니다.
-- 기존 수집분은 두 컬럼이 null이라 집계에서 빠진다. 중복 저장 방지(`ignoreDuplicates`) 때문에 이미 저장된 경기는 다시 수집해도 채워지지 않는다. 소급이 필요하면 별도 갱신 절차를 정해야 한다.
+- 명중: 같은 선수·같은 `attackId`로 `damageTypeCategory = Damage_Gun`이고 `damage > 0`인 `LogPlayerTakeDamage`가 하나라도 있으면 1건. 피해자 ID와 양쪽 `teamId`가 있어야 하고 자기 자신·같은 팀 피해는 제외한다. 산탄 여러 피해는 1건으로 센다. 이미 기절한 적을 맞힌 탄은 피해량 0으로 기록되므로(2026-12-14 실제 경기에서 0 피해 268건 중 266건이 기절 상태 피해자) 명중에서 빠지고 쏜 탄에만 남는다.
+- 슬롯은 파츠 ID 네 번째 토큰(`Muzzle`, `Lower`, `Magazine`, `Stock`, `Upper`, `SideRail`)이며, 사격마다 슬롯별로 장착 파츠 또는 미장착(`part = null`) 한 행에 더한다. 파츠 종류 통일은 조합 집계와 같다. `players`는 경기 안 고유 선수 수이고, 패치 합계는 선수·경기 단위다. 고유 선수 ID를 저장하지 않으므로 같은 선수가 여러 경기에 나오면 경기마다 센다.
+- 조합(`combo_accuracy`)은 수집 단계에서 기준별로 묶는다: 총구+손잡이(`Muzzle,Lower`), 총구+손잡이+개머리판(`Muzzle,Lower,Stock`), 전체 파츠(`""`). 빈 슬롯은 `null`이다. 화면에서 다시 묶지 않으므로 경기 안 선수 수가 중복되지 않는다.
+- `get_ranker_part_accuracy_report(patch, ranker_limit)`가 패치 구간 합계(무기 전체 발사·명중, 파츠별, 전체 조합별)를 돌려주고 `/api/pubg/meta`의 `rankerPartAccuracy`로 노출된다. 도감은 파츠별·조합별 두 보기를 두고, 발사 300발 또는 선수·경기 5건 미만은 표본 부족으로 표시하고 무기 전체 명중률 대비 %p 차이를 보인다. 관찰값이며 파츠 성능의 인과 추정이 아니다.
+- 표본 범위: migration 적용 후 수집된 경기부터 쌓인다. 기존 수집분은 두 컬럼이 null이라 집계에서 빠지고, 중복 저장 방지(`ignoreDuplicates`) 때문에 다시 수집해도 채워지지 않는다. 이 변경은 소급하지 않으며, 필요하면 별도 갱신 절차와 승인을 거친다.
 - 배포 순서: 수집기가 `part_accuracy`·`combo_accuracy` 컬럼에 쓰므로 migration을 운영에 먼저 적용한 뒤 코드를 main에 병합한다. 순서가 바뀌면 예약 수집의 저장이 실패한다.

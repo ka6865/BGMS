@@ -22,12 +22,14 @@ const report: RankerPartAccuracyReport = { weapon_name: "M416", matches: 12, sho
   { slot: "Muzzle", part: suppressor, shots: 1, hits: 0, players: 1 },
   { slot: "Lower", part: null, shots: 4500, hits: 600, players: 30 },
 ], combinations: [
-  { parts: [tilted, comp], shots: 1500, hits: 240, players: 10 },
-  { parts: [stock, tilted, comp], shots: 300, hits: 60, players: 5 },
-  { parts: [vertical, comp], shots: 500, hits: 20, players: 5 },
-  { parts: [tilted, brake], shots: 1000, hits: 130, players: 9 },
-  { parts: [stock, brake], shots: 400, hits: 50, players: 6 },
-  { parts: [], shots: 1100, hits: 110, players: 8 },
+  { basis: "Muzzle,Lower", parts: [comp, tilted], shots: 1800, hits: 300, players: 12 },
+  { basis: "Muzzle,Lower", parts: [comp, vertical], shots: 500, hits: 20, players: 5 },
+  { basis: "Muzzle,Lower", parts: [brake, tilted], shots: 1000, hits: 130, players: 9 },
+  { basis: "Muzzle,Lower", parts: [brake, null], shots: 400, hits: 50, players: 4 },
+  { basis: "Muzzle,Lower", parts: [null, null], shots: 1100, hits: 110, players: 8 },
+  { basis: "", parts: [tilted, comp], shots: 1500, hits: 240, players: 10 },
+  { basis: "", parts: [stock, tilted, comp], shots: 300, hits: 60, players: 5 },
+  { basis: "", parts: [], shots: 1100, hits: 110, players: 8 },
 ] };
 const labels: Record<string, string> = { [comp]: "보정기", [brake]: "제동기", [flash]: "소염기", [suppressor]: "소음기", [tilted]: "틸티드", [vertical]: "수직 손잡이", [stock]: "전술 개머리판" };
 const renderView = (value: RankerPartAccuracyReport | undefined) =>
@@ -43,14 +45,15 @@ describe("명중률 계산", () => {
     expect(rows.find((row) => row.parts[0] === flash)).toMatchObject({ rate: null, diff: null });
   });
 
-  it("전체 조합을 고른 슬롯만 남겨 다시 묶는다", () => {
-    const rows = comboAccuracyRows(report, ["Muzzle", "Lower"]);
-    expect(rows.map((row) => [row.parts, row.shots, row.hits, row.players])).toEqual([
-      [[comp, tilted], 1800, 300, 15], [[comp, vertical], 500, 20, 5], [[brake, tilted], 1000, 130, 9],
-      [[brake, null], 400, 50, 6], [[null, null], 1100, 110, 8],
+  it("수집 단계에서 묶인 기준별 조합만 고르고, 선수·경기 5건 미만은 표본 부족이다", () => {
+    const rows = comboAccuracyRows(report, "Muzzle,Lower");
+    expect(rows.map((row) => [row.parts, row.shots, row.players, row.rate])).toEqual([
+      [[comp, tilted], 1800, 12, 16.7], [[comp, vertical], 500, 5, 4], [[brake, tilted], 1000, 9, 13],
+      [[brake, null], 400, 4, null], [[null, null], 1100, 8, 10],
     ]);
-    expect(comboAccuracyRows(report, [])).toHaveLength(6);
-    expect(comboAccuracyRows({ ...report, combinations: undefined }, ["Muzzle"])).toEqual([]);
+    expect(comboAccuracyRows(report, "")).toHaveLength(3);
+    expect(comboAccuracyRows(report, "Muzzle,Lower,Stock")).toEqual([]);
+    expect(comboAccuracyRows({ ...report, combinations: undefined }, "Muzzle,Lower")).toEqual([]);
   });
 });
 
@@ -59,7 +62,9 @@ describe("명중률 UI", () => {
 
   it("파츠별로 정의·평균을 보이고 정렬과 표본 부족을 표시한다", () => {
     renderView(report);
-    expect(screen.getByText(/적 플레이어에게 피해를 준 탄/)).toBeVisible();
+    expect(screen.getByText(/적 플레이어에게 피해를 준 탄/)).toHaveTextContent("이미 기절한 적 명중은 빼며");
+    expect(screen.getByText(/선수·경기 5건 미만은 표본 부족/)).toBeVisible();
+    expect(within(screen.getByRole("row", { name: /^보정기/ })).getByText("20")).toBeVisible();
     expect(screen.getByText(/경기 12 · 발사 4,500발 · 전체 명중률/)).toHaveTextContent("13.3%");
     expect(rowNames()).toEqual(["보정기", "미장착", "제동기", "소염기", "소음기"]);
     expect(within(screen.getByRole("row", { name: /소염기/ })).getByText("표본 부족")).toBeVisible();
@@ -77,7 +82,8 @@ describe("명중률 UI", () => {
     fireEvent.click(screen.getByRole("checkbox", { name: "보정기 + 틸티드 비교 선택" }));
     fireEvent.click(screen.getByRole("checkbox", { name: "제동기 + 틸티드 비교 선택" }));
     fireEvent.click(screen.getByRole("checkbox", { name: "보정기 + 수직 손잡이 비교 선택" }));
-    expect(screen.getByRole("checkbox", { name: "제동기 + 손잡이 없음 비교 선택 (최대 3개)" })).toBeDisabled();
+    expect(screen.getByRole("checkbox", { name: "총구 없음 + 손잡이 없음 비교 선택 (최대 3개)" })).toBeDisabled();
+    expect(screen.getByRole("checkbox", { name: "제동기 + 손잡이 없음 비교 선택 (표본 부족)" })).toBeDisabled();
     const compare = screen.getByRole("region", { name: /명중률 비교/ });
     expect(compare).toHaveTextContent("16.7%");
     expect(compare.querySelector('[style*="width: 100%"]')).not.toBeNull();
