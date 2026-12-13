@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { setTimeout as wait } from "node:timers/promises";
 import { collectRankerWeaponLoadouts } from "../scripts/collect_ranker_weapon_loadouts";
-import { getPlacedRankers, summarizeRankerLoadouts } from "../lib/pubg-analysis/rankerWeaponLoadouts";
+import { getPlacedRankers, summarizeRankerComboAccuracy, summarizeRankerLoadouts, summarizeRankerPartAccuracy } from "../lib/pubg-analysis/rankerWeaponLoadouts";
 
 vi.mock("node:timers/promises", async importOriginal => ({
   ...await importOriginal<typeof import("node:timers/promises")>(), setTimeout: vi.fn(),
@@ -151,4 +151,42 @@ it.each([
     vi.unstubAllGlobals();
     vi.unstubAllEnvs();
   }
+});
+
+describe("ranker part accuracy", () => {
+  const attack = (player: string, second: number, attackId: number, attachedItems: string[]) => ({ ...shot(player, second, attachedItems), attackId, attacker: { accountId: player, teamId: 1 } });
+  const damage = (player: string, attackId: number, victim: { accountId: string; teamId: number }, damageTypeCategory = "Damage_Gun") => ({
+    _T: "LogPlayerTakeDamage", _D: timestamp(30), attackId, damageTypeCategory, attacker: { accountId: player, teamId: 1 }, victim,
+  });
+  const enemy = { accountId: "account.enemy", teamId: 2 };
+  const compensator = "Item_Attach_Weapon_Muzzle_Compensator_Large_C";
+
+  it("counts one hit per late shot that damaged an enemy, per slot including unequipped", () => {
+    const events = [
+      { _T: "LogMatchDefinition", MatchId: "match.bro.official.pc-test.steam.squad.as.match-a" },
+      { _T: "LogPhaseChange", _D: timestamp(20), phase: 4 },
+      attack("account.a", 10, 1, [compensator]),
+      attack("account.a", 21, 2, [compensator, grip]), attack("account.a", 22, 3, [compensator, grip]),
+      attack("account.a", 23, 4, [grip]), attack("account.b", 24, 5, []),
+      attack("account.b", 25, 6, []), attack("account.other", 25, 7, []),
+      damage("account.a", 1, enemy),
+      damage("account.a", 2, enemy), damage("account.a", 2, enemy),
+      damage("account.a", 3, { accountId: "account.mate", teamId: 1 }),
+      damage("account.a", 4, enemy, "Damage_Melee"),
+      damage("account.b", 5, enemy), damage("account.other", 7, enemy),
+    ];
+    const rows = summarizeRankerPartAccuracy(events, "match-a", rankers);
+    const find = (slot: string, part: string | null) => rows.find(row => row.weapon_name === "M416" && row.slot === slot && row.part === part);
+    expect(find("Muzzle", "Item_Attach_Weapon_Muzzle_Compensator_C")).toEqual({ weapon_name: "M416", slot: "Muzzle", part: "Item_Attach_Weapon_Muzzle_Compensator_C", shots: 2, hits: 1, players: 1 });
+    expect(find("Muzzle", null)).toMatchObject({ shots: 3, hits: 1, players: 2 });
+    expect(find("Lower", grip)).toMatchObject({ shots: 3, hits: 1, players: 1 });
+    expect(find("Upper", null)).toMatchObject({ shots: 5, hits: 2, players: 2 });
+    expect(rows.filter(row => row.slot === "Muzzle").reduce((total, row) => total + row.shots, 0)).toBe(5);
+    expect(() => summarizeRankerPartAccuracy(events, "wrong-match", rankers)).toThrow("telemetry_match_mismatch");
+    expect(summarizeRankerComboAccuracy(events, "match-a", rankers)).toEqual([
+      { weapon_name: "M416", parts: [grip, "Item_Attach_Weapon_Muzzle_Compensator_C"], shots: 2, hits: 1, players: 1 },
+      { weapon_name: "M416", parts: [grip], shots: 1, hits: 0, players: 1 },
+      { weapon_name: "M416", parts: [], shots: 2, hits: 1, players: 1 },
+    ]);
+  });
 });

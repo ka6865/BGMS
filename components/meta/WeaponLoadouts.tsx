@@ -2,7 +2,8 @@
 
 import { useState } from "react";
 import { RefreshCw } from "lucide-react";
-import { RANKER_LOADOUT_LIMIT, type RankerLoadoutReport } from "@/lib/pubg-analysis/rankerWeaponLoadouts";
+import { RANKER_LOADOUT_LIMIT, type RankerLoadoutReport, type RankerPartAccuracyReport } from "@/lib/pubg-analysis/rankerWeaponLoadouts";
+import PartAccuracy from "./PartAccuracy";
 import { useWeaponMetaReport, type WeaponMetaReportHeader } from "./useWeaponMetaReport";
 
 const attachmentNames: Record<string, string> = {
@@ -19,7 +20,7 @@ const attachmentNames: Record<string, string> = {
   Upper_Scope3x: "3배율 스코프", Upper_Scope6x: "6배율 스코프", Upper_Thermal: "열화상 스코프", Upper_DualOptic_4x1x: "1↔4배율 가변 스코프",
 };
 
-function attachmentLabel(id: string) {
+export function attachmentLabel(id: string) {
   const key = id.replace(/^Item_Attach_Weapon_|_C$/g, "");
   const family = key.replace(/_(?:Large|Medium|Small|SniperRifle)$/, "");
   return attachmentNames[key] ?? attachmentNames[family] ?? key.replace(/^\w+?_/, "").replaceAll("_", " ");
@@ -43,8 +44,10 @@ const controlClass = "min-h-11 min-w-0 w-full rounded-md border border-slate-600
 export default function WeaponLoadouts() {
   const { data, loading, loadError, retry, selectedPatch, setSelectedPatch } = useWeaponMetaReport<WeaponMetaReportHeader & {
     rankerLoadouts?: RankerLoadoutReport[] | null;
+    rankerPartAccuracy?: RankerPartAccuracyReport[] | null;
   }>("competitive", "파츠 조합을 불러오지 못했습니다.");
   const [weaponName, setWeaponName] = useState("");
+  const [view, setView] = useState<"loadouts" | "accuracy">("loadouts");
   const report = data?.rankerLoadouts?.filter(({ weapon_name, sample_count }) =>
     supportedWeapons.has(weapon_name) && sample_count > 0,
   );
@@ -82,14 +85,25 @@ export default function WeaponLoadouts() {
         </label>}
         {active && <p className="w-full pb-1 text-sm text-zinc-300 sm:w-auto">표본 {active.sample_count.toLocaleString("ko-KR")}건</p>}
       </div>}
+      {active && !loading && <div role="group" aria-label="파츠 조합 보기" className="inline-flex rounded-lg border border-zinc-700 p-1">
+        {([["loadouts", "랭커 조합"], ["accuracy", "파츠별 명중률"]] as const).map(([value, label]) => <button key={value} type="button" aria-pressed={view === value} onClick={() => setView(value)}
+          className={`min-h-11 rounded-md px-3 text-sm font-bold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 ${view === value ? "bg-amber-400 text-zinc-950" : "text-zinc-300 hover:text-white"}`}>{label}</button>)}
+      </div>}
       {loading ? <p role="status" className="flex min-h-24 items-center gap-2 text-sm text-zinc-300">
         <RefreshCw aria-hidden="true" className="size-4 motion-safe:animate-spin" /> 파츠 조합 불러오는 중…
       </p> : report == null ? <div role="alert" className="rounded-xl border border-amber-700/40 p-4 text-sm text-amber-100">
         <p>{loadError || "파츠 조합을 불러오지 못했습니다."}</p>
         <button className="mt-3 min-h-11 rounded-lg bg-white/10 px-4" onClick={retry}>다시 불러오기</button>
-      </div> : active ?
+      </div> : active && view === "accuracy" ? (data?.rankerPartAccuracy == null
+        ? <div role="alert" className="rounded-xl border border-amber-700/40 p-4 text-sm text-amber-100">
+          <p>파츠별 명중률을 불러오지 못했습니다.</p>
+          <button className="mt-3 min-h-11 rounded-lg bg-white/10 px-4" onClick={retry}>다시 불러오기</button>
+        </div>
+        : <PartAccuracy report={data.rankerPartAccuracy.find(weapon => weapon.weapon_name === active.weapon_name)} weaponName={active.weapon_name}
+          patchVersion={selectedPatch || data.patchVersion || "버전 미확인"} partLabel={attachmentLabel} />)
+      : active ?
         <div role="region" aria-label="파츠 조합 표 스크롤" tabIndex={0}
-          className="max-w-full overflow-x-auto rounded-xl border border-slate-700/80 bg-slate-800/80 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400">
+          className="relative max-w-full overflow-x-auto rounded-xl border border-slate-700/80 bg-slate-800/80 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400">
           <table className={`w-full table-fixed border-collapse text-left text-sm ${showOther ? "min-w-[43rem]" : "min-w-[36rem]"}`}>
             <caption className="sr-only">{active.weapon_name} 랭커 파츠 조합</caption>
             <thead className="border-b border-slate-700/80 text-sky-100">

@@ -181,6 +181,7 @@ MIGRATIONS=(
   "20261211110000_ranker_weapon_loadouts_top100"
   "20261211120000_ranker_weapon_loadout_part_families"
   "20261213120000_ranker_weapon_loadouts_top500"
+  "20261214120000_ranker_part_accuracy"
 )
 
 cleanup() {

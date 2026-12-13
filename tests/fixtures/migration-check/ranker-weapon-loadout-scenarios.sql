@@ -80,4 +80,44 @@ BEGIN
   END IF;
 END $$;
 
+INSERT INTO public.ranker_weapon_loadout_matches VALUES
+  ('accuracy-a', '2026-06-04T04:00:00Z', 'season', '2026-06-07T00:00:00Z', '[]', 500,
+    '[{"weapon_name":"M416","slot":"Muzzle","part":"Item_Attach_Weapon_Muzzle_Compensator_C","shots":100,"hits":20,"players":2},
+      {"weapon_name":"M416","slot":"Muzzle","part":null,"shots":50,"hits":5,"players":1},
+      {"weapon_name":"M416","slot":"Lower","part":null,"shots":150,"hits":25,"players":3},
+      {"weapon_name":"M416","slot":"Muzzle","part":"bad","shots":10,"hits":11,"players":1}]',
+    '[{"weapon_name":"M416","parts":["Item_Attach_Weapon_Lower_TiltedGrip_C","Item_Attach_Weapon_Muzzle_Compensator_C"],"shots":100,"hits":20,"players":2},
+      {"weapon_name":"M416","parts":[],"shots":50,"hits":5,"players":1}]'),
+  ('accuracy-b', '2026-06-05T04:00:00Z', 'season', '2026-06-07T00:00:00Z', '[]', 500,
+    '[{"weapon_name":"M416","slot":"Muzzle","part":"Item_Attach_Weapon_Muzzle_Compensator_C","shots":40,"hits":4,"players":1},
+      {"weapon_name":"M416","slot":"Lower","part":null,"shots":40,"hits":4,"players":1}]',
+    '[{"weapon_name":"M416","parts":["Item_Attach_Weapon_Lower_TiltedGrip_C","Item_Attach_Weapon_Muzzle_Compensator_C"],"shots":40,"hits":4,"players":1},
+      {"weapon_name":"M416","parts":"bad","shots":9,"hits":1,"players":1}]'),
+  ('accuracy-other-cohort', '2026-06-05T04:00:00Z', 'season', '2026-06-07T00:00:00Z', '[]', 100,
+    '[{"weapon_name":"M416","slot":"Muzzle","part":null,"shots":999,"hits":1,"players":1}]', NULL),
+  ('accuracy-next-patch', '2026-06-10T05:00:00Z', 'season', '2026-06-11T00:00:00Z', '[]', 500,
+    '[{"weapon_name":"M416","slot":"Muzzle","part":null,"shots":999,"hits":1,"players":1}]', NULL);
+
+DO $$
+DECLARE
+  accuracy jsonb := public.get_ranker_part_accuracy_report('ranker-test', 500);
+BEGIN
+  IF accuracy <> '[{"weapon_name":"M416","matches":2,"shots":190,"hits":29,"combinations":[
+      {"parts":["Item_Attach_Weapon_Lower_TiltedGrip_C","Item_Attach_Weapon_Muzzle_Compensator_C"],"shots":140,"hits":24,"players":3},
+      {"parts":[],"shots":50,"hits":5,"players":1}],"parts":[
+      {"slot":"Lower","part":null,"shots":190,"hits":29,"players":4},
+      {"slot":"Muzzle","part":"Item_Attach_Weapon_Muzzle_Compensator_C","shots":140,"hits":24,"players":3},
+      {"slot":"Muzzle","part":null,"shots":50,"hits":5,"players":1}]}]'::jsonb THEN
+    RAISE EXCEPTION 'Invalid ranker part accuracy report: %', accuracy;
+  END IF;
+  IF public.get_ranker_part_accuracy_report('ranker-test', 20) <> '[]'::jsonb
+     OR public.get_ranker_part_accuracy_report('absent', 500) <> '[]'::jsonb THEN
+    RAISE EXCEPTION 'Accuracy rows from legacy, other cohorts or patches must be excluded';
+  END IF;
+  IF has_function_privilege('anon', 'public.get_ranker_part_accuracy_report(text, integer)', 'EXECUTE')
+     OR has_function_privilege('authenticated', 'public.get_ranker_part_accuracy_report(text, integer)', 'EXECUTE') THEN
+    RAISE EXCEPTION 'Part accuracy report exposed to clients';
+  END IF;
+END $$;
+
 ROLLBACK;
