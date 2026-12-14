@@ -2,7 +2,7 @@ import "dotenv/config";
 import { setTimeout as wait } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
 import { createClient } from "@supabase/supabase-js";
-import { getPlacedRankers, RANKER_LOADOUT_LIMIT, summarizeRankerComboAccuracy, summarizeRankerLoadouts, summarizeRankerPartAccuracy } from "../lib/pubg-analysis/rankerWeaponLoadouts";
+import { getPlacedRankers, RANKER_LOADOUT_LIMIT, summarizeRankerComboAccuracy, summarizeRankerLoadouts, summarizeRankerPartAccuracy, summarizeRankerPartBurst } from "../lib/pubg-analysis/rankerWeaponLoadouts";
 import { parseOrdinaryTelemetryUrl, relationshipBoundTelemetryAsset } from "../lib/pubg-analysis/telemetrySource";
 import { getPrivatePlayersList, matchesPrivatePlayer } from "../lib/pubg/privatePlayers";
 import { kstDate, parseLeaderboard, previousKstDay, PUBG_BASE, PUBG_RANKED_REGION, pubgHeaders, readJson, record, validDay } from "../lib/pubg/rankerSource";
@@ -117,6 +117,7 @@ export async function collectRankerWeaponLoadouts(day: string, apply: boolean, o
         match_id: id, played_at: playedAt, ranker_limit: RANKER_LOADOUT_LIMIT, leaderboard_season: current.id,
         leaderboard_observed_at: observedAt, votes,
         part_accuracy: summarizeRankerPartAccuracy(events, id, accounts), combo_accuracy: summarizeRankerComboAccuracy(events, id, accounts),
+        part_burst: summarizeRankerPartBurst(events, id, accounts),
       };
     }));
     rows.push(...results.filter(row => row.votes.length > 0));
