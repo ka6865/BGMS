@@ -97,15 +97,17 @@ async function awaitWithAbort<T>(promise: PromiseLike<T>, signal: AbortSignal): 
 const AI_PROVIDER_BUSY = { error: "AI 서버가 혼잡해 분석을 만들지 못했어요. 잠시 뒤 다시 시도해 주세요.", errorCode: "PUBG_AI_PROVIDER_ERROR", retryable: true } as const;
 
 // 첫 start-step에서만 HTTP 응답을 연다. 이후 모델 전환 중에도 완성된 결과만 NDJSON으로 보낸다.
-async function* generateMatchCoaching(apiKey: string, prompt: string, signal: AbortSignal) {
+async function* generateMatchCoaching(apiKey: string, prompt: string, signal: AbortSignal, active: { modelName?: string }) {
   const google = createGoogle({ apiKey });
   let started = false;
+  let timedOut = false;
   let failure = "PUBG_AI_PROVIDER_ERROR";
   const attempts: string[] = [];
   let inputTokens = 0, outputTokens = 0;
   for (const modelName of GEMINI_MODELS_TO_TRY) {
     signal.throwIfAborted();
     failure = "PUBG_AI_PROVIDER_ERROR";
+    active.modelName = modelName;
     const timeout = new AbortController();
     const timer = setTimeout(() => timeout.abort(), AI_ANALYZE_MODEL_TIMEOUT_MS);
     const attempt = composeAbortSignals([signal, timeout.signal]);
@@ -137,7 +139,10 @@ async function* generateMatchCoaching(apiKey: string, prompt: string, signal: Ab
               started = true;
               yield;
             }
-            if (part.type === "text-delta") text += part.text;
+            if (part.type === "text-delta" && part.text) {
+              if (!text) clearTimeout(timer);
+              text += part.text;
+            }
           }
           if (part.type === "finish-step") usage = part.usage;
           if (part.type === "finish") usage = part.totalUsage;
@@ -158,8 +163,10 @@ async function* generateMatchCoaching(apiKey: string, prompt: string, signal: Ab
       return { text, modelName, inputTokens, outputTokens, errorCode: null };
     } catch (error) {
       signal.throwIfAborted();
-      if (timeout.signal.aborted) failure = "PUBG_AI_ROUTE_TIMEOUT";
-      else if (APICallError.isInstance(error) && error.statusCode === 429) failure = "rate_limit";
+      if (timeout.signal.aborted) {
+        timedOut = true;
+        failure = "PUBG_AI_ROUTE_TIMEOUT";
+      } else if (APICallError.isInstance(error) && error.statusCode === 429) failure = "rate_limit";
       attempts.push(`${modelName}=${failure}`);
       console.warn("[AI-ANALYZE] Model failed", modelName, failure);
     } finally {
@@ -167,7 +174,7 @@ async function* generateMatchCoaching(apiKey: string, prompt: string, signal: Ab
       attempt.cleanup();
     }
   }
-  return { text: null, modelName: GEMINI_MODELS_TO_TRY.at(-1), inputTokens, outputTokens, errorCode: failure, reason: attempts.join(",") };
+  return { text: null, modelName: active.modelName, inputTokens, outputTokens, errorCode: timedOut && !started ? "PUBG_AI_ROUTE_TIMEOUT" : failure, reason: attempts.join(",") };
 }
 
 export async function POST(request: Request) {
@@ -196,6 +203,13 @@ export async function POST(request: Request) {
   const isStreamCancelled = () => streamAbortController.signal.aborted;
   let authenticatedUserId: string | undefined;
   let requestedPlatform = "steam";
+  const active: { modelName?: string } = {};
+  const logFailure = async (error: unknown, context?: Parameters<typeof trackAiFailure>[3]) => {
+    const logged = trackAiFailure(authenticatedUserId, "analyze", error, {
+      ...active, ...context, durationMs: Date.now() - startedAt, requestId, platform: requestedPlatform,
+    });
+    try { after(logged); } catch { await logged; }
+  };
   try {
     if (isRouteAborted()) throw new DOMException("The operation was aborted.", "AbortError");
     // 🔒 [보안] JWT 인증 가드 — 로그인된 사용자만 AI 분석 실행 허용 (Gemini API 비용 방어)
@@ -219,7 +233,7 @@ export async function POST(request: Request) {
     }
 
     if (!matchData || typeof nickname !== "string" || !nickname.trim()) {
-      await trackAiFailure(authenticatedUserId, "analyze", "Missing data", { errorCode: "invalid_input", durationMs: Date.now() - startedAt, requestId, platform: requestedPlatform });
+      await logFailure("Missing data", { errorCode: "invalid_input" });
       return NextResponse.json({ error: "Missing data" }, { status: 400 });
     }
 
@@ -235,7 +249,7 @@ export async function POST(request: Request) {
       ? rawMatchIds[0]
       : null;
     if (!matchId) {
-      await trackAiFailure(authenticatedUserId, "analyze", "Missing matchId", { errorCode: "invalid_input", durationMs: Date.now() - startedAt, requestId, platform: requestedPlatform });
+      await logFailure("Missing matchId", { errorCode: "invalid_input" });
       return NextResponse.json({ error: "Missing matchId" }, { status: 400 });
     }
     const playerId = normalizeName(nickname);
@@ -350,13 +364,13 @@ export async function POST(request: Request) {
 
     // 차단 스위치는 캐시 적중 뒤에 둔다. 적중한 분석은 계속 돌려주고, 새 생성만 막는다.
     if (isAiGenerationDisabled()) {
-      await trackAiFailure(authenticatedUserId, "analyze", AI_GENERATION_DISABLED_ERROR_CODE, { errorCode: AI_GENERATION_DISABLED_ERROR_CODE, durationMs: Date.now() - startedAt, requestId, platform: requestedPlatform });
+      await logFailure(AI_GENERATION_DISABLED_ERROR_CODE, { errorCode: AI_GENERATION_DISABLED_ERROR_CODE });
       return NextResponse.json({ error: AI_GENERATION_DISABLED_MESSAGE, errorCode: AI_GENERATION_DISABLED_ERROR_CODE, retryable: false }, { status: 503 });
     }
 
     const apiKey = process.env.GOOGLE_GEMINI_API_KEY;
     if (!apiKey) {
-      await trackAiFailure(authenticatedUserId, "analyze", "No API Key", { errorCode: "configuration", durationMs: Date.now() - startedAt, requestId, platform: requestedPlatform });
+      await logFailure("No API Key", { errorCode: "configuration" });
       return NextResponse.json({ error: "No API Key" }, { status: 500 });
     }
 
@@ -367,16 +381,13 @@ export async function POST(request: Request) {
       percentiles,
     });
 
-    const generation = generateMatchCoaching(apiKey, fullPrompt, routeSignal.signal);
+    const generation = generateMatchCoaching(apiKey, fullPrompt, routeSignal.signal, active);
     const first = await generation.next();
     routeSignal.signal.throwIfAborted();
     if (first.done) {
-      const { errorCode, modelName, inputTokens, outputTokens } = first.value;
+      const { errorCode, inputTokens, outputTokens } = first.value;
       const timedOut = errorCode === "PUBG_AI_ROUTE_TIMEOUT";
-      await trackAiFailure(authenticatedUserId, "analyze", `first_part: ${first.value.reason}`, {
-        errorCode, modelName, promptTokens: inputTokens, completionTokens: outputTokens,
-        durationMs: Date.now() - startedAt, requestId, platform: requestedPlatform,
-      });
+      await logFailure(`first_part: ${first.value.reason}`, { errorCode, promptTokens: inputTokens, completionTokens: outputTokens });
       if (timedOut) return NextResponse.json({
         error: "AI analysis request timed out", errorCode, retryable: true,
       }, { status: 504 });
@@ -395,10 +406,7 @@ export async function POST(request: Request) {
           if (!result.done) throw new Error("Unexpected match generation state");
           const { text, modelName, inputTokens, outputTokens, errorCode } = result.value;
           if (!text) {
-            await trackAiFailure(authenticatedUserId, "analyze", `generation: ${result.value.reason}`, {
-              errorCode, modelName, promptTokens: inputTokens, completionTokens: outputTokens,
-              durationMs: Date.now() - startedAt, requestId, platform: requestedPlatform,
-            });
+            await logFailure(`generation: ${result.value.reason}`, { errorCode, promptTokens: inputTokens, completionTokens: outputTokens });
             if (!isRouteAborted()) controller.enqueue(encoder.encode(JSON.stringify({ type: "error", ...AI_PROVIDER_BUSY }) + "\n"));
             return;
           }
@@ -436,12 +444,7 @@ export async function POST(request: Request) {
         } catch (e) {
           if (isStreamCancelled() || request.signal.aborted) return;
           // 응답 도중 route 시간 제한에 걸린 경우도 실패로 남긴다.
-          await trackAiFailure(authenticatedUserId, "analyze", e, {
-            errorCode: isRouteAborted() ? "PUBG_AI_ROUTE_TIMEOUT" : undefined,
-            durationMs: Date.now() - startedAt,
-            requestId,
-            platform: requestedPlatform,
-          });
+          await logFailure(e, { errorCode: isRouteAborted() ? "PUBG_AI_ROUTE_TIMEOUT" : undefined });
           if (isRouteAborted()) return;
           // 응답을 모으는 중 실패하면 사용자에게는 아직 아무것도 보내지 않았으므로 혼잡 안내 기록으로 끝낸다.
           controller.enqueue(encoder.encode(JSON.stringify({ type: "error", ...AI_PROVIDER_BUSY }) + "\n"));
@@ -463,12 +466,7 @@ export async function POST(request: Request) {
   } catch (error: any) {
     if (isRouteAborted()) {
       if (!request.signal.aborted && !isStreamCancelled()) {
-        await trackAiFailure(authenticatedUserId, "analyze", "AI analysis request timed out", {
-          errorCode: "PUBG_AI_ROUTE_TIMEOUT",
-          durationMs: Date.now() - startedAt,
-          requestId,
-          platform: requestedPlatform,
-        });
+        await logFailure("AI analysis request timed out", { errorCode: "PUBG_AI_ROUTE_TIMEOUT" });
       }
       return NextResponse.json({
         error: request.signal.aborted
@@ -480,11 +478,7 @@ export async function POST(request: Request) {
         retryable: true,
       }, { status: request.signal.aborted ? 409 : 504 });
     }
-    await trackAiFailure(authenticatedUserId, "analyze", error, {
-      durationMs: Date.now() - startedAt,
-      requestId,
-      platform: requestedPlatform,
-    });
+    await logFailure(error);
     console.error("[AI-ANALYZE] request failed", error);
     return NextResponse.json({ error: "AI 분석을 완료하지 못했습니다. 잠시 후 다시 시도해 주세요." }, { status: 500 });
   } finally {

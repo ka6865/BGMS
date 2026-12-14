@@ -360,6 +360,15 @@ describe("단일 경기 코칭 근거", () => {
     expect(applyMatchAiEvidencePolicy(result, match)).toBe(result);
   });
 
+  it("무작정 진입을 피하라는 조언은 유지하고 실제 행동을 단정한 문장은 제외한다", () => {
+    const actionItems = [{ title: "엄폐 확인", desc: "다음엔 무작정 진입하지 말고 엄폐부터 확인하세요." }];
+    const input = { actionItems, briefFeedback: ["무작정 달리지 마세요.", "무작정 이동했으니 무작정 돌진하지 마세요."] };
+    const result = JSON.parse(applyMatchAiEvidencePolicy(JSON.stringify(input), match));
+    expect(result.actionItems).toEqual(actionItems);
+    expect(result.briefFeedback[0]).toBe(input.briefFeedback[0]);
+    expect(result.briefFeedback[1]).not.toContain("이동했으니");
+  });
+
   it("관측하지 않은 이동 의도와 투척 실력 대신 실제 기록을 남긴다", () => {
     const source = { ...match, combatPressure: { utilityStats: { throwCount: 8, lethalThrowCount: 5, hitCount: 1 } } };
     const input = { briefFeedback: ["13:10에 차량 이동 중 사망했어. 주변을 살피지 않고 무작정 이동한 게 패인이야.",

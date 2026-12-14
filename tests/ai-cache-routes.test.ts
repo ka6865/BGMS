@@ -1,3 +1,4 @@
+import { after } from "next/server";
 import { afterEach, describe, it, expect, vi, beforeEach } from "vitest";
 import { APICallError } from "ai";
 import { POST as aiAnalyzePOST } from "../app/api/pubg/ai-analyze/route";
@@ -1143,11 +1144,58 @@ describe("AI cache route stabilization", () => {
     }) });
     mockGenerateContentStream.mockRejectedValue(new Error("[503 Service Unavailable] high demand"));
 
+    const pendingLog = new Promise<void>(() => {});
+    mockTrackAiFailure.mockReturnValueOnce(pendingLog);
     const response = await aiAnalyzePOST(createRequest({ nickname: "Player_A", platform: "kakao", coachingStyle: "mild", matchData: { matchId: "match-all-busy" } }));
 
+    expect(after).toHaveBeenCalledWith(pendingLog);
     expect(response.status).toBe(503);
     expect(await response.json()).toMatchObject({ errorCode: "PUBG_AI_PROVIDER_ERROR", retryable: true });
     expect(mockTrackAiFailure).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(["slow", "mixed", "deadline"] as const)("ai-analyze 모델 시간 제한과 실패 기록을 구분한다 (%s)", async scenario => {
+    vi.useFakeTimers();
+    try {
+      const matchId = "match-" + scenario;
+      const cache = createQueryChain({ data: null, error: null });
+      mockWithAuthGuard.mockResolvedValue({ user: { id: "user-1" }, supabaseAdmin: createSupabaseMock({
+        match_ai_coaching_cache: cache,
+        processed_match_telemetry: createQueryChain({ data: createCanonicalAnalyzeRow(matchId), error: null }),
+      }) });
+      mockGenerateContentStream.mockRejectedValue(new Error("Provider unavailable"));
+      if (scenario === "mixed") {
+        mockGenerateContentStream.mockImplementationOnce(() => new Promise(() => {}));
+      } else {
+        mockStreamText.mockImplementationOnce(() => ({
+          stream: (async function* () {
+            yield { type: "start-step" };
+            yield { type: "text-delta", text: "{" };
+            await new Promise(resolve => setTimeout(resolve, scenario === "slow" ? 30_000 : 45_000));
+            yield { type: "text-delta", text: JSON.stringify(matchOutput()).slice(1) };
+            yield { type: "finish", finishReason: "stop" };
+          })(),
+        }));
+      }
+      const pending = aiAnalyzePOST(createRequest({ nickname: "Player_A", platform: "kakao", coachingStyle: "mild", matchData: { matchId } }));
+      await vi.advanceTimersByTimeAsync(40_100);
+      const response = await pending;
+      const body = await response.text();
+      if (scenario === "mixed") {
+        expect(response.status).toBe(504);
+        expect(JSON.parse(body).errorCode).toBe("PUBG_AI_ROUTE_TIMEOUT");
+      } else if (scenario === "slow") {
+        expect(mockStreamText).toHaveBeenCalledTimes(1);
+        expect(parseSummaryNdjson(body).at(-1)?.type).toBe("done");
+        expect(cache.upsert).toHaveBeenCalledTimes(1);
+      } else {
+        expect(mockTrackAiFailure).toHaveBeenCalledWith("user-1", "analyze", expect.anything(),
+          expect.objectContaining({ modelName: GEMINI_MODELS_TO_TRY[0], errorCode: "PUBG_AI_ROUTE_TIMEOUT" }));
+        expect(cache.upsert).not.toHaveBeenCalled();
+      }
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("ai-analyze는 전체 route deadline에 도달하면 다음 시도를 중단하고 504를 반환한다", async () => {
