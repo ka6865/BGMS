@@ -35,48 +35,10 @@ vi.mock('@supabase/supabase-js', async importOriginal => ({ ...(await importOrig
 // 비공개 플레이어 검사는 PUBG API를 부르므로 평가에서는 공개 플레이어로 본다.
 vi.mock('@/lib/pubg/privatePlayerGuard', () => ({ blockPrivatePlayer: async () => null }));
 vi.mock('@/lib/pubg-analysis/aiUsageTracker', () => ({ trackAiUsage: vi.fn(), trackAiFailure: vi.fn() }));
-vi.mock('@google/generative-ai', async importOriginal => {
- const sdk = await importOriginal<any>();
- return { ...sdk, GoogleGenerativeAI: class extends sdk.GoogleGenerativeAI {
-  getGenerativeModel(params: any, options: any) {
-   const model = super.getGenerativeModel(params, options);
-   const record = (prompt: any) => {
-    if (audit.cachePhase) throw new Error('Cache re-read attempted a new provider call');
-    if (audit.calls.length >= 45) throw new Error('Evaluation provider attempt cap reached');
-    const entry = { model: params.model, system: params.systemInstruction, prompt, raw: '', usage: null as any, startedAt: Date.now(), durationMs: 0, error: null as string | null };
-    audit.calls.push(entry); return entry;
-   };
-   return {
-    async generateContent(prompt: any, opts: any) {
-     const entry = record(prompt);
-     if (process.env.THREE_USER_AI_REPLAY) {
-      const captured = audit.replay.shift();
-      expect(captured?.prompt).toEqual(prompt); expect(captured?.system).toEqual(params.systemInstruction);
-      if (captured.error) throw new Error(captured.error);
-      entry.raw = captured.raw;
-      return { response: { text: () => captured.raw, usageMetadata: {} } };
-     }
-     try { const result = await model.generateContent(prompt, opts); entry.raw = result.response.text(); entry.usage = result.response.usageMetadata; return result; }
-     catch (error) { entry.error = String(error); throw error; } finally { entry.durationMs = Date.now() - entry.startedAt; }
-    },
-    async generateContentStream(prompt: any, opts: any) {
-     const entry = record(prompt);
-     if (process.env.THREE_USER_AI_REPLAY) {
-      const captured = audit.replay.shift();
-      expect(captured?.prompt).toEqual(prompt); expect(captured?.system).toEqual(params.systemInstruction);
-      if (captured.error) throw new Error(captured.error);
-      entry.raw = captured.raw;
-      return { stream: (async function* () { yield { text: () => captured.raw }; })(), response: Promise.resolve({ usageMetadata: {} }) };
-     }
-     try {
-      const result = await model.generateContentStream(prompt, opts);
-      const stream = (async function* () { try { for await (const chunk of result.stream) { entry.raw += chunk.text(); yield chunk; } } finally { entry.durationMs = Date.now() - entry.startedAt; } })();
-      return { stream, response: result.response.then((response: any) => { entry.usage = response.usageMetadata; return response; }) };
-     } catch (error) { entry.error = String(error); entry.durationMs = Date.now() - entry.startedAt; throw error; }
-    },
-   };
-  }
- } };
+vi.mock('ai', async importOriginal => {
+  const sdk = await importOriginal<typeof import('ai')>();
+  const { auditStreamText } = await import('./helpers/aiSdkAudit');
+  return { ...sdk, streamText: auditStreamText(sdk, audit, Boolean(process.env.THREE_USER_AI_REPLAY)) };
 });
 import { POST as analyze } from '@/app/api/pubg/ai-analyze/route';
 import { POST as summary } from '@/app/api/pubg/ai-summary/route';

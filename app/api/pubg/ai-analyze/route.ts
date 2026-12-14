@@ -3,8 +3,10 @@ import { applyMatchAiClockPolicy, unwrapMatchAiJson, applyMatchAiSceneRefs } fro
 import { applyMatchAiPercentiles, fetchMatchAiPercentiles, type MatchAiPercentile } from "@/lib/pubg-analysis/matchAiPercentiles";
 import { applyMatchSpicyBanmal, applyMatchSpicyJab } from "@/lib/pubg-analysis/spicyPunchlines";
 import { applyMatchAiTitlePolicy } from "@/lib/pubg-analysis/matchAiTitlePolicy";
-import { NextResponse } from "next/server";
-import { GoogleGenerativeAI, HarmCategory, HarmBlockThreshold } from "@google/generative-ai";
+import { after, NextResponse } from "next/server";
+import { APICallError, Output, streamText } from "ai";
+import { createGoogle } from "@ai-sdk/google";
+import { isCompleteMatchOutput, matchAiSchema } from "@/lib/pubg-analysis/matchAiSchema";
 import { withAuthGuard } from "@/utils/supabase/guard";
 import { trackAiFailure, trackAiUsage } from "@/lib/pubg-analysis/aiUsageTracker";
 import { AI_GENERATION_DISABLED_ERROR_CODE, AI_GENERATION_DISABLED_MESSAGE, isAiGenerationDisabled } from "@/lib/pubg-analysis/aiGenerationSwitch";
@@ -94,6 +96,80 @@ async function awaitWithAbort<T>(promise: PromiseLike<T>, signal: AbortSignal): 
 // Gemini 모델이 모두 과부하·중간 오류로 응답하지 못했을 때 화면이 혼잡 안내를 띄우도록 쓰는 코드와 문구.
 const AI_PROVIDER_BUSY = { error: "AI 서버가 혼잡해 분석을 만들지 못했어요. 잠시 뒤 다시 시도해 주세요.", errorCode: "PUBG_AI_PROVIDER_ERROR", retryable: true } as const;
 
+// 첫 start-step에서만 HTTP 응답을 연다. 이후 모델 전환 중에도 완성된 결과만 NDJSON으로 보낸다.
+async function* generateMatchCoaching(apiKey: string, prompt: string, signal: AbortSignal) {
+  const google = createGoogle({ apiKey });
+  let started = false;
+  let failure = "PUBG_AI_PROVIDER_ERROR";
+  const attempts: string[] = [];
+  let inputTokens = 0, outputTokens = 0;
+  for (const modelName of GEMINI_MODELS_TO_TRY) {
+    signal.throwIfAborted();
+    failure = "PUBG_AI_PROVIDER_ERROR";
+    const timeout = new AbortController();
+    const timer = setTimeout(() => timeout.abort(), AI_ANALYZE_MODEL_TIMEOUT_MS);
+    const attempt = composeAbortSignals([signal, timeout.signal]);
+    try {
+      const result = streamText({
+        model: google(modelName), prompt,
+        output: Output.object({ schema: matchAiSchema }),
+        maxRetries: 0,
+        // SDK 기본 오류 출력에는 요청 본문이 포함될 수 있어 아래에서 모델과 실패 분류만 기록한다.
+        onError: () => {},
+        abortSignal: attempt.signal,
+        providerOptions: { google: { safetySettings: [
+          { category: "HARM_CATEGORY_HARASSMENT", threshold: "BLOCK_NONE" },
+          { category: "HARM_CATEGORY_HATE_SPEECH", threshold: "BLOCK_NONE" },
+        ] } },
+      });
+      const iterator = result.stream[Symbol.asyncIterator]();
+      let text = "";
+      let usage;
+      try {
+        while (true) {
+          const next = await awaitWithAbort(iterator.next(), attempt.signal);
+          if (next.done) break;
+          const part = next.value;
+          if (part.type === "error") throw part.error;
+          if (part.type === "abort") throw new Error("Provider aborted");
+          if (part.type === "start-step" || part.type === "text-delta") {
+            if (!started) {
+              started = true;
+              yield;
+            }
+            if (part.type === "text-delta") text += part.text;
+          }
+          if (part.type === "finish-step") usage = part.usage;
+          if (part.type === "finish") usage = part.totalUsage;
+          if ((part.type === "finish-step" || part.type === "finish") && part.finishReason !== "stop") {
+            failure = part.finishReason === "length" ? "truncated" : "PUBG_AI_PROVIDER_ERROR";
+            throw new Error("Incomplete model response");
+          }
+        }
+      } finally {
+        iterator.return?.().catch(() => undefined);
+        inputTokens += usage?.inputTokens ?? 0;
+        outputTokens += usage?.outputTokens ?? 0;
+      }
+      failure = "parse";
+      const parsed: unknown = JSON.parse(text);
+      failure = "validation";
+      if (!isCompleteMatchOutput(parsed)) throw new Error("Invalid match coaching output");
+      return { text, modelName, inputTokens, outputTokens, errorCode: null };
+    } catch (error) {
+      signal.throwIfAborted();
+      if (timeout.signal.aborted) failure = "PUBG_AI_ROUTE_TIMEOUT";
+      else if (APICallError.isInstance(error) && error.statusCode === 429) failure = "rate_limit";
+      attempts.push(`${modelName}=${failure}`);
+      console.warn("[AI-ANALYZE] Model failed", modelName, failure);
+    } finally {
+      clearTimeout(timer);
+      attempt.cleanup();
+    }
+  }
+  return { text: null, modelName: GEMINI_MODELS_TO_TRY.at(-1), inputTokens, outputTokens, errorCode: failure, reason: attempts.join(",") };
+}
+
 export async function POST(request: Request) {
   const requestId = crypto.randomUUID();
   const startedAt = Date.now();
@@ -103,7 +179,6 @@ export async function POST(request: Request) {
     AI_ANALYZE_ROUTE_TIMEOUT_MS,
   );
   const streamAbortController = new AbortController();
-  let selectedModelSignalCleanup: (() => void) | null = null;
   const routeSignal = composeAbortSignals([
     request.signal,
     routeDeadlineController.signal,
@@ -116,8 +191,6 @@ export async function POST(request: Request) {
     routeCleaned = true;
     clearTimeout(routeDeadlineTimer);
     routeSignal.cleanup();
-    selectedModelSignalCleanup?.();
-    selectedModelSignalCleanup = null;
   };
   const isRouteAborted = () => routeSignal.signal.aborted;
   const isStreamCancelled = () => streamAbortController.signal.aborted;
@@ -146,7 +219,7 @@ export async function POST(request: Request) {
     }
 
     if (!matchData || typeof nickname !== "string" || !nickname.trim()) {
-      trackAiFailure(authenticatedUserId, "analyze", "Missing data", { errorCode: "invalid_input", durationMs: Date.now() - startedAt, requestId, platform: requestedPlatform });
+      await trackAiFailure(authenticatedUserId, "analyze", "Missing data", { errorCode: "invalid_input", durationMs: Date.now() - startedAt, requestId, platform: requestedPlatform });
       return NextResponse.json({ error: "Missing data" }, { status: 400 });
     }
 
@@ -162,7 +235,7 @@ export async function POST(request: Request) {
       ? rawMatchIds[0]
       : null;
     if (!matchId) {
-      trackAiFailure(authenticatedUserId, "analyze", "Missing matchId", { errorCode: "invalid_input", durationMs: Date.now() - startedAt, requestId, platform: requestedPlatform });
+      await trackAiFailure(authenticatedUserId, "analyze", "Missing matchId", { errorCode: "invalid_input", durationMs: Date.now() - startedAt, requestId, platform: requestedPlatform });
       return NextResponse.json({ error: "Missing matchId" }, { status: 400 });
     }
     const playerId = normalizeName(nickname);
@@ -251,11 +324,12 @@ export async function POST(request: Request) {
         .maybeSingle(), routeSignal.signal);
 
       if (!cacheErr && cached && cached.ai_result) {
-        trackAiUsage(authenticatedUserId, "gemini-cache", 0, 0, "analyze", {
+        const logged = trackAiUsage(authenticatedUserId, "gemini-cache", 0, 0, "analyze", {
           durationMs: Date.now() - startedAt,
           requestId,
           platform: requestedPlatform,
         });
+        try { after(logged); } catch { await logged; }
         const cachedData = cached.ai_result as any;
         const cachedText = finalizeMatchAiText(sanitizeAiCoachingLanguageText(String(cachedData.text || "")), canonicalFullResult, coachingStyle);
         const encoder = new TextEncoder();
@@ -276,13 +350,13 @@ export async function POST(request: Request) {
 
     // 차단 스위치는 캐시 적중 뒤에 둔다. 적중한 분석은 계속 돌려주고, 새 생성만 막는다.
     if (isAiGenerationDisabled()) {
-      trackAiFailure(authenticatedUserId, "analyze", AI_GENERATION_DISABLED_ERROR_CODE, { errorCode: AI_GENERATION_DISABLED_ERROR_CODE, durationMs: Date.now() - startedAt, requestId, platform: requestedPlatform });
+      await trackAiFailure(authenticatedUserId, "analyze", AI_GENERATION_DISABLED_ERROR_CODE, { errorCode: AI_GENERATION_DISABLED_ERROR_CODE, durationMs: Date.now() - startedAt, requestId, platform: requestedPlatform });
       return NextResponse.json({ error: AI_GENERATION_DISABLED_MESSAGE, errorCode: AI_GENERATION_DISABLED_ERROR_CODE, retryable: false }, { status: 503 });
     }
 
     const apiKey = process.env.GOOGLE_GEMINI_API_KEY;
     if (!apiKey) {
-      trackAiFailure(authenticatedUserId, "analyze", "No API Key", { errorCode: "configuration", durationMs: Date.now() - startedAt, requestId, platform: requestedPlatform });
+      await trackAiFailure(authenticatedUserId, "analyze", "No API Key", { errorCode: "configuration", durationMs: Date.now() - startedAt, requestId, platform: requestedPlatform });
       return NextResponse.json({ error: "No API Key" }, { status: 500 });
     }
 
@@ -293,119 +367,21 @@ export async function POST(request: Request) {
       percentiles,
     });
 
-    const genAI = new GoogleGenerativeAI(apiKey);
-    const modelsToTry = GEMINI_MODELS_TO_TRY;
-    const safetySettings = [
-      { category: HarmCategory.HARM_CATEGORY_HARASSMENT, threshold: HarmBlockThreshold.BLOCK_NONE },
-      { category: HarmCategory.HARM_CATEGORY_HATE_SPEECH, threshold: HarmBlockThreshold.BLOCK_NONE }
-    ];
-
-    let streamResult = null;
-    let fallbackText: string | null = null;
-    let selectedModelName = "";
-    let nonStreamRes: any = null;
-    let modelTimeoutObserved = false;
-    const overallSignal = routeSignal.signal;
-
-    for (const modelName of modelsToTry) {
-      if (overallSignal.aborted || request.signal.aborted) break;
-      const modelTimeoutController = new AbortController();
-      let modelAttemptTimedOut = false;
-      const modelTimeoutTimer = setTimeout(
-        () => {
-          modelAttemptTimedOut = true;
-          modelTimeoutObserved = true;
-          modelTimeoutController.abort();
-        },
-        AI_ANALYZE_MODEL_TIMEOUT_MS,
-      );
-      const modelSignal = composeAbortSignals([overallSignal, modelTimeoutController.signal]);
-      let preserveModelSignal = false;
-      try {
-        // 응답을 JSON 본문만으로 받아 근거 정책이 항상 JSON으로 읽게 한다.
-        const model = genAI.getGenerativeModel({ model: modelName, safetySettings, generationConfig: { responseMimeType: "application/json" } });
-        try {
-          streamResult = await awaitWithAbort(model.generateContentStream(fullPrompt, {
-            signal: modelSignal.signal,
-            timeout: AI_ANALYZE_MODEL_TIMEOUT_MS,
-          }), modelSignal.signal);
-          if (overallSignal.aborted || request.signal.aborted) break;
-          if (modelAttemptTimedOut) continue;
-          if (streamResult) {
-            selectedModelName = modelName;
-            preserveModelSignal = true;
-            selectedModelSignalCleanup = modelSignal.cleanup;
-            break;
-          }
-        } catch (streamErr: any) {
-          if (overallSignal.aborted || request.signal.aborted) break;
-          if (modelAttemptTimedOut) throw streamErr;
-          console.error(`[AI-ANALYZE] Stream failed for ${modelName}, trying non-stream fallback:`, streamErr.message || streamErr);
-          nonStreamRes = await awaitWithAbort(model.generateContent(fullPrompt, {
-            signal: modelSignal.signal,
-            timeout: AI_ANALYZE_MODEL_TIMEOUT_MS,
-          }), modelSignal.signal);
-          fallbackText = nonStreamRes.response.text();
-          if (fallbackText) {
-            selectedModelName = modelName;
-            break;
-          }
-        }
-      } catch (err: any) { 
-        if (overallSignal.aborted || request.signal.aborted) break;
-        if (modelAttemptTimedOut) {
-          console.warn(`[AI-ANALYZE] Model ${modelName} timed out; trying next...`);
-          continue;
-        }
-        console.error(`[AI-ANALYZE] Model ${modelName} initialization failed:`, err.message || err);
-        continue; 
-      } finally {
-        clearTimeout(modelTimeoutTimer);
-        if (!preserveModelSignal) modelSignal.cleanup();
-      }
-    }
-
-    if (modelTimeoutObserved && !streamResult && !fallbackText && !request.signal.aborted && !overallSignal.aborted) {
-      trackAiFailure(authenticatedUserId, "analyze", "first_part: all models timed out", {
-        errorCode: "PUBG_AI_ROUTE_TIMEOUT",
-        durationMs: Date.now() - startedAt,
-        requestId,
-        platform: requestedPlatform,
+    const generation = generateMatchCoaching(apiKey, fullPrompt, routeSignal.signal);
+    const first = await generation.next();
+    routeSignal.signal.throwIfAborted();
+    if (first.done) {
+      const { errorCode, modelName, inputTokens, outputTokens } = first.value;
+      const timedOut = errorCode === "PUBG_AI_ROUTE_TIMEOUT";
+      await trackAiFailure(authenticatedUserId, "analyze", `first_part: ${first.value.reason}`, {
+        errorCode, modelName, promptTokens: inputTokens, completionTokens: outputTokens,
+        durationMs: Date.now() - startedAt, requestId, platform: requestedPlatform,
       });
-      return NextResponse.json({
-        error: "AI analysis request timed out",
-        errorCode: "PUBG_AI_ROUTE_TIMEOUT",
-        retryable: true,
+      if (timedOut) return NextResponse.json({
+        error: "AI analysis request timed out", errorCode, retryable: true,
       }, { status: 504 });
-    }
-    if (isRouteAborted()) throw new DOMException("The operation was aborted.", "AbortError");
-    if (!streamResult && !fallbackText) {
-      trackAiFailure(authenticatedUserId, "analyze", "모든 AI 모델이 응답에 실패했습니다.", { durationMs: Date.now() - startedAt, requestId, platform: requestedPlatform });
       return NextResponse.json(AI_PROVIDER_BUSY, { status: 503, headers: { "Cache-Control": "no-store" } });
     }
-
-    // 스트림이 응답 도중 끊겼을 때 남은 모델로 한 번씩 비스트림 생성을 시도한다(과부하로 중간 오류가 오는 경우).
-    const recoverWithNextModels = async (failedModel: string): Promise<{ modelName: string; text: string; response: any } | null> => {
-      for (const modelName of modelsToTry.slice((modelsToTry as readonly string[]).indexOf(failedModel) + 1)) {
-        if (isRouteAborted() || request.signal.aborted) return null;
-        const attemptTimeout = new AbortController();
-        const timer = setTimeout(() => attemptTimeout.abort(), AI_ANALYZE_MODEL_TIMEOUT_MS);
-        const attemptSignal = composeAbortSignals([routeSignal.signal, attemptTimeout.signal]);
-        try {
-          const model = genAI.getGenerativeModel({ model: modelName, safetySettings, generationConfig: { responseMimeType: "application/json" } });
-          const response = await awaitWithAbort(model.generateContent(fullPrompt, { signal: attemptSignal.signal, timeout: AI_ANALYZE_MODEL_TIMEOUT_MS }), attemptSignal.signal);
-          const text = response?.response?.text?.();
-          if (text) return { modelName, text, response };
-        } catch (err: any) {
-          if (isRouteAborted() || request.signal.aborted) return null;
-          console.warn(`[AI-ANALYZE] Recovery model ${modelName} failed:`, err?.message || err);
-        } finally {
-          clearTimeout(timer);
-          attemptSignal.cleanup();
-        }
-      }
-      return null;
-    };
 
     const encoder = new TextEncoder();
     const stream = new ReadableStream({
@@ -414,79 +390,21 @@ export async function POST(request: Request) {
       },
       async start(controller) {
         try {
-          let aiResponseText = "";
-          let streamBroke = false;
-          if (streamResult) {
-            const iterator = streamResult.stream[Symbol.asyncIterator]();
-            try {
-              try {
-                while (true) {
-                  if (isRouteAborted()) throw new DOMException("The operation was aborted.", "AbortError");
-                  const nextPromise = iterator.next();
-                  nextPromise.catch(() => undefined);
-                  const nextResult = await awaitWithAbort(nextPromise, routeSignal.signal);
-                  if (nextResult.done) break;
-                  aiResponseText += nextResult.value?.text?.() || "";
-                }
-              } catch (streamErr: any) {
-                // 응답은 끝까지 모은 뒤 한 번에 보내므로, 도중에 끊긴 스트림은 사용자에게 아직 아무것도 보내지 않은 상태다.
-                if (isRouteAborted() || isStreamCancelled() || request.signal.aborted) throw streamErr;
-                console.warn(`[AI-ANALYZE] Stream broke for ${selectedModelName}; trying next models:`, streamErr?.message || streamErr);
-                const recovered = await recoverWithNextModels(selectedModelName);
-                if (!recovered) throw streamErr;
-                streamBroke = true;
-                selectedModelName = recovered.modelName;
-                nonStreamRes = recovered.response;
-                fallbackText = recovered.text;
-              }
-            } finally {
-              if (isRouteAborted()) {
-                try {
-                  const returnPromise = iterator.return?.(undefined);
-                  returnPromise?.catch(() => undefined);
-                } catch {
-                  // Iterator cleanup is best effort after cancellation.
-                }
-              }
-            }
-            if (isRouteAborted()) throw new DOMException("The operation was aborted.", "AbortError");
+          const result = await generation.next();
+          routeSignal.signal.throwIfAborted();
+          if (!result.done) throw new Error("Unexpected match generation state");
+          const { text, modelName, inputTokens, outputTokens, errorCode } = result.value;
+          if (!text) {
+            await trackAiFailure(authenticatedUserId, "analyze", `generation: ${result.value.reason}`, {
+              errorCode, modelName, promptTokens: inputTokens, completionTokens: outputTokens,
+              durationMs: Date.now() - startedAt, requestId, platform: requestedPlatform,
+            });
+            if (!isRouteAborted()) controller.enqueue(encoder.encode(JSON.stringify({ type: "error", ...AI_PROVIDER_BUSY }) + "\n"));
+            return;
           }
-          if (streamResult && !streamBroke) {
-            const sanitizedText = finalizeMatchAiText(sanitizeAiCoachingLanguageText(sanitizeBackupCoachingText(aiResponseText, backupContext)), canonicalFullResult, coachingStyle, percentiles);
-            aiResponseText = sanitizedText;
-            controller.enqueue(encoder.encode(JSON.stringify({ type: "chunk", data: sanitizedText }) + "\n"));
+          const aiResponseText = finalizeMatchAiText(sanitizeAiCoachingLanguageText(sanitizeBackupCoachingText(text, backupContext)), canonicalFullResult, coachingStyle, percentiles);
+          controller.enqueue(encoder.encode(JSON.stringify({ type: "chunk", data: aiResponseText }) + "\n"));
 
-            // 비동기로 사용량 메타데이터 획득 후 로깅
-            streamResult.response.then((res: any) => {
-              if (res.usageMetadata && !isRouteAborted()) {
-                trackAiUsage(
-                  auth.user?.id,
-                  selectedModelName,
-                  res.usageMetadata.promptTokenCount,
-                  (res.usageMetadata.candidatesTokenCount || 0) + (res.usageMetadata.thoughtsTokenCount || 0),
-                  "analyze",
-                  { durationMs: Date.now() - startedAt, requestId, platform: requestedPlatform },
-                );
-              }
-            }).catch((err: any) => console.error("[AI-ANALYZE] Usage fetch error:", err));
-
-          } else if (fallbackText) {
-            aiResponseText = finalizeMatchAiText(sanitizeAiCoachingLanguageText(sanitizeBackupCoachingText(fallbackText, backupContext)), canonicalFullResult, coachingStyle, percentiles);
-            controller.enqueue(encoder.encode(JSON.stringify({ type: "chunk", data: aiResponseText }) + "\n"));
-            
-            if (nonStreamRes?.response?.usageMetadata) {
-              trackAiUsage(
-                auth.user?.id,
-                selectedModelName,
-                nonStreamRes.response.usageMetadata.promptTokenCount,
-                (nonStreamRes.response.usageMetadata.candidatesTokenCount || 0) + (nonStreamRes.response.usageMetadata.thoughtsTokenCount || 0),
-                "analyze",
-                { durationMs: Date.now() - startedAt, requestId, platform: requestedPlatform },
-              );
-            }
-          }
-
-          // 3. Write to DB Cache
           if (aiResponseText) {
             try {
               if (isRouteAborted()) throw new DOMException("The operation was aborted.", "AbortError");
@@ -511,12 +429,15 @@ export async function POST(request: Request) {
 
           if (isRouteAborted()) throw new DOMException("The operation was aborted.", "AbortError");
           controller.enqueue(encoder.encode(JSON.stringify({ type: "done" }) + "\n"));
+          const logged = trackAiUsage(authenticatedUserId, modelName, inputTokens, outputTokens, "analyze", {
+            durationMs: Date.now() - startedAt, requestId, platform: requestedPlatform,
+          });
+          try { after(logged); } catch { await logged; }
         } catch (e) {
           if (isStreamCancelled() || request.signal.aborted) return;
           // 응답 도중 route 시간 제한에 걸린 경우도 실패로 남긴다.
-          trackAiFailure(authenticatedUserId, "analyze", e, {
+          await trackAiFailure(authenticatedUserId, "analyze", e, {
             errorCode: isRouteAborted() ? "PUBG_AI_ROUTE_TIMEOUT" : undefined,
-            modelName: selectedModelName,
             durationMs: Date.now() - startedAt,
             requestId,
             platform: requestedPlatform,
@@ -542,7 +463,7 @@ export async function POST(request: Request) {
   } catch (error: any) {
     if (isRouteAborted()) {
       if (!request.signal.aborted && !isStreamCancelled()) {
-        trackAiFailure(authenticatedUserId, "analyze", "AI analysis request timed out", {
+        await trackAiFailure(authenticatedUserId, "analyze", "AI analysis request timed out", {
           errorCode: "PUBG_AI_ROUTE_TIMEOUT",
           durationMs: Date.now() - startedAt,
           requestId,
@@ -559,7 +480,7 @@ export async function POST(request: Request) {
         retryable: true,
       }, { status: request.signal.aborted ? 409 : 504 });
     }
-    trackAiFailure(authenticatedUserId, "analyze", error, {
+    await trackAiFailure(authenticatedUserId, "analyze", error, {
       durationMs: Date.now() - startedAt,
       requestId,
       platform: requestedPlatform,

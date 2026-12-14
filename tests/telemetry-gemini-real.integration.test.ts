@@ -30,22 +30,10 @@ const db=vi.hoisted(()=>({from(table:string){
 vi.mock('@/utils/supabase/guard',()=>({withAuthGuard:async()=>({user:{id:'local-audit'},supabaseAdmin:db})}));
 vi.mock('@/utils/supabase/server',()=>({createClient:async()=>db}));
 vi.mock('@/lib/pubg-analysis/aiUsageTracker',()=>({trackAiUsage:vi.fn(),trackAiFailure:vi.fn()}));
-vi.mock('@google/generative-ai',async(importOriginal)=>{
-  const sdk=await importOriginal<any>();
-  return {...sdk,GoogleGenerativeAI:class extends sdk.GoogleGenerativeAI{
-    getGenerativeModel(params:any,options:any){
-      const model=super.getGenerativeModel(params,options);
-      const record=(prompt:any)=>{const entry={model:params.model,system:params.systemInstruction,prompt,raw:'',usage:null as any};audit.calls.push(entry);return entry;};
-      return {
-        async generateContent(prompt:any,opts:any){const entry=record(prompt);const result=await model.generateContent(prompt,opts);entry.raw=result.response.text();entry.usage=result.response.usageMetadata;return result;},
-        async generateContentStream(prompt:any,opts:any){
-          const entry=record(prompt);const result=await model.generateContentStream(prompt,opts);
-          const stream=(async function*(){for await(const chunk of result.stream){entry.raw+=chunk.text();yield chunk;}})();
-          return {stream,response:result.response.then((response:any)=>{entry.usage=response.usageMetadata;return response;})};
-        },
-      };
-    }
-  }};
+vi.mock('ai', async importOriginal => {
+  const sdk = await importOriginal<typeof import('ai')>();
+  const { auditStreamText } = await import('./helpers/aiSdkAudit');
+  return { ...sdk, streamText: auditStreamText(sdk, audit) };
 });
 import { POST as analyze } from '@/app/api/pubg/ai-analyze/route';
 import { POST as summary } from '@/app/api/pubg/ai-summary/route';

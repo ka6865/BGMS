@@ -5,17 +5,11 @@ const {
   mockWithAuthGuard,
   mockGetSquadAnalysisData,
   mockGenerateContent,
-  MockGoogleGenerativeAI,
   mockStreamText,
 } = vi.hoisted(() => {
   const mockWithAuthGuard = vi.fn();
   const mockGetSquadAnalysisData = vi.fn();
   const mockGenerateContent = vi.fn();
-  const mockGetGenerativeModel = vi.fn(() => ({ generateContent: mockGenerateContent }));
-  class MockGoogleGenerativeAI {
-    constructor(public apiKey: string) {}
-    getGenerativeModel = mockGetGenerativeModel;
-  }
   // 스쿼드 route는 AI SDK streamText를 쓴다. 기존 generateContent 시나리오를 같은 순서의 스트림 파트로 옮긴다.
   const mockStreamText = vi.fn((options: { prompt: string; abortSignal?: AbortSignal }) => {
     const stream = (async function* () {
@@ -31,24 +25,13 @@ const {
     })();
     return { stream, usage: Promise.resolve({ inputTokens: 0, outputTokens: 0 }) };
   });
-  return { mockWithAuthGuard, mockGetSquadAnalysisData, mockGenerateContent, mockGetGenerativeModel, MockGoogleGenerativeAI, mockStreamText };
+  return { mockWithAuthGuard, mockGetSquadAnalysisData, mockGenerateContent, mockStreamText };
 });
 
 vi.mock("@/utils/supabase/guard", () => ({ withAuthGuard: mockWithAuthGuard }));
 vi.mock("@/lib/pubg-analysis/squadAnalysis", () => ({ getSquadAnalysisData: mockGetSquadAnalysisData }));
 vi.mock("ai", async (importOriginal) => ({ ...(await importOriginal<typeof import("ai")>()), streamText: mockStreamText }));
 vi.mock("@ai-sdk/google", () => ({ createGoogle: () => (modelName: string) => ({ modelName }) }));
-vi.mock("@google/generative-ai", () => ({
-  GoogleGenerativeAI: MockGoogleGenerativeAI,
-  SchemaType: { OBJECT: "OBJECT", STRING: "STRING", ARRAY: "ARRAY" },
-  HarmCategory: {
-    HARM_CATEGORY_HARASSMENT: "harassment",
-    HARM_CATEGORY_HATE_SPEECH: "hate",
-    HARM_CATEGORY_SEXUALLY_EXPLICIT: "sexual",
-    HARM_CATEGORY_DANGEROUS_CONTENT: "dangerous",
-  },
-  HarmBlockThreshold: { BLOCK_NONE: "none" },
-}));
 vi.mock("@/lib/pubg-analysis/aiUsageTracker", () => ({
   trackAiFailure: vi.fn(),
   trackAiUsage: vi.fn(),

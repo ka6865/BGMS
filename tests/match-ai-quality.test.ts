@@ -340,3 +340,34 @@ describe("단일 경기 코칭 프롬프트", () => {
     expect(mild).not.toContain("반말");
   });
 });
+
+describe("단일 경기 코칭 근거", () => {
+  it("교전 시각과 팀 피해가 모두 맞을 때만 팀 기록으로 복구하고 개인 기록과 백분위는 유지한다", () => {
+    const input = JSON.stringify({ briefFeedback: [
+      "4:50~5:10 교전에서 공식 피해량 250을 기록했네.",
+      "12:40 교전에서 공식 피해량 250을 기록했네.",
+      "공식 피해량 300, BGMS 기록 기준 공식 피해량 상위 10%야.",
+      "4:50 교전에서 공식 피해량 250, 경기 전체 공식 피해량 300이야.",
+      "4:50 교전에서 공식 피해량 300, 공식 피해량 999를 기록했어.",
+    ] });
+    const result = applyMatchAiEvidencePolicy(input, match);
+    const lines = JSON.parse(result).briefFeedback;
+    expect(lines[0]).toContain("우리 팀이 준 피해 250");
+    expect(lines[1]).not.toContain("250");
+    expect(lines[2]).toBe(JSON.parse(input).briefFeedback[2]);
+    expect(lines[3]).toBe("4:50 교전에서 우리 팀이 준 피해 250, 경기 전체 공식 피해량 300이야.");
+    expect(lines[4]).not.toContain("999");
+    expect(applyMatchAiEvidencePolicy(result, match)).toBe(result);
+  });
+
+  it("관측하지 않은 이동 의도와 투척 실력 대신 실제 기록을 남긴다", () => {
+    const source = { ...match, combatPressure: { utilityStats: { throwCount: 8, lethalThrowCount: 5, hitCount: 1 } } };
+    const input = { briefFeedback: ["13:10에 차량 이동 중 사망했어. 주변을 살피지 않고 무작정 이동한 게 패인이야.",
+      "피해형 투척물 5회 중 1회 적중이라 투척 실력이 많이 부족해 보여."], finalVerdict: "투척물 낭비하지 마." };
+    const result = applyMatchAiEvidencePolicy(JSON.stringify(input), source);
+    expect(result).not.toMatch(/살피지|무작정|패인|실력|낭비/);
+    expect(result).toContain("13:10에 차량 이동 중 사망했어.");
+    expect(result).toContain("피해 적중 1회");
+    expect(applyMatchAiEvidencePolicy(result, source)).toBe(result);
+  });
+});

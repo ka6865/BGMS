@@ -137,7 +137,8 @@ export function applySquadEvidencePolicy<T>(result: T, stats: Record<string, unk
   const CONTRAST = /지만|는데|반면|그러나|하지만/u;
   const misplaced: Record<string, (sentence: string) => boolean> = {
     strength: sentence => !CONTRAST.test(sentence) && citesPunchline(sentence, ["roast"]),
-    weakness: sentence => !CONTRAST.test(sentence) && citesPunchline(sentence, ["hype"]),
+    weakness: sentence => /연막\s*(?:구출|구조|소생|복구)[^.!?]{0,20}(?:(?<!\d)0\s*(?:회|건|번)|없었|없습니다|못했|한\s*번도)/u.test(sentence)
+      || (!CONTRAST.test(sentence) && citesPunchline(sentence, ["hype"])),
     coaching: sentence => (!CONTRAST.test(sentence) && citesPunchline(sentence, ["roast", "hype"])) || /점수\S*\s*\d+(?:\.\d+)?\s*점/u.test(sentence),
   };
   // 프롬프트의 캐리 별명 틀을 이름 없이 그대로 옮긴 조각("화력의 49%를 혼자 떠안은 캐리")은 문장이 아니라 뺀다.

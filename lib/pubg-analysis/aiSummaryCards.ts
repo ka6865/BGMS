@@ -1115,7 +1115,13 @@ function observationOpinions(card: SummaryCard, comparison: string): { kind: str
  * 모두 불리한 카드의 다정한 의견. 차이 크기에 따라 말을 나눈다.
  * 이전에는 차이와 상관없이 "… 지표는 이번 관측에서 비교 평균에 못 미쳤습니다."가 운영 화력 카드 39장에 똑같이 나왔다(2026-12-06).
  */
-function weakKindOpinion(label: string, intensity: SummaryIntensity | null): string {
+function weakKindOpinion(row: SummaryEvidence, intensity: SummaryIntensity | null): string {
+  const { label } = row;
+  // 1:1은 주제 선정용 차이 보정과 별개로 실제 비교 방향과 표본을 알린다.
+  if (row.metricId === "duel_win_rate") {
+    const scope = row.userMatchCount ? `관측한 ${row.userMatchCount}경기의 ` : "";
+    return `${scope}1:1 평균 승률은 비교 평균보다 낮습니다. 경기마다 교전 횟수가 다를 수 있어 전체 전적도 함께 살펴보세요.`;
+  }
   const last = label.charCodeAt(label.length - 1) - 0xac00;
   const topic = `${label}${last >= 0 && last <= 11171 && last % 28 === 0 ? "는" : "은"}`;
   // 높을수록 좋은 지표와 낮을수록 좋은 지표(반격 시간 등)에 함께 쓰이므로 방향을 말하지 않는다.
@@ -1645,7 +1651,7 @@ export function normalizeSummaryCardFinal(input: unknown, cards: readonly Summar
     const providerKind = sanitizedTexts[0].replace(kindComparison, "").trim();
     const kindUsable = hasFavorable && providerKind && !isNeutralText(providerKind) && !sanitized[0].changed
       && !/\d|평균|비교/u.test(providerKind) && !(hasUnfavorable && STRONG_PRAISE.test(providerKind)) && !hasUnsupportedSummaryInference(kindOpinion) && !hasUnsupportedSummaryAdvice(kindOpinion);
-    sanitizedTexts[0] = [kindComparison, kindUsable ? providerKind : ""].filter(Boolean).join(" ") || (weak ? weakKindOpinion(weak.label, summaryCardIntensity(serverCard).roast) : neutralOpinion);
+    sanitizedTexts[0] = [kindComparison, kindUsable ? providerKind : ""].filter(Boolean).join(" ") || (weak ? weakKindOpinion(weak, summaryCardIntensity(serverCard).roast) : neutralOpinion);
     const intensity = summaryCardIntensity(serverCard);
     // 가장 크게 밀린 지표부터 놀린다. 강도는 그 차이 크기로 정한다.
     const spicyJab = summaryCardSpicyJab(

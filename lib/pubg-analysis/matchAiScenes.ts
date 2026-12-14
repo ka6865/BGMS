@@ -385,6 +385,15 @@ function sentenceClockMs(sentence: unknown): number | null {
   return match ? (Number(match[1]) * 60 + Number(match[2])) * 1000 : null;
 }
 
+// 피해량 숫자만 우연히 같은 다른 교전을 근거로 쓰지 않는다.
+export function matchesTeamFightDamage(match: unknown, sentence: string, damage: number): boolean {
+  const start = sentenceClockMs(sentence);
+  const fights = readMatchReport(match)?.fights;
+  return start !== null && Array.isArray(fights) && fights.some(fight =>
+    isFight(fight) && Math.floor(fight.startMs / 1000) * 1000 === start && Math.round(fight.dealt) === damage
+  );
+}
+
 const actionItemKey = (item: Record<string, unknown>) => JSON.stringify([item.title, item.desc, item.sceneId]);
 
 /**
