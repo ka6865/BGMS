@@ -221,6 +221,9 @@ export default function SquadAnalysisPanel({
   const [loadingAi, setLoadingAi] = useState<boolean>(false);
   const { isAnalyzing: isGlobalAnalyzing } = useAIStatus();
   const [aiFeedback, setAiFeedback] = useState<AiFeedback | null>(null);
+  const visibleMembers = aiFeedback?.memberFeedbacks?.filter(member =>
+    [member.praise, member.fault, member.advice].some(hasSquadFeedbackContent)
+  );
   const [aiError, setAiError] = useState<{ message: string; retryable: boolean; errorCode?: string | null; detail?: string | null } | null>(null);
   const aiPreparationPending = aiError?.errorCode === CALCULATION_UPGRADE_ERROR_CODE
     || aiError?.errorCode === CANONICAL_NOT_READY_ERROR_CODE
@@ -1146,14 +1149,14 @@ export default function SquadAnalysisPanel({
                   </div>
 
                   {/* 팀원 개별 피드백 */}
-                  {aiFeedback.memberFeedbacks && aiFeedback.memberFeedbacks.length > 0 && (
+                  {visibleMembers && visibleMembers.length > 0 && (
                     <div className="col-span-12 border-t border-purple-500/10 pt-6 space-y-4">
                       <h5 className="font-bold text-zinc-200 text-xs flex items-center gap-2">
                         <span className="h-1.5 w-1.5 rounded-full bg-purple-500" />
                         <InlineIconLabel icon="team" iconSize={13}>팀원 개별 AI 평가 및 피드백</InlineIconLabel>
                       </h5>
                       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                        {aiFeedback.memberFeedbacks.map((member: any) => (
+                        {visibleMembers.map((member) => (
                           <div key={member.name} className="rounded-xl border border-zinc-800/50 bg-zinc-950/40 p-4 space-y-3.5 shadow-sm">
                             <div className="flex justify-between items-center border-b border-zinc-900 pb-2">
                               <span className="font-bold text-purple-300 text-xs">{member.name}</span>

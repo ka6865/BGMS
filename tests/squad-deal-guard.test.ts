@@ -118,3 +118,9 @@ describe("스쿼드 문장 반복·모순·영어 정리", () => {
     expect(withWeakness.overallOpinion).not.toMatch(/트집 잡을 데가 없어|칭찬만 하다 끝나는/u);
   });
 });
+
+it("연막 구출 0회만으로 팀 약점을 만들지 않고 다른 문장을 보존한다", () => {
+  const result = applySquadEvidencePolicy({ weakness: "상세 분석 가능한 4경기 기준으로 연막 구출 성공 수가 0회야. 최근 4경기에서 우승 기록이 0회야." },
+    { totalTeammateKnocks: 10, totalSmokeRescues: 0 }, null);
+  expect(result.weakness).toBe("최근 4경기에서 우승 기록이 0회야.");
+});

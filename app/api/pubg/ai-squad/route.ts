@@ -194,10 +194,7 @@ function canonicalSquadIdentity(data: any): unknown {
   };
 }
 
-/**
- * 모델을 순서대로 시도한다. 응답 시작(첫 파트) 전의 오류·시간 초과만 다음 모델로 넘긴다.
- * 시작 뒤에는 그 모델로 확정해 끝까지 읽고, 중간 오류는 실패로 돌려준다.
- */
+// 완성 전에는 사용자에게 전송하지 않으므로 중단된 응답을 버리고 남은 예산 안에서 다음 모델을 시도한다.
 async function generateSquadCoaching(input: {
   provider: ReturnType<typeof createGoogle>;
   system: string;
@@ -230,7 +227,7 @@ async function generateSquadCoaching(input: {
         attemptController.abort();
       }, Math.min(AI_SQUAD_MODEL_TIMEOUT_MS, remainingMs));
       const attemptSignal = AbortSignal.any([overallSignal, attemptController.signal]);
-      let committed = false;
+      let receivedText = false;
       let iterator: AsyncIterator<any> | null = null;
       try {
         const aiResult = streamText({
@@ -251,7 +248,7 @@ async function generateSquadCoaching(input: {
           if (next.done) throw new Error("AI SDK stream ended before a response");
           const part = next.value;
           if (part?.type === "error") throw part.error ?? new Error("Squad provider stream failed");
-          // Gemini 과부하 503은 start-step 직후 error part로 오므로 첫 글자가 와야 이 모델로 확정한다.
+          // Gemini 과부하 503은 start-step 직후 error part로 오므로 첫 글자와 구분한다.
           if (part?.type === "start-step") clearTimeout(firstPartTimer);
           if (part?.type === "text-delta") {
             text += String(part.text ?? "");
@@ -259,8 +256,8 @@ async function generateSquadCoaching(input: {
           }
         }
         clearTimeout(firstPartTimer);
-        committed = true;
-        firstPartMs = Date.now() - startedAt;
+        receivedText = true;
+        firstPartMs ??= Date.now() - startedAt;
 
         while (true) {
           const next = await awaitWithSignal(iterator.next(), overallSignal);
@@ -294,11 +291,6 @@ async function generateSquadCoaching(input: {
           timeoutObserved = true;
           break;
         }
-        if (committed) {
-          attempts.push({ model: modelName, outcome: "error", ms });
-          console.warn(`[AI-SQUAD] Model ${modelName} failed after the response started: ${errorMessageOf(error)}`);
-          return { ok: false, reason: "provider", firstPartMs, totalMs: Date.now() - startedAt, attempts };
-        }
         if (attemptTimedOut) {
           attempts.push({ model: modelName, outcome: "timeout", ms });
           timeoutObserved = true;
@@ -306,7 +298,7 @@ async function generateSquadCoaching(input: {
           continue;
         }
         attempts.push({ model: modelName, outcome: "error", ms });
-        console.warn(`[AI-SQUAD] Model ${modelName} failed before its response started (${errorMessageOf(error)}), trying next...`);
+        console.warn(`[AI-SQUAD] Model ${modelName} failed ${receivedText ? "after" : "before"} its response started (${errorMessageOf(error)}), trying next...`);
       } finally {
         clearTimeout(firstPartTimer);
       }

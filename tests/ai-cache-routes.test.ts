@@ -1,3 +1,4 @@
+import { after } from "next/server";
 import { afterEach, describe, it, expect, vi, beforeEach } from "vitest";
 import { APICallError } from "ai";
 import { POST as aiAnalyzePOST } from "../app/api/pubg/ai-analyze/route";
@@ -49,8 +50,6 @@ const {
   mockTrackAiFailure,
   mockGetSquadAnalysisData,
   mockGenerateContentStream,
-  mockGenerateContent,
-  MockGoogleGenerativeAI,
   mockCreateGoogle,
   mockStreamText,
 } = vi.hoisted(() => {
@@ -59,37 +58,10 @@ const {
   const mockTrackAiFailure = vi.fn();
   const mockGetSquadAnalysisData = vi.fn();
   const mockGenerateContentStream = vi.fn();
-  const mockGenerateContent = vi.fn();
-  const mockGetGenerativeModel = vi.fn(() => ({
-    generateContentStream: mockGenerateContentStream,
-    generateContent: mockGenerateContent,
-  }));
-
-  class MockGoogleGenerativeAI {
-    apiKey: string;
-
-    constructor(apiKey: string) {
-      this.apiKey = apiKey;
-    }
-
-    getGenerativeModel = mockGetGenerativeModel;
-  }
-
-  // ai-summary는 AI SDK를 쓰고 다른 route는 구형 SDK를 쓴다. 기존 Gemini 목 시나리오를 그대로
-  // 재사용하도록 AI SDK 호출을 구형 SDK 호출 형태로 번역해 같은 목에 전달한다.
+  // 세 라우트의 AI SDK 스트림을 공통 Gemini 시나리오로 재생한다.
   const mockCreateGoogle = vi.fn((options: { apiKey?: string } = {}) =>
     (modelName: string) => ({ modelName, apiKey: options.apiKey }));
   const mockStreamText = vi.fn((options: any): any => {
-    const model = (mockGetGenerativeModel as any)({
-      model: options.model.modelName,
-      systemInstruction: options.system,
-      generationConfig: {
-        responseMimeType: options.output ? "application/json" : undefined,
-        temperature: options.temperature,
-        maxOutputTokens: options.maxOutputTokens,
-      },
-      safetySettings: options.providerOptions?.google?.safetySettings,
-    });
     let resolveUsage: (usage: { inputTokens?: number; outputTokens?: number }) => void = () => undefined;
     const usage = new Promise<{ inputTokens?: number; outputTokens?: number }>((resolve) => { resolveUsage = resolve; });
     // AI SDK의 outputTokens는 thinking 토큰을 포함한다.
@@ -97,7 +69,7 @@ const {
     async function* parts() {
       let result: any;
       try {
-        result = await model.generateContentStream(options.prompt, { signal: options.abortSignal });
+        result = await mockGenerateContentStream(options.prompt, { signal: options.abortSignal });
       } catch (error) {
         resolveUsage({});
         yield { type: "error", error };
@@ -116,6 +88,9 @@ const {
         if (next.done) break;
         const text = next.value?.text?.();
         if (typeof text === "string") yield { type: "text-delta", text };
+      }
+      if ((await options.output?.responseFormat)?.schema?.properties?.briefFeedback) {
+        yield { type: "finish", finishReason: "stop", totalUsage: await usage };
       }
     }
     const generator = parts();
@@ -141,8 +116,6 @@ const {
     mockTrackAiFailure,
     mockGetSquadAnalysisData,
     mockGenerateContentStream,
-    mockGenerateContent,
-    MockGoogleGenerativeAI,
     mockCreateGoogle,
     mockStreamText,
   };
@@ -158,7 +131,6 @@ vi.mock("ai", async (importOriginal) => {
   return {
     ...actual,
     streamText: mockStreamText,
-    Output: { ...actual.Output, json: () => ({ type: "json" }), object: (options: { schema: unknown }) => ({ type: "json", schema: options.schema }) },
   };
 });
 
@@ -183,24 +155,6 @@ vi.mock("@/lib/pubg/privatePlayerIdentity", () => ({
 
 vi.mock("@/lib/pubg-analysis/squadAnalysis", () => ({
   getSquadAnalysisData: mockGetSquadAnalysisData,
-}));
-
-vi.mock("@google/generative-ai", () => ({
-  GoogleGenerativeAI: MockGoogleGenerativeAI,
-  SchemaType: {
-    OBJECT: "OBJECT",
-    STRING: "STRING",
-    ARRAY: "ARRAY",
-  },
-  HarmCategory: {
-    HARM_CATEGORY_HARASSMENT: "HARM_CATEGORY_HARASSMENT",
-    HARM_CATEGORY_HATE_SPEECH: "HARM_CATEGORY_HATE_SPEECH",
-    HARM_CATEGORY_SEXUALLY_EXPLICIT: "HARM_CATEGORY_SEXUALLY_EXPLICIT",
-    HARM_CATEGORY_DANGEROUS_CONTENT: "HARM_CATEGORY_DANGEROUS_CONTENT",
-  },
-  HarmBlockThreshold: {
-    BLOCK_NONE: "BLOCK_NONE",
-  },
 }));
 
 function createQueryChain(result: any = { data: null, error: null }) {
@@ -398,6 +352,14 @@ const canonicalSquadAnalysis = {
   benchmarkStats: { tier: "A", avgIsolation: 1.36, avgTradeLatency: 12143, avgReviveRate: 17, avgSmokeRate: 3.58, avgTeamWipes: 5.33 },
 };
 
+function matchOutput(finalVerdict = "총평") {
+  return {
+    coach: "다정한 코치", signature: "경기 기록 점검", signatureSub: "경기 기록입니다.",
+    briefFeedback: ["첫 문장", "둘째 문장", "셋째 문장"], briefFeedbackSceneIds: [null, null, null],
+    finalVerdict, actionItems: [],
+  };
+}
+
 function mockSummaryGeminiResponse(assertPrompt?: (prompt: string) => void) {
   const json = JSON.stringify(createValidSummaryFinal());
 
@@ -471,7 +433,8 @@ describe("AI cache route stabilization", () => {
     roleClassifierState.title = null;
     roleClassifierState.evidenceNote = null;
     vi.clearAllMocks();
-    process.env.GOOGLE_GEMINI_API_KEY = "test-gemini-key";
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("Unexpected external request in AI route test")));
+    vi.stubEnv("GOOGLE_GEMINI_API_KEY", "test-gemini-key");
     mockWithAuthGuard.mockResolvedValue({
       user: { id: "user-1" },
       supabaseAdmin: createSupabaseMock({}),
@@ -798,8 +761,8 @@ describe("AI cache route stabilization", () => {
       ...(candidate ? { matchReport: { death: { type: "thirdParty", timeMs: 790_000, teamsInLastMinute: 2 } } } : {}),
     });
     const raw = JSON.stringify({
-      briefFeedback: ["첫 문장", "둘째 문장", "셋째 문장"], briefFeedbackSceneIds: [null, null, null], finalVerdict,
-      actionItems: [{ title: "점검", desc: candidate ? "엄폐한 적을 상대할 때 → 수류탄 궤적을 미리 계산해서 던진다" : "7:15 공식 피해량 320의 교전별 분포를 다음 경기에도 점검한다", actionCandidateId, sceneId: "DIED-1" }],
+      ...matchOutput(finalVerdict), coach: "매운맛 분석가",
+      actionItems: [{ icon: "🎯", title: "점검", desc: candidate ? "엄폐한 적을 상대할 때 → 수류탄 궤적을 미리 계산해서 던진다" : "7:15 공식 피해량 320의 교전별 분포를 다음 경기에도 점검한다", actionCandidateId, sceneId: "DIED-1" }],
     });
     mockSummaryGeminiRawText(raw);
     const matchCache = createQueryChain({ data: null, error: null });
@@ -892,7 +855,7 @@ describe("AI cache route stabilization", () => {
   });
 
   it("ai-analyze는 신규 Gemini 단일 경기 코칭도 순화한 뒤 캐시에 저장한다", async () => {
-    mockSummaryGeminiRawText("혼자 다 해먹는 화력이고 팀 지원 지표가 바닥이며 22.4초는 느린 백업입니다.");
+    mockSummaryGeminiRawText(JSON.stringify(matchOutput("혼자 다 해먹는 화력이고 팀 지원 지표가 바닥이며 22.4초는 느린 백업입니다.")));
 
     const matchCache = createQueryChain({ data: null, error: null });
     const telemetry = createQueryChain({
@@ -963,13 +926,13 @@ describe("AI cache route stabilization", () => {
     const text = await response.text();
     const upsertPayload = matchCache.upsert.mock.calls[0]?.[0];
 
-    expect(text).toContain("해당 평가는 행동 근거가 부족해 보류합니다.");
+    expect(text).toContain("해당 평가는 행동 근거가 부족해 보류할게.");
     expect(text).not.toContain("팀 지원 지표 보완이 필요");
     expect(text).not.toContain("백업 지연 위험");
     expect(text).not.toContain("혼자 다 해먹");
     expect(text).not.toContain("팀 지원 지표가 바닥");
     expect(text).not.toContain("느린 백업");
-    expect(upsertPayload.ai_result.text).toContain("해당 평가는 행동 근거가 부족해 보류합니다.");
+    expect(upsertPayload.ai_result.text).toContain("해당 평가는 행동 근거가 부족해 보류할게.");
     expect(upsertPayload.ai_result.text).not.toContain("백업 지연 위험");
     expect(upsertPayload.ai_result.text).not.toContain("혼자 다 해먹");
   });
@@ -1037,6 +1000,86 @@ describe("AI cache route stabilization", () => {
     expect(mockTrackAiFailure).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ["잘린 JSON", "{", "parse"],
+    ["피드백 개수 오류", JSON.stringify({ ...matchOutput(), briefFeedback: ["하나"] }), "validation"],
+    ["행동 필드 누락", JSON.stringify({ ...matchOutput(), actionItems: [{ title: "제목" }] }), "validation"],
+  ])("ai-analyze는 %s 응답을 표시하거나 저장하지 않고 실패를 한 번만 기록한다", async (_, raw, errorCode) => {
+    const cache = createQueryChain({ data: null, error: null });
+    mockWithAuthGuard.mockResolvedValue({ user: { id: "user-1" }, supabaseAdmin: createSupabaseMock({
+      match_ai_coaching_cache: cache,
+      processed_match_telemetry: createQueryChain({ data: createCanonicalAnalyzeRow("match-invalid"), error: null }),
+    }) });
+    mockSummaryGeminiRawText(raw);
+    const response = await aiAnalyzePOST(createRequest({ nickname: "Player_A", platform: "kakao", matchData: { matchId: "match-invalid" } }));
+    expect(parseSummaryNdjson(await response.text())).toEqual([expect.objectContaining({ type: "error", retryable: true })]);
+    expect(mockStreamText).toHaveBeenCalledTimes(GEMINI_MODELS_TO_TRY.length);
+    expect(mockStreamText.mock.calls[0][0]).toMatchObject({ maxRetries: 0, output: { name: "object" } });
+    expect(cache.upsert).not.toHaveBeenCalled();
+    expect(mockTrackAiUsage).not.toHaveBeenCalled();
+    expect(mockTrackAiFailure).toHaveBeenCalledTimes(1);
+    expect(mockTrackAiFailure.mock.calls[0][3]).toMatchObject({ errorCode });
+  });
+
+  it("ai-analyze는 길이 제한으로 끝난 결과를 버리고 사용량 정보가 없는 다음 모델의 성공도 한 번 기록한다", async () => {
+    const cache = createQueryChain({ data: null, error: null });
+    mockWithAuthGuard.mockResolvedValue({ user: { id: "user-1" }, supabaseAdmin: createSupabaseMock({
+      match_ai_coaching_cache: cache,
+      processed_match_telemetry: createQueryChain({ data: createCanonicalAnalyzeRow("match-length"), error: null }),
+    }) });
+    mockStreamText.mockImplementationOnce(() => ({
+      stream: (async function* () {
+        yield { type: "text-delta", text: JSON.stringify(matchOutput("폐기할 내용")) };
+        yield { type: "finish-step", finishReason: "length", usage: { inputTokens: 4, outputTokens: 6 } };
+      })(),
+    })).mockImplementationOnce(() => ({
+      stream: (async function* () {
+        yield { type: "text-delta", text: JSON.stringify(matchOutput("완성된 총평입니다.")) };
+        yield { type: "finish", finishReason: "stop" };
+      })(),
+    }));
+    const response = await aiAnalyzePOST(createRequest({ nickname: "Player_A", platform: "kakao", coachingStyle: "mild", matchData: { matchId: "match-length" } }));
+    const text = await response.text();
+    expect(text).not.toContain("폐기할 내용");
+    expect(text).toContain("완성된 총평입니다.");
+    expect(cache.upsert).toHaveBeenCalledTimes(1);
+    expect(mockTrackAiUsage).toHaveBeenCalledTimes(1);
+    expect(mockTrackAiUsage).toHaveBeenCalledWith("user-1", GEMINI_MODELS_TO_TRY[1], 4, 6, "analyze", expect.any(Object));
+    expect(mockTrackAiFailure).not.toHaveBeenCalled();
+  });
+
+  it("ai-analyze는 실제 SDK에서 Google 구조화 요청과 분할 응답을 처리한다", async () => {
+    const sdk = await vi.importActual<typeof import("ai")>("ai");
+    const google = await vi.importActual<typeof import("@ai-sdk/google")>("@ai-sdk/google");
+    const raw = JSON.stringify(matchOutput());
+    const events = [raw.slice(0, 20), raw.slice(20)].map((text, index) => ({
+      candidates: [{ content: { parts: [{ text }], role: "model" }, ...(index ? { finishReason: "STOP" } : {}) }],
+      usageMetadata: { promptTokenCount: 10, candidatesTokenCount: 20, totalTokenCount: 30 },
+    }));
+    const fetch = vi.fn<typeof globalThis.fetch>(async () => new Response(
+      events.map(event => `data: ${JSON.stringify(event)}\n\n`).join(""),
+      { headers: { "Content-Type": "text/event-stream" } },
+    ));
+    mockCreateGoogle.mockImplementationOnce(() => google.createGoogle({ apiKey: "fixture", fetch }) as any);
+    mockStreamText.mockImplementationOnce(sdk.streamText as any);
+    const cache = createQueryChain({ data: null, error: null });
+    mockWithAuthGuard.mockResolvedValue({ user: { id: "user-1" }, supabaseAdmin: createSupabaseMock({
+      match_ai_coaching_cache: cache,
+      processed_match_telemetry: createQueryChain({ data: createCanonicalAnalyzeRow("match-sdk"), error: null }),
+    }) });
+    const response = await aiAnalyzePOST(createRequest({ nickname: "Player_A", platform: "kakao", coachingStyle: "mild", matchData: { matchId: "match-sdk" } }));
+    const records = parseSummaryNdjson(await response.text());
+    expect(fetch).toHaveBeenCalledTimes(1);
+    const config = JSON.parse(String(fetch.mock.calls[0][1]?.body)).generationConfig;
+    expect(config.responseMimeType).toBe("application/json");
+    expect(config.responseJsonSchema.properties.briefFeedback).toMatchObject({ minItems: 3, maxItems: 3 });
+    expect(records.map(record => record.type)).toEqual(["chunk", "done"]);
+    expect(JSON.parse(records[0].data).briefFeedback).toEqual(matchOutput().briefFeedback);
+    expect(cache.upsert.mock.calls[0][0].ai_result.text).toBe(records[0].data);
+    expect(mockTrackAiUsage).toHaveBeenCalledWith("user-1", GEMINI_MODELS_TO_TRY[0], 10, 20, "analyze", expect.any(Object));
+    expect(mockTrackAiFailure).not.toHaveBeenCalled();
+  });
+
   it("ai-analyze는 스트림이 응답 도중 끊기면 다음 모델로 다시 만들어 응답한다", async () => {
     const matchCache = createQueryChain({ data: null, error: null });
     const telemetry = createQueryChain({ data: createCanonicalAnalyzeRow("match-stream-break"), error: null });
@@ -1050,9 +1093,11 @@ describe("AI cache route stabilization", () => {
       return: vi.fn(async () => ({ done: true, value: undefined })),
       [Symbol.asyncIterator]() { return this; },
     };
-    mockGenerateContentStream.mockResolvedValue({ stream: iterator, response: Promise.resolve({ usageMetadata: { promptTokenCount: 1, candidatesTokenCount: 1 } }) });
-    const recovered = JSON.stringify({ coach: "다정한 코치", signature: "슬레이어", signatureSub: "기록", briefFeedback: ["첫 문장"], finalVerdict: "총평", actionItems: [] });
-    mockGenerateContent.mockResolvedValue({ response: { text: () => recovered, usageMetadata: { promptTokenCount: 2, candidatesTokenCount: 3 } } });
+    mockGenerateContentStream.mockResolvedValueOnce({ stream: iterator, response: Promise.resolve({ usageMetadata: { promptTokenCount: 1, candidatesTokenCount: 1 } }) });
+    mockGenerateContentStream.mockResolvedValueOnce({
+      stream: (async function* () { yield { text: () => JSON.stringify(matchOutput()) }; })(),
+      response: Promise.resolve({ usageMetadata: { promptTokenCount: 2, candidatesTokenCount: 2, thoughtsTokenCount: 1 } }),
+    });
 
     const response = await aiAnalyzePOST(createRequest({ nickname: "Player_A", platform: "kakao", coachingStyle: "mild", matchData: { matchId: "match-stream-break" } }));
     const lines = (await response.text()).split("\n").filter(Boolean).map((line) => JSON.parse(line));
@@ -1061,7 +1106,7 @@ describe("AI cache route stabilization", () => {
     expect(lines.find((line) => line.type === "chunk")?.data).toContain("첫 문장");
     expect(lines.at(-1)).toEqual({ type: "done" });
     // 끊긴 첫 모델 다음 모델로 한 번만 다시 만든다.
-    expect(mockGenerateContent).toHaveBeenCalledTimes(1);
+    expect(mockStreamText.mock.calls.map(([options]) => options.model.modelName)).toEqual(GEMINI_MODELS_TO_TRY.slice(0, 2));
     expect(mockTrackAiFailure).not.toHaveBeenCalled();
     expect(mockTrackAiUsage).toHaveBeenCalledWith("user-1", "gemini-3.1-flash-lite", 2, 3, "analyze", expect.any(Object));
     expect(matchCache.upsert).toHaveBeenCalledTimes(1);
@@ -1078,15 +1123,15 @@ describe("AI cache route stabilization", () => {
       return: vi.fn(async () => ({ done: true, value: undefined })),
       [Symbol.asyncIterator]() { return this; },
     };
-    mockGenerateContentStream.mockResolvedValue({ stream: iterator, response: Promise.resolve({}) });
-    mockGenerateContent.mockRejectedValue(new Error("[503 Service Unavailable] high demand"));
+    mockGenerateContentStream.mockResolvedValueOnce({ stream: iterator, response: Promise.resolve({}) });
+    mockGenerateContentStream.mockRejectedValue(new Error("[503 Service Unavailable] high demand"));
 
     const response = await aiAnalyzePOST(createRequest({ nickname: "Player_A", platform: "kakao", coachingStyle: "mild", matchData: { matchId: "match-stream-break-all" } }));
     const lines = (await response.text()).split("\n").filter(Boolean).map((line) => JSON.parse(line));
 
     // 화면이 혼잡 안내를 띄우도록 원인 코드를 담은 오류 기록으로 끝낸다.
     expect(lines).toContainEqual(expect.objectContaining({ type: "error", errorCode: "PUBG_AI_PROVIDER_ERROR", retryable: true }));
-    expect(mockGenerateContent).toHaveBeenCalledTimes(2);
+    expect(mockStreamText).toHaveBeenCalledTimes(GEMINI_MODELS_TO_TRY.length);
     expect(mockTrackAiFailure).toHaveBeenCalledTimes(1);
     expect(matchCache.upsert).not.toHaveBeenCalled();
   });
@@ -1098,13 +1143,59 @@ describe("AI cache route stabilization", () => {
       match_ai_coaching_cache: matchCache, processed_match_telemetry: telemetry,
     }) });
     mockGenerateContentStream.mockRejectedValue(new Error("[503 Service Unavailable] high demand"));
-    mockGenerateContent.mockRejectedValue(new Error("[503 Service Unavailable] high demand"));
 
+    const pendingLog = new Promise<void>(() => {});
+    mockTrackAiFailure.mockReturnValueOnce(pendingLog);
     const response = await aiAnalyzePOST(createRequest({ nickname: "Player_A", platform: "kakao", coachingStyle: "mild", matchData: { matchId: "match-all-busy" } }));
 
+    expect(after).toHaveBeenCalledWith(pendingLog);
     expect(response.status).toBe(503);
     expect(await response.json()).toMatchObject({ errorCode: "PUBG_AI_PROVIDER_ERROR", retryable: true });
     expect(mockTrackAiFailure).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(["slow", "mixed", "deadline"] as const)("ai-analyze 모델 시간 제한과 실패 기록을 구분한다 (%s)", async scenario => {
+    vi.useFakeTimers();
+    try {
+      const matchId = "match-" + scenario;
+      const cache = createQueryChain({ data: null, error: null });
+      mockWithAuthGuard.mockResolvedValue({ user: { id: "user-1" }, supabaseAdmin: createSupabaseMock({
+        match_ai_coaching_cache: cache,
+        processed_match_telemetry: createQueryChain({ data: createCanonicalAnalyzeRow(matchId), error: null }),
+      }) });
+      mockGenerateContentStream.mockRejectedValue(new Error("Provider unavailable"));
+      if (scenario === "mixed") {
+        mockGenerateContentStream.mockImplementationOnce(() => new Promise(() => {}));
+      } else {
+        mockStreamText.mockImplementationOnce(() => ({
+          stream: (async function* () {
+            yield { type: "start-step" };
+            yield { type: "text-delta", text: "{" };
+            await new Promise(resolve => setTimeout(resolve, scenario === "slow" ? 30_000 : 45_000));
+            yield { type: "text-delta", text: JSON.stringify(matchOutput()).slice(1) };
+            yield { type: "finish", finishReason: "stop" };
+          })(),
+        }));
+      }
+      const pending = aiAnalyzePOST(createRequest({ nickname: "Player_A", platform: "kakao", coachingStyle: "mild", matchData: { matchId } }));
+      await vi.advanceTimersByTimeAsync(40_100);
+      const response = await pending;
+      const body = await response.text();
+      if (scenario === "mixed") {
+        expect(response.status).toBe(504);
+        expect(JSON.parse(body).errorCode).toBe("PUBG_AI_ROUTE_TIMEOUT");
+      } else if (scenario === "slow") {
+        expect(mockStreamText).toHaveBeenCalledTimes(1);
+        expect(parseSummaryNdjson(body).at(-1)?.type).toBe("done");
+        expect(cache.upsert).toHaveBeenCalledTimes(1);
+      } else {
+        expect(mockTrackAiFailure).toHaveBeenCalledWith("user-1", "analyze", expect.anything(),
+          expect.objectContaining({ modelName: GEMINI_MODELS_TO_TRY[0], errorCode: "PUBG_AI_ROUTE_TIMEOUT" }));
+        expect(cache.upsert).not.toHaveBeenCalled();
+      }
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("ai-analyze는 전체 route deadline에 도달하면 다음 시도를 중단하고 504를 반환한다", async () => {
@@ -1152,7 +1243,6 @@ describe("AI cache route stabilization", () => {
         retryable: true,
       });
       expect(mockGenerateContentStream).toHaveBeenCalledTimes(2);
-      expect(mockGenerateContent).not.toHaveBeenCalled();
       expect(matchCache.upsert).not.toHaveBeenCalled();
       expect(mockTrackAiFailure).toHaveBeenCalledTimes(1);
       expect(mockTrackAiFailure.mock.calls[0][3]).toMatchObject({ errorCode: "PUBG_AI_ROUTE_TIMEOUT" });
@@ -1194,7 +1284,7 @@ describe("AI cache route stabilization", () => {
         secondAttemptSignal = options?.signal;
         return Promise.resolve({
           stream: (async function* () {
-            yield { text: () => "model B coaching" };
+            yield { text: () => JSON.stringify(matchOutput("두 번째 모델의 코칭입니다.")) };
           })(),
           response: Promise.resolve({ usageMetadata: { promptTokenCount: 10, candidatesTokenCount: 20 } }),
         });
@@ -1220,7 +1310,7 @@ describe("AI cache route stabilization", () => {
       expect(secondAttemptSignal?.aborted).toBe(false);
       expect(mockGenerateContentStream).toHaveBeenCalledTimes(2);
       expect(response.status).toBe(200);
-      expect(body).toContain("model B coaching");
+      expect(body).toContain("두 번째 모델의 코칭");
       expect(vi.getTimerCount()).toBe(0);
     } finally {
       vi.useRealTimers();
@@ -1300,7 +1390,7 @@ describe("AI cache route stabilization", () => {
   });
 
   it("ai-analyze는 validated canonical fullResult만 prompt에 전달한다", async () => {
-    mockSummaryGeminiRawText("canonical response", (prompt) => {
+    mockSummaryGeminiRawText(JSON.stringify(matchOutput()), (prompt) => {
       expect(prompt).toContain("전투: 2킬");
       expect(prompt).not.toContain("9999킬");
       expect(prompt).not.toContain("forged-map");
@@ -1949,7 +2039,7 @@ describe("AI cache route stabilization", () => {
 
       expect(mockCreateGoogle).toHaveBeenCalledWith({ apiKey: "test-gemini-key" });
       const options = mockStreamText.mock.calls[0][0];
-      expect(options).toMatchObject({ temperature: 0.75, maxOutputTokens: 2500, maxRetries: 0, output: { type: "json" } });
+      expect(options).toMatchObject({ temperature: 0.75, maxOutputTokens: 2500, maxRetries: 0, output: { name: "json" } });
       expect(options.timeout).toBeUndefined();
       expect(options.abortSignal).toBeInstanceOf(AbortSignal);
       expect(options.providerOptions.google.safetySettings).toEqual([

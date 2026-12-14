@@ -196,3 +196,12 @@ describe('최근 요약 v37 응답 판정', () => {
     expect(topics).toEqual(['유틸리티 활용', '포지셔닝', '생존 운영']);
   });
 });
+
+it('1:1 주제 선정용 보정으로 24.8%p 차이를 작다고 설명하지 않는다', () => {
+  const rows = buildSummaryCardEvidence({ totalDuelWins: 4, totalDuelLosses: 4, avgDuelMatchWinRate: 26.7, metricMatchCounts: { duel_win_rate: 3 } }, { ...benchmark, avgDuelWinRate: 51.5 });
+  const duel = evaluate(rows).result.final.cards.find(card => card.topicId === 'duel')!;
+  expect(duel.winner).toBe('spicy');
+  expect(duel.kindOpinion).toContain('3경기');
+  expect(duel.kindOpinion).toContain('낮습니다');
+  expect(duel.kindOpinion).not.toContain('크지 않은');
+});

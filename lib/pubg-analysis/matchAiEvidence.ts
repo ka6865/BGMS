@@ -2,7 +2,7 @@ import { isEarlyElimination } from "./benchmarkScore";
 import { hasComparableBenchmarkMetric, type NormalizedBenchmark } from './benchmarkAdapter';
 import { firstReplyLatencyMs, readFirstReplyEvidence, firstReplyFailureRate } from './firstReply';
 import { requiresRescueOpportunityEvidence, isNegatedCoachingDirectiveTail } from './aiCoachingQuality';
-import { buildMatchAiActionHints } from './matchAiScenes';
+import { buildMatchAiActionHints, matchesTeamFightDamage } from './matchAiScenes';
 
 const finite = (value: unknown): number | null => typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : null;
 const display = (value: number) => Number(value.toFixed(1));
@@ -64,7 +64,8 @@ export function applyMatchAiEvidencePolicy(text: string, match: any): string {
   const contributionParts = ([
     [stats.kills, '처치'], [stats.assists, '어시스트'], [stats.DBNOs, '기절'], [trade.revCount, '소생'], [trade.enemyTeamWipes, '적 팀 전멸 기여'],
   ] as Array<[unknown, string]>).flatMap(([count, label]) => (finite(count) ?? 0) > 0 ? [`${label} ${count}회`] : []);
-  const damage = finite(stats.processedDamageDealt) ?? finite(stats.damageDealt);
+  const officialDamage = finite(stats.damageDealt);
+  const damage = finite(stats.processedDamageDealt) ?? officialDamage;
   if (damage !== null && damage > 0) contributionParts.push(`${finite(stats.processedDamageDealt) === null ? '피해' : '유효 피해'} ${display(damage)}`);
   const duelWins = finite(match?.duelStats?.wins);
   if (duelWins !== null && duelWins > 0) contributionParts.push(`1:1 교전 승리 ${duelWins}회`);
@@ -89,6 +90,19 @@ export function applyMatchAiEvidencePolicy(text: string, match: any): string {
     // Rewrite only matched sentences; untouched values keep their original line breaks.
     const sentences = value.split(/(?<=[.!?。！？])\s+|\n+/u);
     const rewritten: Array<string | null> = sentences.map(sentence => {
+      if (/(?:주변|주위|시야|전방)(?:을|를|도)?\s*(?:전혀\s*)?(?:살피|확인하|보)지\s*않|무작정\s*(?:이동|진입|돌진|달리|운전)(?!\s*(?:하)?지\s*(?:말|마))/u.test(sentence)) return null;
+      if (/(?:투척|수류탄|폭탄|유틸리티)[^.!?]{0,24}(?:낭비|허비|실력.{0,8}(?:부족|형편없|없|떨어))/u.test(sentence) && !negatedJudgment.test(sentence)) {
+        return key === 'signature' ? '경기 기록 점검' : throwFacts;
+      }
+      if (['signatureSub', 'briefFeedback', 'finalVerdict'].includes(key) && officialDamage !== null) {
+        const claims = /공식\s*피해량(?:\s*합계)?(?:은|이|을|으로)?\s*:?\s*(\d+(?:,\d{3})*(?:\.\d+)?)/gu;
+        for (const claim of sentence.matchAll(claims)) {
+          const amount = Math.round(Number(claim[1].replaceAll(',', '')));
+          if (amount === Math.round(officialDamage)) continue;
+          if (!matchesTeamFightDamage(match, sentence, amount)) return null;
+          sentence = sentence.replace(claim[0], `우리 팀이 준 피해 ${amount}`);
+        }
+      }
       if (['signature', 'signatureSub', 'briefFeedback', 'finalVerdict'].includes(key) && /(?:대응|반응)\s*(?:사격)?\s*(?:속도|시간)|반격\s*소요\s*시간|반사신경/u.test(sentence) && firstReply === null && !/측정.{0,8}불가|평가.{0,8}보류|판단.{0,8}없/u.test(sentence)) {
         const evidence = readFirstReplyEvidence(match);
         return firstReplyFailureRate(match) === 100 ? `적격 교전 ${evidence!.eligibleCount}회에서 3초 안에 첫 반격이 관측되지 않았습니다. 반응 시간은 측정 불가입니다.`

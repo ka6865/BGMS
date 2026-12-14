@@ -295,7 +295,7 @@ describe("AI squad route stability", () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
-  it("does not switch models after the response has started; a mid-stream error becomes the facts-only contract", async () => {
+  it("스트림 도중 오류가 나면 부분 응답을 버리고 다음 모델의 완성본만 저장한다", async () => {
     streamScripts.push({ kind: "error-mid", partial: "{\"squadGrade\":\"A\",", error: new Error("stream reset") }, {
       kind: "ok", text: JSON.stringify(modelResult),
     });
@@ -306,8 +306,20 @@ describe("AI squad route stability", () => {
     const json = await response.json();
 
     expect(response.status).toBe(200);
+    expect(json).toMatchObject({ squadGrade: "A", summary: modelResult.summary });
+    expect(streamCalls.map(call => call.modelName)).toEqual(GEMINI_MODELS_TO_TRY.slice(0, 2));
+    expect(cache.upsert).toHaveBeenCalledTimes(1);
+    expect(mockTrackAiUsage).toHaveBeenCalledWith("user-1", GEMINI_MODELS_TO_TRY[1], 1, 1, "squad", expect.any(Object));
+    expect(mockTrackAiFailure).not.toHaveBeenCalled();
+  });
+
+  it("모든 모델이 도중에 끊기면 부분 결과를 저장하지 않고 사실만 반환한다", async () => {
+    for (const model of GEMINI_MODELS_TO_TRY) streamScripts.push({ kind: "error-mid", partial: "{", error: new Error(model) });
+    const cache = cacheChain();
+    mockSquadSupabase(cache);
+    const json = await (await aiSquadPOST(squadRequest())).json();
     expect(json).toMatchObject({ mode: "facts_only", aiInterpretation: false, errorCode: "PUBG_AI_SQUAD_FACTS_ONLY", reason: "provider", retryable: true });
-    expect(streamCalls).toHaveLength(1);
+    expect(streamCalls).toHaveLength(GEMINI_MODELS_TO_TRY.length);
     expect(cache.upsert).not.toHaveBeenCalled();
     expect(mockTrackAiFailure).toHaveBeenCalledWith("user-1", "squad", "All Gemini models failed to respond", expect.objectContaining({ errorCode: "model" }));
   });

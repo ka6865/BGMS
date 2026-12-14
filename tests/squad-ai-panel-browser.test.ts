@@ -61,8 +61,8 @@ const viewports = [{ width: 375, height: 667 }, { width: 390, height: 844 }, { w
     if (server) await new Promise<void>((resolve) => server.close(() => resolve()));
   });
 
-  it.each(viewports)("facts-only and too-few states fit at $width", async (viewport) => {
-    for (const name of ["facts-only", "too-few"] as const) {
+  it.each(viewports)("member feedback, facts-only and too-few states fit at $width", async (viewport) => {
+    for (const name of ["facts-only", "too-few", "members"] as const) {
       const page = await browser.newPage();
       const errors: string[] = [];
       page.on("pageerror", (error) => errors.push(String(error)));
@@ -77,7 +77,12 @@ const viewports = [{ width: 375, height: 667 }, { width: 390, height: 844 }, { w
           return;
         }
         if (url.pathname === "/api/pubg/ai-squad") {
-          const response = name === "facts-only"
+          const response = name === "members"
+            ? { status: 200, body: { summary: "팀 기록", strength: "우승 1회", memberFeedbacks: [
+              { name: "EmptyFixture", praise: "", fault: " ", advice: "" },
+              { name: "ActiveFixture", praise: "", fault: "", advice: "다음 경기의 기록도 확인해 봐." },
+            ] } }
+            : name === "facts-only"
             ? { status: 200, body: { mode: "facts_only", reason: "timeout", errorCode: SQUAD_AI_FACTS_ONLY_ERROR_CODE, message: "AI 해석을 완료하지 못했습니다. 계산된 팀 지표는 그대로 확인할 수 있습니다. 잠시 후 다시 시도해 주세요.", retryable: true } }
             : { status: 409, body: { error: "too few", errorCode: SQUAD_AI_TOO_FEW_MATCHES_ERROR_CODE, retryable: false } };
           await request.respond({ status: response.status, contentType: "application/json", body: JSON.stringify(response.body) });
@@ -89,11 +94,15 @@ const viewports = [{ width: 375, height: 667 }, { width: 390, height: 844 }, { w
         await page.goto(baseUrl, { waitUntil: "networkidle0" });
         await page.waitForFunction(() => [...document.querySelectorAll("button")].some((b) => b.textContent?.includes("AI 코칭 보고서 생성")), { timeout: 15_000 });
         await page.evaluate(() => [...document.querySelectorAll("button")].find((b) => b.textContent?.includes("AI 코칭 보고서 생성"))!.click());
-        const expected = name === "facts-only" ? "계산된 팀 지표는 그대로" : "3경기 이상 함께 플레이하면";
+        const expected = name === "members" ? "다음 경기의 기록도" : name === "facts-only" ? "계산된 팀 지표는 그대로" : "3경기 이상 함께 플레이하면";
         await page.waitForFunction((text) => document.body.innerText.includes(text), { timeout: 15_000 }, expected);
         // 경기 부족은 다시 눌러도 같은 결과라 생성 버튼을 막고, 사실 응답은 다시 시도할 수 있게 둔다.
         const generateDisabled = await page.evaluate(() => (([...document.querySelectorAll("button")].find((b) => b.textContent?.includes("AI 코칭 보고서 생성")) as HTMLButtonElement | undefined)?.disabled));
-        expect(generateDisabled).toBe(name === "too-few");
+        if (name === "members") {
+          const content = await page.evaluate(() => document.body.innerText);
+          expect(content).toContain("ActiveFixture");
+          expect(content).not.toContain("EmptyFixture");
+        } else expect(generateDisabled).toBe(name === "too-few");
         if (name === "facts-only") expect(await page.evaluate(() => document.body.innerText.includes("다시 시도"))).toBe(true);
         expect(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)).toBe(false);
         if (process.env.SQUAD_PANEL_SCREENSHOT_DIR) {
