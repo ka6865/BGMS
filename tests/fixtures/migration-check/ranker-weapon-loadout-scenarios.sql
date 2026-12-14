@@ -123,4 +123,36 @@ BEGIN
   END IF;
 END $$;
 
+INSERT INTO public.ranker_weapon_loadout_matches (match_id, played_at, leaderboard_season, leaderboard_observed_at, votes, ranker_limit, part_burst) VALUES
+  ('burst-a', '2026-06-04T04:00:00Z', 'season', '2026-06-07T00:00:00Z', '[]', 500,
+    '[{"weapon_name":"M416","slot":"Muzzle","part":"Item_Attach_Weapon_Muzzle_Compensator_C","band":"near","engagements":3,"damage":150.5,"knocks":1,"players":2},
+      {"weapon_name":"M416","slot":"Muzzle","part":"Item_Attach_Weapon_Muzzle_Compensator_C","band":"far","engagements":1,"damage":20,"knocks":0,"players":1},
+      {"weapon_name":"M416","slot":"Muzzle","part":null,"band":"middle","engagements":9,"damage":9,"knocks":0,"players":1},
+      {"weapon_name":"M416","slot":"Muzzle","part":null,"band":"near","engagements":1,"damage":9,"knocks":2,"players":1}]'),
+  ('burst-b', '2026-06-05T04:00:00Z', 'season', '2026-06-07T00:00:00Z', '[]', 500,
+    '[{"weapon_name":"M416","slot":"Muzzle","part":"Item_Attach_Weapon_Muzzle_Compensator_C","band":"near","engagements":2,"damage":100,"knocks":2,"players":1}]'),
+  ('burst-other-cohort', '2026-06-05T04:00:00Z', 'season', '2026-06-07T00:00:00Z', '[]', 100,
+    '[{"weapon_name":"M416","slot":"Muzzle","part":null,"band":"near","engagements":99,"damage":1,"knocks":0,"players":1}]'),
+  ('burst-next-patch', '2026-06-10T05:00:00Z', 'season', '2026-06-11T00:00:00Z', '[]', 500,
+    '[{"weapon_name":"M416","slot":"Muzzle","part":null,"band":"near","engagements":99,"damage":1,"knocks":0,"players":1}]');
+
+DO $$
+DECLARE
+  burst jsonb := public.get_ranker_part_burst_report('ranker-test', 500);
+BEGIN
+  IF burst <> '[{"weapon_name":"M416","matches":2,"parts":[
+      {"slot":"Muzzle","part":"Item_Attach_Weapon_Muzzle_Compensator_C","band":"far","engagements":1,"damage":20,"knocks":0,"players":1},
+      {"slot":"Muzzle","part":"Item_Attach_Weapon_Muzzle_Compensator_C","band":"near","engagements":5,"damage":250.5,"knocks":3,"players":3}]}]'::jsonb THEN
+    RAISE EXCEPTION 'Invalid ranker part burst report: %', burst;
+  END IF;
+  IF public.get_ranker_part_burst_report('ranker-test', 20) <> '[]'::jsonb
+     OR public.get_ranker_part_burst_report('absent', 500) <> '[]'::jsonb THEN
+    RAISE EXCEPTION 'Burst rows from other cohorts or patches must be excluded';
+  END IF;
+  IF has_function_privilege('anon', 'public.get_ranker_part_burst_report(text, integer)', 'EXECUTE')
+     OR has_function_privilege('authenticated', 'public.get_ranker_part_burst_report(text, integer)', 'EXECUTE') THEN
+    RAISE EXCEPTION 'Part burst report exposed to clients';
+  END IF;
+END $$;
+
 ROLLBACK;

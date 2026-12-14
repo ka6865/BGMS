@@ -2,8 +2,9 @@
 
 import { useState } from "react";
 import { ChevronDown, RefreshCw } from "lucide-react";
-import { RANKER_LOADOUT_LIMIT, type RankerLoadoutReport, type RankerPartAccuracyReport } from "@/lib/pubg-analysis/rankerWeaponLoadouts";
+import { RANKER_LOADOUT_LIMIT, type RankerLoadoutReport, type RankerPartAccuracyReport, type RankerPartBurstReport } from "@/lib/pubg-analysis/rankerWeaponLoadouts";
 import PartAccuracy from "./PartAccuracy";
+import PartBurst from "./PartBurst";
 import { useWeaponMetaReport, type WeaponMetaReportHeader } from "./useWeaponMetaReport";
 
 const attachmentNames: Record<string, string> = {
@@ -45,9 +46,10 @@ export default function WeaponLoadouts() {
   const { data, loading, loadError, retry, selectedPatch, setSelectedPatch } = useWeaponMetaReport<WeaponMetaReportHeader & {
     rankerLoadouts?: RankerLoadoutReport[] | null;
     rankerPartAccuracy?: RankerPartAccuracyReport[] | null;
+    rankerPartBurst?: RankerPartBurstReport[] | null;
   }>("competitive", "파츠 조합을 불러오지 못했습니다.");
   const [weaponName, setWeaponName] = useState("");
-  const [view, setView] = useState<"loadouts" | "accuracy">("loadouts");
+  const [view, setView] = useState<"loadouts" | "accuracy" | "burst">("loadouts");
   const report = data?.rankerLoadouts?.filter(({ weapon_name, sample_count }) =>
     supportedWeapons.has(weapon_name) && sample_count > 0,
   );
@@ -86,17 +88,18 @@ export default function WeaponLoadouts() {
         {active && <p className="w-full pb-1 text-sm text-zinc-300 sm:w-auto">표본 {active.sample_count.toLocaleString("ko-KR")}건</p>}
       </div>}
       {active && !loading && <div role="group" aria-label="파츠 조합 보기" className="hidden rounded-lg border border-zinc-700 p-1 sm:inline-flex">
-        {([["loadouts", "랭커 조합"], ["accuracy", "파츠별 명중률"]] as const).map(([value, label]) => <button key={value} type="button" aria-pressed={view === value} onClick={() => setView(value)}
+        {([["loadouts", "랭커 조합"], ["accuracy", "파츠별 명중률"], ["burst", "첫 1초 피해"]] as const).map(([value, label]) => <button key={value} type="button" aria-pressed={view === value} onClick={() => setView(value)}
           className={`min-h-11 rounded-md px-3 text-sm font-bold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 ${view === value ? "bg-amber-400 text-zinc-950" : "text-zinc-300 hover:text-white"}`}>{label}</button>)}
       </div>}
-      {active && !loading && <button type="button" aria-expanded={view === "accuracy"} aria-controls="part-accuracy"
-        onClick={() => setView(view === "accuracy" ? "loadouts" : "accuracy")}
-        className="flex min-h-11 w-full items-center justify-between rounded-lg border border-zinc-700 px-3 text-sm font-bold focus-visible:outline-2 focus-visible:outline-amber-400 sm:hidden">
-        파츠별 명중률
-        <span className="flex items-center gap-1 text-amber-400">{view === "accuracy" ? "접기" : "펼치기"}
-          <ChevronDown aria-hidden="true" className={`size-4 ${view === "accuracy" ? "rotate-180" : ""}`} />
-        </span>
-      </button>}
+      {active && !loading && ([["accuracy", "파츠별 명중률", "part-accuracy"], ["burst", "첫 1초 피해", "part-burst"]] as const).map(([value, label, id]) =>
+        <button key={value} type="button" aria-expanded={view === value} aria-controls={id}
+          onClick={() => setView(view === value ? "loadouts" : value)}
+          className="flex min-h-11 w-full items-center justify-between rounded-lg border border-zinc-700 px-3 text-sm font-bold focus-visible:outline-2 focus-visible:outline-amber-400 sm:hidden">
+          {label}
+          <span className="flex items-center gap-1 text-amber-400">{view === value ? "접기" : "펼치기"}
+            <ChevronDown aria-hidden="true" className={`size-4 ${view === value ? "rotate-180" : ""}`} />
+          </span>
+        </button>)}
       {loading ? <p role="status" className="flex min-h-24 items-center gap-2 text-sm text-zinc-300">
         <RefreshCw aria-hidden="true" className="size-4 motion-safe:animate-spin" /> 파츠 조합 불러오는 중…
       </p> : report == null ? <div role="alert" className="rounded-xl border border-amber-700/40 p-4 text-sm text-amber-100">
@@ -110,6 +113,15 @@ export default function WeaponLoadouts() {
               <button className="mt-3 min-h-11 rounded-lg bg-white/10 px-4" onClick={retry}>다시 불러오기</button>
             </div>
             : <PartAccuracy report={data.rankerPartAccuracy.find(weapon => weapon.weapon_name === active.weapon_name)} weaponName={active.weapon_name}
+              patchVersion={selectedPatch || data.patchVersion || "버전 미확인"} partLabel={attachmentLabel} />)}
+        </div>
+        <div id="part-burst" hidden={view !== "burst"}>
+          {view === "burst" && (data?.rankerPartBurst == null
+            ? <div role="alert" className="rounded-xl border border-amber-700/40 p-4 text-sm text-amber-100">
+              <p>첫 1초 피해를 불러오지 못했습니다.</p>
+              <button className="mt-3 min-h-11 rounded-lg bg-white/10 px-4" onClick={retry}>다시 불러오기</button>
+            </div>
+            : <PartBurst reports={data.rankerPartBurst} weaponName={active.weapon_name}
               patchVersion={selectedPatch || data.patchVersion || "버전 미확인"} partLabel={attachmentLabel} />)}
         </div>
         {view === "loadouts" && <div role="region" aria-label="파츠 조합 표 스크롤" tabIndex={0}

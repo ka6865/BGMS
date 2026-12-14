@@ -19,23 +19,27 @@ const getWeaponMetaReport = unstable_cache(
     if (!data || !Array.isArray(data.comparison)) throw new Error("Invalid weapon meta report");
     let rankerLoadouts = null;
     let rankerPartAccuracy = null;
+    let rankerPartBurst = null;
     if (matchType !== "official" && typeof data.patchVersion === "string") {
       if (data.scheduled) {
         rankerLoadouts = [];
         rankerPartAccuracy = [];
+        rankerPartBurst = [];
       } else {
         const args = { p_patch_version: data.patchVersion, p_ranker_limit: RANKER_LOADOUT_LIMIT };
-        const [loadouts, accuracy] = await Promise.all([
+        const [loadouts, accuracy, burst] = await Promise.all([
           supabase.rpc("get_ranker_weapon_loadout_report", args),
           supabase.rpc("get_ranker_part_accuracy_report", args),
+          supabase.rpc("get_ranker_part_burst_report", args),
         ]);
         if (!loadouts.error && Array.isArray(loadouts.data)) rankerLoadouts = loadouts.data;
         if (!accuracy.error && Array.isArray(accuracy.data)) rankerPartAccuracy = accuracy.data;
+        if (!burst.error && Array.isArray(burst.data)) rankerPartBurst = burst.data;
       }
     }
-    return { ...data, rankerLoadouts, rankerPartAccuracy };
+    return { ...data, rankerLoadouts, rankerPartAccuracy, rankerPartBurst };
   },
-  ["weapon-meta-patch-report-with-loadouts", supabaseUrl, String(RANKER_LOADOUT_LIMIT), "part-families", "part-accuracy"],
+  ["weapon-meta-patch-report-with-loadouts", supabaseUrl, String(RANKER_LOADOUT_LIMIT), "part-families", "part-accuracy", "part-burst"],
   { revalidate: 60 }
 );
 type MetaRow = {
@@ -143,6 +147,7 @@ export async function GET(request: NextRequest) {
       weapons,
       rankerLoadouts: matchType === "official" ? undefined : data.rankerLoadouts,
       rankerPartAccuracy: matchType === "official" ? undefined : data.rankerPartAccuracy,
+      rankerPartBurst: matchType === "official" ? undefined : data.rankerPartBurst,
       updatedAt: new Date().toISOString(),
     }, { headers: { "Cache-Control": "public, s-maxage=60, stale-while-revalidate=120" } });
   } catch (error) {

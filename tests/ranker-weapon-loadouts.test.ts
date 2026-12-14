@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { setTimeout as wait } from "node:timers/promises";
 import { collectRankerWeaponLoadouts } from "../scripts/collect_ranker_weapon_loadouts";
-import { getPlacedRankers, summarizeRankerComboAccuracy, summarizeRankerLoadouts, summarizeRankerPartAccuracy } from "../lib/pubg-analysis/rankerWeaponLoadouts";
+import { getPlacedRankers, partBurstRows, summarizeRankerComboAccuracy, summarizeRankerLoadouts, summarizeRankerPartAccuracy, summarizeRankerPartBurst, weaponBurstRows } from "../lib/pubg-analysis/rankerWeaponLoadouts";
 
 vi.mock("node:timers/promises", async importOriginal => ({
   ...await importOriginal<typeof import("node:timers/promises")>(), setTimeout: vi.fn(),
@@ -212,5 +212,66 @@ describe("ranker part accuracy", () => {
     // 같은 선수가 다른 경기에서 다시 나오면 선수·경기 단위로 따로 센다(고유 선수 ID는 저장하지 않는다).
     const second = summarizeRankerComboAccuracy(events.map(event => event._T === "LogMatchDefinition" ? { ...event, MatchId: "match.bro.official.pc-test.steam.squad.as.match-b" } : event), "match-b", rankers);
     expect(second.find(row => row.basis === "Muzzle,Lower" && row.parts[1] === grip)?.players).toBe(2);
+  });
+});
+
+describe("ranker part first-second damage", () => {
+  const at = (ms: number) => new Date(Date.parse("2026-12-10T12:00:00Z") + ms).toISOString();
+  const compensator = "Item_Attach_Weapon_Muzzle_Compensator_Large_C";
+  const canonical = "Item_Attach_Weapon_Muzzle_Compensator_C";
+  const origin = { x: 0, y: 0, z: 0 };
+  const fire = (player: string, ms: number, attackId: number, itemId = "Item_Weapon_HK416_C") => ({
+    _T: "LogPlayerAttack", _D: at(ms), attackType: "Weapon", attackId,
+    attacker: { accountId: player, teamId: 1, location: origin }, weapon: { itemId, attachedItems: [compensator] },
+  });
+  const hit = (player: string, ms: number, attackId: number, damage: number, meters = 10) => ({
+    _T: "LogPlayerTakeDamage", _D: at(ms), attackId, damageTypeCategory: "Damage_Gun", damage,
+    attacker: { accountId: player, teamId: 1, location: origin }, victim: { accountId: "account.enemy", teamId: 2, location: { x: meters * 100, y: 0, z: 0 } },
+  });
+  const header = [
+    { _T: "LogMatchDefinition", MatchId: "match.bro.official.pc-test.steam.squad.as.match-a" },
+    { _T: "LogPhaseChange", _D: at(20_000), phase: 4 },
+  ];
+
+  it("sums opening one-second damage per initiated, hitting burst and splits it by first-hit distance", () => {
+    const events = [...header,
+      // 1초 안 50 피해, 1초 뒤 40은 빼고, 10초 안 기절은 센다.
+      fire("account.a", 30_000, 1), fire("account.a", 30_400, 2), fire("account.a", 30_900, 3), fire("account.a", 31_200, 4),
+      hit("account.a", 30_450, 2, 20), hit("account.a", 30_950, 3, 30), hit("account.a", 31_250, 4, 40),
+      { _T: "LogPlayerMakeGroggy", _D: at(33_000), attacker: { accountId: "account.a" }, victim: { accountId: "account.enemy" } },
+      // 차량을 쏜 묶음은 뺀다.
+      fire("account.a", 40_000, 5), fire("account.a", 40_500, 6), hit("account.a", 40_600, 6, 25),
+      { _T: "LogVehicleDamage", _D: at(40_050), attackId: 5, attacker: { accountId: "account.a", teamId: 1 }, damage: 10 },
+      // 시작 전 5초 안에 적에게 맞았으면 선제 사격이 아니다.
+      { _T: "LogPlayerTakeDamage", _D: at(47_000), damageTypeCategory: "Damage_Gun", damage: 30,
+        attacker: { accountId: "account.enemy", teamId: 2 }, victim: { accountId: "account.a", teamId: 1 } },
+      fire("account.a", 50_000, 7), hit("account.a", 50_100, 7, 25),
+      // 50m 이상은 먼 거리 구간이다.
+      fire("account.a", 60_000, 8), hit("account.a", 60_200, 8, 15, 80),
+      // 명중 없는 묶음, DMR, 4페이즈 이전 사격은 빠진다.
+      fire("account.a", 70_000, 9),
+      fire("account.b", 30_000, 10, "Item_Weapon_Mk12_C"), hit("account.b", 30_100, 10, 40),
+      fire("account.a", 10_000, 11), hit("account.a", 10_100, 11, 40),
+    ];
+    const rows = summarizeRankerPartBurst(events, "match-a", rankers).filter(row => row.slot === "Muzzle");
+    expect(rows).toEqual([
+      { weapon_name: "M416", slot: "Muzzle", part: canonical, band: "near", engagements: 1, damage: 50, knocks: 1, players: 1 },
+      { weapon_name: "M416", slot: "Muzzle", part: canonical, band: "far", engagements: 1, damage: 15, knocks: 0, players: 1 },
+    ]);
+  });
+
+  it("hides averages until a part has enough engagements and player-matches", () => {
+    const parts = [
+      { slot: "Muzzle", part: canonical, band: "near" as const, engagements: 250, damage: 12_500, knocks: 100, players: 40 },
+      { slot: "Muzzle", part: canonical, band: "far" as const, engagements: 100, damage: 3_000, knocks: 20, players: 20 },
+      { slot: "Muzzle", part: null, band: "near" as const, engagements: 400, damage: 16_000, knocks: 80, players: 3 },
+    ];
+    const report = { weapon_name: "M416", matches: 30, parts };
+    expect(partBurstRows(report, "Muzzle", "all")).toEqual([
+      { key: canonical, label: canonical, engagements: 350, players: 60, damage: 44.3, knockRate: 34.3 },
+      { key: "none", label: null, engagements: 400, players: 3, damage: null, knockRate: null },
+    ]);
+    expect(partBurstRows(report, "Muzzle", "near")[0]).toMatchObject({ engagements: 250, damage: null });
+    expect(weaponBurstRows([report], "all")).toEqual([{ key: "M416", label: "M416", engagements: 750, players: 63, damage: 42, knockRate: 26.7 }]);
   });
 });

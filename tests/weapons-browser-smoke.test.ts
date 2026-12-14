@@ -111,6 +111,17 @@ describe.skipIf(process.env.RUN_WEAPONS_BROWSER_SMOKE !== "true")("도감 실제
               { weapon_name: "AUG", sample_count: 3, combinations: [{ parts: [], votes: 3 }] },
               { weapon_name: "M24", sample_count: 1, combinations: [{ parts: ["Item_Attach_Weapon_Upper_CQBSS_C"], votes: 1 }] },
             ],
+          rankerPartBurst: url.searchParams.get("matchType") === "official" ? undefined
+            : url.searchParams.get("patch") === "44.1" ? [] : [
+              { weapon_name: "AUG", matches: 30, parts: [
+                { slot: "Muzzle", part: "Item_Attach_Weapon_Muzzle_Compensator_C", band: "near", engagements: 700, damage: 39_200, knocks: 280, players: 50 },
+              ] },
+              { weapon_name: "M416", matches: 20, parts: [
+                { slot: "Muzzle", part: "Item_Attach_Weapon_Muzzle_Compensator_C", band: "near", engagements: 320, damage: 16_000, knocks: 128, players: 25 },
+                { slot: "Muzzle", part: "Item_Attach_Weapon_Muzzle_Compensator_C", band: "far", engagements: 80, damage: 3_200, knocks: 16, players: 8 },
+                { slot: "Muzzle", part: "Item_Attach_Weapon_Muzzle_AR_MuzzleBrake_C", band: "near", engagements: 150, damage: 7_200, knocks: 60, players: 12 },
+              ] },
+            ],
           rankerPartAccuracy: url.searchParams.get("matchType") === "official" ? undefined
             : url.searchParams.get("patch") === "44.1" ? [] : [{ weapon_name: "M416", matches: 14, shots: 5200, parts: [
               { slot: "Muzzle", part: null, shots: 1200, hits: 120, players: 9 },
@@ -338,6 +349,43 @@ describe.skipIf(process.env.RUN_WEAPONS_BROWSER_SMOKE !== "true")("도감 실제
       await page.select(`${loadouts} [aria-label="패치 선택"]`, "44.1");
       await page.waitForFunction((selector) => document.querySelector(selector)?.textContent?.includes("집계된 파츠 조합이 아직 없습니다"), {}, loadouts);
       await checkLayout(page);
+    } finally { await page.close(); }
+  });
+
+  it.each(viewports)("첫 1초 피해 접기 및 무기·파츠별 표 $width×$height", async (viewport) => {
+    const page = await open(viewport);
+    try {
+      await page.waitForSelector(`${list} button`);
+      await button(page, "파츠 조합", 'nav[aria-label="도감 분류"] button');
+      const loadouts = 'section[aria-labelledby="weapon-loadout-title"]';
+      await page.waitForSelector(`${loadouts} table`);
+      const toggle = 'button[aria-controls="part-burst"]';
+      if (viewport.width < 640) {
+        await page.waitForSelector(toggle, { visible: true });
+        expect(await page.$eval("#part-burst", el => el.hasAttribute("hidden"))).toBe(true);
+        await page.click(toggle);
+        await page.waitForSelector(`${toggle}[aria-expanded="true"]`);
+      } else {
+        await button(page, "첫 1초 피해", '[aria-label="파츠 조합 보기"] button');
+      }
+      await page.waitForSelector("#part-burst table", { visible: true });
+      const rows = (caption: string) => page.$$eval(`#part-burst table`, (tables, text) => {
+        const table = tables.find(item => item.querySelector("caption")?.textContent?.includes(text as string));
+        return Array.from(table?.querySelectorAll("tbody tr") ?? [], row => Array.from(row.querySelectorAll("th,td"), cell => cell.textContent?.trim()));
+      }, caption);
+      expect(await rows("무기별")).toEqual([["AUG", "56.0", "40.0%", "700", "50"], ["M416", "48.0", "37.1%", "550", "45"]]);
+      expect(await rows("파츠별")).toEqual([["보정기", "48.0", "36.0%", "400", "33"], ["제동기", "표본 부족", "—비교 불가", "150", "12"]]);
+      await checkLayout(page);
+      await page.$eval(loadouts, (section) => section.scrollIntoView({ block: "start", behavior: "instant" }));
+      await page.screenshot({ path: `tmp/weapons-browser-qa/part-burst-${viewport.width}.png` });
+      await button(page, "50m 미만", '[aria-label="교전 거리"] button');
+      expect((await rows("파츠별"))[0]).toEqual(["보정기", "50.0", "40.0%", "320", "25"]);
+      await checkLayout(page);
+      if (viewport.width < 640) {
+        await page.click(toggle);
+        await page.waitForSelector('[aria-label="파츠 조합 표 스크롤"]', { visible: true });
+        expect(await page.$eval('button[aria-controls="part-accuracy"]', el => el.getAttribute("aria-expanded"))).toBe("false");
+      }
     } finally { await page.close(); }
   });
 

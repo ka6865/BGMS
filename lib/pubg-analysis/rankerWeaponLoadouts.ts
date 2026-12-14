@@ -43,7 +43,7 @@ export function getPlacedRankers(match: unknown, id: string, day: string, ranker
   return accounts.size ? { playedAt: attr.createdAt, accounts } : null;
 }
 
-type LateShot = { account: string; name: string; parts: string[]; at: number; attackId: unknown };
+type LateShot = { account: string; name: string; kind: string; parts: string[]; at: number; attackId: unknown };
 
 // 순위 컷 안의 랭커가 4페이즈 이후 쏜 총기 사격만 고른다. 조합 집계와 명중률 집계가 같은 표본을 쓴다.
 function lateRankerShots(rawEvents: unknown, matchId: string, accounts: ReadonlySet<string>) {
@@ -68,13 +68,15 @@ function lateRankerShots(rawEvents: unknown, matchId: string, accounts: Readonly
     const id = weapon?.itemId;
     const rawParts = weapon?.attachedItems;
     if (typeof id !== "string" || !/^Item_Weapon_[A-Za-z0-9_-]+_C$/.test(id)
-      || categorizeWeapon(id) === "OTHERS" || !Array.isArray(rawParts)
+      || !Array.isArray(rawParts)
       || !rawParts.every((part): part is string => typeof part === "string" && partId.test(part))) continue;
 
+    const kind = categorizeWeapon(id);
+    if (kind === "OTHERS") continue;
     const short = id.slice("Item_Weapon_".length, -2);
     const name = weaponAliases[short.toLowerCase()] ?? WEAPON_NAMES[id] ?? WEAPON_NAMES[short] ?? short;
     const parts = [...new Set(rawParts.map(part => part.replace(partFamilyVariant, "$1_C")))].sort();
-    shots.push({ account, name, parts, at, attackId: event.attackId });
+    shots.push({ account, name, kind, parts, at, attackId: event.attackId });
   }
   return { events, shots };
 }
@@ -171,6 +173,102 @@ export function summarizeRankerComboAccuracy(rawEvents: unknown, matchId: string
   return withPlayers(rows.values());
 }
 
+// 첫 1초 피해: 같은 무기로 3초 넘게 쉬지 않고 이어 쏜 사격 묶음(교전)의 첫 발부터 1초 동안 적에게 준 총기 피해.
+// 2026-12-14 랭커 경기 40판 연구에서 첫 명중 기준보다 10초 내 기절과의 관계가 고르게 나타나 첫 발사 기준을 쓴다.
+export const PART_BURST_GAP_MS = 3_000;
+export const PART_BURST_WINDOW_MS = 1_000;
+export const PART_BURST_KNOCK_MS = 10_000;
+export const PART_BURST_NEAR_METERS = 50;
+const PART_BURST_INITIATIVE_MS = 5_000;
+// 연사 무기만 집계한다. DMR·SR은 1초에 1~2발이라 한 발 피해량과 같아진다.
+export const PART_BURST_KINDS = new Set(["AR", "SMG", "LMG"]);
+export type RankerPartBurst = {
+  weapon_name: string; slot: string; part: string | null; band: "near" | "far";
+  engagements: number; damage: number; knocks: number; players: number;
+};
+
+const locationOf = (value: unknown) => {
+  const location = record(record(value)?.location);
+  const [x, y, z] = [location?.x, location?.y, location?.z];
+  return typeof x === "number" && typeof y === "number" && typeof z === "number" ? [x, y, z] : null;
+};
+
+/**
+ * 교전은 명중이 하나 이상 있고, 차량을 쏘지 않았고, 시작 전 5초 동안 적 플레이어에게 피해를 받지 않은(선제 사격) 묶음만 센다.
+ * 피해·적 판정은 명중률과 같다. 기절은 첫 1초에 맞힌 적을 본인이 10초 안에 기절시킨 경우다.
+ * 거리 구간은 교전 첫 명중 때 가해자·피해자 거리이며, 묶음의 파츠는 첫 발 기준이다.
+ */
+export function summarizeRankerPartBurst(rawEvents: unknown, matchId: string, accounts: ReadonlySet<string>): RankerPartBurst[] {
+  const { events, shots } = lateRankerShots(rawEvents, matchId, accounts);
+  const damageByShot = new Map<string, { damage: number; victim: string; meters: number | null }[]>();
+  const attackedAt = new Map<string, number[]>();
+  const vehicleShots = new Set<string>();
+  const knocks: { attacker: string; victim: string; at: number }[] = [];
+  for (const event of events) {
+    const attacker = record(event?.attacker);
+    const account = attacker?.accountId;
+    if (typeof account !== "string" || typeof event?._D !== "string") continue;
+    const at = Date.parse(event._D);
+    if (event._T === "LogVehicleDamage" && accounts.has(account) && typeof event.attackId === "number") vehicleShots.add(`${account}|${event.attackId}`);
+    if (event._T === "LogPlayerMakeGroggy" && accounts.has(account) && typeof record(event.victim)?.accountId === "string") {
+      knocks.push({ attacker: account, victim: record(event.victim)!.accountId as string, at });
+    }
+    if (event._T !== "LogPlayerTakeDamage") continue;
+    const victim = record(event.victim);
+    if (typeof event.damage !== "number" || !(event.damage > 0) || typeof victim?.accountId !== "string" || victim.accountId === account
+      || typeof attacker?.teamId !== "number" || typeof victim.teamId !== "number" || victim.teamId === attacker.teamId) continue;
+    if (accounts.has(victim.accountId)) (attackedAt.get(victim.accountId) ?? attackedAt.set(victim.accountId, []).get(victim.accountId)!).push(at);
+    if (event.damageTypeCategory !== "Damage_Gun" || !accounts.has(account) || typeof event.attackId !== "number") continue;
+    const [from, to] = [locationOf(attacker), locationOf(victim)];
+    const meters = from && to ? Math.hypot(from[0] - to[0], from[1] - to[1], from[2] - to[2]) / 100 : null;
+    const key = `${account}|${event.attackId}`;
+    (damageByShot.get(key) ?? damageByShot.set(key, []).get(key)!).push({ damage: event.damage, victim: victim.accountId, meters });
+  }
+
+  const rows = new Map<string, Omit<RankerPartBurst, "players"> & { accounts: Set<string> }>();
+  const score = (group: LateShot[]) => {
+    const [first] = group;
+    const account = first.account;
+    if (!PART_BURST_KINDS.has(first.kind) || group.some(shot => vehicleShots.has(`${account}|${shot.attackId}`))) return;
+    const hits = group.flatMap(shot => damageByShot.get(`${account}|${shot.attackId}`) ?? []);
+    if (!hits.length || hits[0].meters === null) return;
+    if ((attackedAt.get(account) ?? []).some(at => at >= first.at - PART_BURST_INITIATIVE_MS && at < first.at)) return;
+    const opening = group.filter(shot => shot.at < first.at + PART_BURST_WINDOW_MS)
+      .flatMap(shot => damageByShot.get(`${account}|${shot.attackId}`) ?? []);
+    const victims = new Set(opening.map(hit => hit.victim));
+    const knocked = knocks.some(knock => knock.attacker === account && victims.has(knock.victim)
+      && knock.at >= first.at && knock.at <= first.at + PART_BURST_KNOCK_MS);
+    const damage = opening.reduce((total, hit) => total + hit.damage, 0);
+    const band = hits[0].meters < PART_BURST_NEAR_METERS ? "near" : "far";
+    for (const slot of PART_ACCURACY_SLOTS as readonly string[]) {
+      const part = first.parts.find(id => id.split("_", 4)[3] === slot) ?? null;
+      const key = JSON.stringify([first.name, slot, part, band]);
+      const row = rows.get(key) ?? { weapon_name: first.name, slot, part, band, engagements: 0, damage: 0, knocks: 0, accounts: new Set<string>() };
+      row.engagements++;
+      row.damage += damage;
+      row.knocks += knocked ? 1 : 0;
+      row.accounts.add(account);
+      rows.set(key, row);
+    }
+  };
+  const byAccount = new Map<string, LateShot[]>();
+  for (const shot of shots) {
+    if (typeof shot.attackId !== "number") continue;
+    (byAccount.get(shot.account) ?? byAccount.set(shot.account, []).get(shot.account)!).push(shot);
+  }
+  for (const list of byAccount.values()) {
+    list.sort((a, b) => a.at - b.at);
+    let group: LateShot[] = [];
+    for (const shot of list) {
+      const last = group.at(-1);
+      if (last && (shot.at - last.at >= PART_BURST_GAP_MS || shot.name !== group[0].name)) { score(group); group = []; }
+      group.push(shot);
+    }
+    if (group.length) score(group);
+  }
+  return [...rows.values()].map(({ accounts: players, damage, ...row }) => ({ ...row, damage: Math.round(damage * 10) / 10, players: players.size }));
+}
+
 export type RankerPartAccuracyReport = {
   weapon_name: string; matches: number; shots: number; hits?: number;
   parts: Omit<RankerPartAccuracy, "weapon_name">[];
@@ -214,4 +312,46 @@ export function comboAccuracyRows(report: RankerPartAccuracyReport | undefined, 
     if (combo.basis === basis && combo.shots > 0) groups.set(JSON.stringify(combo.parts), { parts: combo.parts, shots: combo.shots, hits: combo.hits, players: combo.players });
   }
   return finish(groups, report);
+}
+
+export type RankerPartBurstReport = { weapon_name: string; matches: number; parts: Omit<RankerPartBurst, "weapon_name">[] };
+export type BurstBand = "all" | "near" | "far";
+// 2주 랭커 표본으로 주요 무기의 총구·손잡이 비교가 가능한 수준(평균 1초 피해 95% 오차 약 ±3~4)이다.
+export const PART_BURST_MIN_ENGAGEMENTS = 300;
+export type BurstRow = { key: string; label: string | null; engagements: number; players: number; damage: number | null; knockRate: number | null };
+
+function burstRow(key: string, label: string | null, sum: { engagements: number; damage: number; knocks: number; players: number }): BurstRow {
+  const enough = sum.engagements >= PART_BURST_MIN_ENGAGEMENTS && sum.players >= PART_ACCURACY_MIN_PLAYER_MATCHES;
+  return {
+    key, label, engagements: sum.engagements, players: sum.players,
+    damage: enough ? Math.round(10 * sum.damage / sum.engagements) / 10 : null,
+    knockRate: enough ? roundRate(sum.engagements, sum.knocks) : null,
+  };
+}
+
+function sumBurst(parts: RankerPartBurstReport["parts"], keep: (part: RankerPartBurstReport["parts"][number]) => boolean, keyOf: (part: RankerPartBurstReport["parts"][number]) => string) {
+  const sums = new Map<string, { part: string | null; engagements: number; damage: number; knocks: number; players: number }>();
+  for (const part of parts) {
+    if (!keep(part) || !(part.engagements > 0)) continue;
+    const key = keyOf(part);
+    const sum = sums.get(key) ?? { part: part.part, engagements: 0, damage: 0, knocks: 0, players: 0 };
+    sum.engagements += part.engagements; sum.damage += part.damage; sum.knocks += part.knocks; sum.players += part.players;
+    sums.set(key, sum);
+  }
+  return sums;
+}
+const inBand = (band: BurstBand) => (part: { band: string }) => band === "all" || part.band === band;
+
+/** 무기별 첫 1초 평균 피해·10초 내 기절률. 교전 1건은 총구 슬롯에 한 번씩 기록되므로 그 합계가 무기 전체다. */
+export function weaponBurstRows(reports: RankerPartBurstReport[] | undefined, band: BurstBand): BurstRow[] {
+  return (reports ?? []).map(report => {
+    const [sum] = sumBurst(report.parts, part => part.slot === "Muzzle" && inBand(band)(part), () => "all").values();
+    return burstRow(report.weapon_name, report.weapon_name, sum ?? { engagements: 0, damage: 0, knocks: 0, players: 0 });
+  }).filter(row => row.engagements > 0);
+}
+
+/** 슬롯 하나의 파츠별 첫 1초 평균 피해. "all"은 두 거리 구간을 합친다. 표본이 부족하면 값이 null이다. */
+export function partBurstRows(report: RankerPartBurstReport | undefined, slot: string, band: BurstBand): BurstRow[] {
+  return [...sumBurst(report?.parts ?? [], part => part.slot === slot && inBand(band)(part), part => part.part ?? "none")]
+    .map(([key, sum]) => burstRow(key, sum.part, sum));
 }
