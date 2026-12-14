@@ -3,7 +3,7 @@ import { isBanAccountId, normalizeBanStatus } from "@/lib/pubg/banStatus";
 import { recordDiscoveredMatches } from "@/lib/pubg/matchDiscovery.server";
 import { normalizeDiscoveredMatchIds } from "@/lib/pubg/matchDiscovery";
 import { blockPrivatePlayer } from "@/lib/pubg/privatePlayerGuard";
-import { NextResponse } from "next/server";
+import { after, NextResponse } from "next/server";
 import { createClient as createSupabaseClient } from "@supabase/supabase-js";
 import { createServiceRoleSupabase } from "@/lib/server/serviceRoleSupabase.server";
 import { reportPubgApiError } from "@/lib/pubg/apiHelper";
@@ -15,6 +15,9 @@ import {
 } from "@/lib/pubg/survivalMastery";
 import type { PlayerStatsResponse, StatsMode } from "@/types/stats-page";
 import { createPlayerApiClient, playerApiHeaders, PlayerApiError } from "@/lib/pubg/playerApiClient";
+import { logPubgCollectEvent } from "@/lib/pubg/collectionLog";
+import { recoverMissingHistoryDiscovery } from "@/lib/pubg/historyRecovery.server";
+import { isAutoQuotaProtected, isQuotaExhausted, quotaWaitSeconds, readActivePlayerQuota } from "@/lib/pubg/playerQuota.server";
 import { mergePlayerSeasonStats, playerSeasonUrl, readRankedSeason, savePartialPlayerCache } from "@/lib/pubg/playerSeasonStats.server";
 import {
   isRecord, isPlayerPayload, playerPayloadIssue, isSeasonList, isSeasonsPayload,
@@ -238,6 +241,18 @@ async function guardPlayerPrivate(platform: string, nickname: string, accountId?
   );
 }
 
+/** 캐시 응답 뒤에 비어 있는 경기 발견 큐를 복구한다. 응답 시간에는 영향을 주지 않는다. */
+function scheduleHistoryRecovery(platform: "steam" | "kakao", accountId: unknown) {
+  if (typeof accountId !== "string") return;
+  after(async () => {
+    try {
+      await recoverMissingHistoryDiscovery(createServiceRoleSupabase(), { platform, accountId, route: "/api/pubg/player" });
+    } catch {
+      logPubgCollectEvent("discovery_failed", { route: "/api/pubg/player", platform, stage: "history_recovery" });
+    }
+  });
+}
+
 export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
   const nickname = searchParams.get("nickname")?.trim();
@@ -262,20 +277,8 @@ export async function GET(request: Request) {
   const initialPrivateResponse = await guardPlayerPrivate(platform, nickname);
   if (initialPrivateResponse) return initialPrivateResponse;
 
-  // Reads below use the saved player row so default and explicit-season
-  // requests cannot reuse a pre-refresh response from another instance.
   // 갱신 잠금(60초)을 잡은 요청은 실패해도 잠금이 남으므로, 재시도 안내도 그 시간에 맞춘다.
   let refreshLockClaimed = false;
-  if (forceRefresh) {
-    const claimed = await claimForceRefresh(buildPlayerRefreshLockKey(platform, nickname));
-    refreshLockClaimed = claimed;
-    if (!claimed) {
-      return NextResponse.json(
-        { error: "강제 갱신은 같은 전적에 대해 1분에 한 번만 요청할 수 있습니다." },
-        { status: 429, headers: { "Retry-After": String(PLAYER_REFRESH_LOCK_RETRY_SECONDS), "Cache-Control": "no-store" } },
-      );
-    }
-  }
 
   // 환경 변수에서 불필요한 공백 및 텍스트(예: "Rate Limit 10 RPM...")를 제거하고 진짜 토큰만 추출
   const headers = playerApiHeaders();
@@ -303,26 +306,55 @@ export async function GET(request: Request) {
     const shouldRefreshCachedPlayer = forceRefresh
       || !hasSavedPlayerStats(cacheData)
       || (autoRefresh && (!cachedStatsComplete || isAutoRefreshDue(cacheData.updated_at)));
-    if (!shouldRefreshCachedPlayer) {
+    const serveCached = async (retryAfterSeconds?: number) => {
       if (!await recordInitialPlayerSearch(cacheData, platform)) return cachedPlayerSaveFailedResponse();
       const responseBody = await buildCachedPlayerResponse(supabase, cacheData, reqSeason);
-      return NextResponse.json(await withCachedBanObservation(responseBody, platform), {
-        headers: { "Cache-Control": "no-store" },
-      });
-    }
+      scheduleHistoryRecovery(platform as "steam" | "kakao", cacheData.id);
+      return NextResponse.json(await withCachedBanObservation(
+        retryAfterSeconds === undefined ? responseBody : { ...responseBody, retryAfterSeconds },
+        platform,
+      ), { headers: { "Cache-Control": "no-store" } });
+    };
+    if (!shouldRefreshCachedPlayer) return serveCached();
     if (autoRefresh) {
-      const claimed = await claimForceRefresh(buildPlayerRefreshLockKey(platform, nickname));
-      refreshLockClaimed = claimed;
-      if (!claimed) {
+      // 자동 갱신은 수동 갱신 몫의 PUBG 잔여 한도를 남기고 reset까지 저장된 값을 준다.
+      const quota = await readActivePlayerQuota(supabase);
+      if (isAutoQuotaProtected(quota)) {
+        logPubgCollectEvent("quota_protected", { route: "/api/pubg/player", platform, source: "player_auto_refresh", retryAfterSeconds: quotaWaitSeconds(quota) });
+        return serveCached(quotaWaitSeconds(quota));
+      }
+    }
+  }
+
+  if (forceRefresh) {
+    const quota = await readActivePlayerQuota(supabase);
+    if (isQuotaExhausted(quota)) {
+      const waitSeconds = quotaWaitSeconds(quota);
+      logPubgCollectEvent("quota_protected", { route: "/api/pubg/player", platform, source: "player_refresh", retryAfterSeconds: waitSeconds });
+      return NextResponse.json({
+        error: "PUBG API 호출 한도가 일시적으로 초과되었습니다. 잠시 후 다시 시도해 주세요.",
+        code: "PLAYER_RATE_LIMITED", retryable: true, retryAfterSeconds: waitSeconds,
+      }, { status: 429, headers: { "Retry-After": String(waitSeconds), "Cache-Control": "no-store" } });
+    }
+  }
+  // 웹·앱·자동 갱신이 같은 플레이어 잠금을 공유한다. 잠금이 잡혀 있으면 방금 다른 요청이 갱신 중이거나
+  // 갱신한 것이므로 PUBG를 다시 부르지 않고 저장된 값을 준다(저장된 전적이 없는 수동 갱신만 429).
+  if (forceRefresh || (autoRefresh && cacheData)) {
+    refreshLockClaimed = await claimForceRefresh(buildPlayerRefreshLockKey(platform, nickname));
+    if (!refreshLockClaimed) {
+      logPubgCollectEvent("self_rate_limited", { route: "/api/pubg/player", platform, source: forceRefresh ? "player_refresh" : "player_auto_refresh", retryAfterSeconds: PLAYER_REFRESH_LOCK_RETRY_SECONDS });
+      if (cacheData && (autoRefresh || hasSavedPlayerStats(cacheData))) {
         if (!await recordInitialPlayerSearch(cacheData, platform)) return cachedPlayerSaveFailedResponse();
         const responseBody = await buildCachedPlayerResponse(supabase, cacheData, reqSeason);
         return NextResponse.json(await withCachedBanObservation({
           ...responseBody,
           retryAfterSeconds: PLAYER_REFRESH_LOCK_RETRY_SECONDS,
-        }, platform), {
-          headers: { "Cache-Control": "no-store" },
-        });
+        }, platform), { headers: { "Cache-Control": "no-store" } });
       }
+      return NextResponse.json(
+        { error: "강제 갱신은 같은 전적에 대해 1분에 한 번만 요청할 수 있습니다." },
+        { status: 429, headers: { "Retry-After": String(PLAYER_REFRESH_LOCK_RETRY_SECONDS), "Cache-Control": "no-store" } },
+      );
     }
   }
 
@@ -333,6 +365,10 @@ export async function GET(request: Request) {
   const safeLogFailure = async (error: unknown, terminal = false) => {
     if (request.signal.aborted) return;
     const failure = error instanceof PlayerApiError ? error : null;
+    if (failure?.upstreamStatus === 429) {
+      logPubgCollectEvent("pubg_rate_limited", { route: "/api/pubg/player", platform, stage: failure.stage, upstreamStatus: 429,
+        retryAfterSeconds: failure.retryAfterSeconds, source: forceRefresh ? "player_refresh" : autoRefresh ? "player_auto_refresh" : "player_search", requestId });
+    }
     try {
       await reportPubgApiError({
         route: "/api/pubg/player",
@@ -390,7 +426,7 @@ export async function GET(request: Request) {
         await recordDiscoveredMatches({ platform, accountId, nickname: playerRecord.attributes.name, matchIds: apiRecentMatches });
       } catch {
         historyDiscoveryStatus = "failed";
-        console.warn('[pubg-player] match discovery persistence failed', { requestId });
+        logPubgCollectEvent("discovery_failed", { route: "/api/pubg/player", platform, stage: "record_discovery", count: apiRecentMatches.length, requestId });
       }
     }
     const actualNickname = playerRecord.attributes.name;
@@ -614,7 +650,7 @@ export async function GET(request: Request) {
         }
       } catch {
         // DB write failure cannot advance the reported sync time or seed a new cache.
-        console.error("[pubg-player] pubg_player_cache 갱신 실패", { requestId });
+        logPubgCollectEvent("save_failed", { route: "/api/pubg/player", platform, stage: "player_cache", requestId });
         responseBody = {
           ...baseResponse,
           syncStatus: "save_failed",

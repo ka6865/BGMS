@@ -5,11 +5,13 @@ const {
   mockReadPubgCache,
   mockWritePubgCache,
   mockFetch,
+  mockAfter,
 } = vi.hoisted(() => ({
   mockCreateServerClient: vi.fn(),
   mockReadPubgCache: vi.fn(),
   mockWritePubgCache: vi.fn(),
   mockFetch: vi.fn(),
+  mockAfter: vi.fn(),
 }));
 
 vi.mock("@/lib/server/serviceRoleSupabase.server", () => ({
@@ -27,6 +29,12 @@ vi.mock("@/lib/pubg/responseCache", () => ({
   // 시즌 목록 공유 캐시는 비어 있는 것으로 두어 /seasons 조회 경로를 그대로 검증한다.
   readPubgSeasonsCache: vi.fn().mockResolvedValue(null),
   writePubgSeasonsCache: vi.fn().mockResolvedValue(undefined),
+}));
+
+// 캐시 응답 뒤 이력 복구는 after()로 예약만 확인한다(요청 범위 밖에서 실제 after는 예외를 던진다).
+vi.mock("next/server", async (importOriginal) => ({
+  ...await importOriginal<typeof import("next/server")>(),
+  after: mockAfter,
 }));
 
 vi.mock("@/lib/pubg-analysis/pubgApiTracker", () => ({
