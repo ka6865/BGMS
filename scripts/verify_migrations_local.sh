@@ -183,6 +183,7 @@ MIGRATIONS=(
   "20261213120000_ranker_weapon_loadouts_top500"
   "20261214120000_ranker_part_accuracy"
   "20261215120000_ranker_part_burst"
+  "20261216120000_ranker_combo_burst"
 )
 
 cleanup() {

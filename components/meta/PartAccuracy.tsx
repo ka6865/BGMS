@@ -4,13 +4,21 @@ import {
   type AccuracyRow, type RankerPartAccuracyReport,
 } from "@/lib/pubg-analysis/rankerWeaponLoadouts";
 
-const SLOT_LABELS: Record<string, string> = { Muzzle: "총구", Lower: "손잡이", Magazine: "탄창", Stock: "개머리판", Upper: "조준기", SideRail: "보조 조준기" };
-const COMBO_BASES = [
+export const SLOT_LABELS: Record<string, string> = { Muzzle: "총구", Lower: "손잡이", Magazine: "탄창", Stock: "개머리판", Upper: "조준기", SideRail: "보조 조준기" };
+export const COMBO_BASES = [
   { value: "Muzzle,Lower", label: "총구 + 손잡이" },
   { value: "Muzzle,Lower,Stock", label: "총구 + 손잡이 + 개머리판" },
   { value: "", label: "전체 파츠" },
 ] as const;
 const PREVIEW_ROWS = 12;
+
+/** 조합 이름. 전체 조합은 인게임 슬롯 순서(총구 → 손잡이 → 탄창 → 개머리판 → 조준기)로 보여 준다. */
+export function comboName(parts: (string | null)[], basis: string, partLabel: (id: string) => string) {
+  const basisSlots = basis ? basis.split(",") : [];
+  const slotOrder = (part: string | null) => PART_ACCURACY_SLOTS.indexOf(part?.split("_", 4)[3] as typeof PART_ACCURACY_SLOTS[number]);
+  if (!basisSlots.length) return parts.length ? [...parts].sort((a, b) => slotOrder(a) - slotOrder(b)).map((part) => part ? partLabel(part) : "").join(" + ") : "파츠 없음";
+  return parts.map((part, index) => part ? partLabel(part) : `${SLOT_LABELS[basisSlots[index]]} 없음`).join(" + ");
+}
 const controlClass = "min-h-11 min-w-0 w-full rounded-md border border-slate-600 bg-slate-950 px-2.5 text-slate-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400";
 const number = (value: number) => value.toLocaleString("ko-KR");
 const fixed = (value: number) => value.toLocaleString("ko-KR", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
@@ -27,14 +35,7 @@ export default function PartAccuracy({ report, weaponName, patchVersion, partLab
   const [basis, setBasis] = useState<string>(COMBO_BASES[0].value);
   const [sort, setSort] = useState<"shots" | "rate">("shots");
   const [expanded, setExpanded] = useState(false);
-  const basisSlots = basis ? basis.split(",") : [];
-  const nameOf = (row: AccuracyRow) => {
-    if (mode === "parts") return row.parts[0] ? partLabel(row.parts[0]) : "미장착";
-    // 전체 조합은 인게임 슬롯 순서(총구 → 손잡이 → 탄창 → 개머리판 → 조준기)로 보여 준다.
-    const slotOrder = (part: string | null) => PART_ACCURACY_SLOTS.indexOf(part?.split("_", 4)[3] as typeof PART_ACCURACY_SLOTS[number]);
-    if (!basisSlots.length) return row.parts.length ? [...row.parts].sort((a, b) => slotOrder(a) - slotOrder(b)).map((part) => part ? partLabel(part) : "").join(" + ") : "파츠 없음";
-    return row.parts.map((part, index) => part ? partLabel(part) : `${SLOT_LABELS[basisSlots[index]]} 없음`).join(" + ");
-  };
+  const nameOf = (row: AccuracyRow) => mode === "parts" ? (row.parts[0] ? partLabel(row.parts[0]) : "미장착") : comboName(row.parts, basis, partLabel);
 
   const rows = (mode === "parts" ? partAccuracyRows(report, slot) : comboAccuracyRows(report, basis)).sort((a, b) => sort === "rate"
     ? (b.rate ?? -1) - (a.rate ?? -1) || b.shots - a.shots

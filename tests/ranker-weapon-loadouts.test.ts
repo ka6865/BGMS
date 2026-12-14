@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { setTimeout as wait } from "node:timers/promises";
 import { collectRankerWeaponLoadouts } from "../scripts/collect_ranker_weapon_loadouts";
-import { getPlacedRankers, partBurstRows, summarizeRankerComboAccuracy, summarizeRankerLoadouts, summarizeRankerPartAccuracy, summarizeRankerPartBurst, weaponBurstRows } from "../lib/pubg-analysis/rankerWeaponLoadouts";
+import { getPlacedRankers, partBurstRows, summarizeRankerComboAccuracy, summarizeRankerLoadouts, summarizeRankerPartAccuracy, summarizeRankerPartBurst, summarizeRankerComboBurst, comboBurstRows, weaponBurstRows } from "../lib/pubg-analysis/rankerWeaponLoadouts";
 
 vi.mock("node:timers/promises", async importOriginal => ({
   ...await importOriginal<typeof import("node:timers/promises")>(), setTimeout: vi.fn(),
@@ -258,6 +258,14 @@ describe("ranker part first-second damage", () => {
       { weapon_name: "M416", slot: "Muzzle", part: canonical, band: "near", engagements: 1, damage: 50, knocks: 1, players: 1 },
       { weapon_name: "M416", slot: "Muzzle", part: canonical, band: "far", engagements: 1, damage: 15, knocks: 0, players: 1 },
     ]);
+    // 조합은 명중률과 같은 기준별로 같은 교전을 한 번씩 센다.
+    const combos = summarizeRankerComboBurst(events, "match-a", rankers);
+    expect(combos.filter(row => row.basis === "Muzzle,Lower")).toEqual([
+      { weapon_name: "M416", basis: "Muzzle,Lower", parts: [canonical, null], band: "near", engagements: 1, damage: 50, knocks: 1, players: 1 },
+      { weapon_name: "M416", basis: "Muzzle,Lower", parts: [canonical, null], band: "far", engagements: 1, damage: 15, knocks: 0, players: 1 },
+    ]);
+    expect(combos.filter(row => row.basis === "")).toMatchObject([{ parts: [canonical], band: "near" }, { parts: [canonical], band: "far" }]);
+    expect(combos.reduce((total, row) => total + row.engagements, 0)).toBe(6);
   });
 
   it("hides averages until a part has enough engagements and player-matches", () => {
@@ -268,10 +276,21 @@ describe("ranker part first-second damage", () => {
     ];
     const report = { weapon_name: "M416", matches: 30, parts };
     expect(partBurstRows(report, "Muzzle", "all")).toEqual([
-      { key: canonical, label: canonical, engagements: 350, players: 60, damage: 44.3, knockRate: 34.3 },
-      { key: "none", label: null, engagements: 400, players: 3, damage: null, knockRate: null },
+      { key: canonical, label: canonical, parts: [canonical], engagements: 350, players: 60, damage: 44.3, knockRate: 34.3 },
+      { key: "none", label: null, parts: [null], engagements: 400, players: 3, damage: null, knockRate: null },
     ]);
     expect(partBurstRows(report, "Muzzle", "near")[0]).toMatchObject({ engagements: 250, damage: null });
-    expect(weaponBurstRows([report], "all")).toEqual([{ key: "M416", label: "M416", engagements: 750, players: 63, damage: 42, knockRate: 26.7 }]);
+    const grip = "Item_Attach_Weapon_Lower_TiltedGrip_C";
+    const withCombos = { ...report, combinations: [
+      { basis: "Muzzle,Lower", parts: [canonical, grip], band: "near" as const, engagements: 200, damage: 10_000, knocks: 80, players: 20 },
+      { basis: "Muzzle,Lower", parts: [canonical, grip], band: "far" as const, engagements: 150, damage: 4_500, knocks: 30, players: 15 },
+      { basis: "", parts: [canonical], band: "near" as const, engagements: 50, damage: 1_000, knocks: 5, players: 5 },
+    ] };
+    expect(comboBurstRows(withCombos, "Muzzle,Lower", "all")).toEqual([
+      { key: JSON.stringify([canonical, grip]), label: null, parts: [canonical, grip], engagements: 350, players: 35, damage: 41.4, knockRate: 31.4 },
+    ]);
+    expect(comboBurstRows(withCombos, "Muzzle,Lower", "far")[0]).toMatchObject({ engagements: 150, damage: null });
+    expect(comboBurstRows(report, "", "all")).toEqual([]);
+    expect(weaponBurstRows([report], "all")).toEqual([{ key: "M416", label: "M416", parts: [], engagements: 750, players: 63, damage: 42, knockRate: 26.7 }]);
   });
 });
