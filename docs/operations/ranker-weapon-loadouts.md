@@ -37,4 +37,5 @@
 - 거리 구간(`band`): 교전 첫 명중의 가해자·피해자 좌표 거리 50m 미만 `near`, 이상 `far`. 위치가 없으면 교전에서 뺀다.
 - 저장량은 실제 경기 기준 경기당 약 0.9KB다. `get_ranker_part_burst_report(patch, ranker_limit)`가 패치 구간 합계를 돌려주고 `/api/pubg/meta`의 `rankerPartBurst`로 노출된다.
 - 화면은 무기별 순위와 선택 무기의 슬롯별 파츠 표를 보여 주고, 교전 300건 또는 선수·경기 5건 미만은 표본 부족으로 표시한다. 300건은 2주 랭커 표본에서 주요 무기의 총구·손잡이를 평균 95% 오차 약 ±3~4로 비교할 수 있는 수준이다. 전체 거리는 두 구간을 더하므로 두 구간에 모두 나온 선수는 선수·경기를 두 번 센다.
-- 표본 범위와 배포 순서는 명중률과 같다. migration 적용 후 수집된 경기부터 쌓이고 소급하지 않는다. 수집기가 `part_burst`에 쓰므로 migration을 운영에 먼저 적용한 뒤 코드를 main에 병합한다.
+- 표본 범위와 배포 순서는 명중률과 같다. migration 적용 후 수집된 경기부터 쌓이며, 아래 1회 보강 외에는 소급하지 않는다. 수집기가 `part_burst`에 쓰므로 migration을 운영에 먼저 적용한 뒤 코드를 main에 병합한다.
+- 2026-12-14 1회 보강: migration 적용 직후, 명중률 집계가 있는 상위 500명 경기(`part_accuracy IS NOT NULL`, `part_burst IS NULL`) 353판을 PUBG API에서 다시 받아 `summarizeRankerPartBurst`로 계산했다. 298판(교전 714건)을 채웠고, 보강 시점 리더보드로 순위 컷 안의 랭커가 없던 55판은 null로 두어 집계에서 빠진다. 랭커 판정은 수집 당시가 아니라 보강 시점(2026-12-14) 리더보드 기준이라 정식 수집분과 모집단이 약간 다르다. service role에는 이 테이블 UPDATE 권한이 없어 계산 결과를 파일로 받아 Supabase CLI(`supabase db query --linked`)에서 `part_burst IS NULL`인 행만 갱신했다. 다른 컬럼과 권한은 바꾸지 않았다.
