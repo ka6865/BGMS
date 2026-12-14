@@ -120,6 +120,8 @@ describe.skipIf(process.env.RUN_WEAPONS_BROWSER_SMOKE !== "true")("도감 실제
                 { slot: "Muzzle", part: "Item_Attach_Weapon_Muzzle_Compensator_C", band: "near", engagements: 320, damage: 16_000, knocks: 128, players: 25 },
                 { slot: "Muzzle", part: "Item_Attach_Weapon_Muzzle_Compensator_C", band: "far", engagements: 80, damage: 3_200, knocks: 16, players: 8 },
                 { slot: "Muzzle", part: "Item_Attach_Weapon_Muzzle_AR_MuzzleBrake_C", band: "near", engagements: 150, damage: 7_200, knocks: 60, players: 12 },
+              ], combinations: [
+                { basis: "Muzzle,Lower", parts: ["Item_Attach_Weapon_Muzzle_Compensator_C", "Item_Attach_Weapon_Lower_TiltedGrip_C"], band: "near", engagements: 310, damage: 15_500, knocks: 124, players: 24 },
               ] },
             ],
           rankerPartAccuracy: url.searchParams.get("matchType") === "official" ? undefined
@@ -380,6 +382,10 @@ describe.skipIf(process.env.RUN_WEAPONS_BROWSER_SMOKE !== "true")("도감 실제
       await page.screenshot({ path: `tmp/weapons-browser-qa/part-burst-${viewport.width}.png` });
       await button(page, "50m 미만", '[aria-label="교전 거리"] button');
       expect((await rows("파츠별"))[0]).toEqual(["보정기", "50.0", "40.0%", "320", "25"]);
+      await checkLayout(page);
+      await button(page, "조합별", '[aria-label="첫 1초 피해 집계 단위"] button');
+      expect(await rows("조합별")).toEqual([["보정기 + 틸티드 그립", "50.0", "40.0%", "310", "24"]]);
+      await page.screenshot({ path: `tmp/weapons-browser-qa/part-burst-combos-${viewport.width}.png` });
       await checkLayout(page);
       if (viewport.width < 640) {
         await page.click(toggle);

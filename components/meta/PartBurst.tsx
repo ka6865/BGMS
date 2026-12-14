@@ -1,10 +1,9 @@
 import { useState } from "react";
 import {
-  PART_ACCURACY_MIN_PLAYER_MATCHES, PART_ACCURACY_SLOTS, PART_BURST_MIN_ENGAGEMENTS, PART_BURST_NEAR_METERS, partBurstRows, weaponBurstRows,
+  PART_ACCURACY_MIN_PLAYER_MATCHES, PART_ACCURACY_SLOTS, PART_BURST_MIN_ENGAGEMENTS, PART_BURST_NEAR_METERS, comboBurstRows, partBurstRows, weaponBurstRows,
   type BurstBand, type BurstRow, type RankerPartBurstReport,
 } from "@/lib/pubg-analysis/rankerWeaponLoadouts";
-
-const SLOT_LABELS: Record<string, string> = { Muzzle: "총구", Lower: "손잡이", Magazine: "탄창", Stock: "개머리판", Upper: "조준기", SideRail: "보조 조준기" };
+import { COMBO_BASES, SLOT_LABELS, comboName } from "./PartAccuracy";
 const BANDS: { value: BurstBand; label: string }[] = [
   { value: "all", label: "전체 거리" },
   { value: "near", label: `${PART_BURST_NEAR_METERS}m 미만` },
@@ -58,10 +57,13 @@ export default function PartBurst({ reports, weaponName, patchVersion, partLabel
   partLabel: (id: string) => string;
 }) {
   const [band, setBand] = useState<BurstBand>("all");
+  const [mode, setMode] = useState<"parts" | "combos">("parts");
   const [slot, setSlot] = useState<string>("Muzzle");
+  const [basis, setBasis] = useState<string>(COMBO_BASES[0].value);
   const weapons = weaponBurstRows(reports, band).sort(byDamage);
   const report = reports.find((weapon) => weapon.weapon_name === weaponName);
-  const parts = partBurstRows(report, slot, band).sort(byDamage);
+  const rows = (mode === "parts" ? partBurstRows(report, slot, band) : comboBurstRows(report, basis, band)).sort(byDamage);
+  const scope = mode === "parts" ? SLOT_LABELS[slot] : COMBO_BASES.find((item) => item.value === basis)?.label;
 
   return <div className="flex min-w-0 flex-col gap-4">
     <dl className="order-last grid gap-x-4 gap-y-1 rounded-lg border border-slate-700/80 bg-slate-900/60 p-3 text-xs leading-5 text-zinc-300 sm:order-first sm:grid-cols-[auto_1fr]">
@@ -80,16 +82,25 @@ export default function PartBurst({ reports, weaponName, patchVersion, partLabel
         <BurstTable caption="무기별 첫 1초 피해" nameHeader="무기" rows={weapons} nameOf={(row) => row.label ?? row.key} highlight={weaponName} />
       </section>
       <section aria-labelledby="burst-parts-title" className="space-y-2">
+        <h3 id="burst-parts-title" className="text-base font-bold">{weaponName} 파츠·조합</h3>
+        <div role="group" aria-label="첫 1초 피해 집계 단위" className="inline-flex rounded-lg border border-zinc-700 p-1">
+          {([["parts", "파츠별"], ["combos", "조합별"]] as const).map(([value, label]) => <button key={value} type="button" aria-pressed={mode === value} onClick={() => setMode(value)}
+            className={`min-h-11 rounded-md px-3 text-sm font-bold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 ${mode === value ? "bg-sky-400 text-zinc-950" : "text-zinc-300 hover:text-white"}`}>{label}</button>)}
+        </div>
         <div className="flex flex-wrap items-end gap-x-4 gap-y-2">
-          <h3 id="burst-parts-title" className="w-full text-base font-bold sm:w-auto">{weaponName} 파츠별</h3>
-          <label className="min-w-0 flex-1 space-y-1 text-sm font-medium text-zinc-300 sm:max-w-40">슬롯
+          {mode === "parts" ? <label className="min-w-0 flex-1 space-y-1 text-sm font-medium text-zinc-300 sm:max-w-40">슬롯
             <select value={slot} onChange={(event) => setSlot(event.target.value)} className={controlClass}>
               {PART_ACCURACY_SLOTS.map((value) => <option key={value} value={value}>{SLOT_LABELS[value]}</option>)}
             </select>
-          </label>
+          </label> : <label className="min-w-0 flex-1 space-y-1 text-sm font-medium text-zinc-300 sm:max-w-56">조합 기준
+            <select value={basis} onChange={(event) => setBasis(event.target.value)} className={controlClass}>
+              {COMBO_BASES.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}
+            </select>
+          </label>}
         </div>
-        {parts.length === 0 ? <p role="status" className="text-sm text-zinc-300">{report ? "이 슬롯의 교전 표본이 없습니다." : `${weaponName}의 첫 1초 피해 표본이 없습니다. 연사 무기만 집계합니다.`}</p>
-          : <BurstTable caption={`${weaponName} ${SLOT_LABELS[slot]} 파츠별 첫 1초 피해`} nameHeader="파츠" rows={parts} nameOf={(row) => row.label ? partLabel(row.label) : "미장착"} />}
+        {rows.length === 0 ? <p role="status" className="text-sm text-zinc-300">{!report ? `${weaponName}의 첫 1초 피해 표본이 없습니다. 연사 무기만 집계합니다.` : mode === "parts" ? "이 슬롯의 교전 표본이 없습니다." : "조합별 표본이 아직 없습니다."}</p>
+          : <BurstTable caption={`${weaponName} ${scope} ${mode === "parts" ? "파츠별" : "조합별"} 첫 1초 피해`} nameHeader={mode === "parts" ? "파츠" : "조합"} rows={rows}
+            nameOf={(row) => mode === "parts" ? (row.label ? partLabel(row.label) : "미장착") : comboName(row.parts, basis, partLabel)} />}
       </section>
     </>}
   </div>;
