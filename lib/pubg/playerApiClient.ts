@@ -4,6 +4,7 @@ const DEFAULT_TOTAL_TIMEOUT_MS = 25_000;
 const DEFAULT_READ_TIMEOUT_MS = 8_000;
 
 export type PlayerApiErrorCode =
+  | "quota_protected"
   | "aborted"
   | "deadline_exceeded"
   | "timeout"
@@ -64,6 +65,7 @@ export interface PlayerApiClientOptions {
   signal: AbortSignal;
   totalTimeoutMs?: number;
   retries?: 0 | 1;
+  autoQuota?: { remaining?: number; reserve: number };
 }
 
 export interface PlayerApiClient {
@@ -216,6 +218,7 @@ export function createPlayerApiClient(options: PlayerApiClientOptions): PlayerAp
   }
 
   // One token is shared by all stage reads, including concurrent reads.
+  let remaining = options.autoQuota?.remaining ?? Infinity;
   let retryBudget = options.retries ?? 1;
   const claimRetry = () => retryBudget > 0 && (retryBudget -= 1, true);
 
@@ -234,6 +237,11 @@ export function createPlayerApiClient(options: PlayerApiClientOptions): PlayerAp
         throw interruption(stage, startedAt);
       }
 
+      // 병렬 조회와 재시도도 같은 요청의 잔여량에서 차감한다.
+      if (options.autoQuota && remaining <= options.autoQuota.reserve) {
+        throw makeError(stage, "quota_protected", startedAt);
+      }
+      remaining--;
       const attemptController = new AbortController();
       const attemptSignal = attemptController.signal;
       let timedOut = false;
@@ -261,6 +269,10 @@ export function createPlayerApiClient(options: PlayerApiClientOptions): PlayerAp
         }
 
         try {
+          const reported = response.headers.get("X-Ratelimit-Remaining");
+          if (options.autoQuota && reported && /^\d+$/.test(reported)) {
+            remaining = Math.min(remaining, Number(reported));
+          }
           trackPubgRateLimit(response.headers);
         } catch {
           // Rate-limit tracking is observability only.

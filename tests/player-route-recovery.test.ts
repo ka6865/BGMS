@@ -14,6 +14,8 @@ const {
   mockFetch,
   mockRecordBanObservation,
   mockReadBanStatus,
+  mockAfter,
+  mockReadActivePlayerQuota,
 } = vi.hoisted(() => ({
   mockCreateServerClient: vi.fn(),
   mockCreateSupabaseAdminClient: vi.fn(),
@@ -28,6 +30,8 @@ const {
   mockFetch: vi.fn(),
   mockRecordBanObservation: vi.fn(),
   mockReadBanStatus: vi.fn(),
+  mockAfter: vi.fn(),
+  mockReadActivePlayerQuota: vi.fn(),
 }));
 
 vi.mock("@/lib/pubg/banWatch.server", () => ({
@@ -56,6 +60,17 @@ vi.mock("@/lib/pubg/responseCache", () => ({
   // 시즌 목록 공유 캐시는 비어 있는 것으로 두어 /seasons 조회 경로를 그대로 검증한다.
   readPubgSeasonsCache: mockReadSeasonsCache,
   writePubgSeasonsCache: mockWriteSeasonsCache,
+}));
+
+// 캐시 응답 뒤 이력 복구는 after()로 예약만 확인한다(요청 범위 밖에서 실제 after는 예외를 던진다).
+vi.mock("next/server", async (importOriginal) => ({
+  ...await importOriginal<typeof import("next/server")>(),
+  after: mockAfter,
+}));
+
+vi.mock("@/lib/pubg/playerQuota.server", async (importOriginal) => ({
+  ...await importOriginal<typeof import("@/lib/pubg/playerQuota.server")>(),
+  readActivePlayerQuota: mockReadActivePlayerQuota,
 }));
 
 vi.mock("@/lib/pubg-analysis/pubgApiTracker", () => ({
@@ -315,6 +330,7 @@ describe("player route recovery contract", () => {
     mockReadSeasonsCache.mockResolvedValue(null);
     mockWriteSeasonsCache.mockResolvedValue(undefined);
     mockClaimForceRefresh.mockResolvedValue(true);
+    mockReadActivePlayerQuota.mockResolvedValue(null);
     mockReportPubgApiError.mockResolvedValue(undefined);
     mockIsPlayerPrivate.mockResolvedValue(false);
     vi.stubGlobal("fetch", mockFetch);
@@ -711,6 +727,98 @@ describe("player route recovery contract", () => {
       syncStatus: "partial",
       retryAfterSeconds: 60,
     });
+    expect(mockFetch).not.toHaveBeenCalled();
+  });
+
+  it("수동 갱신이 웹·앱 공용 잠금과 겹치면 PUBG를 다시 부르지 않고 저장된 전적과 대기 시간을 준다", async () => {
+    configureSupabase(staleCacheRow());
+    mockClaimForceRefresh.mockResolvedValue(false);
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const { GET } = await loadRoute();
+
+    const response = await GET(request("http://localhost/api/pubg/player?nickname=Fixture_Player&platform=steam&refresh=true"));
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ accountId: "account.fixture1", retryAfterSeconds: 60 });
+    expect(mockClaimForceRefresh).toHaveBeenCalledWith("refresh:steam:fixture_player");
+    expect(mockFetch).not.toHaveBeenCalled();
+    const logged = warn.mock.calls.map(([line]) => JSON.parse(String(line)));
+    expect(logged).toContainEqual(expect.objectContaining({ event: "pubg_collect", kind: "self_rate_limited", source: "player_refresh" }));
+    expect(JSON.stringify(logged)).not.toMatch(/Fixture_Player|account\.fixture1/i);
+    warn.mockRestore();
+  });
+
+  it("저장된 전적이 없는 수동 갱신의 잠금 충돌은 기존 429 계약을 유지한다", async () => {
+    configureSupabase(null);
+    mockClaimForceRefresh.mockResolvedValue(false);
+    const { GET } = await loadRoute();
+    const response = await GET(request("http://localhost/api/pubg/player?nickname=Fixture_Player&platform=steam&refresh=true"));
+    expect(response.status).toBe(429);
+    expect(response.headers.get("Retry-After")).toBe("60");
+    expect(mockFetch).not.toHaveBeenCalled();
+  });
+
+  it("refresh=auto는 PUBG 잔여 한도가 수동 갱신 몫 이하이면 reset까지 저장된 값을 준다", async () => {
+    const cacheRow = staleCacheRow();
+    cacheRow.updated_at = "2026-01-01T00:00:00.000Z";
+    configureSupabase(cacheRow);
+    mockReadActivePlayerQuota.mockResolvedValue({ remaining: 3, resetAtMs: Date.now() + 42_000 });
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const { GET } = await loadRoute();
+
+    const response = await GET(request("http://localhost/api/pubg/player?nickname=Fixture_Player&platform=steam&refresh=auto"));
+    const body = await response.json();
+
+    expect(response.status).toBe(200);
+    expect(body.retryAfterSeconds).toBeGreaterThanOrEqual(41);
+    expect(body.retryAfterSeconds).toBeLessThanOrEqual(42);
+    expect(mockClaimForceRefresh).not.toHaveBeenCalled();
+    expect(mockFetch).not.toHaveBeenCalled();
+    vi.mocked(console.warn).mockRestore();
+  });
+
+  it.each([5, 7, 8])("캐시가 없는 자동 갱신도 잔여 %i회에서 한도와 잠금을 검사한다", async (remaining) => {
+    configureSupabase(null);
+    mockReadActivePlayerQuota.mockResolvedValue({ remaining, resetAtMs: Date.now() + 30_000 });
+    mockClaimForceRefresh.mockResolvedValue(false);
+    const { GET } = await loadRoute();
+    const response = await GET(request("http://localhost/api/pubg/player?nickname=Fixture_Player&platform=steam&refresh=auto"));
+    expect(response.status).toBe(429);
+    expect(mockClaimForceRefresh).toHaveBeenCalledTimes(remaining === 8 ? 1 : 0);
+    expect(mockFetch).not.toHaveBeenCalled();
+  });
+
+  it("수동 갱신은 여유분을 쓰되 잔여 한도가 0이면 PUBG를 부르지 않고 reset까지 429를 준다", async () => {
+    configureSupabase(staleCacheRow());
+    mockReadActivePlayerQuota.mockResolvedValue({ remaining: 2, resetAtMs: Date.now() + 30_000 });
+    installFetch({ player: [jsonResponse(playerPayload())], seasons: [jsonResponse(seasonsPayload())],
+      season: [jsonResponse(normalPayload())], ranked: [jsonResponse(rankedPayload())], mastery: [jsonResponse({}, 404)] });
+    const { GET } = await loadRoute();
+    const allowed = await GET(request("http://localhost/api/pubg/player?nickname=Fixture_Player&platform=steam&refresh=true"));
+    expect(allowed.status).toBe(200);
+    expect(mockFetch).toHaveBeenCalled();
+
+    mockFetch.mockClear();
+    mockClaimForceRefresh.mockClear();
+    mockReadActivePlayerQuota.mockResolvedValue({ remaining: 0, resetAtMs: Date.now() + 30_000 });
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const blocked = await GET(request("http://localhost/api/pubg/player?nickname=Fixture_Player&platform=steam&refresh=true"));
+    expect(blocked.status).toBe(429);
+    expect(await blocked.json()).toMatchObject({ code: "PLAYER_RATE_LIMITED", retryable: true });
+    expect(Number(blocked.headers.get("Retry-After"))).toBeGreaterThanOrEqual(29);
+    expect(mockClaimForceRefresh).not.toHaveBeenCalled();
+    expect(mockFetch).not.toHaveBeenCalled();
+    vi.mocked(console.warn).mockRestore();
+  });
+
+  it("캐시 응답은 비어 있는 발견 큐 복구를 응답 뒤로 예약한다", async () => {
+    const fresh = staleCacheRow();
+    fresh.updated_at = new Date().toISOString();
+    configureSupabase(fresh);
+    const { GET } = await loadRoute();
+    const response = await GET(request());
+    expect(response.status).toBe(200);
+    expect(mockAfter).toHaveBeenCalledTimes(1);
     expect(mockFetch).not.toHaveBeenCalled();
   });
 

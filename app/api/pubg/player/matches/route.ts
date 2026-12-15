@@ -9,6 +9,8 @@ import { readTeammateNames } from "@/lib/pubg/playerMatchTeammates";
 import { readHistoryIngest } from "@/lib/pubg/matchDiscovery.server";
 import { collectDiscoveredMatches } from "@/lib/pubg/discoveryBatch.server";
 import { claimForceRefresh } from "@/lib/pubg/responseCache";
+import { recoverMissingHistoryDiscovery } from "@/lib/pubg/historyRecovery.server";
+import { logDiscoveryFailures, logPubgCollectEvent } from "@/lib/pubg/collectionLog";
 
  export const dynamic = "force-dynamic";
  export const runtime = "nodejs";
@@ -57,13 +59,20 @@ export async function POST(request: NextRequest) {
     const privateResponse = await blockPrivatePlayer(platform, nickname, accountId, {client: db});
     if (privateResponse) return privateResponse;
     if (!await claimForceRefresh(`history-collect:${platform}:${accountId}`, 15, db)) {
+      logPubgCollectEvent('self_rate_limited', {route: '/api/pubg/player/matches', platform, source: 'history_collect', retryAfterSeconds: 15});
       return NextResponse.json({error: '경기 수집을 진행 중입니다. 잠시 후 다시 확인해 주세요.', retryable: true},
         {status: 429, headers: {...headers, 'Retry-After': '15'}});
     }
+    // 대기열과 보관 기간 안의 저장 이력이 모두 비었으면 최신 경기 ID를 먼저 다시 넣는다(계정당 6시간 1회).
+    // 복구 실패는 이미 쌓인 대기열 수집을 막지 않는다.
+    await recoverMissingHistoryDiscovery(db, {platform, accountId, route: '/api/pubg/player/matches', manual: true}, signal)
+      .catch(() => logPubgCollectEvent('discovery_failed', {route: '/api/pubg/player/matches', platform, stage: 'history_recovery'}));
     const collection = await collectDiscoveredMatches(db, {platform, accountId}, signal);
+    logDiscoveryFailures('/api/pubg/player/matches', collection.failureCounts, platform);
     const historyIngest = await readHistoryIngest(db, platform, accountId);
     return NextResponse.json({collection, historyIngest}, {headers});
   } catch {
+    logPubgCollectEvent('save_failed', {route: '/api/pubg/player/matches', stage: 'history_collect'});
     return NextResponse.json({error: '경기 수집을 완료하지 못했습니다. 잠시 후 다시 시도해 주세요.', retryable: true},
       {status: 503, headers: {...headers, 'Retry-After': '15'}});
   }

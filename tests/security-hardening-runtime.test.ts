@@ -197,6 +197,6 @@ describe("player 라우트가 서버 전용 테이블에 anon 클라이언트로
     expect(source).toContain("createServiceRoleClient()");
     expect(source).toContain("SUPABASE_SERVICE_ROLE_KEY");
     // 실패를 조용히 삼키지 않고 로깅한다
-    expect(source).toContain("pubg_player_cache 갱신 실패");
+    expect(source).toContain('logPubgCollectEvent("save_failed", { route: "/api/pubg/player", platform, stage: "player_cache"');
   });
 });

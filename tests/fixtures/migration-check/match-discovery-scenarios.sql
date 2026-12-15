@@ -110,3 +110,14 @@ begin
   if n<>0 then raise exception 'live leases and future retries must not be claimed'; end if;
   raise notice 'fair discovery claim scenarios passed';
 end $$;
+
+do $$
+declare
+  k constant text := 'history-recover:steam:account.cooldown';
+begin
+  if not public.claim_pubg_force_refresh(k, 21600) then raise exception 'initial recovery blocked'; end if;
+  update public.pubg_refresh_locks set claimed_at = now() - interval '5 hours' where lock_key = k;
+  if public.claim_pubg_force_refresh(k, 21600) then raise exception 'early recovery allowed'; end if;
+  update public.pubg_refresh_locks set claimed_at = now() - interval '6 hours 1 second' where lock_key = k;
+  if not public.claim_pubg_force_refresh(k, 21600) then raise exception 'expired recovery blocked'; end if;
+end $$;
