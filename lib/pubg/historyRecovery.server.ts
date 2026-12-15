@@ -78,6 +78,9 @@ export async function recoverMissingHistoryDiscovery(
     logPubgCollectEvent("discovery_failed", { route, platform, stage: "history_recovery" });
     return "failed";
   }
-  logPubgCollectEvent("history_recovered", { route, platform, stage: "history_recovery", count: matchIds.length });
+  const progress = await readHistoryIngest(db, platform, accountId);
+  if (!progress) return "failed";
+  if (!progress.pendingCount) return "not_needed";
+  logPubgCollectEvent("history_recovered", { route, platform, stage: "history_recovery", count: progress.pendingCount });
   return "queued";
 }

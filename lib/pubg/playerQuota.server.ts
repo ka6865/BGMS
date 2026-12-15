@@ -3,7 +3,7 @@ import { readLatestQuota } from "./syncRunnerBoundaries";
 
 /**
  * 자동 갱신·이력 복구가 남겨 둘 PUBG 키 잔여 호출 수. 수동 갱신은 이 여유분을 쓸 수 있다.
- * 수동 전적 갱신 1회가 player·seasons·normal·ranked 최대 4회를 쓰므로 그 정도를 남긴다.
+ * player·seasons·normal·ranked 기본 조회분이다. 추가 조회와 재시도는 별도다.
  */
 export const AUTO_REFRESH_QUOTA_RESERVE = 4;
 
@@ -31,8 +31,8 @@ export function quotaWaitSeconds(quota: ActivePlayerQuota, nowMs = Date.now()): 
   return Math.max(1, Math.ceil((quota.resetAtMs - nowMs) / 1000));
 }
 
-export function isAutoQuotaProtected(quota: ActivePlayerQuota | null): quota is ActivePlayerQuota {
-  return quota !== null && quota.remaining <= AUTO_REFRESH_QUOTA_RESERVE;
+export function isAutoQuotaProtected(quota: ActivePlayerQuota | null, required = 1): quota is ActivePlayerQuota {
+  return quota !== null && quota.remaining < AUTO_REFRESH_QUOTA_RESERVE + required;
 }
 
 export function isQuotaExhausted(quota: ActivePlayerQuota | null): quota is ActivePlayerQuota {

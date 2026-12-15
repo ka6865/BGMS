@@ -40,6 +40,21 @@ describe("createPlayerApiClient", () => {
     trackRateLimit.mockReset();
   });
 
+  it.each([[5, "9"], [8, "4"]])("자동 조회는 초기 잔여 %i회와 응답 헤더 중 작은 한도를 지킨다", async (remaining, reported) => {
+    fetchMock.mockResolvedValue(jsonResponse({}, 200, { "X-Ratelimit-Remaining": reported }));
+    const api = createPlayerApiClient({
+      headers: {}, signal: new AbortController().signal, autoQuota: { remaining, reserve: 4 },
+    });
+    try {
+      const read = () => api.read("https://example.test/player", { stage: "player", validate: isRecord });
+      await read();
+      await expect(read()).rejects.toMatchObject({ errorCode: "quota_protected" });
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    } finally {
+      api.dispose();
+    }
+  });
+
   afterEach(() => {
     vi.useRealTimers();
     vi.unstubAllGlobals();

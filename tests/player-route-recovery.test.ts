@@ -777,6 +777,17 @@ describe("player route recovery contract", () => {
     vi.mocked(console.warn).mockRestore();
   });
 
+  it.each([5, 7, 8])("캐시가 없는 자동 갱신도 잔여 %i회에서 한도와 잠금을 검사한다", async (remaining) => {
+    configureSupabase(null);
+    mockReadActivePlayerQuota.mockResolvedValue({ remaining, resetAtMs: Date.now() + 30_000 });
+    mockClaimForceRefresh.mockResolvedValue(false);
+    const { GET } = await loadRoute();
+    const response = await GET(request("http://localhost/api/pubg/player?nickname=Fixture_Player&platform=steam&refresh=auto"));
+    expect(response.status).toBe(429);
+    expect(mockClaimForceRefresh).toHaveBeenCalledTimes(remaining === 8 ? 1 : 0);
+    expect(mockFetch).not.toHaveBeenCalled();
+  });
+
   it("수동 갱신은 여유분을 쓰되 잔여 한도가 0이면 PUBG를 부르지 않고 reset까지 429를 준다", async () => {
     configureSupabase(staleCacheRow());
     mockReadActivePlayerQuota.mockResolvedValue({ remaining: 2, resetAtMs: Date.now() + 30_000 });

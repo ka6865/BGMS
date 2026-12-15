@@ -17,7 +17,7 @@ import type { PlayerStatsResponse, StatsMode } from "@/types/stats-page";
 import { createPlayerApiClient, playerApiHeaders, PlayerApiError } from "@/lib/pubg/playerApiClient";
 import { logPubgCollectEvent } from "@/lib/pubg/collectionLog";
 import { recoverMissingHistoryDiscovery } from "@/lib/pubg/historyRecovery.server";
-import { isAutoQuotaProtected, isQuotaExhausted, quotaWaitSeconds, readActivePlayerQuota } from "@/lib/pubg/playerQuota.server";
+import { AUTO_REFRESH_QUOTA_RESERVE, isAutoQuotaProtected, quotaWaitSeconds, readActivePlayerQuota } from "@/lib/pubg/playerQuota.server";
 import { mergePlayerSeasonStats, playerSeasonUrl, readRankedSeason, savePartialPlayerCache } from "@/lib/pubg/playerSeasonStats.server";
 import {
   isRecord, isPlayerPayload, playerPayloadIssue, isSeasonList, isSeasonsPayload,
@@ -300,46 +300,38 @@ export async function GET(request: Request) {
     const privateResponse = await guardPlayerPrivate(platform, targetNickname, cacheData.id);
     if (privateResponse) return privateResponse;
   }
+  const serveCached = async (retryAfterSeconds?: number) => {
+    if (!await recordInitialPlayerSearch(cacheData, platform)) return cachedPlayerSaveFailedResponse();
+    const responseBody = await buildCachedPlayerResponse(supabase, cacheData, reqSeason);
+    scheduleHistoryRecovery(platform as "steam" | "kakao", cacheData.id);
+    return NextResponse.json(await withCachedBanObservation(
+      retryAfterSeconds === undefined ? responseBody : { ...responseBody, retryAfterSeconds },
+      platform,
+    ), { headers: { "Cache-Control": "no-store" } });
+  };
   if (cacheData) {
     targetNickname = cacheData.nickname;
     const cachedStatsComplete = hasCompleteCachedStats(cacheData, reqSeason);
     const shouldRefreshCachedPlayer = forceRefresh
       || !hasSavedPlayerStats(cacheData)
       || (autoRefresh && (!cachedStatsComplete || isAutoRefreshDue(cacheData.updated_at)));
-    const serveCached = async (retryAfterSeconds?: number) => {
-      if (!await recordInitialPlayerSearch(cacheData, platform)) return cachedPlayerSaveFailedResponse();
-      const responseBody = await buildCachedPlayerResponse(supabase, cacheData, reqSeason);
-      scheduleHistoryRecovery(platform as "steam" | "kakao", cacheData.id);
-      return NextResponse.json(await withCachedBanObservation(
-        retryAfterSeconds === undefined ? responseBody : { ...responseBody, retryAfterSeconds },
-        platform,
-      ), { headers: { "Cache-Control": "no-store" } });
-    };
     if (!shouldRefreshCachedPlayer) return serveCached();
-    if (autoRefresh) {
-      // 자동 갱신은 수동 갱신 몫의 PUBG 잔여 한도를 남기고 reset까지 저장된 값을 준다.
-      const quota = await readActivePlayerQuota(supabase);
-      if (isAutoQuotaProtected(quota)) {
-        logPubgCollectEvent("quota_protected", { route: "/api/pubg/player", platform, source: "player_auto_refresh", retryAfterSeconds: quotaWaitSeconds(quota) });
-        return serveCached(quotaWaitSeconds(quota));
-      }
-    }
   }
 
-  if (forceRefresh) {
-    const quota = await readActivePlayerQuota(supabase);
-    if (isQuotaExhausted(quota)) {
-      const waitSeconds = quotaWaitSeconds(quota);
-      logPubgCollectEvent("quota_protected", { route: "/api/pubg/player", platform, source: "player_refresh", retryAfterSeconds: waitSeconds });
-      return NextResponse.json({
-        error: "PUBG API 호출 한도가 일시적으로 초과되었습니다. 잠시 후 다시 시도해 주세요.",
-        code: "PLAYER_RATE_LIMITED", retryable: true, retryAfterSeconds: waitSeconds,
-      }, { status: 429, headers: { "Retry-After": String(waitSeconds), "Cache-Control": "no-store" } });
-    }
+  const quota = autoRefresh || forceRefresh ? await readActivePlayerQuota(supabase) : null;
+  // 자동 갱신은 기본 조회 4회와 수동 갱신 여유분이 모두 있을 때 시작한다.
+  if (quota && (autoRefresh ? isAutoQuotaProtected(quota, 4) : quota.remaining <= 0)) {
+    const waitSeconds = quotaWaitSeconds(quota);
+    logPubgCollectEvent("quota_protected", { route: "/api/pubg/player", platform, source: autoRefresh ? "player_auto_refresh" : "player_refresh", retryAfterSeconds: waitSeconds });
+    if (autoRefresh && cacheData) return serveCached(waitSeconds);
+    return NextResponse.json({
+      error: "PUBG API 호출 한도가 일시적으로 초과되었습니다. 잠시 후 다시 시도해 주세요.",
+      code: "PLAYER_RATE_LIMITED", retryable: true, retryAfterSeconds: waitSeconds,
+    }, { status: 429, headers: { "Retry-After": String(waitSeconds), "Cache-Control": "no-store" } });
   }
   // 웹·앱·자동 갱신이 같은 플레이어 잠금을 공유한다. 잠금이 잡혀 있으면 방금 다른 요청이 갱신 중이거나
   // 갱신한 것이므로 PUBG를 다시 부르지 않고 저장된 값을 준다(저장된 전적이 없는 수동 갱신만 429).
-  if (forceRefresh || (autoRefresh && cacheData)) {
+  if (forceRefresh || autoRefresh) {
     refreshLockClaimed = await claimForceRefresh(buildPlayerRefreshLockKey(platform, nickname));
     if (!refreshLockClaimed) {
       logPubgCollectEvent("self_rate_limited", { route: "/api/pubg/player", platform, source: forceRefresh ? "player_refresh" : "player_auto_refresh", retryAfterSeconds: PLAYER_REFRESH_LOCK_RETRY_SECONDS });
@@ -359,7 +351,10 @@ export async function GET(request: Request) {
   }
 
   const requestId = crypto.randomUUID();
-  const api = createPlayerApiClient({ headers, signal: request.signal });
+  const api = createPlayerApiClient({
+    headers, signal: request.signal,
+    autoQuota: autoRefresh ? { remaining: quota?.remaining, reserve: AUTO_REFRESH_QUOTA_RESERVE } : undefined,
+  });
   const failures: unknown[] = [];
   const recordFailure = (error: unknown) => { failures.push(error); };
   const safeLogFailure = async (error: unknown, terminal = false) => {
@@ -547,6 +542,8 @@ export async function GET(request: Request) {
         return fallbackMode(mode);
       }
     };
+    const rankedPromise = modeResult("ranked");
+    const normalPromise = modeResult("normal");
     const previousMastery = normalizeSurvivalMasteryPayload({ data: { attributes: previous?.survival_mastery_data } });
     const shouldLoadMastery = forceRefresh || shouldRefreshSurvivalMastery(previous?.survival_mastery_updated_at);
     const masteryPromise = shouldLoadMastery
@@ -568,7 +565,7 @@ export async function GET(request: Request) {
           return { data: { id: clanId, name: attr.clanName ?? "", tag: attr.clanTag ?? "", level: attr.clanLevel ?? 0, memberCount: attr.clanMemberCount ?? 0 }, updated: true };
         }).catch(() => ({ data: previous?.clan_data ?? null, updated: false }));
     const [rankedStats, normalStats, mastery, clanResult] = await Promise.all([
-      modeResult("ranked"), modeResult("normal"), masteryPromise, clanPromise,
+      rankedPromise, normalPromise, masteryPromise, clanPromise,
     ]);
     if (request.signal.aborted) throw request.signal.reason;
     const complete = seasonsReady && failures.length === 0

@@ -53,7 +53,9 @@ describe("recoverMissingHistoryDiscovery", () => {
     mocks.readActivePlayerQuota.mockResolvedValue(null);
     mocks.claimForceRefresh.mockResolvedValue(true);
     mocks.blockPrivatePlayer.mockResolvedValue(null);
-    mocks.recordDiscoveredMatches.mockResolvedValue(undefined);
+    mocks.recordDiscoveredMatches.mockImplementation(async () => {
+      mocks.readHistoryIngest.mockResolvedValueOnce({ pendingCount: 1 });
+    });
     mocks.fetch.mockResolvedValue(playerResponse());
   });
   afterEach(() => {
@@ -69,8 +71,15 @@ describe("recoverMissingHistoryDiscovery", () => {
     expect(mocks.recordDiscoveredMatches).toHaveBeenCalledWith(
       { platform: "steam", accountId: ACCOUNT, nickname: "Renamed_Player", matchIds: ["m-new-1", "m-new-2"] }, expect.anything());
     expect(mocks.claimForceRefresh).toHaveBeenCalledWith("history-recover:steam:account.fixture1", 21600, expect.anything());
+    expect(console.info).toHaveBeenCalledWith(expect.stringContaining('"count":1'));
     const lines = [...vi.mocked(console.info).mock.calls, ...vi.mocked(console.warn).mock.calls].map(([line]) => String(line));
     expect(lines.join("\n")).not.toMatch(/account\.fixture1|Renamed_Player|m-new/);
+  });
+
+  it("기존 unavailable 경기만 있으면 복구 성공으로 집계하지 않는다", async () => {
+    mocks.recordDiscoveredMatches.mockResolvedValueOnce(undefined);
+    await expect(recoverMissingHistoryDiscovery(db(), input)).resolves.toBe("not_needed");
+    expect(console.info).not.toHaveBeenCalled();
   });
 
   it.each([
