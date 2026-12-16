@@ -965,7 +965,7 @@ describe("ai summary v2 card catalog", () => {
     });
     expect(result).toMatchObject({ usable: true, cacheable: true, final: { analysisStatus: "complete" } });
     // 종합 평가는 적격인 대표 강점만 쓰고 미미한 차이는 보류한다. 1:1 승률은 경기별 평균이라 비교한다.
-    expect(result?.final.finalVerdict).toMatch(/^이번 관측에서 (?:평균 화력|1:1 교전 승률) 지표가 비교 평균보다 유리하게 나타났습니다\.$/u);
+    expect(result?.final.finalVerdict).toBe("상위 경기에서 돋보인 기록은 1:1 교전 승률(75%)입니다.");
     expect(result?.final.finalVerdict).not.toContain("압박 지수");
     expect(result?.final.cards[2].winner).toBe("kind");
     expect(result?.final.finalVerdict).not.toMatch(/^(kind|spicy|draw)$/);

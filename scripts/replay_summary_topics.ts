@@ -1,5 +1,5 @@
 // 최근 요약 토론 주제 선택 재생(읽기 전용). 운영 요약 캐시 행의 사용자 경기를 다시 읽어 같은 입력에
-// 이전 선택(selectSummaryDebateTopics, 이전 형식·v41 선택)과 근거 기반 선택(selectSummaryCardTopics, v42)을 적용해 분포를 비교한다.
+// 이전 선택(selectSummaryDebateTopics, 이전 형식·v41 선택)과 근거 기반 선택(selectSummaryCardTopics, v43)을 적용해 분포를 비교한다.
 //
 // 입력 계약
 // - player_ai_summary_cache에서 --since ~ --until(updated_at) 행을 읽는다. 기본은 최근 2일이다.
@@ -23,7 +23,7 @@ import { fetchMatchBandBenchmarkStats } from "../lib/pubg-analysis/benchmarkLook
 import { aggregateMatches, isCompetitiveMatch, normalizedMatchMode } from "../lib/pubg-analysis/matchAggregate";
 import { isAiSummaryEligibleMatch } from "../lib/pubg-analysis/matchEligibility";
 import { selectBestMatches, selectRecentMatches } from "../lib/pubg-analysis/recentMatchSelection";
-import { buildSummaryCardEvidenceForMatches, calculateBoundedRate, groupSummaryMatchesByMode, hasCompatiblePopulationEvidence, hasCurrentResultVersion, matchBenchmarkBand, summaryBenchContext } from "../lib/pubg-analysis/summaryCardInputs";
+import { recentSummaryPattern, buildSummaryCardEvidenceForMatches, calculateBoundedRate, groupSummaryMatchesByMode, hasCompatiblePopulationEvidence, hasCurrentResultVersion, matchBenchmarkBand, summaryBenchContext } from "../lib/pubg-analysis/summaryCardInputs";
 
 dotenv.config({ path: path.resolve(process.cwd(), ".env.local") });
 dotenv.config();
@@ -78,10 +78,11 @@ async function main() {
     const legacyTopics = selectSummaryDebateTopics(stats, withoutRedefined(benchmark, cardMatches), {
       userTradeRate: calculateBoundedRate(stats.totalTradeKills, stats.totalTeammateKnocks),
     });
-    const evidenceTopics = selectSummaryCardTopics(evidence, cardMatches.length);
+    const recentPattern = contextMatches.length ? recentSummaryPattern(selected.map(({ value }) => value).filter(inContext)) : undefined;
+    const evidenceTopics = selectSummaryCardTopics(evidence, cardMatches.length, recentPattern);
     const context = { contextId: "replay", gameMode, matchType, tier: raw?.tier ?? null, userMatchCount: cardMatches.length, benchmarkSampleCount: benchmark?.sampleCount ?? null, filterVersion: 8, populationVersion: 1 };
     result.summaries++;
-    if (JSON.stringify(selectSummaryCardTopics(evidence, cardMatches.length)) === JSON.stringify(evidenceTopics)) result.reproducible++;
+    if (JSON.stringify(selectSummaryCardTopics(evidence, cardMatches.length, recentPattern)) === JSON.stringify(evidenceTopics)) result.reproducible++;
     if (JSON.stringify(legacyTopics) !== JSON.stringify(evidenceTopics)) result.changed++;
     result.legacyCombos.add([...legacyTopics].sort().join("+"));
     result.evidenceCombos.add([...evidenceTopics].sort().join("+"));

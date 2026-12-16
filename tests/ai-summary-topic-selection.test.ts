@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { buildSummaryCardComparisonText, buildSummaryCardFactText, buildSummaryCards, selectSummaryCardTopics, summaryCardDebatePlan, type SummaryEvidenceInput } from "@/lib/pubg-analysis/aiSummaryCards";
 import { selectSummaryDebateTopics } from "@/lib/pubg-analysis/aiSummaryTopics";
-import { buildSummaryCardEvidenceForMatches, calculateBoundedRate, groupSummaryMatchesByMode, summaryBenchContext } from "@/lib/pubg-analysis/summaryCardInputs";
+import { recentSummaryPattern, buildSummaryCardEvidenceForMatches, calculateBoundedRate, groupSummaryMatchesByMode, summaryBenchContext } from "@/lib/pubg-analysis/summaryCardInputs";
 
 const row = (metricId: string, label: string, user: number | null, average: number | null, unit = "", extra: Partial<SummaryEvidenceInput> = {}): SummaryEvidenceInput => ({
   metricId, label, unit,
@@ -36,6 +36,9 @@ describe("근거 기반 토론 주제 선택", () => {
       row("utility_throws", "총 투척 횟수", 12, null, "회"),
     ];
     expect(selectSummaryCardTopics(evidence, 5)).toEqual(["교전 주도권", "화력", "유틸리티 활용"]);
+    const recent = recentSummaryPattern([{}, ...[120, 240, 300, 720].map(timeSurvived => ({ stats: { timeSurvived } }))]);
+    expect(recent?.fact).toContain("4경기 중 생존 시간이 5분 미만인 경기가 2번");
+    expect(selectSummaryCardTopics(evidence, 5, recent)).toEqual(["교전 주도권", "화력", "생존 운영"]);
   });
 
   it("1:1 승률은 비교 주제로 뽑히고 솔로 킬 비중만 관측값으로 남는다", () => {
@@ -112,4 +115,13 @@ describe("근거 기반 토론 주제 선택", () => {
     expect(mainModeName).toBe("squad");
     expect(summaryBenchContext(groups.squad, mainModeName)).toEqual({ gameMode: "squad", matchType: "official" });
   });
+});
+
+it("최근 반복 기록은 측정값만 세며 비교 지표가 없는 주제는 강제로 선택하지 않는다", () => {
+  const zeros = [0, 0, 300].map(damageDealt => ({ stats: { damageDealt } }));
+  expect(recentSummaryPattern(zeros.slice(0, 2))).toBeUndefined();
+  expect(recentSummaryPattern(zeros)?.topicId).toBe("firepower");
+  const duel = recentSummaryPattern([1, 1, 2, 3].map(wins => ({ duelStats: { totalDuels: 3, wins } })));
+  expect(duel?.topicId).toBe("duel");
+  expect(selectSummaryCardTopics([], 5, duel)).toEqual(selectSummaryCardTopics([], 5));
 });

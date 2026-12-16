@@ -1,4 +1,4 @@
-import { applyCalculationVersionGuard, countPriorCalculationMatches, countPriorPositionCalculationMatches, type SummaryEvidenceInput } from "./aiSummaryCards";
+import { applyCalculationVersionGuard, countPriorCalculationMatches, countPriorPositionCalculationMatches, type SummaryEvidenceInput, type RecentPattern } from "./aiSummaryCards";
 import { buildSummaryCardEvidence } from "./aiSummaryCardEvidence";
 import { buildBackupCoachingContext } from "./backupCoaching";
 import type { ObservedBenchmark } from "./benchmarkAdapter";
@@ -127,4 +127,21 @@ export function buildSummaryCardEvidenceForMatches(cardMatches: readonly any[], 
   return evidence.map((row) => row.metricId === "backup_latency" && row.benchmarkValue !== null
     ? { ...row, benchmarkValue: null, benchmarkNumericValue: null, sampleCount: null, unavailableReason: BACKUP_OUTCOME_REASON }
     : row);
+}
+
+// 상위 경기의 비교 평균과 최근 경기의 관측 횟수를 섞지 않는다. 없는 기록은 분모에서도 제외한다.
+export function recentSummaryPattern(matches: readonly any[]): RecentPattern | undefined {
+  const survival = matches.map(m => readObservedNonNegative(m?.stats?.timeSurvived)).filter((v): v is number => v !== null);
+  const damage = matches.map(m => firstObservedNonNegative(m?.stats?.processedDamageDealt, m?.stats?.damageDealt)).filter((v): v is number => v !== null);
+  const duels = matches.map(m => m?.duelStats).filter(d => Number.isInteger(d?.totalDuels) && d.totalDuels >= 3
+    && Number.isInteger(d.wins) && d.wins >= 0 && d.wins <= d.totalDuels);
+  const patterns = [
+    { topicId: "survival", total: survival.length, count: survival.filter(v => v < 300).length, label: "생존 시간이 5분 미만인 경기" },
+    { topicId: "firepower", total: damage.length, count: damage.filter(v => v === 0).length, label: "기록된 피해량이 0인 경기" },
+    { topicId: "duel", total: duels.length, count: duels.filter(d => d.wins * 2 < d.totalDuels).length, label: "1:1 교전 승률이 절반 미만인 경기" },
+  ] as const;
+  const repeated = patterns.filter(p => p.total >= 3 && p.count >= 2).sort((a, b) => b.count - a.count)[0];
+  if (!repeated) return;
+  const scope = repeated.topicId === "duel" ? "1:1 교전이 3회 이상인" : "기록이 확인된";
+  return { topicId: repeated.topicId, fact: `최근 같은 조건에서 ${scope} ${repeated.total}경기 중 ${repeated.label}가 ${repeated.count}번 있었습니다.` };
 }

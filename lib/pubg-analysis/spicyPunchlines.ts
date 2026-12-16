@@ -1,7 +1,7 @@
 import { isEarlyElimination } from "./benchmarkScore";
 
 // 단일 경기·최근 요약 매운맛의 비꼬는 한마디. 스쿼드(squadPunchlines)와 같이 서버가 측정값으로 고른다.
-// 한마디에는 숫자, 의도·심리·소통·엄폐처럼 측정하지 않은 것을 쓰지 않는다. 수치는 사실 문장이 담는다.
+// 한마디에는 확인된 생존 구간 외의 숫자, 의도·심리·소통·엄폐처럼 측정하지 않은 것을 쓰지 않는다. 수치는 사실 문장이 담는다.
 // 못한 점만 비꼬고, 잘한 점은 비꼬지 않고 인정한다.
 
 /** 같은 시드면 같은 한마디다. */
@@ -18,6 +18,8 @@ const finite = (value: unknown): number | null => typeof value === "number" && N
 
 // 단일 경기 매운맛 응답은 반말이라 한마디도 반말로 맞춘다.
 const MATCH_JABS = {
+  first_five: ["첫 5분도 못 채우고 로비에서 다음 판을 준비했네.", "생존 시계가 5분을 찍기 전에 이번 판이 끝났네."],
+  first_ten: ["10분을 채우기 전에 이번 판 생존 기록이 멈췄네.", "생존 시계가 10분을 찍기 전에 멈췄네."],
   early_exit: ["자기장 구경도 제대로 못 하고 일찍 로비로 퇴근했네.", "낙하산 접고 짐 풀자마자 귀가한 판이었어."],
   duel_losing: ["1:1만 붙으면 상대 킬로그에 이름을 성실하게 올려 줬네.", "1:1 성적표는 거의 상대 하이라이트 영상 재료야."],
   quiet_gun: ["오래 살아남긴 했는데 총구는 끝까지 얌전했네.", "생존 시간은 긴데 딜량 칸은 관광 기록 수준이야."],
@@ -60,8 +62,10 @@ export function matchSpicyJab(match: any): string | null {
   // 일찍 쓰러졌어도 재투입돼 끝까지 갔거나 팀이 우승했으면 "일찍 퇴근"이 아니다.
   if (early === true && chicken && recalled) return pickVariant(MATCH_HYPES.recall_chicken, seed);
   // 우선순위대로 하나만 쓴다. 표본·조건이 부족하면 재료로 만들지 않는다.
-  const roast = early === true && !chicken && !recalled ? "early_exit"
-    : duels !== null && wins !== null && duels >= 3 && wins / duels <= 1 / 3 ? "duel_losing"
+  if (!chicken && !recalled && survived !== null && survived >= 0 && survived < 600 && stats.deathType !== "alive") {
+    return pickVariant(MATCH_JABS[survived < 120 ? "early_exit" : survived < 300 ? "first_five" : "first_ten"], seed);
+  }
+  const roast = duels !== null && wins !== null && duels >= 3 && wins / duels <= 1 / 3 ? "duel_losing"
     : damage !== null && survived !== null && damage < 100 && survived >= 900 ? "quiet_gun"
     : isolation !== null && isolation >= 2.5 ? "far_from_team"
     : null;
@@ -247,7 +251,7 @@ const SUMMARY_METRIC_JABS: Readonly<Record<string, TieredLines>> = {
 const SUMMARY_HYPES: TieredLines = {
   weak: ["평균보다 살짝 앞섰네. 이 정도는 인정할게.", "한 끗 차이지만 이번 관측에서는 인정할게.", "조금이라도 앞섰으니 이번 관측 범위에서 인정."],
   mid: ["이번 관측에서 비교 평균보다 유리하게 나온 지표는 인정할게.", "이 지표는 이번 관측 범위에서 인정할 만하네.", "평균보다 확실히 앞섰네. 이번 관측에서는 인정."],
-  strong: ["이건 트집 잡기 힘들 만큼 앞섰네. 이번 관측에서는 인정.", "평균을 크게 넘겼네. 이번 관측 범위에서 인정할게.", "이 지표는 매운맛도 할 말이 없네. 이번 관측에서는 인정."],
+  strong: ["이건 트집 잡기 힘들 만큼 앞섰네. 이번 관측에서는 인정.", "이번 기록은 비교 평균보다 확실히 유리하네. 이번 관측 범위에서 인정할게.", "이 지표는 매운맛도 할 말이 없네. 이번 관측에서는 인정."],
 };
 
 // 요약 카드 매운맛 의견의 서버 문장(비교·점검)과 모델 점검 문장은 존댓말로 만들어지므로 문장 끝만 반말로 바꾼다.

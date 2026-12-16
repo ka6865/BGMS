@@ -1,4 +1,4 @@
-import { COACHING_JUDGMENT_WITHHELD, findDisallowedLatinWords, requiresRescueOpportunityEvidence } from './aiCoachingQuality';
+import { UNSUPPORTED_PLAY_INTENT, COACHING_JUDGMENT_WITHHELD, findDisallowedLatinWords, requiresRescueOpportunityEvidence } from './aiCoachingQuality';
 import { isSquadWithheldCopy, SQUAD_SPICY_PASS_LINES, squadMetricWithheldCopy, squadWithheldCopy } from './squadAiPolicy';
 import { isSquadReviveRateEvaluable, isSquadTradeLatencyEvaluable } from './squadEvidenceSamples';
 import { hasLowSurvivedDamage, squadMemberFaultFeedback, type SquadMemberRecords } from './squadMemberRecords';
@@ -101,6 +101,8 @@ export function applySquadEvidencePolicy<T>(result: T, stats: Record<string, unk
           ? squadWithheldCopy(coachingStyle, "rescueNoOpportunity")
           : squadWithheldCopy(coachingStyle, "rescueLow");
       }
+      if (UNSUPPORTED_PLAY_INTENT.test(sentence)) return "";
+      if (/연막\s*(?:구출|구조|소생|복구)[^.!?]{0,25}\d+\s*(?:회|건|번)[^.!?]{0,12}(?:그[침쳤치]|불과|뿐|밖에|고작|부족|아쉽)/u.test(sentence)) return "";
       if (/연막.{0,35}(?:아껴|아꼈|안\s*쓰|쓰지\s*않|국\s*끓)/.test(sentence)) return "연막 구출 성공 횟수만으로 연막 사용 여부나 구출 의도를 판단할 수 없습니다.";
       const unavailable = missing.find(({ pattern }) => pattern.test(sentence));
       if (unavailable) return squadMetricWithheldCopy(coachingStyle, unavailable.label);
@@ -137,7 +139,7 @@ export function applySquadEvidencePolicy<T>(result: T, stats: Record<string, unk
   const CONTRAST = /지만|는데|반면|그러나|하지만/u;
   const misplaced: Record<string, (sentence: string) => boolean> = {
     strength: sentence => !CONTRAST.test(sentence) && citesPunchline(sentence, ["roast"]),
-    weakness: sentence => /연막\s*(?:구출|구조|소생|복구)[^.!?]{0,20}(?:(?<!\d)0\s*(?:회|건|번)|없었|없습니다|못했|한\s*번도)/u.test(sentence)
+    weakness: sentence => /연막\s*(?:구출|구조|소생|복구)[^.!?]{0,20}(?:\d+\s*(?:회|건|번)|없었|없습니다|못했|한\s*번도)/u.test(sentence)
       || (!CONTRAST.test(sentence) && citesPunchline(sentence, ["hype"])),
     coaching: sentence => (!CONTRAST.test(sentence) && citesPunchline(sentence, ["roast", "hype"])) || /점수\S*\s*\d+(?:\.\d+)?\s*점/u.test(sentence),
   };
@@ -252,9 +254,19 @@ export function applySquadEvidencePolicy<T>(result: T, stats: Record<string, unk
       ? visibleFault && !teamFault ? squadSpicyCloser([{ kind: "member_fault" as const }], closerSeed)
         : squadSpicyCloser(visibleFault ? [...opinionCandidates, { kind: "roast" as const }] : opinionCandidates, closerSeed)
       : "다음 경기에서도 이 기록을 바탕으로 함께 점검해 보세요.";
-    // 새 사실이 없으면 마무리 한마디만 남기고, 마무리도 없을 때만 반복을 감수하고 대표 사실 하나를 쓴다.
-    const facts = opinionFacts.length || closer ? opinionFacts : opinionCandidates.slice(0, 1);
-    output.overallOpinion = `${squadOverallOpinion(facts, coachingStyle)} ${closer ?? ""}`.trim();
+    // 이미 보여 준 숫자를 되풀이하는 대신 해당 기록을 확인할 장면을 짚는다.
+    const reviews: Record<string, string> = {
+      avgTradeLatency: "아군이 기절한 시점부터 복수 처치까지 걸린 시간",
+      tradeableTradeRate: "가까운 아군이 기절한 뒤 같은 상대를 다시 만난 장면",
+      knocksPerMatch: "첫 기절 전후의 팀원 위치",
+      reviveRate: "기절한 아군의 소생을 시도할 수 있었던 장면",
+      smokeRescueRate: "아군이 기절했을 때 연막으로 가릴 수 있었던 구간",
+    };
+    const review = reviews[(gap ?? opinionCandidates[0]).metric] ?? "가장 높은 순위를 기록한 판의 마지막 교전";
+    const takeaway = coachingStyle === "spicy" ? "다음 판엔 " + review + "부터 같이 돌아봐." : "다음 경기에서는 " + review + "부터 함께 돌아보세요.";
+    output.overallOpinion = opinionFacts.length
+      ? `${squadOverallOpinion(opinionFacts, coachingStyle)} ${closer ?? ""}`.trim()
+      : takeaway;
   } else if (coachingStyle === "spicy" && typeof output.overallOpinion === "string") {
     output.overallOpinion = output.overallOpinion.trim() || "기록부는 여기까지야.";
   }
@@ -290,7 +302,20 @@ export function applySquadEvidencePolicy<T>(result: T, stats: Record<string, unk
       const fixed = profile ? fixedFeedback?.get(profile.name) : undefined;
       const punchline = profile && memberPunchlines.get(profile.name);
       const praise = punchline ? squadMemberPraise(punchline, coachingStyle === "spicy" ? "spicy" : "mild", profile?.shares, hasLowSurvivedDamage(profile?.records)) : "";
-      if (fixed) return { ...member, praise, fault: fixed.fault, advice: fixed.advice };
+      if (fixed) {
+        // 약점 판정 없이도 관측한 개인 기록을 다시 살펴볼 수 있다. 팀 평균을 개인에게 적용하지 않는다.
+        const first = profile?.records?.firstDeaths;
+        let advice = fixed.advice;
+        if (!advice && first && first.matches >= 3 && first.count >= 0 && first.count <= first.matches) {
+          const review = first.count > 0
+            ? "팀에서 먼저 탈락한 장면 직전의 위치를"
+            : "첫 팀원 탈락 전후에 내가 있던 위치를";
+          advice = coachingStyle === "spicy"
+            ? `비교한 ${first.matches}경기 중 팀 내 첫 사망은 ${first.count}회야. ${review} 돌아봐.`
+            : `비교한 ${first.matches}경기 중 팀 내 첫 사망은 ${first.count}회입니다. ${review} 돌아보세요.`;
+        }
+        return { ...member, praise, fault: fixed.fault, advice };
+      }
       return { ...member, praise, fault: checkShare(member.fault), advice: checkShare(member.advice) };
     });
   }

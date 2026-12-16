@@ -295,3 +295,45 @@ describe("2026-12-09 운영 점검 보정", () => {
     expect(SUMMARY_STRONG_JAB_PATTERN.test("연막 구출 기록이 살짝 적었네.")).toBe(false);
   });
 });
+
+describe("배포 후 코칭 근거 회귀", () => {
+  it("팀 순위와 교전 승리, 다음 경기 목표를 구별한다", () => {
+    const input = JSON.stringify({ signatureSub: "7킬로 팀 승리에 크게 기여했네.", briefFeedback: ["마지막 교전에서 승리했어.", "다음 판엔 팀 승리에 기여해 봐."] });
+    const checked = applyMatchAiEvidencePolicy(input, { stats: { winPlace: 2, kills: 7 } });
+    expect(JSON.parse(checked).signatureSub).toContain("2위");
+    expect(JSON.parse(checked).briefFeedback).toEqual(JSON.parse(input).briefFeedback);
+    expect(applyMatchAiEvidencePolicy(input, { stats: { winPlace: 1 } })).toBe(input);
+  });
+  it("생존 시간에 맞춰 과거 광탈 문구도 교체한다", () => {
+    for (const seconds of [240, 455, 803]) {
+      const match = { ...base, stats: { ...base.stats, timeSurvived: seconds }, deathPhase: 3 };
+      const text = applyMatchSpicyJab(JSON.stringify({ finalVerdict: "기록을 봐. 낙하산 접고 짐 풀자마자 귀가한 판이었어." }), match);
+      expect(text).not.toMatch(/낙하산|자기장 구경/);
+      expect(matchSpicyJab(match) === null).toBe(seconds >= 600);
+      expect(applyMatchSpicyJab(text, match)).toBe(text);
+    }
+  });
+  it.each(["먼저 때릴 생각은 안 하고 매번 얻어맞기 바쁘잖아.", "의지만 앞서고 결과가 따르지 않아.", "언제까지 뒤에서 구경만 할 거야?"])("기록으로 단정할 수 없는 표현을 제외한다 %s", line => {
+    expect(hasUnsupportedSummaryInference(line)).toBe(true);
+    expect(applyMatchAiEvidencePolicy(JSON.stringify({ finalVerdict: line }), base)).not.toContain(line);
+  });
+  it("비교 근거 없는 연막 횟수는 약점으로 쓰지 않는다", () => {
+    const result = applySquadEvidencePolicy({ weakness: "연막 구출 성공 수가 3회에 그침. 우승 기록은 0회야." }, { totalSmokeRescues: 3 }, null);
+    expect(result.weakness).not.toContain("그침");
+    expect(result.weakness).toContain("우승");
+  });
+});
+
+it("고립 지수가 낮을 때 평균을 넘겼다고 쓰지 않는다", () => {
+  for (let i = 0; i < 30; i++) expect(summaryCardSpicyJab([], true, String(i), "strong")).not.toContain("평균을 크게 넘겼네");
+});
+
+it("개인 기록이 충분한 팀원에게만 약점 단정 없이 점검할 장면을 제안한다", () => {
+  const profiles = [4, 2].map(matches => ({ name: String(matches), records: { firstDeaths: { count: 1, matches }, initiative: null, farFromTeam: null } }));
+  const input = { memberFeedbacks: profiles.map(({name}) => ({ name, fault: "", advice: "", praise: "" })) };
+  const result = applySquadEvidencePolicy(input, {}, null, undefined, profiles);
+  expect(result.memberFeedbacks[0].fault).toBe("");
+  expect(result.memberFeedbacks[0].advice).toContain("4경기 중 팀 내 첫 사망은 1회");
+  expect(result.memberFeedbacks[1].advice).toBe("");
+  expect(applySquadEvidencePolicy(result, {}, null, undefined, profiles)).toEqual(result);
+});

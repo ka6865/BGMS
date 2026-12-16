@@ -1,7 +1,7 @@
 import { isEarlyElimination } from "./benchmarkScore";
 import { hasComparableBenchmarkMetric, type NormalizedBenchmark } from './benchmarkAdapter';
 import { firstReplyLatencyMs, readFirstReplyEvidence, firstReplyFailureRate } from './firstReply';
-import { requiresRescueOpportunityEvidence, isNegatedCoachingDirectiveTail } from './aiCoachingQuality';
+import { UNSUPPORTED_PLAY_INTENT, requiresRescueOpportunityEvidence, isNegatedCoachingDirectiveTail } from './aiCoachingQuality';
 import { buildMatchAiActionHints, matchesTeamFightDamage } from './matchAiScenes';
 
 const finite = (value: unknown): number | null => typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : null;
@@ -90,6 +90,13 @@ export function applyMatchAiEvidencePolicy(text: string, match: any): string {
     // Rewrite only matched sentences; untouched values keep their original line breaks.
     const sentences = value.split(/(?<=[.!?。！？])\s+|\n+/u);
     const rewritten: Array<string | null> = sentences.map(sentence => {
+      if (UNSUPPORTED_PLAY_INTENT.test(sentence)) return null;
+      const place = finite(stats.winPlace);
+      if (place !== null && place > 1 && !/다음\s*(?:판|경기)|교전\s*승리/u.test(sentence)
+        && /(?:팀|스쿼드)(?:의|이|가)?\s*승리(?:에|를|했|하였)|(?:치킨을?\s*(?:먹었|뜯었|챙겼)|우승했|1등을?\s*(?:했|찍었))/u.test(sentence)) {
+        return key === 'signature' ? '경기 기록 점검' : '최종 순위는 ' + place + '위입니다.';
+      }
+      if (/(?:투척|수류탄).{0,32}(?:너무하잖|좀 심했잖)/u.test(sentence)) return throwFacts;
       if (/(?:주변|주위|시야|전방)(?:을|를|도)?\s*(?:전혀\s*)?(?:살피|확인하|보)지\s*않|무작정\s*(?:이동|진입|돌진|달리|운전)(?!\s*(?:하)?지\s*(?:말|마))/u.test(sentence)) return null;
       if (/(?:투척|수류탄|폭탄|유틸리티)[^.!?]{0,24}(?:낭비|허비|실력.{0,8}(?:부족|형편없|없|떨어))/u.test(sentence) && !negatedJudgment.test(sentence)) {
         return key === 'signature' ? '경기 기록 점검' : throwFacts;
