@@ -10,6 +10,7 @@ import {
   readLeaderboardEntries,
   mergeRankedEntries,
   runEliteScraper,
+  scraperRunNeedsAttention,
   selectCollectionTargets,
   type CohortMember,
   type EliteScraperConfig,
@@ -311,5 +312,24 @@ describe("supabase cohort store listActive", () => {
     const result = await createSupabaseStore(client).listActive(2);
     expect(result.map((m) => m.account_id)).toEqual(["e1", "e2"]);
     expect(calls).toHaveLength(1);
+  });
+});
+
+describe("scraperRunNeedsAttention", () => {
+  const run = (failures: Array<{ stage: "leaderboard" | "player" | "match" | "cohort"; status: number | null; code: string }>, succeeded: number) => ({
+    attentionRequired: failures.length > 0,
+    failures,
+    counters: { succeeded, skipped: 0, failed: failures.length, rateLimited: failures.filter((f) => f.status === 429).length },
+  });
+
+  it("일부 수집에 성공하고 PUBG 429만 있었으면 일일 작업을 실패로 끝내지 않는다", () => {
+    expect(scraperRunNeedsAttention(run([{ stage: "leaderboard", status: 429, code: "ERR_BAD_REQUEST" }], 15))).toBe(false);
+  });
+
+  it("하나도 수집하지 못했거나 429가 아닌 실패가 있으면 실패로 남긴다", () => {
+    expect(scraperRunNeedsAttention(run([{ stage: "leaderboard", status: 429, code: "ERR_BAD_REQUEST" }], 0))).toBe(true);
+    expect(scraperRunNeedsAttention(run([{ stage: "match", status: 500, code: "ERR_BAD_RESPONSE" }], 15))).toBe(true);
+    expect(scraperRunNeedsAttention(run([{ stage: "cohort", status: null, code: "cohort_upsert_failed" }], 15))).toBe(true);
+    expect(scraperRunNeedsAttention(run([], 0))).toBe(false);
   });
 });

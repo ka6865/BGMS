@@ -19,7 +19,8 @@ export type VercelDeploymentHealth = {
   error?: string;
 };
 
-const FAILURE_STATES = new Set(["ERROR", "CANCELED"]);
+// Git 빌드를 Ignored Build Step으로 끄면 커밋마다 CANCELED 배포가 남으므로 실패로 세지 않는다.
+const FAILURE_STATES = new Set(["ERROR"]);
 // Vercel API 가 응답하지 않아도 운영 화면 전체가 멈추지 않도록 제한한다.
 const VERCEL_FETCH_TIMEOUT_MS = 8_000;
 
@@ -55,6 +56,7 @@ export async function fetchVercelDeploymentHealth(limit = 5): Promise<VercelDepl
   try {
     const params = new URLSearchParams({
       projectId,
+      target: "production",
       limit: String(Math.min(Math.max(limit, 1), 10))
     });
     const response = await fetch(`https://api.vercel.com/v6/deployments?${params.toString()}`, {
