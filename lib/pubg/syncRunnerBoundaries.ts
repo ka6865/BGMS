@@ -1,4 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { normalizeDiscoveredMatchIds } from "./matchDiscovery";
 import type {
   FetchRecentMatchIdsResult,
   SyncQuotaStatus,
@@ -136,4 +137,20 @@ export async function persistRateLimitSnapshot(
 
 export function defaultSleep(milliseconds: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, milliseconds));
+}
+
+// 전적 화면은 캐시의 최근 경기 목록을 읽으므로 자동 수집도 같은 목록을 갱신한다.
+// 시즌 통계는 다시 받지 않았으므로 updated_at은 그대로 둔다.
+export async function updateCachedRecentMatchIds(
+  supabase: SupabaseClient,
+  platform: string,
+  accountId: string,
+  matchIds: string[],
+): Promise<void> {
+  const { error } = await supabase
+    .from("pubg_player_cache")
+    .update({ recent_match_ids: normalizeDiscoveredMatchIds(matchIds) })
+    .eq("id", accountId)
+    .eq("platform", platform);
+  if (error) throw error;
 }

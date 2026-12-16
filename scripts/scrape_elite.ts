@@ -533,6 +533,14 @@ export function createSupabaseStore(supabase: SupabaseClient): EliteScraperStore
   };
 }
 
+// PUBG 429만 있고 일부라도 수집했다면 다음 날 다시 받으면 되므로 일일 작업 실패로 보지 않는다.
+export function scraperRunNeedsAttention(result: Pick<EliteScraperResult, "attentionRequired" | "failures" | "counters">): boolean {
+  if (!result.attentionRequired) return false;
+  const attentionFailures = result.failures.filter((failure) => failure.status === null || scraperRequestRequiresAttention(failure as ScraperRequestFailure));
+  const onlyRateLimited = attentionFailures.length > 0 && attentionFailures.every((failure) => failure.status === 429);
+  return !onlyRateLimited || result.counters.succeeded === 0;
+}
+
 function writeGithubReport(result: EliteScraperResult) {
   const { counters } = result;
   const outputPath = process.env.GITHUB_OUTPUT;
@@ -605,7 +613,7 @@ export async function scrapeEliteData() {
       sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
       now: () => Date.now(),
     }, config);
-    if (result.attentionRequired) process.exitCode = 1;
+    if (scraperRunNeedsAttention(result)) process.exitCode = 1;
   } catch {
     console.error("스크래퍼 작업 실패: 예상하지 못한 오류");
     process.exitCode = 1;

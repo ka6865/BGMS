@@ -182,7 +182,8 @@ async function buildOperationalSnapshot(
       message: "PUBG API 오류 집계를 불러오지 못했습니다. 오류 수가 0건이라는 뜻은 아닙니다."
     });
   }
-  if (apiErrors.actionableTotal > 0) {
+  // 429는 한도 보호로 매일 생기므로 서버 오류·기타 요청 오류가 임계치를 넘을 때만 경고한다.
+  if (apiErrors.serverErrorCount + apiErrors.otherClientErrorCount >= thresholds.apiErrorsCritical) {
     alerts.push({
       type: "api_errors",
       severity: getApiErrorSeverity(apiErrors, thresholds.apiErrorsCritical),
@@ -431,60 +432,40 @@ function cleanDiscordLine(value: unknown, fallback = "내용 없음"): string {
   return (line || fallback).slice(0, 280);
 }
 
+// 순간값이라 다음 분에 회복되는 신호는 관리 화면에만 남기고 Discord로 보내지 않는다.
+const DASHBOARD_ONLY_ALERT_TYPES = new Set(["pubg_quota"]);
+
+function discordAlerts(snapshot: any): MonitorAlert[] {
+  const alerts: MonitorAlert[] = Array.isArray(snapshot?.alerts) ? snapshot.alerts : [];
+  return alerts.filter((alert) => !DASHBOARD_ONLY_ALERT_TYPES.has(alert.type));
+}
+
 function buildMonitorDiscordContent(snapshot: any): string {
-  const severity = (snapshot.severity || "warn") as MonitorSeverity;
-  const alerts = Array.isArray(snapshot.alerts) ? snapshot.alerts.slice(0, 6) : [];
-  const checkout = snapshot.dailyCheckout;
-  const ownerBrief = snapshot.ownerBrief;
-  const topAction = snapshot.nextActions?.[0];
+  const alerts = discordAlerts(snapshot);
+  const severity = getOverallSeverity(alerts);
   const gateBlockCount = snapshot.approvalGateSummary?.blockCount;
-  const lines = alerts.map((alert: MonitorAlert) => (
-    `- ${monitorSeverityLabel(alert.severity)}: ${cleanDiscordLine(alert.message)}`
-  ));
+  const recommendations = buildRecommendations(alerts);
+  const lines = alerts.slice(0, 6).map((alert: MonitorAlert, index: number) => [
+    `- ${monitorSeverityLabel(alert.severity)}: ${cleanDiscordLine(alert.message)}`,
+    recommendations[index] && recommendations[index] !== alert.message ? `  - 조치: ${cleanDiscordLine(recommendations[index])}` : "",
+  ].filter(Boolean).join("\n"));
+  const collection = snapshot.matchCollection;
 
   return [
-    `**BGMS 운영 신호 점검 · ${monitorSeverityLabel(severity)}**`,
-      `범위: 최근 ${Number.isFinite(snapshot.windowHours) ? snapshot.windowHours : "확인 불가"}시간 · CI 상태와 별도인 운영 점검입니다.`,
-    "",
-    "**현재 문제**",
-    ...(lines.length ? lines : ["- 감지된 운영 경고가 없습니다."]),
-    ...(checkout ? [
-      "",
-      `**운영 점검 참고값**: ${checkout.status === "blocked" ? "확인 필요" : checkout.status === "attention" ? "주의" : checkout.status === "clear" ? "양호" : "확인 불가"}`,
-      Number.isFinite(checkout.score) ? `- 점검 참고 점수 ${checkout.score}/100` : "- 점검 점수: 확인 불가",
-    ] : []),
-    ...(snapshot.matchCollection?.available ? [
-      "",
-      `**전적 수집**: 대기 ${snapshot.matchCollection.waitingCount}건 · worker 처리 중 ${snapshot.matchCollection.runningCount}건 · 상태 ${snapshot.matchCollection.stalled ? "정체 의심" : snapshot.matchCollection.runningCount > 0 ? "처리 중" : snapshot.matchCollection.waitingCount > 0 ? "대기/재시도" : "대기 없음"}`,
-      `- 마지막 저장: ${snapshot.matchCollection.lastSavedAt || "저장 기록 없음"}`,
-      `- 마지막 저장/미취득 처리: ${snapshot.matchCollection.lastProgressAt || "처리 기록 없음"}`,
-    ] : ["", "**전적 수집**: 상태 확인 불가 (대기 0건으로 단정하지 않음)" ]),
-    ...(ownerBrief ? [
-      "",
-      `**운영 요약**: ${cleanDiscordLine(ownerBrief.headline)}`,
-      ownerBrief.doNow?.prompt ? `- 지금 할 일: ${cleanDiscordLine(ownerBrief.doNow.prompt)}` : "",
-    ] : []),
-    ...(typeof gateBlockCount === "number" ? [
-      "",
-      `**승인 차단**: ${gateBlockCount}건 (대상과 영향 확인 전에는 승인하지 마세요.)`,
-    ] : []),
-    ...(topAction ? [
-      "",
-      "**다음 조치**",
-      `- ${cleanDiscordLine(topAction.title)}`,
-      topAction.prompt ? `- ${cleanDiscordLine(topAction.prompt)}` : "",
-    ] : []),
-    ...(snapshot.playbooks?.length ? [
-      "",
-      `**참고 절차**: ${cleanDiscordLine(snapshot.playbooks[0].title)}`,
-    ] : []),
-    "",
-    "확인 위치: `/admin/dashboard?section=status` 최근 운영 점검·오류 기록",
-  ].filter(Boolean).join("\n").slice(0, 1900);
+    `**BGMS 운영 점검 · ${monitorSeverityLabel(severity)}** (최근 ${Number.isFinite(snapshot.windowHours) ? snapshot.windowHours : "확인 불가"}시간)`,
+    ...lines,
+    ...(collection?.available && collection.stalled
+      ? [`- 전적 수집: 대기 ${collection.waitingCount}건 · 마지막 저장 ${collection.lastSavedAt || "기록 없음"}`]
+      : []),
+    ...(typeof gateBlockCount === "number" && gateBlockCount > 0
+      ? [`- 승인 차단 ${gateBlockCount}건: 대상과 영향 확인 전에는 승인하지 마세요.`]
+      : []),
+    "확인 위치: `/admin/dashboard?section=status`",
+  ].join("\n").slice(0, 1900);
 }
 
 async function sendDiscordMonitorAlert(snapshot: any, supabase?: any) {
-  if (!snapshot?.alerts?.length) return { provider: "discord", configured: Boolean(process.env.DISCORD_WEBHOOK_URL), sent: false, reason: "no_alerts" };
+  if (!discordAlerts(snapshot).length) return { provider: "discord", configured: Boolean(process.env.DISCORD_WEBHOOK_URL), sent: false, reason: "no_alerts" };
   const webhookUrl = process.env.DISCORD_WEBHOOK_URL;
   if (!webhookUrl) return { provider: "discord", configured: false, sent: false, reason: "webhook_missing" };
 
@@ -643,16 +624,16 @@ async function findRecentDiscordAlert(supabase: any, snapshot: any) {
     const parsed = parseJson(run.summary);
     return parsed?.notification?.sent === true
       && typeof parsed?.notification?.messageId === "string"
-      && parsed?.severity === snapshot.severity
       && getAlertSignature(parsed) === currentSignature;
   });
 
   return recent ? { cooldownMinutes, lastSentAt: recent.completed_at || null } : null;
 }
 
+// Discord에 보이는 경고 종류와 등급이 같으면 같은 알림으로 본다.
 function getAlertSignature(snapshot: any) {
-  return (snapshot?.alerts || [])
-    .map((alert: any) => `${alert.type}:${alert.severity}`)
+  return discordAlerts(snapshot)
+    .map((alert) => `${alert.type}:${alert.severity}`)
     .sort()
     .join("|");
 }

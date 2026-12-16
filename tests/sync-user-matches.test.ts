@@ -164,6 +164,31 @@ import {
     return { dependencies, now };
   }
 
+  it("자동 수집이 끝나면 전적 화면용 최근 경기 목록도 갱신하고, 갱신 실패는 건수만 남긴다", async () => {
+    const playerResult = { status: 200, accountId: "account.linked", nickname: "Linked_Player", matchIds: ["match-1", "match-2"], rateLimitHeaders: null };
+    const supabase = { rpc: vi.fn().mockResolvedValue({ error: null }) } as never;
+    const updateRecentMatchIds = vi.fn().mockResolvedValue(undefined);
+    const { dependencies } = runnerDependencies({
+      supabase,
+      fetchRecentMatchIds: vi.fn().mockResolvedValue(playerResult),
+      updateRecentMatchIds,
+    });
+
+    const summary = await runSyncUserMatches({ limit: 15, dependencies });
+    expect(updateRecentMatchIds).toHaveBeenCalledWith(supabase, "steam", "account.linked", ["match-1", "match-2"]);
+    expect(summary.syncedIdentities).toBe(1);
+    expect(summary.recentListErrors).toBe(0);
+
+    const failing = runnerDependencies({
+      supabase,
+      fetchRecentMatchIds: vi.fn().mockResolvedValue(playerResult),
+      updateRecentMatchIds: vi.fn().mockRejectedValue(new Error("cache update failed")),
+    });
+    const failedSummary = await runSyncUserMatches({ limit: 15, dependencies: failing.dependencies });
+    expect(failedSummary.syncedIdentities).toBe(1);
+    expect(failedSummary.recentListErrors).toBe(1);
+  });
+
   it("records a successful zero-match sync with a 24-hour next eligible time", async () => {
     const { dependencies } = runnerDependencies();
     const summary = await runSyncUserMatches({ limit: 15, dependencies });
@@ -305,6 +330,41 @@ import {
       status: "idle",
       nextEligibleAt: "2026-08-19T01:00:00.000Z",
     }));
+  });
+
+  it("회원 조회 사이에 간격을 두고, 곧 채워질 한도는 기다렸다가 이어서 수집한다", async () => {
+    let clock = Date.parse("2026-08-19T00:00:00.000Z");
+    const sleep = vi.fn(async (ms: number) => { clock += ms; });
+    const readQuota = vi.fn()
+      .mockResolvedValueOnce({ remaining: 3, resetAt: "2026-08-19T00:00:30.000Z" })
+      .mockResolvedValue({ remaining: 3, resetAt: "2026-08-19T00:00:30.000Z" });
+    const { dependencies } = runnerDependencies({
+      fetchCandidates: vi.fn().mockResolvedValue([candidate(), candidate({ normalizedNickname: "second", displayNickname: "Second" })]),
+      readQuota,
+      sleep,
+      now: () => new Date(clock),
+    });
+
+    const summary = await runSyncUserMatches({ dependencies });
+    // 첫 회원: 한도 reset(30초)+1초를 기다린 뒤 조회. 둘째 회원: 10초 간격을 지킨다.
+    expect(sleep).toHaveBeenNthCalledWith(1, 31_000);
+    expect(sleep).toHaveBeenNthCalledWith(2, 10_000);
+    expect(summary.syncedIdentities).toBe(2);
+    expect(summary.stoppedReason).toBeNull();
+  });
+
+  it("시간 상한을 넘기면 남은 회원은 다음 실행으로 넘긴다", async () => {
+    let clock = Date.parse("2026-08-19T00:00:00.000Z");
+    const { dependencies } = runnerDependencies({
+      fetchCandidates: vi.fn().mockResolvedValue([candidate(), candidate({ normalizedNickname: "second", displayNickname: "Second" })]),
+      fetchRecentMatchIds: vi.fn(async () => { clock += 16 * 60 * 1000; return { status: 200, matchIds: [], rateLimitHeaders: null }; }),
+      now: () => new Date(clock),
+    });
+
+    const summary = await runSyncUserMatches({ dependencies });
+    expect(summary.syncedIdentities).toBe(1);
+    expect(summary.claimedCount).toBe(1);
+    expect(summary.stoppedReason).toBe("time_budget");
   });
 
   it("keeps 429 handling when rate-limit persistence fails and persists both response sources by default", async () => {

@@ -3542,11 +3542,12 @@ describe("🧠 Admin Agent Memory/Briefing APIs", () => {
     expect(response.status).toBe(200);
     expect(body.severity).toBe("critical");
     expect(body.alerts).toEqual(expect.arrayContaining([
-      expect.objectContaining({ type: "api_errors" }),
       expect.objectContaining({ type: "pending_approvals" }),
       expect.objectContaining({ type: "approval_gate_block", severity: "critical" }),
       expect.objectContaining({ type: "pubg_quota" })
     ]));
+    // 429만 있는 날은 한도 보호로 생긴 정상 신호라 경고하지 않는다.
+    expect(body.alerts).not.toEqual(expect.arrayContaining([expect.objectContaining({ type: "api_errors" })]));
     expect(body.approvalGateSummary.blockCount).toBe(1);
     expect(body.dailyCheckout).toEqual(expect.objectContaining({
       status: "blocked",
@@ -3598,11 +3599,10 @@ describe("🧠 Admin Agent Memory/Briefing APIs", () => {
     process.env.DISCORD_WEBHOOK_URL = "https://discord.example/webhook";
     const recentSummary = JSON.stringify({
       severity: "critical",
+      // pubg_quota는 Discord에 보내지 않으므로 직전 알림에 없어도 같은 알림으로 본다.
       alerts: [
-        { type: "api_errors", severity: "warn" },
         { type: "pending_approvals", severity: "warn" },
-        { type: "approval_gate_block", severity: "critical" },
-        { type: "pubg_quota", severity: "critical" }
+        { type: "approval_gate_block", severity: "critical" }
       ],
       notification: { provider: "discord", sent: true, messageId: "discord-message-previous" }
     });
@@ -3687,16 +3687,16 @@ describe("🧠 Admin Agent Memory/Briefing APIs", () => {
     expect(new URL(String(requestUrl)).searchParams.get("wait")).toBe("true");
     expect(requestInit.signal).toBeInstanceOf(AbortSignal);
     const payload = JSON.parse(requestInit.body as string);
-    expect(payload.content).toContain("현재 문제");
-    expect(payload.content).toContain("최근 24시간");
-    expect(payload.content).toContain("CI 상태와 별도인 운영 점검입니다");
-    expect(payload.content).toContain("**운영 점검 참고값**:");
-    expect(payload.content).not.toContain("**마감 차단**");
+    expect(payload.content).toContain("**BGMS 운영 점검 · 🚨 긴급** (최근 24시간)");
+    expect(payload.content).toContain("Execution Gate block");
+    expect(payload.content).toContain("  - 조치: ");
+    expect(payload.content).toContain("승인 차단 1건");
     expect(payload.content).not.toContain("webhook");
-    expect(payload.content).toContain("**운영 요약**:");
-    expect(payload.content).toContain("지금 할 일:");
-    expect(payload.content).toContain("**승인 차단**: 1건");
-    expect(payload.content).toContain("다음 조치");
+    // 경고와 무관한 점수·콘텐츠 추천·일반 조치 문구는 보내지 않는다.
+    expect(payload.content).not.toContain("점검 참고 점수");
+    expect(payload.content).not.toContain("지금 할 일");
+    expect(payload.content).not.toContain("다음 조치");
+    expect(payload.content).not.toContain("전적 수집");
     expect(payload.content).toContain("확인 위치: `/admin/dashboard?section=status`");
   });
 
