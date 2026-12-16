@@ -29,6 +29,7 @@ import {
   persistRateLimitSnapshot,
   readExistingMatchIds,
   readLatestQuota,
+  updateCachedRecentMatchIds,
   recordRateLimit,
 } from "../lib/pubg/syncRunnerBoundaries";
 import type {
@@ -49,13 +50,18 @@ export type {
 
 dotenv.config({ path: path.resolve(process.cwd(), ".env.local") });
 
-const DEFAULT_LIMIT = 15;
-const MAX_LIMIT = 15;
+const DEFAULT_LIMIT = 40;
+const MAX_LIMIT = 40;
 const DEFAULT_LEASE_MS = 15 * 60 * 1_000;
 const DEFAULT_MATCH_LIMIT = 10;
 const DEFAULT_MATCH_DELAY_MS = 1_000;
 const DEFAULT_PLAYER_TIMEOUT_MS = 8_000;
-const DEFAULT_SAFE_REMAINING = 0;
+// 웹 자동 갱신(AUTO_REFRESH_QUOTA_RESERVE)과 같은 여유분을 남겨 사용자 검색이 막히지 않게 한다.
+const DEFAULT_SAFE_REMAINING = 4;
+// 플레이어 API 10 RPM 중 분당 6회까지만 쓴다.
+const DEFAULT_PLAYER_INTERVAL_MS = 10_000;
+const DEFAULT_MAX_QUOTA_WAIT_MS = 65_000;
+const DEFAULT_RUN_BUDGET_MS = 15 * 60 * 1_000;
 
 export function parseSyncScriptArgs(args: string[]): { limit: number } {
   const limitIdx = args.indexOf("--limit");
@@ -231,6 +237,10 @@ export async function runSyncUserMatches(
   const matchDelayMs = dependencies.matchDelayMs ?? DEFAULT_MATCH_DELAY_MS;
   const playerTimeoutMs = dependencies.playerTimeoutMs ?? DEFAULT_PLAYER_TIMEOUT_MS;
   const safeRemaining = dependencies.safeRemaining ?? DEFAULT_SAFE_REMAINING;
+  const playerIntervalMs = dependencies.playerIntervalMs ?? DEFAULT_PLAYER_INTERVAL_MS;
+  const maxQuotaWaitMs = dependencies.maxQuotaWaitMs ?? DEFAULT_MAX_QUOTA_WAIT_MS;
+  const runBudgetMs = dependencies.runBudgetMs ?? DEFAULT_RUN_BUDGET_MS;
+  let lastPlayerCallMs: number | null = null;
   const summary: SyncRunSummary = {
     startedAt,
     finishedAt: startedAt,
@@ -243,6 +253,7 @@ export async function runSyncUserMatches(
     invalidNicknames: 0,
     notFoundMatches: 0,
     unsupportedMatches: 0,
+    recentListErrors: 0,
     upstreamErrors: 0,
     networkErrors: 0,
     rateLimited: false,
@@ -289,6 +300,7 @@ export async function runSyncUserMatches(
   const readExisting = dependencies.readExistingMatchIds || ((client, candidate, matchIds, accountId) => (
     readExistingMatchIds(client, candidate, matchIds, accountId)
   ));
+  const updateRecentIds = dependencies.updateRecentMatchIds || updateCachedRecentMatchIds;
   const ingest = dependencies.ingestMatch || ((client, matchId, candidate, key, impl) => (
     fetchAndIngestBasicMatchSummaryOutcome(
       client,
@@ -310,6 +322,14 @@ export async function runSyncUserMatches(
 
     for (const candidate of candidates) {
       if (summary.stoppedReason) break;
+      if (now().getTime() - startedMs >= runBudgetMs) {
+        summary.stoppedReason = "time_budget";
+        break;
+      }
+      if (lastPlayerCallMs !== null) {
+        const paceWaitMs = lastPlayerCallMs + playerIntervalMs - now().getTime();
+        if (paceWaitMs > 0) await sleep(paceWaitMs);
+      }
 
       const leaseToken = createLeaseToken();
       const leaseStarted = now();
@@ -392,8 +412,18 @@ export async function runSyncUserMatches(
           continue;
         }
 
-        const quota = await readQuota(supabase as SupabaseClient);
-        const quotaNow = now().getTime();
+        let quota = await readQuota(supabase as SupabaseClient);
+        let quotaNow = now().getTime();
+        if (quota && isQuotaExhausted(quota, safeRemaining, quotaNow)) {
+          // 한도는 1분마다 다시 채워지므로 reset이 가까우면 기다렸다가 다시 확인한다.
+          const resetMs = quota.resetAt ? Date.parse(quota.resetAt) : Number.NaN;
+          const waitMs = resetMs - quotaNow + 1_000;
+          if (Number.isFinite(waitMs) && waitMs > 0 && waitMs <= maxQuotaWaitMs) {
+            await sleep(waitMs);
+            quota = await readQuota(supabase as SupabaseClient);
+            quotaNow = now().getTime();
+          }
+        }
         if (quota && isQuotaExhausted(quota, safeRemaining, quotaNow)) {
           summary.stoppedReason = "quota_exhausted";
           const nextEligibleAt = futureResetAt(quota.resetAt, quotaNow) || new Date(quotaNow).toISOString();
@@ -408,6 +438,7 @@ export async function runSyncUserMatches(
           continue;
         }
 
+        lastPlayerCallMs = now().getTime();
         const playerResult = await fetchRecent(candidate, apiKey, fetchImpl);
         await recordRateLimit(summary, playerResult.rateLimitHeaders, "player", trackRateLimit);
 
@@ -515,6 +546,15 @@ export async function runSyncUserMatches(
         if (failedOutcome) {
           await settleFailed(candidate, settle, summary, now, currentFailures, failedOutcome);
           continue;
+        }
+
+        if (playerResult.accountId) {
+          try {
+            await updateRecentIds(supabase as SupabaseClient, candidate.platform, playerResult.accountId, apiMatchIds);
+          } catch {
+            // 경기는 이미 저장됐으므로 목록 갱신 실패는 건수만 남기고 다음 회원으로 넘어간다.
+            summary.recentListErrors = (summary.recentListErrors ?? 0) + 1;
+          }
         }
 
         const successNow = now().getTime();

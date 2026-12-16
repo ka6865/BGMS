@@ -409,25 +409,6 @@ jobs:
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
         run: npx tsx scripts/cleanup_pubg_cache.ts
 
-      - name: Send Daily DB and R2 Report
-        if: ${{ always() && steps.database_health.outcome == 'success' }}
-        env:
-          NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
-          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
-          CLOUDFLARE_R2_ENDPOINT: ${{ secrets.CLOUDFLARE_R2_ENDPOINT }}
-          CLOUDFLARE_R2_ACCESS_KEY_ID: ${{ secrets.CLOUDFLARE_R2_ACCESS_KEY_ID }}
-          CLOUDFLARE_R2_SECRET_ACCESS_KEY: ${{ secrets.CLOUDFLARE_R2_SECRET_ACCESS_KEY }}
-          CLOUDFLARE_R2_BUCKET_NAME: ${{ secrets.CLOUDFLARE_R2_BUCKET_NAME }}
-          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
-          SCRAPER_SUCCEEDED: ${{ steps.smart_scraper.outputs.succeeded }}
-          SCRAPER_SKIPPED: ${{ steps.smart_scraper.outputs.skipped }}
-          SCRAPER_FAILED: ${{ steps.smart_scraper.outputs.failed }}
-          DATA_QUALITY_AUDIT_OUTCOME: ${{ steps.data_quality_audit.outcome }}
-          DATA_QUALITY_MISMATCH_COUNT: ${{ steps.data_quality_audit.outputs.mismatch_count }}
-          MAINTENANCE_STATUS: 현재까지 진행 (전적 동기화·백필 전)
-          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-        run: npx tsx scripts/send_daily_storage_report.ts
-
       # 벤치마커·블루존 수집이 먼저 PUBG API 예산을 사용한다.
       # 사용자 전적 자동 갱신은 다음 날 재시도해도 되므로 핫드랍 직전의 저우선 작업으로 둔다.
       - name: Run User Matches Sync
@@ -437,7 +418,7 @@ jobs:
           NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
           PUBG_API_KEY: ${{ secrets.PUBG_API_KEY }}
-        run: npx tsx scripts/sync_user_matches.ts --limit 15
+        run: npx tsx scripts/sync_user_matches.ts --limit 40
 
       # User Matches Sync 는 집계 필드만 출력한다. 운영 요약은 유용하게 유지하되
       # 연동 닉네임이나 식별자는 Actions 요약이나 다음 잡의 output 으로 복사하지 않는다.
@@ -474,7 +455,7 @@ jobs:
             *) rate_limited=false ;;
           esac
           case "${SYNC_STOPPED_REASON:-}" in
-            rate_limited|quota_exhausted) stopped_reason="$SYNC_STOPPED_REASON" ;;
+            rate_limited|quota_exhausted|time_budget) stopped_reason="$SYNC_STOPPED_REASON" ;;
             *) stopped_reason="none" ;;
           esac
 
@@ -492,6 +473,27 @@ jobs:
             echo "| Rate-limit tracking errors | ${rate_limit_tracking_errors} |"
           } >> "$GITHUB_STEP_SUMMARY"
           printf 'rate_limit_tracking_errors=%s\n' "$rate_limit_tracking_errors" >> "$GITHUB_OUTPUT"
+
+      # 회원 자동 수집 결과까지 한 번에 보내도록 User Matches Sync 뒤에 둔다.
+      - name: Send Daily DB and R2 Report
+        if: ${{ always() && steps.database_health.outcome == 'success' }}
+        env:
+          NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          CLOUDFLARE_R2_ENDPOINT: ${{ secrets.CLOUDFLARE_R2_ENDPOINT }}
+          CLOUDFLARE_R2_ACCESS_KEY_ID: ${{ secrets.CLOUDFLARE_R2_ACCESS_KEY_ID }}
+          CLOUDFLARE_R2_SECRET_ACCESS_KEY: ${{ secrets.CLOUDFLARE_R2_SECRET_ACCESS_KEY }}
+          CLOUDFLARE_R2_BUCKET_NAME: ${{ secrets.CLOUDFLARE_R2_BUCKET_NAME }}
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+          SCRAPER_SUCCEEDED: ${{ steps.smart_scraper.outputs.succeeded }}
+          SCRAPER_SKIPPED: ${{ steps.smart_scraper.outputs.skipped }}
+          SCRAPER_FAILED: ${{ steps.smart_scraper.outputs.failed }}
+          SCRAPER_RATE_LIMITED: ${{ steps.smart_scraper.outputs.rate_limited }}
+          SYNC_SUMMARY: ${{ steps.sync_user_matches.outputs.sync_summary }}
+          DATA_QUALITY_AUDIT_OUTCOME: ${{ steps.data_quality_audit.outcome }}
+          DATA_QUALITY_MISMATCH_COUNT: ${{ steps.data_quality_audit.outputs.mismatch_count }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: npx tsx scripts/send_daily_storage_report.ts
 
       - name: Skip Hotdrop After PUBG API Rate Limit
         if: ${{ !cancelled() && steps.install.outcome == 'success' && steps.database_health.outcome == 'success' && steps.sync_user_matches.outputs.rate_limited == 'true' }}
