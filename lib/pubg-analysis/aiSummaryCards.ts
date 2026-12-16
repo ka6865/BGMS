@@ -1351,16 +1351,17 @@ function cardEvaluation(card: SummaryCard): string {
   return `관측 범위: ${observationScope(card)}.${holds.length ? ` ${holds.join(" ")}` : ""}`;
 }
 
-function groundedVerdict(cards: SummaryCard[]): string {
+export type RecentPattern = { topicId: SummaryTopicId; fact: string };
+
+function groundedVerdict(cards: SummaryCard[], recent?: RecentPattern): string {
   const ready = cards.filter(card => card.analysisStatus === "ready");
   const strong = strongestMetric(ready);
   const weak = weakestMetric({ ...ready[0], evidence: ready.flatMap(card => card.evidence) });
-  const result = [
-    strong ? `이번 관측에서 ${strong.label} 지표가 비교 평균보다 유리하게 ${weak ? "나타났으며" : "나타났습니다"}` : "",
-    weak ? `우선 ${weak.label} 지표를 다음 경기의 점검 과제로 확인해 보세요` : "",
-  ].filter(Boolean).join(", ");
-  // 모든 결론에 같은 단서 문장이 붙어 반복으로 읽혔다(2026-12-09 운영 점검 50건 중 50건). 근거 문장이 관측 범위를 이미 밝힌다.
-  return result ? `${result}.` : "이번 관측만으로는 뚜렷한 강점이나 우선 보완점을 정하지 않습니다.";
+  const strength = strong ? `상위 경기에서 돋보인 기록은 ${strong.label}(${strong.userValue})` : "";
+  const check = weak ? `${weak.label} 점검을 위해 ${METRIC_CHECKS[weak.metricId]}` : "";
+  if (strength && check && !recent) return `${strength}이며, ${check}`;
+  return [strength && strength + "입니다.", recent?.fact, check].filter(Boolean).join(" ")
+    || "이번 관측만으로는 뚜렷한 강점이나 우선 보완점을 정하지 않습니다.";
 }
 
 // 모델이 작성하는 두 코치 의견만 오류 검증 대상으로 삼는다.
@@ -1482,6 +1483,7 @@ export function normalizeSummaryCardFinal(input: unknown, cards: readonly Summar
   sanitizeCardText?: (value: string, card: SummaryCard) => string;
   hasUnsupportedMode: (value: unknown) => boolean;
   onSchemaError?: (reason: string) => void;
+  recentPattern?: RecentPattern;
   /** 판정이 난 카드에 붙일 경기 장면. 경기 기록을 가진 호출부가 넘긴다. */
   sceneFor?: (topicId: SummaryTopicId, winner: SummaryCard["winner"]) => SummaryCardScene | null;
 }): {
@@ -1775,7 +1777,7 @@ export function normalizeSummaryCardFinal(input: unknown, cards: readonly Summar
     ? `관측 ${representative.userMatchCount ?? representativeCard.context.userMatchCount}경기: ${buildSummaryCardFactText({ ...representativeCard, evidence: [representative] })}`
     : "이번 관측에서 평가할 지표가 충분하지 않습니다.";
   // Include every card, independent of provider winners and card-local praise.
-  safeVerdict = groundedVerdict(finalCards);
+  safeVerdict = groundedVerdict(finalCards, options.recentPattern);
   if (finalCards.every((card) => card.dataStatus === "unavailable")) reject("all_unavailable");
   const usable = finalCards.some((card) => card.analysisStatus === "ready");
   if (!usable && cacheable) reject("all_unavailable");
@@ -1848,7 +1850,7 @@ type TopicCandidate = { topicId: SummaryTopicId; score: number; favorable: boole
  * ① 점수 1위 ② 반대 방향(강점↔약점) 중 1위, 없으면 다음 순위 ③ 다음 비교 후보가 충분히 크면 비교, 아니면 관측 주제.
  * 비교 후보가 0~1개면 관측 주제가 빈 칸을 채우고, 그래도 모자라면 근거 부족 카드가 될 주제를 고정 순서로 채운다.
  */
-export function selectSummaryCardTopics(evidence: readonly SummaryEvidenceInput[], userMatchCount: number): string[] {
+export function selectSummaryCardTopics(evidence: readonly SummaryEvidenceInput[], userMatchCount: number, recent?: RecentPattern): string[] {
   const rows = new Map<string, SummaryEvidence>();
   for (const raw of evidence) {
     if (!isRecord(raw as unknown)) continue;
@@ -1900,6 +1902,8 @@ export function selectSummaryCardTopics(evidence: readonly SummaryEvidenceInput[
     take(comparisons[0]);
     const first = picked[0].favorable;
     take(comparisons.find((candidate) => !isPicked(candidate) && first !== null && candidate.favorable === !first) ?? comparisons.find((candidate) => !isPicked(candidate)));
+    // 첫 두 칸의 강약 균형을 지키고 세 번째에만 반복 기록을 반영한다. 비교 불가 주제를 강제로 만들지 않는다.
+    take(comparisons.find(candidate => candidate.topicId === recent?.topicId));
     const nextComparison = comparisons.find((candidate) => !isPicked(candidate));
     const observation = observations.find((candidate) => !isPicked(candidate));
     take(nextComparison && (nextComparison.score >= OBSERVATION_SLOT_MIN_SCORE || !observation) ? nextComparison : observation);

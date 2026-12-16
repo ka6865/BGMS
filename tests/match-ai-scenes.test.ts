@@ -190,3 +190,12 @@ describe("AI 코칭 카드", () => {
     expect(spicy.container.querySelector(".border-t-red-500")).not.toBeNull();
   });
 });
+
+it("평가 보류 칸을 이미 사용하지 않은 본인 장면으로 채우고 참조를 유지한다", () => {
+  const match = { timeline: [{ type: "KILL", ts: 60000, x: 1, y: 1 }, { type: "KNOCK", ts: 180000, x: 2, y: 1 }] };
+  const text = JSON.stringify({ briefFeedback: ["1:00에 처치했어.", "해당 평가는 행동 근거가 부족해 보류해."], briefFeedbackSceneIds: ["KILL-60000", null] });
+  const result = applyMatchAiSceneRefs(text, match);
+  expect(JSON.parse(result).briefFeedback[1]).toContain("기절시켰어");
+  expect(JSON.parse(result).briefFeedbackSceneIds).toEqual(["KILL-60000", "KNOCK-180000"]);
+  expect(applyMatchAiSceneRefs(result, match)).toBe(result);
+});

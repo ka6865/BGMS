@@ -221,7 +221,7 @@ describe("서버가 쓰는 개인 못한 점과 조언", () => {
     expect(a.fault).toContain("80m 밖");
     expect(a.advice).toBe("다음 교전 전에 가장 가까운 아군의 위치를 확인해 보세요.");
     expect(b.fault).toBe("");
-    expect(b.advice).toBe("");
+    expect(b.advice).toContain("7경기 중 팀 내 첫 사망은 1회입니다.");
   });
 
   it("매운맛은 서버가 붙인 한마디까지 그대로 나가고 두 번 적용해도 같다", () => {

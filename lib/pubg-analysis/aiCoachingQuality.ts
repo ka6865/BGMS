@@ -106,6 +106,9 @@ export function hasBlockingAiCoachingQualityIssue(signals: AiCoachingQualitySign
   return Object.entries(signals).some(([key, value]) => isBlockingAiCoachingSignal(key as AiCoachingQualitySignalName) && value);
 }
 
+// 경기 결과로 의도나 관전 여부까지 알 수 없다.
+export const UNSUPPORTED_PLAY_INTENT = /(?:때릴|버틸|싸울|쏠|이길|살아남을)\s*생각(?:은|도|을)?\s*(?:안\s*하|없)|의지만\s*앞서|뒤에서\s*구경만\s*(?:하|할|했)|매번\s*얻어맞|정신\s*(?:좀\s*)?차려/u;
+
 export const COACHING_JUDGMENT_WITHHELD = "해당 평가는 행동 근거가 부족해 보류합니다.";
 
 // Counts alone do not establish a rescue rate or rescue ability. Keep this

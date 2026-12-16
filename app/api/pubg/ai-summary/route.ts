@@ -13,7 +13,7 @@ import {
   type ObservedBenchmark,
 } from "@/lib/pubg-analysis/benchmarkAdapter";
 import { BENCHMARK_FILTER_VERSION, fetchMatchBandBenchmarkStats } from "@/lib/pubg-analysis/benchmarkLookup";
-import { buildSummaryCardEvidenceForMatches, calculateBoundedRate, groupSummaryMatchesByMode, hasCompatiblePopulationEvidence, hasCurrentResultVersion, matchBenchmarkBand, summaryBenchContext } from "@/lib/pubg-analysis/summaryCardInputs";
+import { recentSummaryPattern, buildSummaryCardEvidenceForMatches, calculateBoundedRate, groupSummaryMatchesByMode, hasCompatiblePopulationEvidence, hasCurrentResultVersion, matchBenchmarkBand, summaryBenchContext } from "@/lib/pubg-analysis/summaryCardInputs";
 import { hasSupportedCalculation, getValidFullResultForMatch, isFullResultForPlayerPlatform, normalizePlatform } from "@/lib/pubg-analysis/cacheIdentity";
 import { buildBackupCoachingContext } from "@/lib/pubg-analysis/backupCoaching";
 import { selectSummaryDebateTopics } from "@/lib/pubg-analysis/aiSummaryTopics";
@@ -1505,8 +1505,10 @@ export async function POST(request: Request) {
       : withoutRedefinedMetricBenchmark(legacyBench, mainModeMatches);
     // ID 카드는 카드 근거를 먼저 만들고 그 근거로 주제를 고른다(선택과 카드 판정이 같은 기준을 쓴다). 이전 형식은 기존 선택을 유지한다.
     const cardEvidence = useIdCards ? buildSummaryCardEvidenceForMatches(cardMatches, cardBenchmark, cardStats) : [];
+    const recentPattern = useIdCards && sameComparisonContext
+      ? recentSummaryPattern(selectedFullResults.filter(inBenchContext)) : undefined;
     const autoTopics = useIdCards
-      ? selectSummaryCardTopics(cardEvidence, cardMatches.length)
+      ? selectSummaryCardTopics(cardEvidence, cardMatches.length, recentPattern)
       : selectDebateTopics(mainModeStats, topicBench);
     userPrompt += `\n### [분석 집중 영역 (Debate Issues)]\n반드시 아래 3개 주제를 순서대로 다루어 주십시오:\n${autoTopics.map((t, i) => `${i + 1}. ${t}`).join(', ')}\n`;
 
@@ -1572,7 +1574,7 @@ export async function POST(request: Request) {
       const matchTypes = Array.from(new Set(cardMatches.map((match) => isCompetitiveMatch(match) ? "competitive" : "official"))).sort();
       const contextInput = {
         schemaVersion: 2,
-        selectionKey, bestSelectionKey,
+        selectionKey, bestSelectionKey, recentPattern,
         gameMode: rawModes.length === 1 ? rawModes[0] : rawModes.join("/"),
         matchType: matchTypes.length === 1 ? matchTypes[0] : "mixed",
         tier: cardBenchmark ? mainBenchContext?.tier ?? null : null,
@@ -1651,6 +1653,7 @@ export async function POST(request: Request) {
       try { parsed = typeof raw === "string" ? JSON.parse(raw) : raw; } catch { onInvalid?.("parse", "json_syntax"); return null; }
       return normalizeSummaryCardFinal(parsed, serverCards, {
         onSchemaError: (reason) => onInvalid?.("schema", reason),
+        recentPattern,
         sceneFor: (topicId, winner) => pickSummaryCardScene(topicId, winner, cardMatches, sceneRecentOrder),
         sanitizeText: (value) => sanitizeUnsupportedAiSummaryBenchmarkLanguage(sanitizeAiCoachingLanguageText(value), idCanonicalEvidence, { allowedMode: mainModeName, observedUserMetricKeys: serverCards.flatMap(card => card.evidence.filter(row => row.userValue !== null).map(row => row.metricId)) }),
         sanitizeCardText: (value, card) => {

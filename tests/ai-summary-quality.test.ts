@@ -30,6 +30,8 @@ describe('summary quality: precision and grounded conclusions', () => {
     expect(result.final.finalVerdict).toContain('평균 화력');
     expect(result.final.cards[1].reason).toContain('연막 구출률');
     expect(result.final.finalVerdict).toContain('백업 속도');
+    expect(result.final.finalVerdict).toContain('412.12');
+    expect(result.final.finalVerdict).toContain('복수 처치까지');
     expect(result.final.finalVerdict).not.toContain('약점이 확인되지 않았습니다');
     expect(result.final.cards[2].evaluation).not.toContain('약점이 확인되지 않았습니다');
     // 종합 평가는 대표 강점·보완만 쓰고 수치·기회 수·관측 경기 수는 카드에 둔다.

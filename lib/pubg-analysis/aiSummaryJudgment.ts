@@ -1,9 +1,10 @@
-import { COACHING_JUDGMENT_WITHHELD, isNegatedCoachingDirectiveTail } from './aiCoachingQuality';
+import { UNSUPPORTED_PLAY_INTENT, COACHING_JUDGMENT_WITHHELD, isNegatedCoachingDirectiveTail } from './aiCoachingQuality';
 
 // Summary cards contain outcomes and response intervals, not movement speed,
 // mental ability or engagement angles. These bounded rules cover observed
 // provider regressions; they are not a general natural-language fact checker.
 const UNSUPPORTED_INFERENCES = [
+  { id: "play_intent", pattern: UNSUPPORTED_PLAY_INTENT },
   { id: "damage_distribution_stable", pattern: /(?:피해량|화력)\s*분포(?:가|는)?\s*안정적으로\s*유지(?:되고|되었)/u },
   { id: "focus_maintained", pattern: /집중력(?:을|이)?\s*(?:잘\s*)?유지하고\s*있/u },
   { id: "consistent_damage", pattern: /(?:꾸준히|일관되게|매\s*경기)\s*(?:높은|안정적인)\s*(?:피해량|화력)(?:을|를)?\s*(?:기록했|기록한|기록하며|기록하고\s*있|유지했|보여주었)/u },

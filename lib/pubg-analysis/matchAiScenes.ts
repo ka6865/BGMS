@@ -417,8 +417,20 @@ export function applyMatchAiSceneRefs(text: string, match: unknown, beforePolicy
     const aligned = record.briefFeedback.map((sentence, index) => (
       before && original?.[index] !== sentence ? null : valid(refs[index])
     ));
+    // 일반 보류 문구만 남은 칸에는 다른 피드백이 쓰지 않은 본인 장면을 연결한다.
+    const feedback = record.briefFeedback.slice();
+    const labels: Record<string, string> = { KILL: "상대를 처치", KNOCK: "상대를 기절", DOWNED: "본인이 기절", DIED: "본인이 사망" };
+    for (const [index, line] of feedback.entries()) {
+      if (typeof line !== "string" || !/^해당 평가는 행동 근거가 부족해 보류(?:합니다|해)\.?$/u.test(line.trim())) continue;
+      const scene = catalog.find(item => labels[item.event.type] && !aligned.includes(item.id)
+        && !feedback.some(other => typeof other === "string" && other.includes(formatMatchClock(item.ts))));
+      if (!scene) continue;
+      const event = labels[scene.event.type] + (scene.event.type === "KNOCK" ? "시켰" : "했");
+      feedback[index] = formatMatchClock(scene.ts) + "에 " + event + (line.includes("합니다") ? "습니다." : "어.");
+      aligned[index] = scene.id;
+    }
     const sceneTs = new Map(catalog.map((scene) => [scene.id, scene.ts]));
-    const ordered = record.briefFeedback
+    const ordered = feedback
       .map((sentence, index) => ({ sentence, id: aligned[index], index, ts: sentenceClockMs(sentence) ?? (aligned[index] ? sceneTs.get(aligned[index]!) ?? null : null) }))
       .sort((a, b) => a.ts === null || b.ts === null ? (a.ts === null ? 1 : 0) - (b.ts === null ? 1 : 0) || a.index - b.index : a.ts - b.ts || a.index - b.index);
     next.briefFeedback = ordered.map((item) => item.sentence);
