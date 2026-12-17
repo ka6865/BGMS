@@ -39,7 +39,17 @@
 - 서버 렌더는 기본 화면으로 그리고, 브라우저에서 주소 값으로 다시 그린다. 그래서 공유 링크로 들어오면 첫 순간 무기 탭이 보였다가 지정한 탭으로 바뀐다.
 - 도감 탭을 바꾸면 `tab_clicked`(`tab: catalog_<탭>`)를 보낸다. 메타 → 파츠 이동률은 같은 방문자의 `catalog_meta` 뒤 `catalog_loadouts`로 잰다.
 
+## 메타 요청 정리와 전적 → 메타 연결
+
+로드맵 1단계의 메타 요청 정리와 작업 2를 반영한다.
+
+- `/api/pubg/meta`는 `include=loadouts`일 때만 랭커 조합·파츠 명중률·첫 1초 피해 RPC 3개를 부르고 응답에 싣는다. 파츠 조합 탭만 이 값을 보낸다. 메타 탭은 비교 RPC 1개만 부르고 `ranker*` 필드가 없다. 캐시는 인자별로 나뉘어 두 요청이 서로의 결과를 쓰지 않는다.
+- 전적 무기 숙련도 화면의 각 무기에 "이 무기 메타"(`/weapons?tab=meta&category=<분류>&weapon=<이름>`)와 랭커 조합 대상 12개 무기의 "랭커 파츠 조합"(`/weapons?tab=loadouts&weapon=<이름>`) 링크를 단다. 숙련도 ID `Item_Weapon_X_C`는 텔레메트리 키 `WeapX_C`로 바꿔 `WEAPON_NAMES`에서 메타 표본과 같은 이름을 찾고, 분류는 메타 수집과 같은 `categorizeWeapon`을 쓴다. 메타 집계 밖 무기(근접·투척 등)는 링크가 없다.
+- 효과는 0단계의 전적 → 도감·메타 이동률(1.6%)과 비교한다.
+
 ## 검증
 
 - `tests/meta-url-param.test.ts`: 허용 목록·기본값 읽기, 다른 키 보존과 기본값 삭제, 같은 키를 쓰는 두 화면의 동기화.
 - 기존 메타·파츠 UI 테스트는 테스트마다 주소를 `/`로 되돌린다.
+- `tests/weapon-meta-report-api.test.ts`: `include` 없는 요청은 랭커 RPC 없이 응답.
+- `tests/weapon-meta-links.test.ts`: 숙련도 무기 ID → 메타 이름·분류, 랭커 조합 대상 여부, 집계 밖 무기 제외.

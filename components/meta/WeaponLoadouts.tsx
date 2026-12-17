@@ -1,5 +1,6 @@
 "use client";
 
+import { RANKER_LOADOUT_WEAPONS } from "@/lib/pubg/weaponMetaLinks";
 import { useUrlParam } from "./useUrlParam";
 import { ChevronDown, RefreshCw } from "lucide-react";
 import { RANKER_LOADOUT_LIMIT, type RankerLoadoutReport, type RankerPartAccuracyReport, type RankerPartBurstReport } from "@/lib/pubg-analysis/rankerWeaponLoadouts";
@@ -27,10 +28,6 @@ export function attachmentLabel(id: string) {
   return attachmentNames[key] ?? attachmentNames[family] ?? key.replace(/^\w+?_/, "").replaceAll("_", " ");
 }
 
-const supportedWeapons = new Set([
-  "AUG", "M416", "베릴 M762", "뮤턴트", "Mk12", "Mk14", "ACE32", "MP5K",
-  "Mini14", "SLR", "드라구노프", "파마스",
-]);
 
 const attachmentSlots = [
   { label: "총구", prefixes: ["Muzzle"] },
@@ -47,11 +44,11 @@ export default function WeaponLoadouts() {
     rankerLoadouts?: RankerLoadoutReport[] | null;
     rankerPartAccuracy?: RankerPartAccuracyReport[] | null;
     rankerPartBurst?: RankerPartBurstReport[] | null;
-  }>("competitive", "파츠 조합을 불러오지 못했습니다.");
+  }>("competitive", "파츠 조합을 불러오지 못했습니다.", true);
   const [weaponName, setWeaponName] = useUrlParam<string>("weapon", "");
   const [view, setView] = useUrlParam("view", "loadouts", ["loadouts", "accuracy", "burst"] as const);
   const report = data?.rankerLoadouts?.filter(({ weapon_name, sample_count }) =>
-    supportedWeapons.has(weapon_name) && sample_count > 0,
+    RANKER_LOADOUT_WEAPONS.has(weapon_name) && sample_count > 0,
   );
   const active = report?.find(weapon => weapon.weapon_name === weaponName) ?? report?.[0];
   const combinations = active?.combinations.map(({ parts, votes }) => {

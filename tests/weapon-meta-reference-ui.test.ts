@@ -77,7 +77,7 @@ it('retries a failed ranker report in the standalone loadout tab', async () => {
  expect(await screen.findByRole('alert')).toBeTruthy();
  fireEvent.click(screen.getByRole('button', { name: '다시 불러오기' }));
  expect(await screen.findByRole('table', { name: 'AUG 랭커 파츠 조합' })).toBeTruthy();
- expect(fetchMock.mock.calls.map(([url]) => url)).toEqual(['/api/pubg/meta?matchType=competitive', '/api/pubg/meta?matchType=competitive']);
+ expect(fetchMock.mock.calls.map(([url]) => url)).toEqual(['/api/pubg/meta?matchType=competitive&include=loadouts', '/api/pubg/meta?matchType=competitive&include=loadouts']);
 });
 
 

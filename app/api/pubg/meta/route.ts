@@ -9,7 +9,7 @@ import { RANKER_LOADOUT_LIMIT } from "@/lib/pubg-analysis/rankerWeaponLoadouts";
 const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || "";
 const supabaseKey = process.env.SUPABASE_SERVICE_ROLE_KEY || "";
 const getWeaponMetaReport = unstable_cache(
-  async (patchVersion: string | null, matchType: "all" | "official" | "competitive") => {
+  async (patchVersion: string | null, matchType: "all" | "official" | "competitive", includeLoadouts: boolean) => {
     const supabase = createClient(supabaseUrl, supabaseKey);
     const { data, error } = await supabase.rpc("get_weapon_meta_patch_report", {
       p_patch_version: patchVersion,
@@ -20,7 +20,8 @@ const getWeaponMetaReport = unstable_cache(
     let rankerLoadouts = null;
     let rankerPartAccuracy = null;
     let rankerPartBurst = null;
-    if (matchType !== "official" && typeof data.patchVersion === "string") {
+    // 랭커 조합·명중률·첫 1초 피해는 파츠 조합 탭만 쓰므로 요청할 때만 조회한다.
+    if (includeLoadouts && matchType !== "official" && typeof data.patchVersion === "string") {
       if (data.scheduled) {
         rankerLoadouts = [];
         rankerPartAccuracy = [];
@@ -83,6 +84,7 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ success: false, message: "올바른 패치를 선택해 주세요." }, { status: 400 });
   }
   const matchType = requestedMatchType === "official" || requestedMatchType === "competitive" ? requestedMatchType : "all";
+  const includeLoadouts = request.nextUrl.searchParams.get("include") === "loadouts";
   if (!supabaseUrl || !supabaseKey) {
     return NextResponse.json({
       success: false,
@@ -97,7 +99,7 @@ export async function GET(request: NextRequest) {
   try {
     let data;
     try {
-      data = await getWeaponMetaReport(patchVersion, matchType);
+      data = await getWeaponMetaReport(patchVersion, matchType, includeLoadouts);
     } catch (error) {
       const code = typeof error === "object" && error !== null && "code" in error ? error.code : undefined;
       if (code === "22023") {
@@ -145,9 +147,11 @@ export async function GET(request: NextRequest) {
       scopePickShares: data.scopePickShares,
       burstCollection: data.burstCollection,
       weapons,
-      rankerLoadouts: matchType === "official" ? undefined : data.rankerLoadouts,
-      rankerPartAccuracy: matchType === "official" ? undefined : data.rankerPartAccuracy,
-      rankerPartBurst: matchType === "official" ? undefined : data.rankerPartBurst,
+      ...(includeLoadouts && matchType !== "official" ? {
+        rankerLoadouts: data.rankerLoadouts,
+        rankerPartAccuracy: data.rankerPartAccuracy,
+        rankerPartBurst: data.rankerPartBurst,
+      } : {}),
       updatedAt: new Date().toISOString(),
     }, { headers: { "Cache-Control": "public, s-maxage=60, stale-while-revalidate=120" } });
   } catch (error) {

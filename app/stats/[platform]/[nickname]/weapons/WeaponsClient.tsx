@@ -7,6 +7,7 @@ import { WEAPON_NAMES } from '@/lib/pubg-analysis/constants';
 import { normalizeWeaponMasteryItems, type WeaponMasteryCategory } from '@/lib/pubg/weaponMastery';
 import AdSenseBanner from "@/components/ads/AdSenseBanner";
 import { ADSENSE_SLOTS } from "@/lib/ads/adsenseUnits";
+import { weaponMetaLinks } from "@/lib/pubg/weaponMetaLinks";
 
 interface WeaponsClientProps {
   nickname: string;
@@ -113,6 +114,19 @@ function getWeaponImageUrl(weaponId: string): string {
     return "https://wstatic-prod.pubg.com/web/live/static/game-info/weapons/images/viewer/img-weapons-revo7.webp";
   }
   return `https://raw.githubusercontent.com/pubg/api-assets/master/Assets/Item/Weapon/Main/${weaponId}.png`;
+}
+
+// 내 무기 기록에서 같은 무기의 패치별 메타·랭커 파츠 조합으로 바로 넘어간다.
+function WeaponMetaLinks({ weaponId }: { weaponId: string }) {
+  const links = weaponMetaLinks(weaponId);
+  if (!links) return null;
+  const linkClass = "inline-flex min-h-11 items-center text-xs font-bold text-amber-300 underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-amber-400";
+  return (
+    <div className="flex flex-wrap gap-x-4">
+      <Link href={links.meta} className={linkClass}>이 무기 메타</Link>
+      {links.loadouts && <Link href={links.loadouts} className={linkClass}>랭커 파츠 조합</Link>}
+    </div>
+  );
 }
 
 type MasteryMode = 'all' | 'normal' | 'ranked';
@@ -417,6 +431,7 @@ export default function WeaponsClient({ nickname, platform, cacheData }: Weapons
                           <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 bg-rose-500/10 border border-rose-500/20 rounded-md text-[10px] font-black text-rose-400 uppercase tracking-wide mt-1.5">
                             LEVEL {item.level}
                           </span>
+                          <WeaponMetaLinks weaponId={item.weaponId} />
                         </div>
                       </div>
 
@@ -513,6 +528,7 @@ export default function WeaponsClient({ nickname, platform, cacheData }: Weapons
                           <div className="min-w-0">
                             <div className="text-sm font-black text-white truncate">{getWeaponLabel(item.weaponId)}</div>
                             <div className="text-[10px] font-bold text-gray-400">Lv.{item.level} · {item.category || '기타'}</div>
+                            <WeaponMetaLinks weaponId={item.weaponId} />
                           </div>
                         </div>
                         <StatCell label="킬" value={stats.kills.toLocaleString()} />
