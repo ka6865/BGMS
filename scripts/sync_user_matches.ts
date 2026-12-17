@@ -50,8 +50,8 @@ export type {
 
 dotenv.config({ path: path.resolve(process.cwd(), ".env.local") });
 
-const DEFAULT_LIMIT = 40;
-const MAX_LIMIT = 40;
+const DEFAULT_LIMIT = 15;
+const MAX_LIMIT = 15;
 const DEFAULT_LEASE_MS = 15 * 60 * 1_000;
 const DEFAULT_MATCH_LIMIT = 10;
 const DEFAULT_MATCH_DELAY_MS = 1_000;
