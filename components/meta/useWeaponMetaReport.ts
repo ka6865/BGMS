@@ -11,7 +11,7 @@ export type WeaponMetaReportHeader = {
   message?: string;
 };
 
-export function useWeaponMetaReport<T extends WeaponMetaReportHeader>(matchType: WeaponMetaMatchType, errorMessage: string) {
+export function useWeaponMetaReport<T extends WeaponMetaReportHeader>(matchType: WeaponMetaMatchType, errorMessage: string, includeLoadouts = false) {
   const [data, setData] = useState<T | null>(null);
   const [loading, setLoading] = useState(true);
   const [selectedPatch, setSelectedPatch] = useUrlParam<string>("patch", "");
@@ -22,7 +22,7 @@ export function useWeaponMetaReport<T extends WeaponMetaReportHeader>(matchType:
     const controller = new AbortController();
     setLoading(true);
     setLoadError("");
-    fetch(`/api/pubg/meta?matchType=${matchType}${selectedPatch ? `&patch=${encodeURIComponent(selectedPatch)}` : ""}`, { signal: controller.signal })
+    fetch(`/api/pubg/meta?matchType=${matchType}${includeLoadouts ? "&include=loadouts" : ""}${selectedPatch ? `&patch=${encodeURIComponent(selectedPatch)}` : ""}`, { signal: controller.signal })
       .then(async response => {
         const body = await response.json();
         if (!response.ok || body.success === false) throw new Error(body.message || errorMessage);
@@ -37,7 +37,7 @@ export function useWeaponMetaReport<T extends WeaponMetaReportHeader>(matchType:
         if (!controller.signal.aborted) setLoading(false);
       });
     return () => controller.abort();
-  }, [matchType, selectedPatch, reload, errorMessage]);
+  }, [matchType, selectedPatch, reload, errorMessage, includeLoadouts]);
 
   return { data, loading, loadError, selectedPatch, setSelectedPatch, retry: () => setReload(value => value + 1) };
 }
