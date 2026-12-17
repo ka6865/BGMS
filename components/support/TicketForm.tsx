@@ -20,6 +20,14 @@ export default function TicketForm({ onCreated }: { onCreated?: (ticketId: strin
   const [error, setError] = useState("");
 
   const isPrivacy = category === "privacy";
+  // 다른 유형으로 접수된 비공개 요청은 본인 확인 흐름을 거치지 않아 수동 처리가 필요하다.
+  const showPrivacyHint = !isPrivacy && /비공개/.test(`${subject} ${body}`);
+
+  function changeCategory(next: string) {
+    setCategory(next);
+    setTarget(null);
+    setAttachmentIds([]);
+  }
   const canSubmit = !isSubmitting && !isUploading && Boolean(subject.trim()) && Boolean(body.trim())
     && (!isPrivacy || (Boolean(target) && attachmentIds.length > 0));
 
@@ -108,7 +116,7 @@ export default function TicketForm({ onCreated }: { onCreated?: (ticketId: strin
   return (
     <form onSubmit={submit} className="space-y-5 rounded-3xl border border-white/10 bg-[#171717] p-5 text-white sm:p-7">
       <div className="grid gap-4 sm:grid-cols-2">
-        <label className="text-sm font-bold">문의 유형<select aria-label="문의 유형" value={category} onChange={(event) => { setCategory(event.target.value); setTarget(null); setAttachmentIds([]); }} className="mt-2 min-h-11 w-full rounded-xl border border-white/10 bg-black/20 px-3 font-normal outline-none focus:border-amber-400/60">
+        <label className="text-sm font-bold">문의 유형<select aria-label="문의 유형" value={category} onChange={(event) => changeCategory(event.target.value)} className="mt-2 min-h-11 w-full rounded-xl border border-white/10 bg-black/20 px-3 font-normal outline-none focus:border-amber-400/60">
           <option value="account">계정</option><option value="community">커뮤니티</option><option value="bug">오류</option><option value="privacy">전적 비공개 요청</option><option value="other">기타</option>
         </select></label>
         <label className="text-sm font-bold">제목<input aria-label="제목" value={subject} maxLength={120} onChange={(event) => setSubject(event.target.value)} className="mt-2 min-h-11 w-full rounded-xl border border-white/10 bg-black/20 px-3 font-normal outline-none focus:border-amber-400/60" /></label>
@@ -126,6 +134,10 @@ export default function TicketForm({ onCreated }: { onCreated?: (ticketId: strin
       </div>}
 
       <label className="block text-sm font-bold">문의 내용<textarea aria-label="문의 내용" value={body} maxLength={5000} onChange={(event) => setBody(event.target.value)} rows={7} className="mt-2 w-full rounded-xl border border-white/10 bg-black/20 px-3 py-3 font-normal outline-none focus:border-amber-400/60" /></label>
+      {showPrivacyHint && <div role="status" className="flex flex-col gap-3 rounded-2xl border border-amber-400/30 bg-amber-400/[0.06] p-4 sm:flex-row sm:items-center sm:justify-between">
+        <p className="text-sm leading-6 text-amber-100">전적 비공개 요청은 &apos;전적 비공개 요청&apos; 유형으로 접수해야 바로 처리할 수 있습니다.</p>
+        <button type="button" onClick={() => changeCategory("privacy")} className="min-h-11 shrink-0 rounded-xl border border-amber-400/50 px-4 text-sm font-bold text-amber-200">유형 바꾸기</button>
+      </div>}
       <label className="block text-sm font-bold">첨부파일<input aria-label="첨부파일" type="file" accept="image/*" multiple onChange={(event) => { const files = Array.from(event.target.files ?? []); event.target.value = ""; void uploadFiles(files); }} disabled={isUploading} className="mt-2 block w-full text-sm text-white/60 file:mr-3 file:rounded-lg file:border-0 file:bg-white/10 file:px-3 file:py-2 file:text-white" /></label>
       <p className="text-xs text-white/50">PNG·JPEG·WebP 이미지, 파일당 3MB 이하, 최대 3개</p>
       {attachmentIds.length > 0 && <p className="text-xs text-emerald-300">첨부파일 {attachmentIds.length}개 준비 완료</p>}

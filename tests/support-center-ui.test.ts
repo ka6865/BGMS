@@ -87,6 +87,15 @@ describe("support center UI", () => {
     expect(screen.getByRole("button", { name: "문의 제출" }).hasAttribute("disabled")).toBe(true);
   });
 
+  it("suggests the privacy category when a general inquiry mentions 비공개", () => {
+    render(React.createElement(TicketForm, {}));
+    expect(screen.queryByRole("button", { name: "유형 바꾸기" })).toBeNull();
+    fireEvent.change(screen.getByLabelText("제목"), { target: { value: "전적비공개" } });
+    fireEvent.click(screen.getByRole("button", { name: "유형 바꾸기" }));
+    expect((screen.getByLabelText("문의 유형") as HTMLSelectElement).value).toBe("privacy");
+    expect(screen.queryByRole("button", { name: "유형 바꾸기" })).toBeNull();
+  });
+
   it("navigates after a successful general inquiry and leaves an attachment error retryable", async () => {
     const fetchMock = vi.mocked(fetch);
     fetchMock.mockImplementationOnce(() => response({ ticket: { id: ticket.id } }, 201));
