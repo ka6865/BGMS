@@ -49,6 +49,19 @@ describe("linked player sync server wrappers", () => {
     });
   });
 
+  it("accepts the daily workflow limit of 40 and rejects more", async () => {
+    const supabaseAdmin = createClient({ data: [], error: null });
+    const activeSince = "2026-07-19T00:00:00.000Z";
+
+    await expect(fetchLinkedPlayerSyncCandidates({ supabaseAdmin, limit: 40, activeSince })).resolves.toEqual([]);
+    expect(supabaseAdmin.rpc).toHaveBeenCalledWith("list_pubg_linked_sync_candidates", {
+      p_limit: 40,
+      p_active_since: activeSince,
+    });
+    await expect(fetchLinkedPlayerSyncCandidates({ supabaseAdmin, limit: 41, activeSince }))
+      .rejects.toThrow("linked-player-sync-invalid-list-limit");
+  });
+
   it("returns a boolean claim result with canonical RPC arguments", async () => {
     const supabaseAdmin = createClient({ data: true, error: null });
     const leaseToken = "11111111-1111-4111-8111-111111111111";
