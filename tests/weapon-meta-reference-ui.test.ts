@@ -6,7 +6,7 @@ import WeaponLoadouts from '../components/meta/WeaponLoadouts';
 import WeaponMetaDashboard from '../components/meta/WeaponMetaDashboard';
 const metric={match_count:100,pick_share:25,avg_damage:100,sustained_hits:2,burst_sample_count:30,burst_available:true,kill_efficiency:10};
 const data={success:true,patchVersion:'43.1',patches:[{version:'43.1',startsAt:'2026-09-10T08:30:00Z'},{version:'42.3',startsAt:'2026-08-12T03:00:00Z'}],weapons:[{weapon_name:'AKM',weapon_category:'AR',pre_patch:metric,post_patch:metric}],dailyWeaponTrend:[],scopePickShares:[],burstCollection:{pre:{total:100,completed:80},post:{total:5000,completed:4500}}};
-afterEach(()=>{cleanup();vi.unstubAllGlobals();});
+afterEach(()=>{cleanup();vi.unstubAllGlobals();window.history.replaceState(null,"","/");});
 it('shows saved metrics directly with patch selection and no provenance controls',async()=>{
  vi.stubGlobal('fetch',vi.fn().mockResolvedValue(Response.json(data)));
  render(createElement(WeaponMetaDashboard));

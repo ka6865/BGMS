@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { useUrlParam } from "./useUrlParam";
 
 export type WeaponMetaMatchType = "all" | "official" | "competitive";
 
@@ -13,7 +14,7 @@ export type WeaponMetaReportHeader = {
 export function useWeaponMetaReport<T extends WeaponMetaReportHeader>(matchType: WeaponMetaMatchType, errorMessage: string) {
   const [data, setData] = useState<T | null>(null);
   const [loading, setLoading] = useState(true);
-  const [selectedPatch, setSelectedPatch] = useState("");
+  const [selectedPatch, setSelectedPatch] = useUrlParam<string>("patch", "");
   const [loadError, setLoadError] = useState("");
   const [reload, setReload] = useState(0);
 

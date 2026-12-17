@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import PartBurst from "@/components/meta/PartBurst";
 import type { RankerPartBurstReport } from "@/lib/pubg-analysis/rankerWeaponLoadouts";
 
-afterEach(cleanup);
+afterEach(() => { cleanup(); window.history.replaceState(null, "", "/"); });
 const comp = "Item_Attach_Weapon_Muzzle_Compensator_C";
 const brake = "Item_Attach_Weapon_Muzzle_AR_MuzzleBrake_C";
 const tilted = "Item_Attach_Weapon_Lower_TiltedGrip_C";

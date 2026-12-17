@@ -1,9 +1,9 @@
-import { useState } from "react";
+import { useUrlParam } from "./useUrlParam";
 import {
   PART_ACCURACY_MIN_PLAYER_MATCHES, PART_ACCURACY_SLOTS, PART_BURST_MIN_ENGAGEMENTS, PART_BURST_NEAR_METERS, comboBurstRows, partBurstRows, weaponBurstRows,
   type BurstBand, type BurstRow, type RankerPartBurstReport,
 } from "@/lib/pubg-analysis/rankerWeaponLoadouts";
-import { COMBO_BASES, SLOT_LABELS, comboName } from "./PartAccuracy";
+import { COMBO_BASES, COMBO_BASIS_VALUES, PART_UNITS, SLOT_LABELS, comboName } from "./PartAccuracy";
 const BANDS: { value: BurstBand; label: string }[] = [
   { value: "all", label: "전체 거리" },
   { value: "near", label: `${PART_BURST_NEAR_METERS}m 미만` },
@@ -56,10 +56,10 @@ export default function PartBurst({ reports, weaponName, patchVersion, partLabel
   patchVersion: string;
   partLabel: (id: string) => string;
 }) {
-  const [band, setBand] = useState<BurstBand>("all");
-  const [mode, setMode] = useState<"parts" | "combos">("parts");
-  const [slot, setSlot] = useState<string>("Muzzle");
-  const [basis, setBasis] = useState<string>(COMBO_BASES[0].value);
+  const [band, setBand] = useUrlParam<BurstBand>("band", "all", BANDS.map(({ value }) => value));
+  const [mode, setMode] = useUrlParam("unit", "parts", PART_UNITS);
+  const [slot, setSlot] = useUrlParam<string>("slot", "Muzzle", PART_ACCURACY_SLOTS);
+  const [basis, setBasis] = useUrlParam<string>("basis", COMBO_BASES[0].value, COMBO_BASIS_VALUES);
   const weapons = weaponBurstRows(reports, band).sort(byDamage);
   const report = reports.find((weapon) => weapon.weapon_name === weaponName);
   const rows = (mode === "parts" ? partBurstRows(report, slot, band) : comboBurstRows(report, basis, band)).sort(byDamage);

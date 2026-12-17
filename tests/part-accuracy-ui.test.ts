@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import PartAccuracy from "@/components/meta/PartAccuracy";
 import { comboAccuracyRows, partAccuracyRows, weaponAccuracy, type RankerPartAccuracyReport } from "@/lib/pubg-analysis/rankerWeaponLoadouts";
 
-afterEach(cleanup);
+afterEach(() => { cleanup(); window.history.replaceState(null, "", "/"); });
 const comp = "Item_Attach_Weapon_Muzzle_Compensator_C";
 const brake = "Item_Attach_Weapon_Muzzle_AR_MuzzleBrake_C";
 const flash = "Item_Attach_Weapon_Muzzle_FlashHider_C";
