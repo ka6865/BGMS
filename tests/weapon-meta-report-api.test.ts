@@ -69,9 +69,12 @@ describe('weapon meta aggregate report boundary', () => {
     expect(normal.rankerLoadouts).toBeUndefined();
     expect(normal.rankerPartAccuracy).toBeUndefined();
     expect(normal.rankerPartBurst).toBeUndefined();
-    // 메타 탭처럼 include 없이 요청하면 랭커 조회 없이 비교표만 돌려준다.
-    const metaOnly = await (await GET(new NextRequest('http://localhost/api/pubg/meta?patch=44.2&matchType=competitive'))).json();
+    // 웹 메타 탭처럼 include=meta로 요청하면 랭커 조회 없이 비교표만 돌려준다.
+    const metaOnly = await (await GET(new NextRequest('http://localhost/api/pubg/meta?patch=44.2&matchType=competitive&include=meta'))).json();
     expect(metaOnly.rankerLoadouts).toBeUndefined();
+    // 배포된 모바일 앱처럼 include 없이 요청하면 예전처럼 랭커 조합을 함께 돌려준다.
+    const legacyApp = await (await GET(new NextRequest('http://localhost/api/pubg/meta?patch=44.2&matchType=competitive'))).json();
+    expect(legacyApp.rankerLoadouts).toEqual(loadouts);
     expect(rpc).toHaveBeenCalledTimes(10);
   });
   it('keeps a legacy-only report collecting while the post-patch period is empty', async () => {

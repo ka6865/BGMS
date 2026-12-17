@@ -22,7 +22,7 @@ export function useWeaponMetaReport<T extends WeaponMetaReportHeader>(matchType:
     const controller = new AbortController();
     setLoading(true);
     setLoadError("");
-    fetch(`/api/pubg/meta?matchType=${matchType}${includeLoadouts ? "&include=loadouts" : ""}${selectedPatch ? `&patch=${encodeURIComponent(selectedPatch)}` : ""}`, { signal: controller.signal })
+    fetch(`/api/pubg/meta?matchType=${matchType}&include=${includeLoadouts ? "loadouts" : "meta"}${selectedPatch ? `&patch=${encodeURIComponent(selectedPatch)}` : ""}`, { signal: controller.signal })
       .then(async response => {
         const body = await response.json();
         if (!response.ok || body.success === false) throw new Error(body.message || errorMessage);

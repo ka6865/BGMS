@@ -84,7 +84,8 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ success: false, message: "올바른 패치를 선택해 주세요." }, { status: 400 });
   }
   const matchType = requestedMatchType === "official" || requestedMatchType === "competitive" ? requestedMatchType : "all";
-  const includeLoadouts = request.nextUrl.searchParams.get("include") === "loadouts";
+  // 배포된 모바일 앱은 include 없이 랭커 조합을 읽으므로 기본은 포함하고, 웹 메타 탭만 include=meta로 뺀다.
+  const includeLoadouts = request.nextUrl.searchParams.get("include") !== "meta";
   if (!supabaseUrl || !supabaseKey) {
     return NextResponse.json({
       success: false,
