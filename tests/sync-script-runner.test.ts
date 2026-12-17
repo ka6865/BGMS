@@ -7,9 +7,9 @@ import { parseSyncScriptArgs, shouldStopSyncAfterStatus } from "../scripts/sync_
      expect(args.limit).toBe(20);
    });
  
-  it("defaults limit to 40 if unprovided", () => {
+  it("defaults limit to 15 if unprovided", () => {
     const args = parseSyncScriptArgs([]);
-    expect(args.limit).toBe(40);
+    expect(args.limit).toBe(15);
   });
 
   it("stops the background sync immediately after PUBG API rate limiting", () => {

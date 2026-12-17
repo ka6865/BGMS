@@ -418,7 +418,7 @@ jobs:
           NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
           PUBG_API_KEY: ${{ secrets.PUBG_API_KEY }}
-        run: npx tsx scripts/sync_user_matches.ts --limit 40
+        run: npx tsx scripts/sync_user_matches.ts --limit 15
 
       # User Matches Sync 는 집계 필드만 출력한다. 운영 요약은 유용하게 유지하되
       # 연동 닉네임이나 식별자는 Actions 요약이나 다음 잡의 output 으로 복사하지 않는다.
