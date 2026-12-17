@@ -1,9 +1,10 @@
 "use client";
 
-import React, { useState, useMemo } from "react";
+import React, { useMemo } from "react";
 import { ArrowDownRight, ArrowRight, ArrowUpRight, ChevronDown, Minus, RefreshCw } from "lucide-react";
 import { CartesianGrid, Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 
+import { useUrlParam } from "./useUrlParam";
 import { useWeaponMetaReport, type WeaponMetaReportHeader, type WeaponMetaMatchType } from "./useWeaponMetaReport";
 
 interface WeaponComparisonItem {
@@ -105,9 +106,9 @@ const signedDelta = (value: number, decimals: number, unit: string) => {
 };
 
 export default function WeaponMetaDashboard() {
-  const [preferredCategory, setCategory] = useState("ALL");
-  const [selectedTrendWeapon, setSelectedTrendWeapon] = useState<string>("ALL");
-  const [metaMatchType, setMetaMatchType] = useState<WeaponMetaMatchType>("all");
+  const [preferredCategory, setCategory] = useUrlParam<string>("category", "ALL");
+  const [selectedTrendWeapon, setSelectedTrendWeapon] = useUrlParam<string>("weapon", "ALL");
+  const [metaMatchType, setMetaMatchType] = useUrlParam<WeaponMetaMatchType>("type", "all", ["all", "official", "competitive"]);
   const { data, loading, loadError, retry, selectedPatch, setSelectedPatch } = useWeaponMetaReport<WeaponMetaReportHeader & {
     preStartedAt?: string;
     preEndedAt?: string;

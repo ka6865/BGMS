@@ -118,7 +118,7 @@ export type BgmsEvent =
     }
   | {
       name: "tab_clicked";
-      params: { tab: string; nickname: string };
+      params: { tab: string; nickname?: string };
     }
   | {
       name: "map_viewed";

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useUrlParam } from "./useUrlParam";
 import { ChevronDown, RefreshCw } from "lucide-react";
 import { RANKER_LOADOUT_LIMIT, type RankerLoadoutReport, type RankerPartAccuracyReport, type RankerPartBurstReport } from "@/lib/pubg-analysis/rankerWeaponLoadouts";
 import PartAccuracy from "./PartAccuracy";
@@ -48,8 +48,8 @@ export default function WeaponLoadouts() {
     rankerPartAccuracy?: RankerPartAccuracyReport[] | null;
     rankerPartBurst?: RankerPartBurstReport[] | null;
   }>("competitive", "파츠 조합을 불러오지 못했습니다.");
-  const [weaponName, setWeaponName] = useState("");
-  const [view, setView] = useState<"loadouts" | "accuracy" | "burst">("loadouts");
+  const [weaponName, setWeaponName] = useUrlParam<string>("weapon", "");
+  const [view, setView] = useUrlParam("view", "loadouts", ["loadouts", "accuracy", "burst"] as const);
   const report = data?.rankerLoadouts?.filter(({ weapon_name, sample_count }) =>
     supportedWeapons.has(weapon_name) && sample_count > 0,
   );

@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useUrlParam } from "./useUrlParam";
 import {
   PART_ACCURACY_MIN_PLAYER_MATCHES, PART_ACCURACY_MIN_SHOTS, PART_ACCURACY_SLOTS, comboAccuracyRows, partAccuracyRows, weaponAccuracy,
   type AccuracyRow, type RankerPartAccuracyReport,
@@ -10,6 +11,9 @@ export const COMBO_BASES = [
   { value: "Muzzle,Lower,Stock", label: "총구 + 손잡이 + 개머리판" },
   { value: "", label: "전체 파츠" },
 ] as const;
+// 명중률과 첫 1초 피해가 같은 집계 단위·슬롯·조합 기준을 주소로 공유한다.
+export const PART_UNITS = ["parts", "combos"] as const;
+export const COMBO_BASIS_VALUES = COMBO_BASES.map((item) => item.value);
 const PREVIEW_ROWS = 12;
 
 /** 조합 이름. 전체 조합은 인게임 슬롯 순서(총구 → 손잡이 → 탄창 → 개머리판 → 조준기)로 보여 준다. */
@@ -30,10 +34,10 @@ export default function PartAccuracy({ report, weaponName, patchVersion, partLab
   patchVersion: string;
   partLabel: (id: string) => string;
 }) {
-  const [mode, setMode] = useState<"parts" | "combos">("parts");
-  const [slot, setSlot] = useState<string>("Muzzle");
-  const [basis, setBasis] = useState<string>(COMBO_BASES[0].value);
-  const [sort, setSort] = useState<"shots" | "rate">("shots");
+  const [mode, setMode] = useUrlParam("unit", "parts", PART_UNITS);
+  const [slot, setSlot] = useUrlParam<string>("slot", "Muzzle", PART_ACCURACY_SLOTS);
+  const [basis, setBasis] = useUrlParam<string>("basis", COMBO_BASES[0].value, COMBO_BASIS_VALUES);
+  const [sort, setSort] = useUrlParam("sort", "shots", ["shots", "rate"] as const);
   const [expanded, setExpanded] = useState(false);
   const nameOf = (row: AccuracyRow) => mode === "parts" ? (row.parts[0] ? partLabel(row.parts[0]) : "미장착") : comboName(row.parts, basis, partLabel);
 

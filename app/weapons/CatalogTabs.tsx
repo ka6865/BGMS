@@ -6,10 +6,14 @@ import WeaponCompare, { COMPARE_LIMIT, type CompareEntry } from "@/components/ga
 import WeaponLoadouts from "@/components/meta/WeaponLoadouts";
 import WeaponMetaDashboard from "@/components/meta/WeaponMetaDashboard";
 import type { OfficialItem } from "@/lib/patch-notes/officialCatalog";
+import { useUrlParam } from "@/components/meta/useUrlParam";
+import { trackEvent } from "@/lib/analytics";
 import WeaponsClient, { type OfficialStatus } from "./WeaponsClient";
 
+const CATALOG_TABS = ["weapons", "meta", "loadouts", "vehicles"] as const;
+
 export default function CatalogTabs() {
-  const [tab, setTab] = useState<"weapons" | "meta" | "loadouts" | "vehicles">("weapons");
+  const [tab, setTab] = useUrlParam("tab", "weapons", CATALOG_TABS);
   const [vehiclesVisited, setVehiclesVisited] = useState(false);
   const [simulator, setSimulator] = useState(false);
   const [simulatorVisited, setSimulatorVisited] = useState(false);
@@ -35,7 +39,7 @@ export default function CatalogTabs() {
     <div className="mx-auto max-w-7xl">
       <h1 className="text-3xl font-black tracking-tight sm:text-4xl">도감 및 메타</h1>
       <nav aria-label="도감 분류" className="mt-6 flex flex-wrap gap-x-6 border-b border-zinc-700">
-        {([['weapons','무기'],['meta','메타'],['loadouts','파츠 조합'],['vehicles','탈것']] as const).map(([value,label]) => <button key={value} type="button" aria-pressed={tab === value} onClick={() => { setTab(value); if (value === "vehicles") setVehiclesVisited(true); }} className={`min-h-12 min-w-11 border-b-2 px-1 text-sm font-bold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 ${tab === value ? "border-amber-400 text-amber-400" : "border-transparent text-zinc-400 hover:text-white"}`}>{label}</button>)}
+        {([['weapons','무기'],['meta','메타'],['loadouts','파츠 조합'],['vehicles','탈것']] as const).map(([value,label]) => <button key={value} type="button" aria-pressed={tab === value} onClick={() => { if (value !== tab) trackEvent({ name: "tab_clicked", params: { tab: `catalog_${value}` } }); setTab(value); if (value === "vehicles") setVehiclesVisited(true); }} className={`min-h-12 min-w-11 border-b-2 px-1 text-sm font-bold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 ${tab === value ? "border-amber-400 text-amber-400" : "border-transparent text-zinc-400 hover:text-white"}`}>{label}</button>)}
       </nav>
       <div className="mt-7">
         <div hidden={tab !== "weapons"}><OfficialCatalog category="weapons" onItemsLoaded={handleItemsLoaded} onLoadError={handleLoadError}
@@ -47,7 +51,7 @@ export default function CatalogTabs() {
             setSimulator(true);
           }} /></div>
         {/* 탈것은 처음 열 때 조회하고, 이후에는 탭 상태 보존을 위해 마운트를 유지한다. */}
-        {vehiclesVisited && <div hidden={tab !== "vehicles"}><OfficialCatalog category="vehicles" /></div>}
+        {(vehiclesVisited || tab === "vehicles") && <div hidden={tab !== "vehicles"}><OfficialCatalog category="vehicles" /></div>}
         {tab === "meta" && <WeaponMetaDashboard />}
         {tab === "loadouts" && <WeaponLoadouts />}
       </div>
