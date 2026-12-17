@@ -30,13 +30,15 @@
 
 ## 회원 자동 수집 처리량
 
-하루 대상 회원 상한을 15명에서 40명으로 올렸다(`--limit 40`, 코드 상한 `MAX_LIMIT = 40`). 2026-12-17 기준 30일 안에 접속한 수집 대상은 34명이다. 플레이어 API(10 RPM)는 웹 검색과 같이 쓰므로 다음 기준으로 속도를 맞춘다.
+하루 대상 회원 상한을 15명에서 40명으로 올렸다(`--limit 40`, 스크립트 `MAX_LIMIT = 40`, 후보 조회 래퍼 `MAX_CANDIDATE_LIMIT = 40`, DB 함수 `list_pubg_linked_sync_candidates` 상한 40). 2026-12-17 기준 30일 안에 접속한 수집 대상은 34명이다. 플레이어 API(10 RPM)는 웹 검색과 같이 쓰므로 다음 기준으로 속도를 맞춘다.
 
 - 회원 조회 사이 최소 10초(분당 최대 6회). 나머지 분당 4회는 웹 검색 몫으로 남긴다.
 - 남은 한도가 4 이하(`AUTO_REFRESH_QUOTA_RESERVE`와 같은 여유분)면 건너뛰지 않는다. reset이 65초 안이면 기다렸다가 다시 확인하고, 그보다 멀면 기존처럼 `quota_exhausted`로 멈춘다.
 - 실행 전체가 15분을 넘으면 `time_budget`으로 멈추고 남은 회원은 다음 실행에서 처리한다.
 
 회원당 새 경기 저장 상한(10경기)은 바꾸지 않았다.
+
+PR #581은 스크립트 상한만 올리고 후보 조회 래퍼와 DB 함수의 15명 상한을 남겨 2026-12-17 일일 작업이 `linked-player-sync-invalid-list-limit`으로 시작 직후 실패했다. PR #582로 15명으로 되돌린 뒤 세 곳 상한을 함께 올렸다. DB 함수는 요청이 상한을 넘으면 오류 없이 잘라 돌려주므로, migration `20261217120000_linked_sync_candidate_limit_40` 적용 전에는 40을 요청해도 15명만 처리된다.
 
 일일 데이터 점검의 메타 경고는 무기 표본 24시간 0행, 또는 2일 전 랭커 조합 0경기일 때 붙는다. 랭커 수집은 하루 늦게 돌아서 어제 0경기는 경고하지 않는다.
 
@@ -47,3 +49,4 @@
 - `tests/benchmark-cohort-scraper.test.ts`: `scraperRunNeedsAttention`의 429 부분 실패 처리.
 - `tests/sync-user-matches.test.ts`: 자동 수집 성공 시 최근 경기 목록 갱신, 갱신 실패 시 건수만 남김, 회원 조회 간격, 한도 reset 대기, 시간 상한.
 - `tests/daily-storage-report.test.ts`: 회원 자동 수집 줄, 회원 현황 집계 기준, `sync_summary` 파싱.
+- `npm run verify:migrations` 시나리오 13-1: 후보 45명 중 40을 요청하면 40명, 100을 요청해도 40명.

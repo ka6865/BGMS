@@ -60,7 +60,7 @@ export type CompleteLinkedPlayerSyncInput = {
   lastErrorCode: string | null;
 };
 
-const MAX_CANDIDATE_LIMIT = 15;
+const MAX_CANDIDATE_LIMIT = 40;
 const ACTIVE_WINDOW_MS = 30 * 24 * 60 * 60 * 1000;
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const SYNC_STATUSES = new Set<LinkedPlayerSyncStatus>([

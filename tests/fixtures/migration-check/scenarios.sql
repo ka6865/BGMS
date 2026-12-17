@@ -297,6 +297,26 @@ begin
   raise notice 'PASS: linked 후보 dedupe·활동 필터·lease 비교·completion';
 end $$;
 
+\echo '--- 시나리오 13-1: linked sync 후보 상한 40 ---'
+insert into public.profiles (id, pubg_nickname, pubg_platform, last_active_at, updated_at)
+select ('66666666-6666-4666-8666-6666666670' || lpad(n::text, 2, '0'))::uuid,
+  'Limit_Player_' || n, 'steam', now() - interval '1 hour', now()
+from generate_series(1, 45) as n
+on conflict (id) do nothing;
+
+do $$
+declare capped integer; requested integer;
+begin
+  select count(*) into requested from public.list_pubg_linked_sync_candidates(40, now() - interval '30 days');
+  select count(*) into capped from public.list_pubg_linked_sync_candidates(100, now() - interval '30 days');
+  if requested <> 40 or capped <> 40 then
+    raise exception 'FAIL: linked 후보 상한 40 오류 (요청 40: %, 요청 100: %)', requested, capped;
+  end if;
+  raise notice 'PASS: linked 후보 상한 40';
+end $$;
+
+delete from public.profiles where pubg_nickname like 'Limit_Player_%';
+
 \echo '--- 시나리오 14: linked sync ACL·canonical CHECK·실제 역할 경계 ---'
 do $$
 declare
