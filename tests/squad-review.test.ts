@@ -27,15 +27,19 @@ describe("팀 장면과 경기별 기여", () => {
     expect(result.coaching).not.toMatch(/전멸|전원 사망|독립운동가|같은 경로|두 판을 골라|비우승|빠질 길/);
     // 수치는 시상식에 한 번만, 개인 칸에는 별명과 한마디만 둔다.
     expect(result.memberFeedbacks[0].praise).toBe("포복 훈련 교관. 상대팀 바닥 체험은 네가 다 시켜 줬네.");
-    expect(result.memberFeedbacks[1].praise).toBe("어시스트 장부 관리인. 킬로그 자랑하는 놈 있으면 이 장부부터 펼쳐라.");
-    expect(result.overallOpinion).toContain("오늘의 시상식: 포복 훈련 교관 Alpha(적 기절 12회 팀 최다), 어시스트 장부 관리인 Bravo(어시스트 12회 팀 최다).");
-    expect(result.overallOpinion.match(/오늘의 시상식/g)).toHaveLength(1);
+    expect(result.memberFeedbacks[1].praise).toBe("어시스트 장부 관리인. 킬 자랑하는 팀원 있으면 어시스트부터 보여 줘.");
+    expect(result.overallOpinion).not.toContain("시상식");
+    expect(result).toMatchObject({ awards: [
+      {name:"Alpha", title:"포복 훈련 교관", stat:"적 기절 12회 팀 최다"},
+      {name:"Bravo", title:"어시스트 장부 관리인", stat:"어시스트 12회 팀 최다"},
+    ] });
     expect(run(result)).toEqual(result);
     const input = {review, groupKey:"Bravo", nickname:"Alpha", stats:{}, scores:{}, roleProfiles:profiles};
     expect(buildSquadAiCoachingPrompt(input).prompt).toContain("에란겔 18:32");
     expect(buildSquadAiCoachingPrompt({...input, coachingStyle:"mild"}).prompt).not.toContain("에란겔 18:32");
     // 착한맛은 장면·시상식을 붙이지 않는다.
     const mild = applySquadEvidencePolicy(source, {}, null, undefined, profiles, {review, coachingStyle:"mild", teamMode:"duo"});
+    expect(mild).not.toHaveProperty("awards");
     expect(JSON.stringify(mild)).not.toMatch(/에란겔 18:32|시상식|포복 훈련 교관/);
   });
   it("같은 경기 구성은 순서와 캐시 재처리에 무관하고 새 경기에서는 조언 후보가 달라질 수 있다", () => {
@@ -114,24 +118,51 @@ describe("팀 장면과 경기별 기여", () => {
     ] } }));
     const review = buildSquadReview(games, squad, []);
     review.links.push({kind:"revive", from:"Delta", to:"Bravo", count:3, matches:4}, {kind:"revive", from:"Bravo", to:"Delta", count:2, matches:4});
-    const { praise, pair, ceremony } = squadContributions(review);
+    const { praise, pair, awards } = squadContributions(review);
     expect(praise.get("Alpha")).toBe("포복 훈련 교관. 상대팀 바닥 체험은 네가 다 시켜 줬네.");
     expect(praise.get("Bravo")).toMatch(/^어시스트 장부 관리인\. /);
     expect(praise.get("Delta")).toMatch(/^전담 구급대원\. /);
-    expect(praise.get("Charlie")).toBe("로비 지각생. 평균으로 따지면 로비 도착은 네가 제일 늦어.");
+    expect(praise.get("Charlie")).toBe("끝까지 살아남기. 팀원들아, 오래 사는 법은 얘한테 물어봐.");
     expect(praise.get("Delta")).toContain("관측 4판 기준");
     // 양쪽 소생이 이미 개인 칭찬에 쓰였으면 팀 화제로 다시 꺼내지 않는다.
     expect(pair).not.toContain("서로");
-    expect(ceremony).toBe("오늘의 시상식: 포복 훈련 교관 Alpha(적 기절 24회 팀 최다), 어시스트 장부 관리인 Bravo(어시스트 18회 팀 최다), 전담 구급대원 Delta(소생 12회 팀 최다), 로비 지각생 Charlie(평균 생존 25분 00초 팀 최장).");
-    const titles = ceremony.match(/(포복 훈련 교관|어시스트 장부 관리인|전담 구급대원|로비 지각생|인간 더치페이)/g)!;
-    expect(new Set(titles).size).toBe(titles.length);
+    expect(awards.map(a => a.stat)).toEqual(["적 기절 24회 팀 최다", "어시스트 18회 팀 최다", "소생 12회 팀 최다", "평균 생존 25분 00초 팀 최장"]);
+    expect(new Set(awards.map(a => a.name)).size).toBe(4);
+  });
+  it("별도 특기가 있어도 공동 1위 기록을 남기고 미수상자를 조롱하지 않는다", () => {
+    const games = Array.from({length:4}, () => ({fullResult:{team:[
+      member("Alpha",{DBNOs:4}), member("Bravo",{revives:3}),
+      member("Charlie",{assists:3}), member("Delta",{assists:3}),
+    ]}}));
+    const review = buildSquadReview(games,squad,[]);
+    const {awards,praise} = squadContributions(review);
+    expect(awards).toHaveLength(4);
+    expect(awards.filter(a => a.stat.includes("어시스트 12회 공동 1위")).map(a=>a.name)).toEqual(["Charlie","Delta"]);
+    expect(praise.get("Delta")).toContain("공동 1위");
+    review.members[0].assists = null;
+    expect(squadContributions(review).awards.some(a => a.stat.includes("어시스트"))).toBe(false);
+  });
+  it("개인 최고와 0킬 0딜 반전을 구분하고 결측치를 0으로 해석하지 않는다", () => {
+    const games = [1,7,12].map((winPlace,i) => ({winPlace,mapName:"론도",fullResult:{team:[
+      member("Alpha",{kills:i ? 0 : 5,damageDealt:i ? 0 : 610}),
+      member("Bravo",{kills:0,damageDealt:i ? 100 : 421}),
+    ]}}));
+    const highlights = () => buildSquadReview(games,names,[]).members.map(m=>m.highlight);
+    expect(highlights()[0]).toContain("론도 치킨 판에서 5킬");
+    expect(highlights()[0]).toContain("론도 7등 판에선 0킬 0딜");
+    expect(highlights()[1]).toContain("피해량 421");
+    expect(highlights()[1]).not.toContain("0딜");
+    games[1].fullResult.team[1].damageDealt = 0;
+    expect(highlights().filter(line => line.includes("0킬 0딜"))).toHaveLength(1);
+    games[1].fullResult.team.pop();
+    expect(highlights()[1]).toBe("");
   });
   it("딜과 킬 비중이 모두 공평하면 인간 더치페이로 부른다", () => {
     const games = Array.from({length:5}, () => ({ winPlace:3, fullResult:{ team:[
       member("Alpha", {kills:3, damageDealt:300}), member("Bravo", {kills:2, damageDealt:210}),
       member("Charlie", {kills:2, damageDealt:250}), member("Delta", {kills:1, damageDealt:240}),
     ] } }));
-    expect(squadContributions(buildSquadReview(games, squad, [])).praise.get("Charlie")).toBe("인간 더치페이: 딜 25%, 킬 25%. 치킨 나눌 때 저울 들고 오는 타입이네.");
+    expect(squadContributions(buildSquadReview(games, squad, [])).praise.get("Charlie")).toBe("인간 더치페이. 딜도 킬도 딱 네 몫이네. 회식비 정산도 너한테 맡기자.");
   });
   it("화력 집중 장면은 누가 어느 적을 맞혔는지 단정하지 않는다", () => {
     const clip = buildSquadReview(matches, names, [{...scene, type:"focus_fire_success"}]).clip!;
