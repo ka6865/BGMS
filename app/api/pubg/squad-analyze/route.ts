@@ -61,7 +61,7 @@ export async function GET(request: Request) {
   if (privateResponse) return privateResponse;
 
   try {
-    if (!groupKey) await prepareRecentTeamMatches(nickname, platform);
+    if (!groupKey && searchParams.get("refresh") !== "1") await prepareRecentTeamMatches(nickname, platform);
     const data = await getSquadAnalysisData(nickname, platform, groupKey);
     if ("errorCode" in data && data.errorCode === "PUBG_CALCULATION_UPGRADE_REQUIRED") {
       return NextResponse.json(data, { status: 409 });

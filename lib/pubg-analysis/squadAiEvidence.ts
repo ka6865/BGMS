@@ -2,7 +2,7 @@ import { UNSUPPORTED_PLAY_INTENT, COACHING_JUDGMENT_WITHHELD, findDisallowedLati
 import { isSquadWithheldCopy, SQUAD_SPICY_PASS_LINES, squadMetricWithheldCopy, squadWithheldCopy } from './squadAiPolicy';
 import { isSquadReviveRateEvaluable, isSquadTradeLatencyEvaluable } from './squadEvidenceSamples';
 import { SQUAD_INITIATIVE_MIN_ATTEMPTS, SQUAD_LOW_DAMAGE_MIN_MATCHES, hasLowSurvivedDamage, squadMemberFaultFeedback, type SquadMemberRecords } from './squadMemberRecords';
-import { selectSquadMemberPunchlines, selectSquadPunchlines, squadMemberPraise, squadPunchlineJabVariants, squadSpicyCloser, squadOverallOpinion, toSpicySquadFact } from './squadPunchlines';
+import { squadLineSeed, selectSquadMemberPunchlines, selectSquadPunchlines, squadMemberPraise, squadPunchlineJabVariants, squadSpicyCloser, squadOverallOpinion, toSpicySquadFact } from './squadPunchlines';
 
 // Keep absent observations out of coaching, including results read from cache.
 const metrics = [
@@ -24,11 +24,12 @@ export function hasSquadObservations(stats: Record<string, unknown>): boolean {
 }
 
 export interface SquadEvidencePolicyOptions {
+  teamMode?: "duo" | "squad";
   // "spicy"만 넘김 문장으로 바꾼다. 그 밖의 값은 기존 보류 문구를 쓴다.
   coachingStyle?: string;
   // 전체 팀 평균 소생률을 문장 속 퍼센트와 대조할 때 쓴다. 없으면 우리 팀 소생률만 인정한다.
   benchmarkStats?: Record<string, unknown> | null;
-  matchesSummary?: ReadonlyArray<{ winPlace?: unknown }> | null;
+  matchesSummary?: ReadonlyArray<{ winPlace?: unknown; matchId?: unknown }> | null;
   analyzedMatchCount?: number;
 }
 
@@ -105,7 +106,8 @@ export function applySquadEvidencePolicy<T>(result: T, stats: Record<string, unk
     || (key === "avgTradeLatency" && !tradeLatencyEvaluable)
     || (key === "avgCoverRate" && scores !== undefined && !isObserved(scores, "focusFire")));
   // 새 응답과 캐시에서 같은 canonical 기록으로 재료를 한 번만 고른다.
-  const teamPunchlines = selectSquadPunchlines({ stats, scores, squadGrade: grade, benchmarkStats: options.benchmarkStats, matchesSummary: options.matchesSummary, roleProfiles });
+  const lineSeed = squadLineSeed(options);
+  const teamPunchlines = selectSquadPunchlines({ teamMode: options.teamMode, stats, scores, squadGrade: grade, benchmarkStats: options.benchmarkStats, matchesSummary: options.matchesSummary, roleProfiles });
   const backupSlow = teamPunchlines.some(item => item.id === "backup_slow");
   // 닉네임은 라틴 문자여도 허용한다. 그 밖의 영어 단어가 남은 문장은 화면에 내보내지 않는다.
   const memberNames = roleProfiles.map(profile => profile.name);
@@ -114,6 +116,9 @@ export function applySquadEvidencePolicy<T>(result: T, stats: Record<string, unk
     // Split at sentence ends, not decimal points (e.g. 5.36 seconds).
     const sentences = text.split(/(?<=[.!?。])\s+|\n+/);
     return [...new Set(sentences.map((sentence) => {
+      if (options.teamMode === "duo" && /스쿼드|(?:^|[^\d])[34]\s*(?:인|명)|[세네]\s*명|나머지 팀원들|다른 두 명|한 명은.{0,18}다른 한 명은|(?:엄호|견제)하면서\s*(?:동시에\s*)?소생|소생하면서\s*(?:엄호|견제)/u.test(sentence)) return "";
+      if (options.teamMode === "squad" && (/듀오/u.test(sentence)
+        || (roleProfiles.length < 4 && /(?:^|[^\d])4\s*(?:인|명)|네 명/u.test(sentence)))) return "";
       if (findDisallowedLatinWords(sentence, memberNames).length > 0) return "";
       if (!backupSlow && LATE_TRADE_PATTERN.test(sentence)) return "";
       // 이미 보류 문구인 문장은 다시 판정하지 않아 캐시를 여러 번 읽어도 결과가 같다.
@@ -244,7 +249,8 @@ export function applySquadEvidencePolicy<T>(result: T, stats: Record<string, unk
   // 구조율과 연막 구출은 선택기에서 칭찬 재료만 만든다. 딜 분배는 재료가 아니다.
   const gap = scopedPunchlines.find(item => item.kind === "roast");
   if (coachingStyle === "spicy" && gap && typeof output.weakness === "string") {
-    const weakness = output.weakness.trim() ? output.weakness : toSpicySquadFact(gap.fact);
+    const weakness = output.weakness.trim() ? output.weakness : [toSpicySquadFact(gap.fact),
+      gap.jab && !String(output.summary).includes(gap.jab) ? gap.jab : ""].filter(Boolean).join(" ");
     output.weakness = weakness;
     // 약점이 이 격차를 말할 때만 코칭을 채운다. 코칭이 약점 문장을 반복해 위에서 빠졌어도 같은 기준으로 채운다.
     if (typeof output.coaching === "string" && !output.coaching.trim() && weakness.replace(/\s+/gu, "").includes(factCore(gap.fact))) {
@@ -254,6 +260,13 @@ export function applySquadEvidencePolicy<T>(result: T, stats: Record<string, unk
         backup_slow: "다음에도 복수가 늦어진다면, 아군 기절부터 복수까지 걸린 시간을 함께 확인해 봐.",
         wins_zero: "다음 경기에도 우승이 없다면, 마지막 교전 기록부터 함께 점검해 봐.",
       };
+      if (options.teamMode === "duo") {
+        advice.trade_rate_low = "짝꿍이 기절하면 같은 적을 견제할 각이 있는지, 소생할 엄폐가 있는지 순서대로 봐.";
+        advice.knocks_many = "먼저 쓰러진 순간에 짝꿍이 같은 적을 볼 수 있는 거리였는지 돌아봐.";
+        advice.backup_slow = "짝꿍이 기절한 뒤 같은 적에게 다시 사격할 기회가 언제 생겼는지 확인해 봐.";
+      } else if (options.teamMode === "squad" && roleProfiles.length >= 3) {
+        advice.knocks_many = "첫 기절 직후 남은 팀원 중 누가 사선을 막고 누가 소생할 수 있었는지 확인해 봐.";
+      }
       output.coaching = advice[gap.id] ?? "";
     }
   }
@@ -286,7 +299,7 @@ export function applySquadEvidencePolicy<T>(result: T, stats: Record<string, unk
     // 팀 재료에는 놀림이 없고 팀원 못한 점만 있으면 "팀은 좋았고 개인 기록이 남았다"는 마무리를 쓴다.
     const teamFault = opinionCandidates.some(item => item.kind === "roast")
       || (typeof output.weakness === "string" && output.weakness.trim() !== "");
-    const closerSeed = roleProfiles.map(profile => profile.name).sort().join(",");
+    const closerSeed = lineSeed + roleProfiles.map(profile => profile.name).sort().join(",");
     const closer = coachingStyle === "spicy"
       ? visibleFault && !teamFault ? squadSpicyCloser([{ kind: "member_fault" as const }], closerSeed)
         : squadSpicyCloser(visibleFault ? [...opinionCandidates, { kind: "roast" as const }] : opinionCandidates, closerSeed)
@@ -301,8 +314,11 @@ export function applySquadEvidencePolicy<T>(result: T, stats: Record<string, unk
     };
     const review = reviews[(gap ?? opinionCandidates[0]).metric] ?? "가장 높은 순위를 기록한 판의 마지막 교전";
     const takeaway = coachingStyle === "spicy" ? "다음 판엔 " + review + "부터 같이 돌아봐." : "다음 경기에서는 " + review + "부터 함께 돌아보세요.";
+    const punch = coachingStyle === "spicy" && (!visibleFault || teamFault)
+      ? opinionFacts.slice(0, 2).find(item => item.jab && (!visibleFault || item.kind === "roast")
+        && !statedElsewhere.includes(compact(item.jab)))?.jab : null;
     output.overallOpinion = opinionFacts.length
-      ? `${squadOverallOpinion(opinionFacts, coachingStyle)} ${closer ?? ""}`.trim()
+      ? `${squadOverallOpinion(opinionFacts, coachingStyle)} ${punch ?? closer ?? ""}`.trim()
       : takeaway;
   } else if (coachingStyle === "spicy" && typeof output.overallOpinion === "string") {
     output.overallOpinion = output.overallOpinion.trim() || "기록부는 여기까지야.";
@@ -338,7 +354,7 @@ export function applySquadEvidencePolicy<T>(result: T, stats: Record<string, unk
       };
       const fixed = profile ? fixedFeedback?.get(profile.name) : undefined;
       const punchline = profile && memberPunchlines.get(profile.name);
-      const praise = punchline ? squadMemberPraise(punchline, coachingStyle === "spicy" ? "spicy" : "mild", profile?.shares, hasLowSurvivedDamage(profile?.records)) : "";
+      const praise = punchline ? squadMemberPraise(punchline, coachingStyle === "spicy" ? "spicy" : "mild", profile?.shares, hasLowSurvivedDamage(profile?.records), lineSeed) : "";
       if (fixed) {
         const advice = fixed.advice || memberReview(profile?.records, coachingStyle === "spicy");
         return { ...member, praise, fault: fixed.fault, advice };

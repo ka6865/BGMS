@@ -458,6 +458,7 @@ async function runSquadRoute(request: Request, requestId: string, startedAt: num
     // 보류 문구 치환 스타일. 입력은 위에서 mild/spicy로 검증했다.
     const policyCoachingStyle: "mild" | "spicy" = coachingStyle;
     const policyOptions = {
+      teamMode: squadData.teamMode,
       coachingStyle: policyCoachingStyle,
       benchmarkStats: canonicalBenchmarkStats,
       matchesSummary: canonicalMatchesSummary,

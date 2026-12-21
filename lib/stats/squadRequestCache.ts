@@ -25,10 +25,10 @@ export class SquadRequestCacheError extends Error {
 export function createSquadRequestCache() {
   const entries = new Map<string, Entry>();
   return {
-    get(scope: string, url: string): Promise<any> {
+    get(scope: string, url: string, refresh = false): Promise<any> {
       const key = JSON.stringify([scope, url]);
       const existing = entries.get(key);
-      if (existing && existing.expiresAt > Date.now()) return existing.promise;
+      if (!refresh && existing && existing.expiresAt > Date.now()) return existing.promise;
       entries.delete(key);
       while (entries.size >= MAX_ENTRIES) entries.delete(entries.keys().next().value!);
       const controller = new AbortController();
@@ -36,7 +36,7 @@ export function createSquadRequestCache() {
       const entry: Entry = { expiresAt: Date.now() + REQUEST_TIMEOUT_MS, promise: Promise.resolve() };
       // A tab unmount does not cancel a shared GET; it can finish for the next
       // subscriber. A bounded timeout stops abandoned network work.
-      entry.promise = fetch(url, { signal: controller.signal, cache: "no-store" })
+      entry.promise = fetch(refresh ? `${url}&refresh=1` : url, { signal: controller.signal, cache: "no-store" })
         .then(async (response) => {
           const data = await response.json().catch(() => ({}));
           if (!response.ok) {

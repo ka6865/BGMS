@@ -177,3 +177,24 @@ describe("PUBG Squad Synergy Analysis Tests", () => {
     });
   });
 });
+
+it("상세 0판에서도 같은 팀원과 한 듀오와 2인 스쿼드를 구별하고 만료·중복을 제외한다", async () => {
+  const played_at = new Date(Date.now() - 60000).toISOString();
+  const row = { played_at, game_mode: "duo", teammates: [{ name: "Mate", account_id: "account.mate" }], match_id: "d" };
+  const recorded = [row, row,
+    { ...row, match_id: "hidden", game_mode: "squad", teammates: [...row.teammates, { name: "Renamed", account_id: "account.hidden" }] },
+    { ...row, game_mode: "squad-fpp", match_id: "s" },
+    { ...row, played_at: "2001-01-01", match_id: "old" }, { ...row, teammates: [], match_id: "empty" }];
+  mockCreateClient.mockReturnValue({ from: (table: string) => {
+    const query: any = {};
+    for (const method of ["select", "eq", "order", "in", "gte"]) query[method] = () => query;
+    query.maybeSingle = () => ({ data: { value: JSON.stringify([{ platform: "steam", nickname: "Hidden", account_id: "account.hidden" }]) } });
+    query.limit = () => ({ data: table === "pubg_player_matches" ? recorded : [] });
+    return query;
+  } });
+  const get = await loadSquadAnalysis();
+  expect((await get("Player_A", "steam")).groups).toMatchObject([
+    { groupKey: "듀오 · Mate", teamMode: "duo", matchCount: 0, pendingMatchIds: ["d"] },
+    { groupKey: "Mate", teamMode: "squad", matchCount: 0, pendingMatchIds: ["s"] },
+  ]);
+});

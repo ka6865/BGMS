@@ -135,6 +135,8 @@ export type ObservedBenchmark = Partial<NormalizedBenchmark> & {
   sampleCount: number;
   calculationVersion?: number;
   metricSampleCounts?: Partial<Record<keyof NormalizedBenchmark, number>>;
+  insufficientTiers?: Partial<Record<keyof NormalizedBenchmark, string>>;
+  metricTiers?: Partial<Record<keyof NormalizedBenchmark, string>>;
   rawMetricValues?: Partial<Record<keyof NormalizedBenchmark, number>>;
 };
 
@@ -307,6 +309,8 @@ export function adaptObservedBenchmark(raw: any): ObservedBenchmark | null {
     }
     metricSampleCounts[key] = count;
   });
+  if (raw.insufficientTiers) observed.insufficientTiers = raw.insufficientTiers;
+  if (raw.metricTiers) observed.metricTiers = raw.metricTiers;
   if (Object.keys(metricSampleCounts).length > 0) observed.metricSampleCounts = metricSampleCounts;
 
   return observed;

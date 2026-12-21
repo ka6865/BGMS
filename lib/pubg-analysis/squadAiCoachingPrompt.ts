@@ -184,7 +184,7 @@ ${benchmarkContext}
   // 우승은 "최근 N경기"로 세므로 같은 보고서에서 기준이 달라 보이지 않게 전체 경기 수를 함께 밝힌다.
   const statsScopePrefix = matchCount > 0 && matchesSummary.length > matchCount ? `최근 ${matchesSummary.length}경기 중 상세 분석 가능한 ${matchCount}경기 기준 ` : "";
   const SCOPE_FREE_METRICS = new Set(["wins", "bestRank", "squadGrade"]);
-  const teamPunchlines = selectSquadPunchlines({ stats, scores, squadGrade, benchmarkStats, matchesSummary, roleProfiles })
+  const teamPunchlines = selectSquadPunchlines({ teamMode, stats, scores, squadGrade, benchmarkStats, matchesSummary, roleProfiles })
     .map((item) => (statsScopePrefix && !SCOPE_FREE_METRICS.has(item.metric) ? { ...item, fact: `${statsScopePrefix}${item.fact}` } : item));
   const punchlineBlock = formatSquadPunchlineBlock(
     teamPunchlines,
@@ -224,10 +224,10 @@ Write every Korean sentence in 반말, like a friend teasing the squad over a re
 1. NEVER use explicit vulgar swear words (e.g. "병신", "개새끼", "시발") directly, to prevent safety filters from blocking the response.
 2. Maximize sarcasm with PUBG community terms, but tie every jab to a measured metric condition. Never mock a skill, ability, or intent that is not measured:
    - Never tease or blame a member for a low damage, kill, assist or knockout share. A share drops whenever a teammate deals more, so it says nothing about that member's play.
-   - "대열 이탈이 커서 합류 타이밍이 흔들림" (Roast only if isolation index is high, e.g. > 3.0)
+   - A high isolation index is not evidence of a late arrival or a failed rescue.
 3. Highlight metrics aggressively using clear, human-readable units (e.g. "X.X초", "X회", "X%"):
    - NEVER output raw millisecond values in the response. Always divide by 1000 and round to convert them to seconds like "23.0초" or "12.0초".
-   - If isolation rate is high: Say "대열 이탈이 커서 동시 교전 합이 흔들려." Do NOT use "1인 솔로 4개", "오합지졸", or "혼자 정글북".
+   - If the isolation index is high, e.g. > 3.0, suggest checking spacing before the first knock without claiming a cause. Do NOT use "1인 솔로 4개", "오합지졸", or "혼자 정글북".
 4. Deliver extremely sharp, critical, yet constructive, fact-based overall opinion and feedback.
 5. For memberFeedbacks: include EVERY member listed in roleProfiles. Always output an empty string ("") for praise. The server writes praise from the canonical measured shares for every member. Always output an empty string ("") for both fault and advice. The server writes a member's fault and advice from measured records, so anything you write there is discarded. Never turn a damage, kill, assist or knockout share, rank or team-lowest value, or any individual record, into blame or a cause anywhere in the report. Never write filler such as 'keep it up', 'no data' or a pass line in these fields. Use only their measured damage, kill, assist and knockout stats/shares. Differences in shares do not prove motives or unrecorded actions.
 6. For overallOpinion: Deliver a sharp, critical, yet highly constructive message addressed to the entire team together.
@@ -276,7 +276,7 @@ ${reviveEvaluable ? "" : `- Revive rate is NOT evaluable for this squad (fewer t
 - Do not infer player intent, communication, safety, or actions from absent evidence.
 - A team damage, kill or assist share spread describes distribution only. Never present it as a coordination, focus-fire or efficiency problem, and never tell the team to even it out.
 - Squad isolation, backup and recovery metrics describe the entire team. roleProfiles contain NO individual backup, smoke or revive evidence, and the only individual position evidence is the searched player's own "개인 기록" distance line (how often the nearest standing teammate was far away at the moment of the knock or death), which is a neutral fact. Never blame an individual for a team metric, infer front/back positioning, or infer kill-stealing intent from kill/assist shares.
-- ${teamMode === "duo" ? 'This is a DUO team of exactly two players. Call it 듀오, never 스쿼드 or 4인. Do not mention third or fourth members, and do not compare against squad-sized teams.' : 'This is a SQUAD team.'}
+- ${teamMode === "duo" ? 'This is a DUO team of exactly two players. After one knock the only partner may need to choose between fighting and reviving. Never assume simultaneous covering fire and revival. Call it 듀오, never 스쿼드 or 4인. Do not mention third or fourth members, and do not compare against squad-sized teams.' : 'This is a SQUAD team. Only refer to listed players. A two-player party in squad mode is not a duo. Never assume four participants.'}
 - ${gradeOutput === "null" ? 'Overall grade is withheld. Output JSON null for squadGrade. Do not assign a grade in any prose field.' : `Output exactly "${displaySquadGrade}" as squadGrade.`}
 `;
   return { prompt, systemInstruction: `${systemInstruction}\n${evidenceRules}`, squadReportSummary };

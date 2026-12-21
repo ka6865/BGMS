@@ -156,3 +156,17 @@ describe('summary quality: precision and grounded conclusions', () => {
     expect(parseSummaryCards(cards)).not.toBeNull();
   });
 });
+
+it('보류된 백업 속도와 관측되지 않은 합류 동선 평가만 빼고 복수 성공률과 카드를 보존한다', () => {
+  const cards = fixture();
+  const backup = cards[2].evidence.find(row => row.metricId === 'backup_latency')!;
+  Object.assign(backup, { status: 'user_only', benchmarkValue: null, benchmarkNumericValue: null, sampleCount: null, unavailableReason: '비교 표본 부족' });
+  const raw = provider(cards);
+  raw.debateIssues[2].kindOpinion = '복수 성공률을 잘 살렸습니다. 아군이 위기에 처했을 때 빠르게 대응했습니다.';
+  raw.debateIssues[2].spicyOpinion = '팀원이 누워있는 걸 구경만 하게 되잖아. 조금 더 기민하게 합류하는 동선을 짜봐.';
+  const result = normalizeSummaryCardFinal(raw, cards, options)!;
+  expect(result.cacheable).toBe(true);
+  expect(result.final.cards[2].kindOpinion).toContain('복수 성공률을 잘 살렸습니다.');
+  expect(JSON.stringify(result.final)).not.toMatch(/빠르게 대응|구경만|합류하는 동선/);
+  expect(result.final.cards[2].analysisStatus).toBe('ready');
+});

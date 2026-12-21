@@ -10,8 +10,8 @@ function metric(metricId: string, label: string, user: number, average: number, 
 
 // 화력만 보이는 단순한 카드 묶음. 첫 카드(화력)의 대사를 검사한다.
 // damage는 비교 평균 대비 백분율이다. 비교 평균을 400으로 둬서 차이가 최소 의미 차이(20)를 넘게 한다.
-function run(damage: number, cell: { spicyOpinion?: string; kindCounter?: string }) {
-  const cards = buildSummaryCards({ topics: ["화력", "교전 주도권", "포지셔닝"], context, evidence: [metric("damage_average", "평균 화력", damage * 4, 400)] });
+function run(damage: number, cell: { spicyOpinion?: string; kindCounter?: string }, average = 400) {
+  const cards = buildSummaryCards({ topics: ["화력", "교전 주도권", "포지셔닝"], context, evidence: [metric("damage_average", "평균 화력", Number((damage * average / 100).toFixed(2)), average)] });
   const provider = {
     signature: "화력",
     debateIssues: cards.map((card, index) => ({
@@ -30,7 +30,10 @@ describe("최근 요약 토론 대사 칸", () => {
   it("차이 크기로 놀림 강도를 정한다", () => {
     const strength = (damage: number) => summaryCardIntensity({ evidence: run(damage, {}).card.evidence }).roast;
     expect(strength(90)).toBe("weak");
+    expect(strength(89.9)).toBe("mid");
     expect(strength(75)).toBe("mid");
+    expect(strength(60)).toBe("mid");
+    expect(strength(59.9)).toBe("strong");
     expect(strength(50)).toBe("strong");
   });
 
@@ -61,6 +64,35 @@ describe("최근 요약 토론 대사 칸", () => {
     const { card, result } = run(90, { spicyOpinion: "딜량은 거의 관전 모드였어." });
     expect(card.spicyOpinion).not.toContain("관전");
     expect(result.dialogueAdoption.dropped).toContain("firepower:rebuttal:intensity");
+  });
+
+  it.each([
+    "딜량은 거의 관전 모드였어.",
+    "화력이 살짝 아쉬운데 조금 더 적극적으로 딜을 채워봐.",
+    "화력이 조금 모자라는데, 딜량이 처지면 교전에서 이기기 어렵지.",
+    "더 열심히 해봐.",
+  ])("중간 격차는 과장하거나 축소하지 않고 다시 읽어도 같은 대사를 쓴다 (%s)", spicyOpinion => {
+    const { cards, card, result } = run(296.4 / 339.07 * 100, { spicyOpinion }, 339.07);
+    expect(card.kindOpinion).toContain("비교 평균보다 낮습니다");
+    expect(card.spicyOpinion).not.toContain(spicyOpinion);
+    expect(card.spicyOpinion).toMatch(/딜량|딜 차이/);
+    expect(card.spicyOpinion).toContain("거리와 상대 위치");
+    expect(normalizeSummaryCardFinal(result.final, cards, options)?.final).toEqual(result.final);
+  });
+
+  it("한 요약에서 같은 반박을 반복하면 뒤 카드는 지표별 대사를 쓴다", () => {
+    const cards = buildSummaryCards({ topics: ["화력", "교전 주도권", "포지셔닝"], context, evidence: [
+      metric("damage_average", "평균 화력", 300, 400), metric("pressure_index", "평균 압박 지수", 6, 8),
+    ] });
+    const provider = { signature: "화력", actionItems: [], debateIssues: cards.map((card, index) => ({
+      topicId: card.topicId, evidenceIds: card.evidenceIds, kindOpinion: "기록을 확인했습니다.",
+      spicyOpinion: index ? "포장지는 내가 뜯을게!" : "포장지는 내가 뜯을게.",
+    })) };
+    const result = normalizeSummaryCardFinal(provider, cards, options)!;
+    expect(result.final.cards[0].spicyOpinion).toContain("포장지는");
+    expect(result.final.cards[1].spicyOpinion).not.toContain("포장지는");
+    expect(result.dialogueAdoption.dropped).toContain("initiative:rebuttal:duplicate");
+    expect(normalizeSummaryCardFinal(result.final, cards, options)?.final).toEqual(result.final);
   });
 
   it("모두 유리한 카드의 반박은 인정할 때만 쓴다", () => {

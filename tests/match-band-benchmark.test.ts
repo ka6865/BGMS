@@ -1,3 +1,4 @@
+import { buildSummaryCardEvidence } from "@/lib/pubg-analysis/aiSummaryCardEvidence";
 import { describe, expect, it, vi } from "vitest";
 import {
   BENCHMARK_FILTER_VERSION, BENCHMARK_POPULATION_EVIDENCE_VERSION,
@@ -64,6 +65,7 @@ describe("경기별 점수 구간 비교 평균", () => {
   const supabaseWith = (byTier: Record<string, any>) => ({ from: vi.fn(() => {
     // 구간 조회가 병렬이라 호출마다 새 쿼리 객체를 만든다.
     let tier = "";
+    let family: string[] = [];
     let calculation = 0;
     const query: any = {
       select: vi.fn(() => query),
@@ -72,18 +74,55 @@ describe("경기별 점수 구간 비교 평균", () => {
         if (column === "calculation_version") calculation = value;
         return query;
       }),
-      in: vi.fn(() => query),
+      in: vi.fn((_: string, tiers: string[]) => { family = tiers; return query; }),
       maybeSingle: vi.fn(async () => ({ data: calculation === 6 ? byTier[tier] ?? null : null, error: null })),
-      limit: vi.fn(async () => ({ data: [], error: null })),
+      limit: vi.fn(async () => ({ data: calculation === 6 ? family.map(t => byTier[t]).filter(Boolean) : [], error: null })),
     };
     return query;
   }) });
+
+  it("요약의 점수대가 하나여도 기회가 없는 지표는 제외한다", async () => {
+    const result = await fetchMatchBandBenchmarkStats(supabaseWith({ A: row("A", 40, 500, { avg_duel_win_rate: 70, avg_duel_win_rate_count: 40 }) }),
+      { gameMode: "squad", perMetric: true, matches: [{ tier: "A", weights: { avg_duel_win_rate: 0 } }] });
+    expect(result.avg_duel_win_rate).toBeUndefined();
+    expect(result.avg_damage_count).toBe(40);
+  });
+
+  it("화력은 정확한 등급을 쓰고 백업 시간만 계열로 확대한다", async () => {
+    const rows = {
+      S: row("S", 39, 912.359),
+      "B+": row("B+", 161, 346.565, { avg_trade_latency_ms: 14000, avg_trade_latency_ms_count: 14 }),
+      B: row("B", 176, 226.21, { avg_trade_latency_ms: 11000, avg_trade_latency_ms_count: 11 }),
+      "B-": row("B-", 196, 172, { avg_trade_latency_ms: 7000, avg_trade_latency_ms_count: 7 }),
+      "C+": row("C+", 199, 105.116),
+    };
+    const matches = ["S", "B+", "B", "C+", "C+"].map(tier => ({ tier, weights: { avg_trade_latency_ms: tier.startsWith("B") ? 1 : 0 } }));
+    const result = await fetchMatchBandBenchmarkStats(supabaseWith(rows), { gameMode: "squad", perMetric: true, matches });
+    expect(result.avg_damage).toBeCloseTo(339.07);
+    expect(result.avg_damage_count).toBe(575);
+    expect(result.avg_trade_latency_ms_count).toBe(32);
+    expect(adaptObservedBenchmark(result)?.metricTiers).toMatchObject({ avgDamage: "S/B+/B/C+", avgTradeLatency: "B 계열" });
+  });
+
+  it("정확 구간 30건과 계열에 겹치는 표본을 한 번만 세고 계열도 부족하면 보류한다", async () => {
+    const matches = [{ tier: "B+" }, { tier: "B" }];
+    const read = (n: number) => fetchMatchBandBenchmarkStats(supabaseWith({
+      "B+": row("B+", 10, 400), B: row("B", n, 200),
+    }), { gameMode: "squad", matches, perMetric: true });
+    expect(await read(30)).toMatchObject({ avg_damage: 225, avg_damage_count: 40, metricTiers: { avgDamage: "B 계열/B" } });
+    const held = await read(19);
+    expect(held.avg_damage).toBeUndefined();
+    const evidence = buildSummaryCardEvidence({ mLen: 5, avgDamage: 296 }, adaptObservedBenchmark(held));
+    expect(evidence.find(row => row.metricId === "damage_average")?.unavailableReason).toContain("B 계열의 비교 표본이 30경기 미만");
+  });
 
   it("D 구간은 모집단이 없을 때만 C-로 대신한다", async () => {
     const options = { gameMode: "squad", matchType: "official", matches: [{ tier: "A" }, { tier: "D-" }, { tier: "A" }] };
     const fallback = await fetchMatchBandBenchmarkStats(supabaseWith({ "A": row("A", 185, 640), "C-": row("C-", 61, 39) }), options);
     expect(fallback.avg_damage).toBeCloseTo((640 * 2 + 39) / 3);
     expect(fallback.tier).toBe("A/C-");
+    expect(await fetchMatchBandBenchmarkStats(supabaseWith({ A: row("A", 185, 640), "C-": row("C-", 61, 39) }),
+      { ...options, perMetric: true })).toBeNull();
     const direct = await fetchMatchBandBenchmarkStats(supabaseWith({ "A": row("A", 185, 640), "D-": row("D-", 40, 5), "C-": row("C-", 61, 39) }), options);
     expect(direct.avg_damage).toBeCloseTo((640 * 2 + 5) / 3);
     expect(direct.tier).toBe("A/D-");

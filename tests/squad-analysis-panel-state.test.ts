@@ -151,6 +151,50 @@ describe("SquadAnalysisPanel controlled groupKey", () => {
   });
   const aiRequests = () => fetchMock.mock.calls.filter(([input]) => String(input) === "/api/pubg/ai-squad");
 
+  it("상세 분석은 네 판까지만 요청하고 서버에 집계된 판만 반영한다", async () => {
+    const calls: string[] = [];
+    fetchMock.mockImplementation(async (input: RequestInfo | URL) => {
+      const url = new URL(String(input), "http://localhost");
+      if (url.pathname === "/api/pubg/match") {
+        calls.push(url.searchParams.get("matchId")!);
+        return jsonResponse({});
+      }
+      if (url.searchParams.has("groupKey")) return jsonResponse(detail("g1"));
+      const refreshed = url.searchParams.has("refresh");
+      return jsonResponse({ groups: [{ ...groups[0], matchIds: refreshed ? ["a"] : [],
+        pendingMatchIds: refreshed ? ["b", "c", "d", "e"] : ["a", "b", "c", "d", "e"] }] });
+    });
+    renderPanel("g1");
+    const start = await screen.findByText("상세 분석 4판 채우기");
+    await waitFor(() => expect(start).toBeEnabled());
+    fireEvent.click(start);
+    expect(await screen.findByText(/4경기 중 1경기 반영/)).toBeInTheDocument();
+    expect(calls).toEqual(["a", "b", "c", "d"]);
+    expect(aiRequests()).toHaveLength(0);
+    expect(detailRequests("g1")).toHaveLength(2);
+  });
+
+  it("다른 조합으로 변경하면 진행 중인 채우기를 취소한다", async () => {
+    let signal: AbortSignal | undefined;
+    fetchMock.mockImplementation(async (input: RequestInfo | URL, init: RequestInit) => {
+      const url = new URL(String(input), "http://localhost");
+      if (url.pathname === "/api/pubg/match") {
+        signal = init.signal!;
+        return new Promise((_, reject) => signal?.addEventListener("abort", () => reject(new Error("cancelled"))));
+      }
+      const key = url.searchParams.get("groupKey");
+      return jsonResponse(key ? detail(key) : { groups: [{ ...groups[0], pendingMatchIds: ["a", "b"] }, groups[1]] });
+    });
+    const view = renderPanel("g1");
+    const button = await screen.findByText("상세 분석 2판 채우기");
+    await waitFor(() => expect(button).toBeEnabled());
+    fireEvent.click(button);
+    await waitFor(() => expect(signal).toBeDefined());
+    view.rerender(createElement(SquadAnalysisPanel, { nickname: "FixturePlayer", platform: "steam", groupKey: "g2", onGroupKeyChange: vi.fn() }));
+    await waitFor(() => expect(signal?.aborted).toBe(true));
+    expect(screen.queryByText(/반영 중…/)).toBeNull();
+  });
+
   it("재계산 대기 그룹도 기본 기록을 표시하며 AI 생성 버튼은 보류한다", async () => {
     fetchMock.mockImplementation((input: RequestInfo | URL) => {
       const params = new URL(String(input), "http://localhost").searchParams;
@@ -618,8 +662,8 @@ describe("SquadAnalysisPanel controlled groupKey", () => {
 
     renderPanel("g1");
 
-    await waitFor(() => expect(screen.getByText(/최근 14일 이 조합 19판 중 상세 분석된 6판 기준/)).toBeInTheDocument());
-    expect(screen.getByText(/나머지 13판은 전적 탭에서 경기 카드를 펼치면 분석에 반영됩니다/)).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByText(/최근 14일 이 조합 19판 중 팀 지표에 사용한 경기는 6판/)).toBeInTheDocument());
+    expect(screen.queryByText(/상세 분석 .*판 채우기/)).toBeNull();
     expect(screen.getByText(/B\+ 등급 · 측정 4\/5/)).toBeInTheDocument();
   });
 

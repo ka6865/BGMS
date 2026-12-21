@@ -4,7 +4,7 @@ import { squadDamageBaseline, sumTeamBenchmarkRows, toTeamBenchmarkStats, type T
 import { isTrustedBenchmarkAggregate } from "./benchmarkLookup";
 import { aggregateSquadFocusFire } from "./squadFocusFire";
 import { computeSquadGrade, computeSquadScores } from "./squadScore";
-import { readRecordedSquadMatches } from "./squadRecordedMatches";
+import { readRecordedSquadMatches, withPendingTeamMatches } from "./squadRecordedMatches";
 import { createServiceRoleSupabase } from "@/lib/server/serviceRoleSupabase.server";
 import {
   extractSquadCauseScenes,
@@ -123,7 +123,7 @@ export async function getSquadAnalysisData(nickname: string, platform: string = 
   // 상세 보관 기간이 지난 경기는 그룹 목록과 모든 집계에서 뺀다. 만료 경기로만 이뤄진 그룹은 목록에 나타나지 않는다.
   const squadMatches = validMatchData.filter((m) => teamModeOf(m) !== null && isSquadDetailAvailable(m));
 
-  if (validMatchData.length === 0) {
+  if (validMatchData.length === 0 && groupKey) {
     return {
       message: "No match records found. Please search and analyze matches first.",
       groups: []
@@ -228,7 +228,8 @@ export async function getSquadAnalysisData(nickname: string, platform: string = 
   }).sort((a, b) => b.matchCount - a.matchCount);
 
   if (!groupKey) {
-    return { groups };
+    return { groups: await withPendingTeamMatches(supabase, cachePlatform, lowerNickname, groups,
+      new Set(squadMatches.map(match => match.match_id))) };
   }
 
   const selectedGroup = groups.find(g => g.groupKey === groupKey);

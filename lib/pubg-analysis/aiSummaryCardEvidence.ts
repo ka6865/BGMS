@@ -29,6 +29,7 @@ export function buildSummaryCardEvidence(stats: Record<string, unknown>, benchma
       ? rate(numerator, denominator)
       : numberOrNull(rawValues && Object.hasOwn(rawValues, metricId) ? rawValues[metricId] : user);
     const benchmarkObserved = benchmarkKey !== undefined && hasComparableBenchmarkMetric(benchmark, benchmarkKey);
+    const insufficientTier = benchmarkKey && benchmark?.insufficientTiers?.[benchmarkKey];
     const smallBenchmark = benchmarkKey !== undefined && !benchmarkObserved && hasObservedBenchmarkMetric(benchmark, benchmarkKey);
     const denominatorValue = numberOrNull(denominator);
     const holdReason = summaryComparisonHoldReason(metricId, unit, userMatchCount, denominatorValue);
@@ -46,6 +47,8 @@ export function buildSummaryCardEvidence(stats: Record<string, unknown>, benchma
       metricId, label, userValue,
       userNumericValue: userValue === null ? null : value,
       benchmarkNumericValue: comparison,
+      ...(comparison !== null && benchmarkKey && benchmark?.metricTiers?.[benchmarkKey]
+        ? { benchmarkTier: benchmark.metricTiers[benchmarkKey] } : {}),
       ...(userMatchCount !== undefined ? { userMatchCount } : {}),
       benchmarkLabel: `동일 티어 평균 ${label.replace(/^평균 /, '')}`,
       benchmarkValue: comparison === null ? null : format(comparison),
@@ -53,7 +56,7 @@ export function buildSummaryCardEvidence(stats: Record<string, unknown>, benchma
       sampleCount: comparison !== null && benchmarkKey ? benchmark?.metricSampleCounts?.[benchmarkKey] ?? null : null,
       ...(numerator !== undefined ? { numerator: numberOrNull(numerator) } : {}),
       ...(denominator !== undefined ? { denominator: denominatorValue } : {}),
-      ...(userValue === null ? { unavailableReason: denominator !== undefined && denominatorValue === 0 ? '해당 지표를 계산할 기회가 관측되지 않았습니다.' : '이 지표를 측정할 수 있는 기록이 없습니다.' } : comparison === null ? { unavailableReason: holdReason ? holdReason : smallBenchmark ? `비교 표본이 ${MIN_COMPARISON_SAMPLE_COUNT}경기 미만이라 비교하지 않습니다.` : benchmarkKey === undefined ? '경기 수에 따라 늘어나는 합계라 비교 평균과 견주지 않습니다.' : '같은 조건의 비교 자료가 없습니다.' } : {}),
+      ...(userValue === null ? { unavailableReason: denominator !== undefined && denominatorValue === 0 ? '해당 지표를 계산할 기회가 관측되지 않았습니다.' : '이 지표를 측정할 수 있는 기록이 없습니다.' } : comparison === null ? { unavailableReason: holdReason ? holdReason : insufficientTier ? `${insufficientTier}의 비교 표본이 ${MIN_COMPARISON_SAMPLE_COUNT}경기 미만이라 비교하지 않습니다.` : smallBenchmark ? `비교 표본이 ${MIN_COMPARISON_SAMPLE_COUNT}경기 미만이라 비교하지 않습니다.` : benchmarkKey === undefined ? '경기 수에 따라 늘어나는 합계라 비교 평균과 견주지 않습니다.' : '같은 조건의 비교 자료가 없습니다.' } : {}),
     });
     const entry = entries[entries.length - 1];
     if (userMatchCount === 0) {

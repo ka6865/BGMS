@@ -205,7 +205,12 @@ export default function SquadAnalysisPanel({
   const [detailError, setDetailError] = useState<boolean>(false);
   const [detailUpgradePending, setDetailUpgradePending] = useState<boolean>(false);
   const [analysisData, setAnalysisData] = useState<SquadAnalysisData | null>(null);
-  const teamLabel = analysisData?.teamMode === "duo" ? "듀오" : "스쿼드";
+  const selectedGroup = groups.find(group => group.groupKey === groupKey);
+  const teamLabel = (selectedGroup?.teamMode ?? analysisData?.teamMode) === "duo" ? "듀오" : "스쿼드";
+  const pendingIds: string[] = selectedGroup?.pendingMatchIds ?? [];
+  const fillRequest = useRef<AbortController | null>(null);
+  const [filling, setFilling] = useState(false);
+  const [fillMessage, setFillMessage] = useState("");
   // 팀 비교 기준은 티어가 아니라 같은 모드의 전체 팀 관측 평균이다.
   const teamBenchmarkLabel = analysisData?.benchmarkStats?.scope === "team_population" && analysisData.benchmarkStats.sampleCount
     ? `전체 ${teamLabel} 팀 평균(${analysisData.benchmarkStats.sampleCount.toLocaleString()}경기)`
@@ -255,6 +260,12 @@ export default function SquadAnalysisPanel({
 
   useEffect(() => {
     setAiError(null);
+    setFilling(false);
+    setFillMessage("");
+    return () => {
+      fillRequest.current?.abort();
+      fillRequest.current = null;
+    };
   }, [nickname, platform, groupKey, cache, cacheScope]);
 
   useEffect(() => {
@@ -289,7 +300,7 @@ export default function SquadAnalysisPanel({
   }, [fetchSquadGroups]);
 
   const firstGroupKey = groups[0]?.groupKey as string | undefined;
-  const hasSelectedGroup = Boolean(groupKey && groups.some((group) => group.groupKey === groupKey));
+  const hasSelectedGroup = Boolean(selectedGroup && selectedGroup.matchCount !== 0);
 
   useEffect(() => {
     if (!firstGroupKey || hasSelectedGroup) return;
@@ -297,7 +308,7 @@ export default function SquadAnalysisPanel({
   }, [firstGroupKey, groupKey, hasSelectedGroup, onGroupKeyChange]);
 
   // 2. Fetch detailed analysis when selected group changes
-  const fetchSquadDetails = useCallback(async () => {
+  const fetchSquadDetails = useCallback(async (refresh = false) => {
     const requestId = ++detailRequestId.current;
     setAnalysisData(null);
     setBasicMatches([]);
@@ -311,7 +322,7 @@ export default function SquadAnalysisPanel({
       setAnalysisData(null);
       setAiFeedback(null);
       const data = await cache.get(cacheScope,
-        `/api/pubg/squad-analyze?nickname=${encodeURIComponent(nickname)}&platform=${platform}&groupKey=${encodeURIComponent(groupKey)}`
+        `/api/pubg/squad-analyze?nickname=${encodeURIComponent(nickname)}&platform=${platform}&groupKey=${encodeURIComponent(groupKey)}`, refresh
       );
       if (requestId !== detailRequestId.current) return;
 
@@ -354,12 +365,64 @@ export default function SquadAnalysisPanel({
     }
   }, [analysisData]);
 
+  // 경기 카드와 같은 상세 분석만 요청한다. 실제 반영은 서버가 다시 집계한 목록으로 확인한다.
+  const fillDetails = async () => {
+    if (fillRequest.current || loadingAi || !pendingIds.length) return;
+    if (!user) { router.push("/login"); return; }
+    const controller = new AbortController();
+    fillRequest.current = controller;
+    setFilling(true);
+    const targets = pendingIds.slice(0, 4);
+    try {
+      for (const [index, matchId] of targets.entries()) {
+        if (controller.signal.aborted) return;
+        setFillMessage(`${targets.length}경기 중 ${index + 1}번째 상세 분석 중`);
+        const query = new URLSearchParams({ nickname, platform, matchId });
+        try {
+          const response = await fetch(`/api/pubg/match?${query}`, {
+            signal: AbortSignal.any([controller.signal, AbortSignal.timeout(15_000)]), cache: "no-store",
+          });
+          await response.arrayBuffer();
+          if ([401, 403, 429].includes(response.status)) break;
+        } catch {
+          // 한 경기 실패해도 다음 경기를 확인한다.
+        }
+      }
+      if (controller.signal.aborted) return;
+      setFillMessage("분석 결과를 팀 기록에 반영 중");
+      const list = await cache.get(cacheScope, `/api/pubg/squad-analyze?nickname=${encodeURIComponent(nickname)}&platform=${platform}`, true);
+      if (controller.signal.aborted) return;
+      const next = list.groups.find((group: { groupKey: string }) => group.groupKey === groupKey)
+        ?? list.groups.find((group: { teamMode: string; matchIds?: string[] }) =>
+          group.teamMode === selectedGroup.teamMode && group.matchIds?.some(id => targets.includes(id)));
+      const added = targets.filter(id => next?.matchIds?.includes(id)).length;
+      setGroups(list.groups);
+      setFillMessage(added === targets.length ? `${added}경기를 팀 분석에 반영했습니다.`
+        : `${targets.length}경기 중 ${added}경기 반영 · 남은 기록은 잠시 후 다시 시도해 주세요.`);
+      if (next && next.groupKey !== groupKey) {
+        onGroupKeyChange(next.groupKey);
+        return;
+      }
+      if (added) {
+        setAiError(null);
+        if (hasSelectedGroup) await fetchSquadDetails(true);
+      }
+    } catch {
+      if (!controller.signal.aborted) setFillMessage("팀 기록을 갱신하지 못했습니다. 다시 시도해 주세요.");
+    } finally {
+      if (fillRequest.current === controller) {
+        fillRequest.current = null;
+        setFilling(false);
+      }
+    }
+  };
+
   // 3. Request AI squad coaching
   const requestAiCoaching = async () => {
     if (!analysisData) return;
-    if (loadingAi || isGlobalAnalyzing || aiError?.retryable === false) return;
+    if (filling || loadingAi || isGlobalAnalyzing || aiError?.retryable === false) return;
     if (!user) {
-      toast.error("AI 스쿼드 분석은 로그인 후 이용할 수 있습니다.", {
+      toast.error("AI 팀 분석은 로그인 후 이용할 수 있습니다.", {
         action: {
           label: "로그인",
           onClick: () => router.push("/login"),
@@ -535,7 +598,7 @@ export default function SquadAnalysisPanel({
       setShareBusy("share");
       if (navigator.share) {
         await navigator.share({
-          title: `${nickname} AI 스쿼드 분석 리포트 | BGMS`,
+          title: `${nickname} AI ${teamLabel} 분석 리포트 | BGMS`,
           url: shareUrl,
         });
         trackEvent({ name: "share_clicked", params: { method: "link_share", page: "squad" } });
@@ -583,8 +646,8 @@ export default function SquadAnalysisPanel({
 
       if (navigator.share && navigator.canShare?.({ files: [file] })) {
         await navigator.share({
-          title: "BGMS AI 스쿼드 분석 리포트",
-          text: `${nickname}님의 AI 스쿼드 전술 분석 결과`,
+          title: `BGMS AI ${teamLabel} 분석 리포트`,
+          text: `${nickname}님의 AI ${teamLabel} 전술 분석 결과`,
           files: [file],
         });
         trackEvent({ name: "share_clicked", params: { method: "image_share", page: "squad" } });
@@ -648,7 +711,7 @@ export default function SquadAnalysisPanel({
     return (
       <div className="flex h-60 items-center justify-center">
         <Loader2 className="h-8 w-8 animate-spin text-purple-500" />
-        <span className="ml-2 text-zinc-400">스쿼드 그룹 목록을 감지하는 중...</span>
+        <span className="ml-2 text-zinc-400">듀오·스쿼드 기록을 확인하는 중...</span>
       </div>
     );
   }
@@ -704,7 +767,7 @@ export default function SquadAnalysisPanel({
           >
             {groups.map((g) => (
               <option key={g.groupKey} value={g.groupKey}>
-                {g.teamMode === "duo" ? "듀오" : `${g.members.length + 1}인 파티`} · {g.members.join(", ")} ({g.matchCount}경기)
+                {g.teamMode === "duo" ? "듀오" : `스쿼드 ${g.members.length + 1}인`} · {g.members.join(", ")} ({g.matchCount ? `${g.matchCount}경기` : "상세 분석 필요"})
               </option>
             ))}
           </select>
@@ -712,10 +775,26 @@ export default function SquadAnalysisPanel({
         </div>
       </div>
 
+      {(pendingIds.length > 0 || fillMessage) && (
+        <section className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-sky-500/20 bg-sky-500/5 p-4 text-sm text-sky-100">
+          <div className="min-w-0 flex-1 basis-56 break-keep">
+            {pendingIds.length > 0 && <>
+              <h4 className="font-bold">이 {teamLabel} 조합에서 상세 분석이 필요한 경기 {pendingIds.length}판</h4>
+              <p className="mt-1 text-xs leading-5 text-sky-100/80">최근 14일 이 조합의 최신 10경기 중 최대 4판씩 채웁니다. AI 코칭은 팀 지표에 반영된 경기가 {SQUAD_AI_MIN_MATCH_COUNT}판 이상일 때 따로 요청할 수 있습니다.</p>
+            </>}
+            <p role="status" className="mt-1 text-xs">{fillMessage}</p>
+          </div>
+          {pendingIds.length > 0 && <button type="button" disabled={filling || loadingAi || loadingDetail} onClick={() => void fillDetails()}
+            className="min-h-11 rounded-lg bg-sky-700 px-4 py-2 text-sm font-bold text-white hover:bg-sky-600 disabled:opacity-60">
+            {filling ? "반영 중…" : user ? `상세 분석 ${Math.min(4, pendingIds.length)}판 채우기` : "로그인 후 채우기"}
+          </button>}
+        </section>
+      )}
+
       {loadingDetail && (
         <div className="flex h-60 items-center justify-center">
           <Loader2 className="h-8 w-8 animate-spin text-purple-500" />
-          <span className="ml-2 text-zinc-400">선택된 스쿼드 시너지를 집계 분석 중...</span>
+          <span className="ml-2 text-zinc-400">선택한 {teamLabel} 시너지를 집계 분석 중...</span>
         </div>
       )}
 
@@ -728,7 +807,7 @@ export default function SquadAnalysisPanel({
 
       {detailError && !detailUpgradePending && !loadingDetail && (
         <div className="rounded-xl border border-red-500/20 bg-red-500/5 p-6 text-center">
-          <p role="alert" className="text-sm text-red-200">스쿼드 데이터를 불러오지 못했습니다. 다시 시도해 주세요.</p>
+          <p role="alert" className="text-sm text-red-200">{teamLabel} 데이터를 불러오지 못했습니다. 다시 시도해 주세요.</p>
           <button
             type="button"
             onClick={() => void fetchSquadDetails()}
@@ -761,10 +840,7 @@ export default function SquadAnalysisPanel({
           
           {analysisData.recordedSummary && analysisData.recordedSummary.total > 0 && (
             <p className="lg:col-span-12 rounded-lg border border-zinc-800/60 bg-zinc-900/30 px-4 py-3 text-xs leading-relaxed break-keep text-zinc-300">
-              최근 {analysisData.recordedSummary.windowDays}일 이 조합 {analysisData.recordedSummary.total}판 중 상세 분석된 {analysisData.recordedSummary.analyzed}판 기준입니다. 소생·백업·연막과 딜 균형은 분석된 판만, 순위 성과는 기록된 {analysisData.recordedSummary.total}판 전체로 계산합니다.
-              {analysisData.recordedSummary.total > analysisData.recordedSummary.analyzed
-                ? ` 나머지 ${analysisData.recordedSummary.total - analysisData.recordedSummary.analyzed}판은 전적 탭에서 경기 카드를 펼치면 분석에 반영됩니다.`
-                : ""}
+              최근 {analysisData.recordedSummary.windowDays}일 이 조합 {analysisData.recordedSummary.total}판 중 팀 지표에 사용한 경기는 {analysisData.recordedSummary.analyzed}판입니다. 순위는 기록된 경기 전체에서 확인합니다.
             </p>
           )}
           {/* Left Panel: Synergy Radar Chart & Stats Summary */}
@@ -1038,7 +1114,9 @@ export default function SquadAnalysisPanel({
               </div>
               <div>
                 <h4 className="font-bold text-zinc-200">AI {teamLabel} 분석 피드백</h4>
-                <p className="text-xs text-zinc-400">현재 {teamLabel} 지표를 토대로 분석한 Gemini의 협동 보고서입니다.</p>
+                <p className="text-xs text-zinc-400">{analysisData.matchCount < SQUAD_AI_MIN_MATCH_COUNT
+                  ? `팀 지표 ${analysisData.matchCount}/${SQUAD_AI_MIN_MATCH_COUNT}판 · ${pendingIds.length ? "위에서 상세 분석을 채워 주세요." : "같은 조합의 분석 가능한 경기가 더 필요합니다."}`
+                  : `현재 ${teamLabel} 지표를 토대로 분석한 Gemini의 협동 보고서입니다.`}</p>
               </div>
             </div>
             
@@ -1061,7 +1139,7 @@ export default function SquadAnalysisPanel({
               
               <button
                 onClick={requestAiCoaching}
-                disabled={loadingAi || isGlobalAnalyzing || aiError?.retryable === false}
+                disabled={filling || loadingAi || isGlobalAnalyzing || aiError?.retryable === false}
                 className="flex items-center justify-center whitespace-nowrap rounded-lg bg-purple-600 hover:bg-purple-700 px-4 py-2 text-xs font-semibold text-white transition-all disabled:opacity-50"
               >
                 {loadingAi ? (
@@ -1218,7 +1296,7 @@ export default function SquadAnalysisPanel({
                 
                 {/* 브랜딩 워터마크 추가 */}
                 <div className="text-center text-[11px] font-black tracking-wide text-purple-400/35 border-t border-purple-500/10 pt-4 mt-2">
-                  BGMS AI 스쿼드 분석 보고서
+                  BGMS AI {teamLabel} 분석 보고서
                 </div>
               </div>
 
@@ -1227,7 +1305,7 @@ export default function SquadAnalysisPanel({
                 <div className="flex items-center justify-between gap-3 flex-wrap">
                   <div>
                     <div className="text-sm font-black text-zinc-200">분석결과 공유하기</div>
-                    <div className="text-xs text-zinc-500 mt-1">스쿼드 보고서를 링크로 공유하거나, 이미지로 캡처하여 소장할 수 있습니다.</div>
+                    <div className="text-xs text-zinc-500 mt-1">{teamLabel} 보고서를 링크로 공유하거나, 이미지로 캡처하여 소장할 수 있습니다.</div>
                   </div>
                   {shareMessage && (
                     <div className="text-xs font-bold text-emerald-400 animate-pulse">{shareMessage}</div>
