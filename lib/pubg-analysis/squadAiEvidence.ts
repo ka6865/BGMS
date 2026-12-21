@@ -359,10 +359,10 @@ export function applySquadEvidencePolicy<T>(result: T, stats: Record<string, unk
   const review = coachingStyle === "spicy" ? options.review : undefined;
   const contributions = review && squadContributions(review);
   if (review && typeof output.coaching === "string") {
-    // 실제 장면 하나, 맵 이야기 하나, 팀원 관계 하나만 쓴다. 근거가 없는 고정 숙제는 붙이지 않는다.
+    // 실제 장면 하나, 맵 이야기(최대 둘), 팀원 관계 하나를 쓴다. 근거가 없는 고정 숙제는 붙이지 않는다.
     const { clip, stories } = review;
     const replay = clip && `${clip.fact}. ${clip.question}`;
-    const detail = [replay, Array.isArray(stories) ? stories[0] : "", contributions?.pair].filter(Boolean);
+    const detail = [replay, ...(Array.isArray(stories) ? stories : []), contributions?.pair].filter(Boolean);
     if (detail.length) output.coaching = detail.join(" ");
   }
   // 시상식은 총평 끝에 한 번만 붙인다. 캐시를 다시 읽어도 중복되지 않는다.
@@ -405,9 +405,10 @@ export function applySquadEvidencePolicy<T>(result: T, stats: Record<string, unk
       if (fixed) {
         const life = review?.members.find(m => m.name === profile?.name);
         const first = profile?.records?.firstDeaths;
-        // 생존 시간과 첫 사망 횟수는 사실로만 쓰고, 퇴로나 원인을 묻지 않는다. 미션은 다음 판에 셀 수 있는 목표로 준다.
+        // firstDeaths는 비교 가능한 판에서 팀원 중 생존 시간이 가장 짧았던 횟수다. 사망 순서·로비 복귀·원인으로 바꿔 말하지 않는다.
+        // 5분 기준은 300초 이상이고, 두 기록은 분모가 달라 따로 적는다.
         const survival = life && life.played >= 5 && !profile?.records?.initiative && first && first.matches >= 3
-          ? `${life.played}판 중 5분 넘긴 판은 ${life.survived}판${first.count ? `, 팀에서 제일 먼저 로비 간 판은 ${first.count}판` : ""}. 다음 판 미션: 5분 넘기고 로비는 제일 늦게 가기.` : "";
+          ? `5분 이상 버틴 판은 ${life.played}판 중 ${life.survived}판${first.count ? `, 팀에서 생존 시간이 가장 짧았던 판은 비교 가능한 ${first.matches}판 중 ${first.count}판` : ""}. 다음 판 미션: 5분 버티기.` : "";
         const advice = fixed.advice || (!praise && survival) || memberReview(profile?.records, coachingStyle === "spicy", usedReviews, lineSeed + member.name);
         return { ...member, praise, fault: fixed.fault, advice };
       }

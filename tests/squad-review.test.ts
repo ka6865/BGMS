@@ -22,12 +22,13 @@ describe("팀 장면과 경기별 기여", () => {
     const result = run({...source, summary:"독립운동가 납셨네. 오늘 기록을 봐."});
     expect(result.summary).toBe("오늘 기록을 봐.");
     expect(result.coaching).toContain("에란겔 18:32");
-    expect(result.coaching).toContain("기절 최다 Alpha, 어시스트 최다 Bravo");
+    expect(result.coaching).toContain('다음 판은 "Alpha 눕히고 Bravo 마무리" 콤보로 가 보자.');
     // 생존 시간으로 첫 교전·퇴로를 묻는 고정 숙제와 우승/비우승 비교는 쓰지 않는다.
     expect(result.coaching).not.toMatch(/전멸|전원 사망|독립운동가|같은 경로|두 판을 골라|비우승|빠질 길/);
-    expect(result.memberFeedbacks[0].praise).toContain("포복 훈련 교관: 적 기절 12회");
-    expect(result.memberFeedbacks[1].praise).toContain("어시스트 12회");
-    expect(result.overallOpinion).toContain("오늘의 시상식: 포복 훈련 교관 Alpha, 어시스트 장부 관리인 Bravo.");
+    // 수치는 시상식에 한 번만, 개인 칸에는 별명과 한마디만 둔다.
+    expect(result.memberFeedbacks[0].praise).toBe("포복 훈련 교관. 상대팀 바닥 체험은 네가 다 시켜 줬네.");
+    expect(result.memberFeedbacks[1].praise).toBe("어시스트 장부 관리인. 킬로그 자랑하는 놈 있으면 이 장부부터 펼쳐라.");
+    expect(result.overallOpinion).toContain("오늘의 시상식: 포복 훈련 교관 Alpha(적 기절 12회 팀 최다), 어시스트 장부 관리인 Bravo(어시스트 12회 팀 최다).");
     expect(result.overallOpinion.match(/오늘의 시상식/g)).toHaveLength(1);
     expect(run(result)).toEqual(result);
     const input = {review, groupKey:"Bravo", nickname:"Alpha", stats:{}, scores:{}, roleProfiles:profiles};
@@ -51,7 +52,8 @@ describe("팀 장면과 경기별 기여", () => {
     expect(review.stories).toEqual([]);
     expect(squadContributions(review).praise.size).toBe(0);
     const result = applySquadEvidencePolicy(source, {}, null, undefined, profiles, {review, coachingStyle:"spicy"});
-    expect(result.memberFeedbacks[1].advice).toBe("5판 중 5분 넘긴 판은 2판, 팀에서 제일 먼저 로비 간 판은 1판. 다음 판 미션: 5분 넘기고 로비는 제일 늦게 가기.");
+    expect(result.memberFeedbacks[1].advice).toBe("5분 이상 버틴 판은 5판 중 2판, 팀에서 생존 시간이 가장 짧았던 판은 비교 가능한 6판 중 1판. 다음 판 미션: 5분 버티기.");
+    expect(result.memberFeedbacks[1].advice).not.toMatch(/로비|첫 사망|먼저 죽/);
     expect(result.coaching).toBe("");
     const tie = buildSquadReview(matches, names, []);
     tie.members[0].knocks = tie.members[1].knocks;
@@ -60,16 +62,29 @@ describe("팀 장면과 경기별 기여", () => {
   });
   it("맵별 반전과 흑역사를 실제 경기에서 고르고 원인은 붙이지 않는다", () => {
     const games = [
-      ...[1, 1, 3, 4, 12].map(winPlace => ({ mapName:"Neon_Main", winPlace, fullResult:{ team:squad.map(n => member(n)) } })),
-      ...[15, 9, 20, 6].map((winPlace, i) => ({ mapName:"Baltic_Main", winPlace, fullResult:{ team:squad.map(n => member(n, i < 3 && n === "Delta" ? {timeSurvived:200} : {})) } })),
+      ...[1, 1, 3, 4, 12].map(winPlace => ({ matchId:`n${winPlace}`, mapName:"Neon_Main", winPlace, fullResult:{ team:squad.map(n => member(n)) } })),
+      ...[15, 9, 20, 6].map((winPlace, i) => ({ matchId:`b${i}`, mapName:"Baltic_Main", winPlace, fullResult:{ team:squad.map(n => member(n, i < 3 && n === "Delta" ? {timeSurvived:[200, 130, 299][i], kills:0} : {})) } })),
+      // 한 명의 생존 시간이 없는 판은 5분 미만 비율의 분모에서 빠지고, 정확히 300초는 5분 미만이 아니다.
+      { matchId:"b-missing", mapName:"Baltic_Main", winPlace:30, fullResult:{ team:squad.map(n => member(n, n === "Alpha" ? {timeSurvived:undefined as unknown as number} : {timeSurvived:100})) } },
+      { matchId:"b-300", mapName:"에란겔", winPlace:25, fullResult:{ team:squad.map(n => member(n, {timeSurvived:300})) } },
     ];
-    const { stories } = buildSquadReview(games, squad, []);
+    const review = buildSquadReview(games, squad, []);
+    const { stories } = review;
     expect(stories[0]).toBe("론도 5판 중 TOP4 4번, 치킨 2번. 론도만 가면 사람이 바뀌네.");
-    expect(stories[1]).toContain("에란겔 4판 중 3판은 누군가 5분도 못 버텼어.");
-    expect(stories.join(" ")).not.toMatch(/때문|퇴로|첫 교전|Delta/);
+    expect(stories[1]).toBe("에란겔 5판 중 3판은 누군가 5분도 못 버텼어. 그중 최단 생존 기록은 2분 10초, 그 판 팀 킬 6, 최종 9등. 에란겔 뜨면 낙하산 펴기 전에 보험부터 들어.");
+    expect(stories.join(" ")).not.toMatch(/때문|퇴로|첫 교전|첫 탈락|만에|Delta/);
+    // 맵 이야기 두 개가 모두 코칭에 나오고, 다시 적용해도 같다.
+    const run = (value: typeof source) => applySquadEvidencePolicy(value, {}, null, undefined, [], {review, coachingStyle:"spicy", teamMode:"squad"});
+    const result = run(source);
+    expect(result.coaching).toContain(stories[0]);
+    expect(result.coaching).toContain(stories[1]);
+    expect(run(result)).toEqual(result);
     // 맵 이야기가 없으면 최고·최저 경기로 반전을 만든다.
     const mixed = [1, 18, 7].map((winPlace, i) => ({ mapName:["Desert_Main", "Savage_Main", "Tiger_Main"][i], winPlace, fullResult:{ team:squad.map(n => member(n)) } }));
-    expect(buildSquadReview(mixed, squad, []).stories).toEqual(["최고 경기는 미라마 1등, 최저는 사녹 18등. 같은 팀 맞냐?"]);
+    expect(buildSquadReview(mixed, squad, []).stories).toEqual(["최고 경기는 미라마 1등, 최저는 사녹 18등. 팀 킬은 8 대 8. 같은 팀 맞냐?"]);
+    // 순위가 3판이어도 생존 시간이 모두 있는 판이 3판 미만이면 흑역사를 만들지 않는다.
+    const thin = [1, 2, 3].map(i => ({ mapName:"Desert_Main", winPlace:10 + i, fullResult:{ team:squad.map(n => member(n, i === 3 && n === "Alpha" ? {timeSurvived:0} : {timeSurvived:100})) } }));
+    expect(buildSquadReview(thin, squad, []).stories.join(" ")).not.toContain("5분도 못");
   });
   it("개인별 근거가 있는 별명만 한 번씩 주고 관계 드립은 반복하지 않는다", () => {
     const games = Array.from({length:6}, () => ({ winPlace:5, fullResult:{ team:[
@@ -81,14 +96,14 @@ describe("팀 장면과 경기별 기여", () => {
     const review = buildSquadReview(games, squad, []);
     review.links.push({kind:"revive", from:"Delta", to:"Bravo", count:3, matches:4}, {kind:"revive", from:"Bravo", to:"Delta", count:2, matches:4});
     const { praise, pair, ceremony } = squadContributions(review);
-    expect(praise.get("Alpha")).toContain("포복 훈련 교관: 적 기절 24회로 팀 최다.");
-    expect(praise.get("Bravo")).toContain("어시스트 장부 관리인: 어시스트 18회로 팀 최다.");
-    expect(praise.get("Delta")).toContain("전담 구급대원: 소생 12회로 팀 최다.");
-    expect(praise.get("Charlie")).toMatch(/^로비 지각생: 평균 생존 25분으로 팀 최장/);
+    expect(praise.get("Alpha")).toBe("포복 훈련 교관. 상대팀 바닥 체험은 네가 다 시켜 줬네.");
+    expect(praise.get("Bravo")).toMatch(/^어시스트 장부 관리인\. /);
+    expect(praise.get("Delta")).toMatch(/^전담 구급대원\. /);
+    expect(praise.get("Charlie")).toBe("로비 지각생. 로비엔 맨날 제일 늦게 오네.");
     expect(praise.get("Delta")).toContain("관측 4판 기준");
     // 양쪽 소생이 이미 개인 칭찬에 쓰였으면 팀 화제로 다시 꺼내지 않는다.
     expect(pair).not.toContain("서로");
-    expect(ceremony).toBe("오늘의 시상식: 포복 훈련 교관 Alpha, 어시스트 장부 관리인 Bravo, 전담 구급대원 Delta, 로비 지각생 Charlie.");
+    expect(ceremony).toBe("오늘의 시상식: 포복 훈련 교관 Alpha(적 기절 24회 팀 최다), 어시스트 장부 관리인 Bravo(어시스트 18회 팀 최다), 전담 구급대원 Delta(소생 12회 팀 최다), 로비 지각생 Charlie(평균 생존 25분 00초 팀 최장).");
     const titles = ceremony.match(/(포복 훈련 교관|어시스트 장부 관리인|전담 구급대원|로비 지각생|인간 더치페이)/g)!;
     expect(new Set(titles).size).toBe(titles.length);
   });
@@ -98,5 +113,11 @@ describe("팀 장면과 경기별 기여", () => {
       member("Charlie", {kills:2, damageDealt:250}), member("Delta", {kills:1, damageDealt:240}),
     ] } }));
     expect(squadContributions(buildSquadReview(games, squad, [])).praise.get("Charlie")).toBe("인간 더치페이: 딜 25%, 킬 25%. 치킨 나눌 때 저울 들고 오는 타입이네.");
+  });
+  it("화력 집중 장면은 누가 어느 적을 맞혔는지 단정하지 않는다", () => {
+    const clip = buildSquadReview(matches, names, [{...scene, type:"focus_fire_success"}]).clip!;
+    expect(clip.fact).toBe("에란겔 18:32 · 10초 안에 서로 다른 적 2명 이상 기절 또는 처치");
+    // 장면은 기절·처치 기록만 보므로 총격, 피해, 사람별 분담을 말하지 않는다.
+    expect(`${clip.fact} ${clip.question}`).not.toMatch(/총|피해|맞|각자|다들|쐈/);
   });
 });
