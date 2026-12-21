@@ -32,7 +32,11 @@ const viewports = [{ width: 375, height: 667 }, { width: 390, height: 844 }, { w
     const bundle = await build({
       stdin: { contents: `import React from 'react';import {createRoot} from 'react-dom/client';
         import SquadAnalysisPanel from './components/stat/SquadAnalysisPanel';
-        createRoot(document.getElementById('root')).render(<SquadAnalysisPanel nickname="FixturePlayer" platform="steam" groupKey="g1" onGroupKeyChange={()=>{}}/>);`,
+        function Fixture() {
+          const [key, setKey] = React.useState('g1');
+          return <SquadAnalysisPanel nickname="FixturePlayer" platform="steam" groupKey={key} onGroupKeyChange={setKey}/>;
+        }
+        createRoot(document.getElementById('root')).render(<Fixture/>);`,
         resolveDir: process.cwd(), loader: "tsx" },
       bundle: true, write: false, platform: "browser", jsx: "automatic", tsconfig: "tsconfig.json",
       define: { "process.env.NODE_ENV": '"production"' },
@@ -78,22 +82,40 @@ const viewports = [{ width: 375, height: 667 }, { width: 390, height: 844 }, { w
         }
         if (url.pathname === "/api/pubg/squad-analyze") {
           if (url.searchParams.has("groupKey")) {
+            if (url.searchParams.get("groupKey") === "g1") return json({ ...squadReady.details.g1, teamMode: "squad" });
             if (!ids.length) errors.push("상세 기록 준비 전 조회");
-            return json({ ...squadReady.details.g1, teamMode: "duo" });
+            return json({ ...squadReady.details.g2, matchCount: ids.length, teamMode: "duo" });
           }
           return json({ groups: [
-            { groupKey: "g1", teamMode: "duo", members: ["Alpha"], matchCount: ids.length, matchIds: ids, pendingMatchIds: ids.length ? [] : ["a", "b", "c"] },
-            { groupKey: "g2", teamMode: "squad", members: ["Alpha"], matchCount: 0, pendingMatchIds: ["other"] },
+            { groupKey: "g1", teamMode: "squad", members: ["Alpha"], matchCount: 3 },
+            { groupKey: "g2", teamMode: "duo", members: ["Alpha"], matchCount: ids.length, matchIds: ids, pendingMatchIds: ids.length ? [] : ["a", "b", "c"] },
+            { groupKey: "g3", teamMode: "squad", members: ["LongNickname_100", "LongNickname_200", "LongNickname_300"], matchCount: 0, pendingMatchIds: ["other"] },
           ] });
         }
         if (url.pathname === "/api/pubg/ai-squad") { errors.push("AI 자동 생성"); return json({}); }
         return request.continue();
       });
       await page.goto(baseUrl);
-      await page.waitForFunction(() => document.body.innerText.includes("상세 분석 3판 채우기"));
+      const picker = 'button[aria-label^="팀 선택 ·"]';
+      await page.waitForSelector(picker);
+      await page.click(picker);
+      await page.keyboard.press("Escape");
+      expect(await page.$eval(picker, b => b.getAttribute("aria-expanded"))).toBe("false");
+      await page.click(picker);
+      const list = '[aria-label="팀 목록"]';
+      expect(await page.$eval(list, el => el.scrollWidth <= el.clientWidth)).toBe(true);
+      if (process.env.SQUAD_PANEL_SCREENSHOT_DIR) {
+        await page.screenshot({ path: join(process.env.SQUAD_PANEL_SCREENSHOT_DIR, `picker-${viewport.width}.png`) });
+      }
+      await page.click(list + ' button[value="g2"]');
+      await page.waitForFunction(() => document.body.innerText.includes("상세 분석 3판 채우기"), { timeout: 5000 });
+      expect(await page.$eval(picker, b => (b as HTMLButtonElement).value)).toBe("g2");
+      if (process.env.SQUAD_PANEL_SCREENSHOT_DIR) {
+        await page.screenshot({ path: join(process.env.SQUAD_PANEL_SCREENSHOT_DIR, `pending-${viewport.width}.png`) });
+      }
       expect(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)).toBe(false);
-      await page.evaluate(() => [...document.querySelectorAll("button")].find(b => b.textContent?.includes("3판 채우기"))!.click());
-      await page.waitForFunction(() => document.body.innerText.includes("AI 듀오 분석 피드백"));
+      await page.evaluate(() => [...document.querySelectorAll("button")].find(b => b.textContent?.trim() === "상세 분석 3판 채우기")!.click());
+      await page.waitForFunction(() => document.body.innerText.includes("AI 듀오 분석 피드백"), { timeout: 5000 });
       expect(ids).toEqual(["a", "b", "c"]);
       expect(await page.evaluate(() => document.body.innerText.includes("3경기를 팀 분석에 반영했습니다."))).toBe(true);
       expect(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)).toBe(false);

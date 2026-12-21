@@ -511,13 +511,14 @@ describe("SquadAnalysisPanel controlled groupKey", () => {
     const onGroupKeyChange = vi.fn();
     const { rerender } = renderPanel("g2", onGroupKeyChange);
 
-    const selector = await screen.findByRole("combobox", { name: "팀 그룹" });
+    const selector = await screen.findByRole("button", { name: /팀 선택 · Charlie/ });
     expect(selector).toHaveValue("g2");
     await waitFor(() => expect(detailRequests("g2")).toHaveLength(1));
     expect(listRequests()).toHaveLength(1);
     expect(aiRequests()).toHaveLength(0);
 
-    fireEvent.change(selector, { target: { value: "g1" } });
+    fireEvent.click(selector);
+    fireEvent.click(screen.getByRole("button", { name: /Alpha, Bravo/ }));
     expect(onGroupKeyChange).toHaveBeenCalledTimes(1);
     expect(onGroupKeyChange).toHaveBeenCalledWith("g1");
     expect(listRequests()).toHaveLength(1);
@@ -531,6 +532,24 @@ describe("SquadAnalysisPanel controlled groupKey", () => {
     await waitFor(() => expect(detailRequests("g1")).toHaveLength(1));
     expect(detailRequests("g2")).toHaveLength(1);
     expect(listRequests()).toHaveLength(1);
+  });
+
+  it("두 번째 미분석 조합을 선택하면 첫 팀으로 되돌리지 않고 채우기 버튼을 유지한다", async () => {
+    const onChange = vi.fn();
+    fetchMock.mockImplementation(async (input: RequestInfo | URL) => {
+      const key = new URL(String(input), "http://localhost").searchParams.get("groupKey");
+      return jsonResponse(key ? detail(key) : { groups: [groups[0],
+        { ...groups[1], matchCount: 0, pendingMatchIds: ["a", "b"] }] });
+    });
+    const view = renderPanel("g1", onChange);
+    await screen.findByText("협동 시너지 밸런스");
+    view.rerender(createElement(SquadAnalysisPanel, {
+      nickname: "FixturePlayer", platform: "steam", groupKey: "g2", onGroupKeyChange: onChange,
+    }));
+    expect(await screen.findByText("상세 분석 2판 채우기")).toBeEnabled();
+    expect(onChange).not.toHaveBeenCalled();
+    expect(detailRequests("g2")).toHaveLength(0);
+    expect(screen.queryByText("협동 시너지 밸런스")).toBeNull();
   });
 
   it("invalid deep-link key로 detail을 요청하지 않고 목록 준비 후 g1을 상위에 올린다", async () => {

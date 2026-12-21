@@ -7,6 +7,7 @@ import {
   Flame,
   ShieldAlert,
   Award,
+  Check,
   ChevronDown,
   ChevronUp,
   Share2,
@@ -122,6 +123,85 @@ interface AiFeedback {
   overallOpinion?: string;
 }
 
+interface TeamGroup {
+  groupKey: string;
+  teamMode?: "duo" | "squad";
+  members: string[];
+  matchCount: number;
+  matchIds?: string[];
+  pendingMatchIds?: string[];
+}
+
+function TeamPicker({ groups, selected, onSelect }: {
+  groups: TeamGroup[];
+  selected?: TeamGroup;
+  onSelect: (key: string) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const listId = React.useId();
+  const picker = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const dismiss = (event: Event) => {
+      if (!picker.current?.contains(event.target as Node)) setOpen(false);
+    };
+    document.addEventListener("pointerdown", dismiss);
+    document.addEventListener("focusin", dismiss);
+    return () => {
+      document.removeEventListener("pointerdown", dismiss);
+      document.removeEventListener("focusin", dismiss);
+    };
+  }, [open]);
+  const label = (group: TeamGroup) => (
+    <>
+      <span className={`shrink-0 rounded-md px-2 py-1 text-xs font-bold ${group.teamMode === "duo" ? "bg-sky-950 text-sky-200" : "bg-violet-950 text-violet-200"}`}>
+        {group.teamMode === "duo" ? "듀오" : `스쿼드 ${group.members.length + 1}인`}
+      </span>
+      <span className="min-w-0 flex-1">
+        <span className="block [overflow-wrap:anywhere] text-sm font-semibold leading-5 text-zinc-50">{group.members.join(", ")}</span>
+        <span className={`block text-xs leading-5 ${group.pendingMatchIds?.length ? "text-amber-200" : "text-zinc-300"}`}>
+          {group.matchCount > 0 ? `${group.matchCount}판 분석됨` : "상세 분석 필요"}
+          {group.pendingMatchIds?.length ? ` · ${group.pendingMatchIds.length}판 미분석` : ""}
+        </span>
+      </span>
+    </>
+  );
+  return (
+    <div ref={picker} className="w-full min-w-0 sm:w-96 sm:shrink-0 sm:max-w-[60%]"
+      onKeyDown={event => {
+        if (open && event.key === "Escape") {
+          setOpen(false);
+          trigger.current?.focus();
+        }
+      }}>
+      <button type="button" ref={trigger} aria-label={`팀 선택 · ${selected?.members.join(", ") ?? "팀 목록"} · ${selected?.teamMode === "duo" ? "듀오" : "스쿼드"}`}
+        aria-expanded={open} aria-controls={listId} value={selected?.groupKey ?? ""}
+        onClick={() => setOpen(!open)}
+        className="flex min-h-14 w-full items-center gap-3 rounded-xl border border-zinc-600 bg-zinc-950 px-3 py-2 text-left hover:border-violet-400 focus-visible:ring-2 focus-visible:ring-violet-400">
+        {selected ? label(selected) : "팀 선택"}
+        <ChevronDown aria-hidden className={`h-5 w-5 shrink-0 text-zinc-200 ${open ? "rotate-180" : ""}`} />
+      </button>
+      <div id={listId} hidden={!open} role="group" aria-label="팀 목록"
+        className="mt-2 max-h-[42dvh] divide-y divide-zinc-800 overflow-y-auto overscroll-contain rounded-xl border border-zinc-700 bg-zinc-950 p-1">
+        {open && groups.map(group => (
+          <button type="button" key={group.groupKey} value={group.groupKey}
+            aria-pressed={selected?.groupKey === group.groupKey}
+            onClick={() => {
+              trigger.current?.focus();
+              setOpen(false);
+              if (group.groupKey !== selected?.groupKey) onSelect(group.groupKey);
+            }}
+            className="flex min-h-14 w-full items-center gap-3 rounded-lg px-2 py-2.5 text-left hover:bg-zinc-800 focus-visible:ring-2 focus-visible:ring-violet-400 focus-visible:ring-inset aria-pressed:bg-violet-900/50">
+            {label(group)}
+            {selected?.groupKey === group.groupKey && <Check aria-hidden className="h-5 w-5 shrink-0 text-violet-200" />}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 export interface SquadAnalysisPanelProps {
   requestCache?: SquadRequestCache;
   nickname: string;
@@ -197,7 +277,7 @@ export default function SquadAnalysisPanel({
   const detailRequestId = useRef(0);
   const aiRequest = useRef<{ id: string; controller: AbortController } | null>(null);
 
-  const [groups, setGroups] = useState<any[]>([]);
+  const [groups, setGroups] = useState<TeamGroup[]>([]);
   const [loadingList, setLoadingList] = useState<boolean>(true);
   const [listError, setListError] = useState<boolean>(false);
   const [listUpgradePending, setListUpgradePending] = useState<boolean>(false);
@@ -299,13 +379,13 @@ export default function SquadAnalysisPanel({
     return () => { listRequestId.current += 1; };
   }, [fetchSquadGroups]);
 
-  const firstGroupKey = groups[0]?.groupKey as string | undefined;
-  const hasSelectedGroup = Boolean(selectedGroup && selectedGroup.matchCount !== 0);
+  const firstGroupKey = groups[0]?.groupKey;
+  const hasDetails = Boolean(selectedGroup && selectedGroup.matchCount !== 0);
 
   useEffect(() => {
-    if (!firstGroupKey || hasSelectedGroup) return;
+    if (!firstGroupKey || selectedGroup) return;
     onGroupKeyChange(firstGroupKey);
-  }, [firstGroupKey, groupKey, hasSelectedGroup, onGroupKeyChange]);
+  }, [firstGroupKey, selectedGroup, onGroupKeyChange]);
 
   // 2. Fetch detailed analysis when selected group changes
   const fetchSquadDetails = useCallback(async (refresh = false) => {
@@ -314,11 +394,11 @@ export default function SquadAnalysisPanel({
     setBasicMatches([]);
     setAiFeedback(null);
     setDetailUpgradePending(false);
-    if (!groupKey || !hasSelectedGroup) { setLoadingDetail(false); return; }
+    setDetailError(false);
+    if (!groupKey || !hasDetails) { setLoadingDetail(false); return; }
 
     try {
       setLoadingDetail(true);
-      setDetailError(false);
       setAnalysisData(null);
       setAiFeedback(null);
       const data = await cache.get(cacheScope,
@@ -349,7 +429,7 @@ export default function SquadAnalysisPanel({
     } finally {
       if (requestId === detailRequestId.current) setLoadingDetail(false);
     }
-  }, [groupKey, hasSelectedGroup, nickname, platform, cache, cacheScope]);
+  }, [groupKey, hasDetails, nickname, platform, cache, cacheScope]);
 
   useEffect(() => {
     void fetchSquadDetails();
@@ -394,7 +474,7 @@ export default function SquadAnalysisPanel({
       if (controller.signal.aborted) return;
       const next = list.groups.find((group: { groupKey: string }) => group.groupKey === groupKey)
         ?? list.groups.find((group: { teamMode: string; matchIds?: string[] }) =>
-          group.teamMode === selectedGroup.teamMode && group.matchIds?.some(id => targets.includes(id)));
+          group.teamMode === selectedGroup?.teamMode && group.matchIds?.some(id => targets.includes(id)));
       const added = targets.filter(id => next?.matchIds?.includes(id)).length;
       setGroups(list.groups);
       setFillMessage(added === targets.length ? `${added}경기를 팀 분석에 반영했습니다.`
@@ -405,7 +485,7 @@ export default function SquadAnalysisPanel({
       }
       if (added) {
         setAiError(null);
-        if (hasSelectedGroup) await fetchSquadDetails(true);
+        if (hasDetails) await fetchSquadDetails(true);
       }
     } catch {
       if (!controller.signal.aborted) setFillMessage("팀 기록을 갱신하지 못했습니다. 다시 시도해 주세요.");
@@ -752,27 +832,12 @@ export default function SquadAnalysisPanel({
 
   return (
     <div className="space-y-6">
-      {/* Squad Selector Dropdown */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 rounded-xl border border-zinc-800/80 bg-zinc-900/30 p-4 backdrop-blur-md">
-        <div>
-          <h3 className="font-semibold text-zinc-200">팀 시너지 분석</h3>
-          <p className="text-xs text-zinc-500">저장된 듀오·스쿼드 전적에서 같은 팀원과 함께한 최근 경기의 분석입니다. 듀오와 스쿼드는 따로 묶습니다.</p>
+      <div className="flex flex-col gap-3 rounded-xl border border-zinc-800 bg-zinc-900/60 p-4 sm:flex-row sm:items-start sm:justify-between">
+        <div className="min-w-0">
+          <h3 className="font-semibold text-zinc-100">팀 시너지 분석</h3>
+          <p className="mt-1 break-keep text-xs leading-5 text-zinc-300">팀을 선택하세요. 듀오와 스쿼드는 따로 분석합니다.</p>
         </div>
-        <div className="relative">
-          <select
-            aria-label="팀 그룹"
-            value={groupKey ?? ""}
-            onChange={(e) => onGroupKeyChange(e.target.value)}
-            className="w-full sm:w-72 appearance-none rounded-lg border border-zinc-800 bg-zinc-955 px-4 py-2 pr-10 text-sm text-zinc-300 focus:outline-none focus:ring-1 focus:ring-purple-500"
-          >
-            {groups.map((g) => (
-              <option key={g.groupKey} value={g.groupKey}>
-                {g.teamMode === "duo" ? "듀오" : `스쿼드 ${g.members.length + 1}인`} · {g.members.join(", ")} ({g.matchCount ? `${g.matchCount}경기` : "상세 분석 필요"})
-              </option>
-            ))}
-          </select>
-          <ChevronDown className="absolute right-3 top-2.5 h-4 w-4 text-zinc-500 pointer-events-none" />
-        </div>
+        <TeamPicker groups={groups} selected={selectedGroup} onSelect={onGroupKeyChange} />
       </div>
 
       {(pendingIds.length > 0 || fillMessage) && (
