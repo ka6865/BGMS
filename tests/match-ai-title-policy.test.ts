@@ -257,3 +257,30 @@ describe("칭호 근거 문장의 배지 일치 (PR #548 리뷰)", () => {
     }
   });
 });
+
+it("배지 조건과 교전 내 수치는 보존하고 경기 전체 기록과 끊긴 종결만 고친다", () => {
+  const match = baseMatch({ stats: { kills: 6, DBNOs: 4 } });
+  const out = run({
+    signature: "슬레이어", signatureSub: "공식 피해량 상위 8%와 5킬 달성으로 증명된 슬레이어네.",
+    briefFeedback: ["5:29와 7:18 교전에서는 2킬을 올렸는데.", "26:39 교전에서 결국 너까지 사망했는데.", "5킬 이상 달성했는데, 다음엔 7킬을 노려봐."],
+    finalVerdict: "이번 경기에서 총 5킬과 3기절을 기록했어. 팀은 10킬을 기록했어.",
+  }, match);
+  expect(out.signatureSub).toContain("6킬 달성");
+  expect(out.briefFeedback).toEqual(["5:29와 7:18 교전에서는 2킬을 올렸어.", "26:39 교전에서 결국 너까지 사망했어.", "5킬 이상 달성했는데, 다음엔 7킬을 노려봐."]);
+  expect(out.finalVerdict).toBe("이번 경기에서 총 6킬과 4기절을 기록했어. 팀은 10킬을 기록했어.");
+  expect(run(out, match)).toEqual(out);
+  expect(run({ briefFeedback: ["적을 잡아냈는데.", "그때 사망했는데?"] }, match, "mild").briefFeedback).toEqual(["적을 잡아냈습니다.", "그때 사망했는데?"]);
+});
+
+it("낮은 피해량에도 생존 시간이 확인되면 구체적인 제목을 쓴다", () => {
+  const match = baseMatch({ stats: { timeSurvived: 199, damageDealt: 0, kills: 0 }, timeline: [], combatPressure: {} });
+  const out = run({ signature: "관람객" }, match);
+  expect(out.signature).toContain("3분 19초");
+  expect(run(out, match)).toEqual(out);
+});
+
+it("배지 하한, 팀 합계, 가정, 부분 기록은 본인 합계로 덮지 않는다", () => {
+  for (const signatureSub of ["5킬 이상 달성", "우리 팀은 9킬을 기록했어.", "5킬을 더 기록하면", "원거리에서 2킬을 기록했어.", "평균 1.5킬을 기록했어."]) {
+    expect(run({ signatureSub }, baseMatch({ stats: { kills: 6 } })).signatureSub).toBe(signatureSub);
+  }
+});

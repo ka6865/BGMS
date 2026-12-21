@@ -1,3 +1,4 @@
+import { summaryInferenceRuleId } from '@/lib/pubg-analysis/aiSummaryJudgment';
 import { describe, expect, it } from 'vitest';
 import { buildSummaryCardEvidence } from '@/lib/pubg-analysis/aiSummaryCardEvidence';
 import { buildSummaryCards, normalizeSummaryCardFinal, parseSummaryCards, type SummaryEvidenceInput } from '@/lib/pubg-analysis/aiSummaryCards';
@@ -204,4 +205,32 @@ it('1:1 주제 선정용 보정으로 24.8%p 차이를 작다고 설명하지 �
   expect(duel.kindOpinion).toContain('3경기');
   expect(duel.kindOpinion).toContain('낮습니다');
   expect(duel.kindOpinion).not.toContain('크지 않은');
+});
+
+it('평균에서 모든 교전의 결과나 플레이 성향을 추론하지 않는다', () => {
+  const { cards, provider } = evaluate([metric('initiative_rate', 50, 79.5, '%', 5)]);
+  for (const line of ['먼저 때리지 못하고 맞기만 하니까 압박도 안 되고 매번 속수무책으로 당하잖아!', '항상 먼저 맞잖아!', '이렇게 소극적으로 하다가 언제 사람 잡을래?', '매번 초반에 누워버리니까 살아남는 꼴을 못 보겠네.']) {
+    provider.debateIssues[1].spicyOpinion = line;
+    const result = normalizeSummaryCardFinal(provider, cards, options)!;
+    expect(result.final.cards[1].spicyOpinion).not.toMatch(/매번|항상|맞기만|소극적/);
+    expect(result.final.cards[1].spicyOpinion).toContain('비교 평균보다 낮아');
+  }
+});
+
+it.each(['survival', 'firepower', 'duel'] as const)('최근 반복된 %s 기록을 총평과 첫 행동에 연결한다', topicId => {
+  const { cards, provider } = evaluate([metric('initiative_rate', 50, 79.5, '%', 5), metric('damage_average', 180, 100)]);
+  const opts = { ...options, recentPattern: { topicId, fact: '최근 4번 있었습니다.' } };
+  const final = normalizeSummaryCardFinal(provider, cards, opts)!.final;
+  const actions = final.actionItems as Array<{ desc: string }>;
+  expect(actions[0].desc).toContain({ survival: '5분', firepower: '피해량', duel: '1:1' }[topicId]);
+  expect(final.finalVerdict).toContain({ survival: '초반 생존', firepower: '첫 피해', duel: '1:1' }[topicId]);
+  expect(final.finalVerdict).not.toContain(actions[0].desc);
+  expect(actions.length).toBeLessThanOrEqual(3);
+  expect(normalizeSummaryCardFinal(final, cards, opts)?.final).toEqual(final);
+});
+
+it('반복 점검 권유와 판단 유보를 경기 결과 단정으로 처리하지 않는다', () => {
+  for (const line of ['항상 엄폐 위치를 확인해 봐.', '매 경기 사망 시점을 점검해 보세요.', '매번 먼저 맞았다고 단정할 수 없어.']) {
+    expect(summaryInferenceRuleId(line)).toBeNull();
+  }
 });

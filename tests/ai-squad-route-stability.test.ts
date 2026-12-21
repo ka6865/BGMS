@@ -251,7 +251,9 @@ describe("AI squad route stability", () => {
         expect(fresh.coaching).toMatch(/면.*확인/);
       } else {
         expect(fresh.weakness).toBe("");
-        expect(fresh.coaching).toBe("");
+        if (scenario === "wins") expect(fresh.coaching).toContain("우승한 판");
+        else if (scenario === "same") expect(fresh.coaching).toContain("복수 처치");
+        else expect(fresh.coaching).toBe("");
       }
       if (scenario === "wins") expect(fresh.overallOpinion).toContain("최근 5경기에서 우승 5회");
       if (scenario === "opposite" && coachingStyle === "spicy") {

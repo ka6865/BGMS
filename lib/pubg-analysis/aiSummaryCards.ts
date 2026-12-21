@@ -1353,13 +1353,40 @@ function cardEvaluation(card: SummaryCard): string {
 
 export type RecentPattern = { topicId: SummaryTopicId; fact: string };
 
+const RECENT_CHECKS: Partial<Record<SummaryTopicId, { title: string; desc: string; priority: string }>> = {
+  survival: {
+    priority: "초반 생존을 위해 탈락 직전의 위치부터 짚어 보세요.",
+    title: "초반 생존 점검",
+    desc: "생존 시간이 5분 미만인 판에서 탈락 직전에 이용할 엄폐물이 있었는지 확인해 보세요.",
+  },
+  firepower: {
+    priority: "첫 피해를 줄 기회가 있었는지부터 살펴보세요.",
+    title: "첫 피해 기회 점검",
+    desc: "피해량이 0인 판에서 적을 발견하고 사격할 기회가 있었는지 돌아보세요.",
+  },
+  duel: {
+    priority: "1:1 교전에서 첫 피격 직후의 대응을 우선 살펴보세요.",
+    title: "1:1 교전 복기",
+    desc: "1:1 교전 승률이 절반 미만인 판에서 첫 피격 뒤 다시 숨을 곳이 있었는지 확인해 보세요.",
+  },
+};
+
 function groundedVerdict(cards: SummaryCard[], recent?: RecentPattern): string {
   const ready = cards.filter(card => card.analysisStatus === "ready");
   const strong = strongestMetric(ready);
   const weak = weakestMetric({ ...ready[0], evidence: ready.flatMap(card => card.evidence) });
   const strength = strong ? `상위 경기에서 돋보인 기록은 ${strong.label}(${strong.userValue})` : "";
-  const check = weak ? `${weak.label} 점검을 위해 ${METRIC_CHECKS[weak.metricId]}` : "";
-  if (strength && check && !recent) return `${strength}이며, ${check}`;
+  const recentCheck = recent && RECENT_CHECKS[recent.topicId];
+  if (ready.length && recentCheck) return [strength && strength + "입니다.", recent?.fact, recentCheck.priority].filter(Boolean).join(" ");
+  const check = weak ? `${weak.label} 기록을 돌아볼 때는 ${METRIC_CHECKS[weak.metricId]}` : "";
+  if (strong && weak && !recent) {
+    const highlight = `${strong.label}(${strong.userValue})`;
+    return pickBySeed([
+      `상위 경기의 강점은 ${highlight}이며, ${check}`,
+      `상위 경기에서 ${highlight} 기록이 돋보였고, 다음 과제는 ${weak.label} 점검이니 ${METRIC_CHECKS[weak.metricId]}`,
+      `상위 경기에서는 ${highlight} 기록을 강점으로 살리되, ${weak.label} 개선을 위해 ${METRIC_CHECKS[weak.metricId]}`,
+    ], `${highlight}|${weak.metricId}`);
+  }
   return [strength && strength + "입니다.", recent?.fact, check].filter(Boolean).join(" ")
     || "이번 관측만으로는 뚜렷한 강점이나 우선 보완점을 정하지 않습니다.";
 }
@@ -1719,7 +1746,9 @@ export function normalizeSummaryCardFinal(input: unknown, cards: readonly Summar
   // 모든 카드에서 두 의견이 중립이면 서버 문장만 남은 결과라 성공으로 캐시하지 않는다.
   const judgedCards = readyCards.filter(card => serverWinner(card) !== null);
   if (judgedCards.length > 0 && neutralCards >= judgedCards.length) reject("all_neutral");
+  const recentCheck = options.recentPattern && RECENT_CHECKS[options.recentPattern.topicId];
   const providerActionItems = readyCards.length === 0 ? [] : actionItems.items.flatMap((item) => {
+    if (recentCheck && item.title === recentCheck.title && item.desc === recentCheck.desc) return [];
     const desc = conditionalCheckText(item.desc);
     if (!desc || /\d/u.test(item.title)) {
       actionDropReasons.push(desc ? "action_items:title_number" : "action_items:check_text");
@@ -1763,9 +1792,12 @@ export function normalizeSummaryCardFinal(input: unknown, cards: readonly Summar
     .filter(card => !coveredTopics.has(card.topicId))
     .map(card => weakestMetric(card) as SummaryEvidence)
     .map(row => ({ icon: "target", title: `${row.label} 점검`, desc: METRIC_CHECKS[row.metricId] }));
-  const normalizedActionItems = (providerActionItems.length
+  const rankedActions = providerActionItems.length
     ? [...providerActionItems.filter(coversWeakCard), ...uncoveredWeakItems, ...providerActionItems.filter(item => !coversWeakCard(item))]
-    : serverActionItems).slice(0, 3);
+    : serverActionItems;
+  const normalizedActionItems = (recentCheck && readyCards.length
+    ? [{ icon: "target", title: recentCheck.title, desc: recentCheck.desc }, ...rankedActions.filter(item => item.title !== recentCheck.title && item.desc !== recentCheck.desc)]
+    : rankedActions).slice(0, 3);
   const finalCards = normalizedCards.map(cloneCard);
   // 칭호는 설명 문장과 같은 대표 지표를 가리켜야 하므로 서버가 고른 대표 강점의 칭호로 확정한다.
   // 대표 강점이 없거나 모델 칭호가 다른 맛·단정 표현으로 거부되면 기본 칭호를 쓴다.
