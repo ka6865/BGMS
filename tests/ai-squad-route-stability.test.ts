@@ -3,6 +3,9 @@ import { AI_SQUAD_CACHE_VERSION, GEMINI_MODELS_TO_TRY } from "@/lib/pubg-analysi
 import { COACHING_JUDGMENT_WITHHELD } from "@/lib/pubg-analysis/aiCoachingQuality";
 import { SQUAD_SPICY_PASS_LINES } from "@/lib/pubg-analysis/squadAiPolicy";
 
+const mockAfter = vi.hoisted(() => vi.fn());
+vi.mock("next/server", async importOriginal => ({ ...(await importOriginal<typeof import("next/server")>()), after: mockAfter }));
+
 type StreamScript =
   | { kind: "ok"; text: string; usage?: { inputTokens: number; outputTokens: number } | null }
   | { kind: "error"; error: Error }
@@ -181,6 +184,25 @@ describe("AI squad route stability", () => {
     vi.useRealTimers();
     vi.unstubAllEnvs();
     vi.restoreAllMocks();
+  });
+
+  it("사용량 저장이 끝나기 전에 결과를 캐시하고 응답하되 저장 작업은 after로 유지한다", async () => {
+    let release!: () => void;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    mockTrackAiUsage.mockReturnValueOnce(gate);
+    streamScripts.push({ kind: "ok", text: JSON.stringify(modelResult) });
+    const cache = cacheChain();
+    mockSquadSupabase(cache);
+    const pending = aiSquadPOST(squadRequest());
+    try {
+      await vi.waitFor(() => expect(cache.upsert).toHaveBeenCalledTimes(1));
+      expect((await pending).status).toBe(200);
+      expect(mockAfter).toHaveBeenCalledTimes(1);
+      expect(mockTrackAiUsage).toHaveBeenCalledTimes(1);
+    } finally {
+      release();
+    }
+    await mockAfter.mock.calls[0][0];
   });
 
   it("moves to the next model when the first model fails before its response starts, then persists the second model's result", async () => {

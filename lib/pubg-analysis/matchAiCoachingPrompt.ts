@@ -3,12 +3,13 @@ import { normalizeMatchBadges } from "./matchBadges";
 import { buildBackupCoachingContext, type BackupCoachingContext } from "@/lib/pubg-analysis/backupCoaching";
 import { hasComparableBenchmarkMetric, type NormalizedBenchmark, type ObservedBenchmark } from "@/lib/pubg-analysis/benchmarkAdapter";
 import { firstReplyLatencyMs, readFirstReplyEvidence, firstReplyFailureRate } from "@/lib/pubg-analysis/firstReply";
-import { buildMatchAiActionHints, buildMatchAiFlowLines, buildMatchAiSceneCatalog, formatMatchAiSceneLine } from "@/lib/pubg-analysis/matchAiScenes";
+import { buildMatchAiSceneContext, formatMatchAiSceneLine } from "@/lib/pubg-analysis/matchAiScenes";
 import { formatMatchAiPercentileSection, type MatchAiPercentile } from "@/lib/pubg-analysis/matchAiPercentiles";
 import { formatMatchTitleKeywordSection } from "@/lib/pubg-analysis/matchAiTitlePolicy";
 
 interface MatchAiPromptInput {
   matchData: any;
+  scenes?: ReturnType<typeof buildMatchAiSceneContext>;
   coachingStyle?: string;
   /** 서버가 계산한 BGMS 기록 백분위. 없으면 백분위 섹션과 규칙을 넣지 않는다. */
   percentiles?: readonly MatchAiPercentile[];
@@ -20,7 +21,7 @@ export interface MatchAiPromptResult {
   backupContext: BackupCoachingContext;
 }
 
-export function buildMatchAiCoachingPrompt({ matchData, coachingStyle = "spicy", percentiles = [] }: MatchAiPromptInput): MatchAiPromptResult {
+export function buildMatchAiCoachingPrompt({ matchData, scenes = buildMatchAiSceneContext(matchData), coachingStyle = "spicy", percentiles = [] }: MatchAiPromptInput): MatchAiPromptResult {
   const isMild = coachingStyle === "mild";
   const {
     stats,
@@ -272,13 +273,13 @@ export function buildMatchAiCoachingPrompt({ matchData, coachingStyle = "spicy",
     "}",
   ];
 
-  const sceneLines = buildMatchAiSceneCatalog(matchData).map(formatMatchAiSceneLine);
+  const sceneLines = scenes.catalog.map(formatMatchAiSceneLine);
   const sceneSection = `[장면 목록] (장면 ID | 경과 시각 | 사건)\n${sceneLines.length ? sceneLines.join("\n") : "없음"}`;
-  const flowLines = buildMatchAiFlowLines(matchData);
+  const flowLines = scenes.flowLines;
   const flowSection = `[경기 흐름] (측정된 교전·사망·자기장 기록, 우리 팀 기준)\n${flowLines.length ? flowLines.join("\n") : "없음"}`;
   const percentileSection = formatMatchAiPercentileSection(percentiles);
   const titleSection = formatMatchTitleKeywordSection(matchData, percentiles);
-  const actionHints = buildMatchAiActionHints(matchData);
+  const actionHints = scenes.actionHints;
   const actionSection = actionHints.length ? `\n\n[행동 후보] (후보 ID | 장면 ID | 측정된 상황 → 행동 방향)\nactionItems는 이 중 하나를 고르고 actionCandidateId와 sceneId를 그대로 쓰십시오. 서버가 선택 후보의 관측 상황과 행동을 확정합니다.\n${actionHints.map((hint) => `- ${hint.id} | ${hint.sceneId ?? "null"} | ${hint.text}`).join("\n")}` : "\n\n[행동 후보] 없음. actionCandidateId는 null로 두고 이 경기에서 관측된 수치나 시각을 desc에 그대로 인용한 점검을 제안하십시오. 인용할 수치가 없으면 actionItems를 빈 배열로 두십시오. 임의의 시각이나 장면을 만들지 마십시오.";
 
   return {

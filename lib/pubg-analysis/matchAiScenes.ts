@@ -110,10 +110,9 @@ function zoneKnockMs(match: unknown): number | null {
  * 프롬프트용 경기 흐름. 경기 리포트의 교전 결과·사망 유형·자기장 이탈·착지를 측정값 그대로 쓰고,
  * 그 시간대에 있는 장면 ID를 붙여 모델이 "왜"를 장면에 묶어 말하게 한다. 상대 닉네임은 넣지 않는다.
  */
-export function buildMatchAiFlowLines(match: unknown): string[] {
+export function buildMatchAiFlowLines(match: unknown, catalog = buildMatchAiSceneCatalog(match)): string[] {
   const report = readMatchReport(match);
   if (!report) return [];
-  const catalog = buildMatchAiSceneCatalog(match);
   const sceneIds = (start: number, end: number) => catalog.filter((scene) => scene.ts >= start && scene.ts <= end).map((scene) => scene.id);
   const lines: string[] = [];
 
@@ -183,11 +182,10 @@ const ACTION_TITLES = {
  * 프롬프트용 행동 후보. 사망 유형·자기장 이탈·교전 결과·착지에서 이 경기에만 해당하는 조건을 골라
  * 모델이 '엄폐물로 숨기' 같은 일반 조언 대신 측정된 상황에 묶인 행동을 고르게 한다. 사망 원인을 먼저 둔다.
  */
-export function buildMatchAiActionHints(match: unknown): MatchAiActionHint[] {
+export function buildMatchAiActionHints(match: unknown, catalog = buildMatchAiSceneCatalog(match)): MatchAiActionHint[] {
   const report = readMatchReport(match);
   if (!report) return [];
   const hints: MatchAiActionHint[] = [];
-  const catalog = buildMatchAiSceneCatalog(match);
   const add = (kind: keyof typeof ACTION_TITLES, start: number, end: number, text: string) => {
     const scene = kind === "hot-landing" || kind === "zone-damage" ? null : catalog.find((item) => (
       item.ts >= Math.round(start) && item.ts <= Math.round(end)
@@ -264,20 +262,16 @@ export function buildMatchAiActionHints(match: unknown): MatchAiActionHint[] {
   return hints.slice(0, MAX_ACTION_HINTS);
 }
 
-/** 응답이 쓸 수 있는 경과 시각. 장면 목록·경기 흐름·행동 후보에 적힌 시각만 허용한다. */
-function allowedMatchClocks(match: unknown): Set<string> {
-  const clocks = new Set(buildMatchAiSceneCatalog(match).map((scene) => formatMatchClock(scene.ts)));
-  for (const line of [...buildMatchAiFlowLines(match), ...buildMatchAiActionHints(match).map((hint) => hint.text)]) {
-    for (const clock of line.match(/\d{1,3}:[0-5]\d/gu) ?? []) clocks.add(clock);
-  }
-  return clocks;
-}
-
-/** 응답이 쓸 수 있는 거리(m). 장면·흐름·행동 후보와 프롬프트의 대열 거리에 적힌 값만 허용한다. */
-function allowedMatchDistances(match: unknown): Set<number> {
+/** 요청 안에서만 공유한다. 프롬프트와 두 번의 문구 검증이 같은 장면·행동 후보를 사용한다. */
+export function buildMatchAiSceneContext(match: unknown) {
+  const catalog = buildMatchAiSceneCatalog(match);
+  const flowLines = buildMatchAiFlowLines(match, catalog);
+  const actionHints = buildMatchAiActionHints(match, catalog);
+  const clocks = new Set(catalog.map(scene => formatMatchClock(scene.ts)));
   const distances = new Set<number>();
-  for (const scene of buildMatchAiSceneCatalog(match)) if (finite(scene.event.distance)) distances.add(Math.round(scene.event.distance));
-  for (const line of [...buildMatchAiFlowLines(match), ...buildMatchAiActionHints(match).map((hint) => hint.text)]) {
+  for (const scene of catalog) if (finite(scene.event.distance)) distances.add(Math.round(scene.event.distance));
+  for (const line of [...flowLines, ...actionHints.map(hint => hint.text)]) {
+    for (const clock of line.match(/\d{1,3}:[0-5]\d/gu) ?? []) clocks.add(clock);
     for (const [, value] of line.matchAll(/(\d+(?:\.\d+)?)m/gu)) distances.add(Math.round(Number(value)));
   }
   const isolation = (match as { isolationData?: { minDist?: unknown; heightDiff?: unknown } } | null)?.isolationData;
@@ -286,7 +280,7 @@ function allowedMatchDistances(match: unknown): Set<number> {
     const meters = value === null || value === undefined || value === "" ? NaN : Number(value);
     if (Number.isFinite(meters)) distances.add(Math.round(meters));
   }
-  return distances;
+  return { catalog, flowLines, actionHints, clocks, distances };
 }
 
 const CLOCK_FIELDS = ["signature", "signatureSub", "finalVerdict"] as const;
@@ -328,11 +322,10 @@ function tidyDamageWording(value: string): string {
  * 응답 문장의 경과 시각·거리를 이 경기의 장면·흐름 값으로 검증한다. 목록에 없는 값은 지워 모델이 시점과 거리를
  * 지어내지 못하게 하고, 문장에 섞인 장면 ID와 측정하지 않는 판단 단정 구간도 지운다. 같은 값의 피해량 반복도 정리한다. JSON이 아니면 그대로 둔다. 재적용해도 결과가 같다.
  */
-export function applyMatchAiClockPolicy(text: string, match: unknown): string {
+export function applyMatchAiClockPolicy(text: string, match: unknown, context?: ReturnType<typeof buildMatchAiSceneContext>): string {
   const record = parseRecord(text);
   if (!record) return text;
-  const allowed = allowedMatchClocks(match);
-  const distances = allowedMatchDistances(match);
+  const { clocks: allowed, distances } = context ?? buildMatchAiSceneContext(match);
   const scrub = (value: unknown): unknown => (typeof value === "string"
     ? dropJudgmentClauses(tidyDamageWording(value)
       .replace(SCENE_ID_TOKEN, "")
@@ -402,11 +395,10 @@ const actionItemKey = (item: Record<string, unknown>) => JSON.stringify([item.ti
  * beforePolicy(근거 정책 적용 전 텍스트)를 주면 정책이 바꾼 briefFeedback 문장과 title·desc가 바뀐 행동 제안의 ID도 지운다.
  * briefFeedback은 장면 시각 순으로 다시 놓는다(시각이 없는 문장은 뒤에 원래 순서대로). 장면 ID도 같이 옮긴다.
  */
-export function applyMatchAiSceneRefs(text: string, match: unknown, beforePolicy?: string): string {
+export function applyMatchAiSceneRefs(text: string, match: unknown, beforePolicy?: string, catalog = buildMatchAiSceneCatalog(match)): string {
   const record = parseRecord(text);
   if (!record) return text;
   const before = parseRecord(beforePolicy);
-  const catalog = buildMatchAiSceneCatalog(match);
   const ids = new Set(catalog.map((scene) => scene.id));
   const valid = (value: unknown): string | null => (typeof value === "string" && ids.has(value) ? value : null);
   const { briefFeedbackSceneIds, ...next } = record;

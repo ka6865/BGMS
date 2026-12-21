@@ -67,6 +67,34 @@ describe("PUBG Squad Synergy Analysis Tests", () => {
   beforeEach(() => { vi.useFakeTimers({ toFake: ["Date"] }); vi.setSystemTime(new Date("2026-09-02T00:00:00Z")); });
   afterEach(() => { vi.useRealTimers(); });
 
+  it("확정된 조합의 팀 기준, 피해 기준, 최근 전적을 서로 기다리지 않고 조회한다", async () => {
+    const rows = [matchRow(1, [{ name: "Beta" }, { name: "Gamma" }])];
+    const started: string[] = [];
+    let release!: () => void;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    mockCreateClient.mockReturnValue({
+      from(table: string) {
+        const query: any = {};
+        for (const method of ["select", "eq", "order", "limit", "in", "gte"]) query[method] = () => query;
+        query.then = async (resolve: (value: unknown) => void) => {
+          if (table === "processed_match_telemetry") return resolve({ data: rows });
+          started.push(table);
+          await gate;
+          resolve({ data: [] });
+        };
+        return query;
+      },
+    });
+    const load = await loadSquadAnalysis();
+    const pending = load("Player_A", "steam", "Beta, Gamma");
+    try {
+      await vi.waitFor(() => expect(started.sort()).toEqual(["benchmark_stats_by_tier_v2", "pubg_player_matches", "pubg_team_benchmarks"]));
+    } finally {
+      release();
+    }
+    expect(await pending).toMatchObject({ groupKey: "Beta, Gamma", matchCount: 1 });
+  });
+
   it("groups squad matches by teammate composition and keeps the first-seen nickname casing", async () => {
     configureRows([
       matchRow(1, [{ name: "MiaeQ_Q" }, { name: "PlayerC" }, { name: "PlayerD" }]),
