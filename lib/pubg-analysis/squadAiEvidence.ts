@@ -112,8 +112,9 @@ function memberReview(records: SquadMemberRecords | null | undefined, spicy: boo
     return spicy ? `${fact}. ${scene} 돌아봐.` : `${fact}입니다. ${scene} 돌아보세요.`;
   }
   if (!first || !Number.isInteger(first.matches) || first.matches < 3 || !Number.isInteger(first.count) || first.count < 0 || first.count > first.matches) return "";
-  return review(`비교한 ${first.matches}경기 중 팀 내 첫 사망은 ${first.count}회`,
-    first.count > 0 ? "팀에서 먼저 탈락한 장면 직전의 위치를" : "첫 팀원 탈락 전후에 내가 있던 위치를");
+  // firstDeaths는 생존 시간이 기록된 팀원 중 생존 시간이 가장 짧았던 횟수다. 사망 순서나 탈락 시각으로 말하지 않는다.
+  return review(`비교한 ${first.matches}경기 중 생존 시간 팀 내 최단은 ${first.count}회`,
+    first.count > 0 ? "생존 시간이 가장 짧았던 판의 마지막 교전 장면을" : "가장 일찍 끝난 판의 마지막 교전 장면을");
 }
 
 export function applySquadEvidencePolicy<T>(result: T, stats: Record<string, unknown>, grade: string | null, scores?: Record<string, unknown>, roleProfiles: Array<{ name: string; shares?: Record<string, number | null>; totalKills?: number | null; records?: SquadMemberRecords | null }> = [], options: SquadEvidencePolicyOptions = {}): T {

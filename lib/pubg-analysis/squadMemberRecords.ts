@@ -5,7 +5,7 @@ import { pickVariant } from "./squadPunchlines";
 // 선제 타격과 기절·사망 시점 팀원 거리는 검색한 본인 시점에서만 측정되므로 본인에게만 붙인다.
 
 export interface SquadMemberRecords {
-  // 팀에서 가장 먼저 사망한 경기 수와 비교 가능했던 경기 수. 측정할 수 없으면 null.
+  // 생존 시간이 기록된 팀원 중 생존 시간이 가장 짧았던 경기 수와 비교 가능했던 경기 수. 사망 순서가 아니다(리콜·복귀가 있을 수 있다). 측정할 수 없으면 null.
   firstDeaths: { count: number; matches: number } | null;
   // 검색한 본인의 선제 타격 성공·시도. 팀원에게는 붙지 않는다.
   initiative: { successes: number; attempts: number; matches: number } | null;
@@ -58,7 +58,7 @@ function measuredNearestM(deathContext: unknown): number | null {
   return null;
 }
 
-/** 한 경기에서 가장 먼저 죽은 팀원의 키. 동시 사망이거나 측정 팀원이 2명 미만이면 null이고, 비교 불가면 undefined다. */
+/** 한 경기에서 생존 시간이 가장 짧은 팀원의 키. 최단이 동률이면 null이고, 생존 시간이 있는 팀원이 2명 미만이면 undefined다. */
 function firstDeathKey(
   team: ReadonlyArray<{ name?: unknown; timeSurvived?: unknown }>,
   memberKeys: ReadonlySet<string>,
@@ -72,7 +72,7 @@ function firstDeathKey(
   });
   if (measured.length < 2) return undefined;
   const sorted = [...measured].sort((a, b) => a.time - b.time);
-  // 모두 같은 시각까지 살아 있었다면 먼저 죽은 사람이 없다.
+  // 최단 생존 시간이 같으면 한 사람을 고르지 않는다.
   if (sorted[0].time === sorted[1].time) return null;
   return sorted[0].key;
 }
@@ -148,9 +148,9 @@ type FaultItem = { kind: FaultKind; text: string };
 // 매운맛은 기준에 못 미친 기록을 세게 판정하고 비꼰다. 수위는 올려도 근거는 측정된 기록과 고정 기준 안에 둔다("성공보다 실패가 더 많았다"는 기준이 보장하는 말이다). 실력·의도·원인은 말하지 않는다.
 // 같은 재료를 받은 팀원끼리, 또 리포트마다 같은 문장이 반복되지 않게 매운맛 꼬리 문장은 팀원 이름을 시드로 고른다.
 const FIRST_DEATH_SPICY_TAILS = [
-  "먼저 쓰러지는 부문은 합격점 못 줘. 첫 퇴장 상습 1위라는 기록은 변명할 여지가 없네.",
-  "먼저 쓰러지는 부문은 합격점 못 줘. 관전석 맨 앞자리는 거의 지정석이었네.",
-  "먼저 쓰러지는 부문은 합격점 못 줘. 첫 퇴장 기록이 이 정도면 대기실 단골 인정이야.",
+  "생존 시간 최단 부문은 합격점 못 줘. 이 부문 1위는 트로피가 아니야.",
+  "생존 시간 최단 부문은 합격점 못 줘. 짧은 순으로 줄 세우면 네 이름이 제일 자주 맨 앞이네.",
+  "생존 시간 최단 부문은 합격점 못 줘. 이 기록 단골 자리는 다음 판에 반납하자.",
 ] as const;
 const LOW_DAMAGE_SPICY_TAILS = [
   "5분 넘게 살아 있었는데 남긴 피해량은 이 정도였네.",
@@ -164,8 +164,8 @@ const FAULT_TEXT: Record<FaultKind, Record<SquadFaultTone, (a: number, b: number
     spicy: (measured, count) => `기절·사망 순간 가장 가까운 생존 팀원이 ${TEAMMATE_FAR_DISTANCE_M}m 밖에 있던 경기가 측정된 ${measured}경기 중 ${count}경기, 아군이랑 거리 유지는 낙제야. 같은 판에 아군이 있었는데 기록은 개인전이었네.`,
   },
   firstDeath: {
-    mild: (matches, count) => `팀에서 가장 먼저 사망한 경기가 비교한 ${matches}경기 중 ${count}경기로 팀 최다입니다.`,
-    spicy: (matches, count, seed) => `팀에서 가장 먼저 사망한 경기가 비교한 ${matches}경기 중 ${count}경기로 팀 최다, ${pickVariant(FIRST_DEATH_SPICY_TAILS, seed)}`,
+    mild: (matches, count) => `생존 시간이 기록된 팀원 중 생존 시간이 가장 짧았던 경기가 비교한 ${matches}경기 중 ${count}경기로 팀 최다입니다.`,
+    spicy: (matches, count, seed) => `생존 시간이 기록된 팀원 중 생존 시간이 가장 짧았던 경기가 비교한 ${matches}경기 중 ${count}경기로 팀 최다, ${pickVariant(FIRST_DEATH_SPICY_TAILS, seed)}`,
   },
   lowDamage: {
     mild: (matches, avg, _seed, baseline) => `5분 이상 생존한 ${matches}경기의 경기당 피해량이 ${avg}로 같은 모드 평균 ${baseline}의 절반에 못 미칩니다.`,

@@ -104,7 +104,7 @@ describe("squadFaultCandidates", () => {
       member("A", { firstDeaths: { count: a, matches: 7 }, initiative: null, farFromTeam: null }),
       member("B", { firstDeaths: { count: b, matches: 7 }, initiative: null, farFromTeam: null }),
     ];
-    expect(squadFaultCandidates(some(3, 1)).get("A")).toEqual(["팀에서 가장 먼저 사망한 경기가 비교한 7경기 중 3경기로 팀 최다입니다."]);
+    expect(squadFaultCandidates(some(3, 1)).get("A")).toEqual(["생존 시간이 기록된 팀원 중 생존 시간이 가장 짧았던 경기가 비교한 7경기 중 3경기로 팀 최다입니다."]);
     expect(squadFaultCandidates(some(3, 3)).get("A")).toEqual([]);
     expect(squadFaultCandidates(some(2, 1)).get("A")).toEqual([]);
   });
@@ -126,7 +126,7 @@ describe("squadFaultCandidates 말투", () => {
     }
     expect(mild.join("")).not.toContain("상습 1위");
     expect(spicy.join(" ")).toContain("같은 판에 아군이 있었는데 기록은 개인전이었네.");
-    expect(spicy.join(" ")).toContain("첫 퇴장 상습 1위라는 기록은 변명할 여지가 없네.");
+    expect(spicy.join(" ")).toContain("이 부문 1위는 트로피가 아니야.");
     expect(spicy.join(" ")).toContain("성공보다 실패가 더 많았고 선제권은 상대가 더 자주 챙겨 갔어.");
     spicy.forEach(text => { expect(text).toMatch(/낙제|합격점|초라/); expect(text.match(/[.!?]/g)).toHaveLength(2); });
     mild.forEach(text => expect(text).not.toMatch(/낙제|합격점|초라|성공보다 실패|변명/));
@@ -139,7 +139,8 @@ describe("squadFaultCandidates 말투", () => {
   it("거리가 가장 앞, 첫 사망, 선제 타격 순서다", () => {
     const texts = squadFaultCandidates(members, "mild").get("A")!;
     expect(texts[0]).toContain("80m 밖");
-    expect(texts[1]).toContain("가장 먼저 사망");
+    expect(texts[1]).toContain("생존 시간이 가장 짧았던");
+    expect(texts.join(" ")).not.toMatch(/먼저 (?:사망|쓰러|탈락)|첫 퇴장/);
     expect(texts[2]).toContain("선제 타격");
   });
 
@@ -159,7 +160,7 @@ describe("개인 기록을 담은 관측 블록", () => {
 
   it("개인 기록만 팀원 줄 아래에 적고, 못한 점 후보 문장은 모델에게 주지 않는다", () => {
     const block = buildSquadObservationBlock({ roleProfiles: profiles });
-    expect(block).toContain("  개인 기록: 팀에서 가장 먼저 사망 4/7경기 · 선제 타격 9회 중 2회 성공");
+    expect(block).toContain("  개인 기록: 생존 시간 팀 내 최단(생존 시간 측정 팀원 기준, 사망 순서 아님) 4/7경기 · 선제 타격 9회 중 2회 성공");
     expect(block).not.toContain("못한 점 후보");
   });
 
@@ -221,13 +222,13 @@ describe("서버가 쓰는 개인 못한 점과 조언", () => {
     expect(a.fault).toContain("80m 밖");
     expect(a.advice).toBe("다음 교전 전에 가장 가까운 아군의 위치를 확인해 보세요.");
     expect(b.fault).toBe("");
-    expect(b.advice).toContain("7경기 중 팀 내 첫 사망은 1회입니다.");
+    expect(b.advice).toContain("7경기 중 생존 시간 팀 내 최단은 1회입니다.");
   });
 
   it("매운맛은 서버가 붙인 한마디까지 그대로 나가고 두 번 적용해도 같다", () => {
     const once: any = applySquadEvidencePolicy(modelResult, stats, "B", undefined, roleProfiles, { coachingStyle: "spicy" });
     expect(once.memberFeedbacks[0].fault).toContain("같은 판에 아군이 있었는데 기록은 개인전이었네.");
-    expect(once.memberFeedbacks[0].fault).toContain("첫 퇴장 상습 1위라는 기록은 변명할 여지가 없네.");
+    expect(once.memberFeedbacks[0].fault).toContain("이 부문 1위는 트로피가 아니야.");
     // 지적은 우선순위가 높은 두 가지(거리·첫 사망)까지만 쓴다. 선제 타격은 잘린다.
     expect(once.memberFeedbacks[0].fault).not.toContain("성공보다 실패가 더 많았고");
     expect(applySquadEvidencePolicy(once, stats, "B", undefined, roleProfiles, { coachingStyle: "spicy" })).toEqual(once);

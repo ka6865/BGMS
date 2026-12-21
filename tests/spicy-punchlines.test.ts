@@ -334,7 +334,7 @@ it("개인 기록이 충분한 팀원에게만 약점 단정 없이 점검할 �
   const input = { memberFeedbacks: profiles.map(({name}) => ({ name, fault: "", advice: "", praise: "" })) };
   const result = applySquadEvidencePolicy(input, {}, null, undefined, profiles);
   expect(result.memberFeedbacks[0].fault).toBe("");
-  expect(result.memberFeedbacks[0].advice).toContain("4경기 중 팀 내 첫 사망은 1회");
+  expect(result.memberFeedbacks[0].advice).toContain("4경기 중 생존 시간 팀 내 최단은 1회");
   expect(result.memberFeedbacks[1].advice).toBe("");
   expect(applySquadEvidencePolicy(result, {}, null, undefined, profiles)).toEqual(result);
 });

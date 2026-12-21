@@ -156,7 +156,7 @@ function pickAwards(members: ReviewMember[]): Award[] {
   // 경기 수가 같아야 평균 생존 시간을 비교한다. 1분 넘게 차이 날 때만 상을 준다.
   if (members.every(m => m.played >= 5 && m.played === members[0].played)) {
     const survivor = leader(m => m.avgSurvival, 0, 0, 60);
-    give(survivor, "로비 지각생", `평균 생존 ${clock(survivor?.avgSurvival ?? 0)} 팀 최장`, "로비엔 맨날 제일 늦게 오네.");
+    give(survivor, "로비 지각생", `평균 생존 ${clock(survivor?.avgSurvival ?? 0)} 팀 최장`, "평균으로 따지면 로비 도착은 네가 제일 늦어.");
   }
   // 딜과 킬 비중이 모두 n분의 1에 3%p 이내면 "인간 더치페이"다. 팀 킬이 적으면 비중이 흔들려 보지 않는다.
   const teamKills = members.every(m => m.kills !== null) ? members.reduce((a, m) => a + m.kills!, 0) : 0;

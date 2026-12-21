@@ -236,7 +236,7 @@ it("개인별 관측 범위를 구분하고 약점이 없어도 기록을 복기
   expect(once.memberFeedbacks.map(m => m.fault)).toEqual(["", "", ""]);
   expect(once.memberFeedbacks[0].advice).toContain("8회 중 5회");
   expect(once.memberFeedbacks[1].advice).toContain("5분 이상 생존한 5경기의 평균 피해량은 180");
-  expect(once.memberFeedbacks[2].advice).toContain("8경기 중 팀 내 첫 사망은 1회");
+  expect(once.memberFeedbacks[2].advice).toContain("8경기 중 생존 시간 팀 내 최단은 1회");
   expect(applySquadEvidencePolicy(once, {}, null, undefined, profiles, options)).toEqual(once);
 });
 

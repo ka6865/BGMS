@@ -99,7 +99,7 @@ describe("팀 장면과 경기별 기여", () => {
     expect(praise.get("Alpha")).toBe("포복 훈련 교관. 상대팀 바닥 체험은 네가 다 시켜 줬네.");
     expect(praise.get("Bravo")).toMatch(/^어시스트 장부 관리인\. /);
     expect(praise.get("Delta")).toMatch(/^전담 구급대원\. /);
-    expect(praise.get("Charlie")).toBe("로비 지각생. 로비엔 맨날 제일 늦게 오네.");
+    expect(praise.get("Charlie")).toBe("로비 지각생. 평균으로 따지면 로비 도착은 네가 제일 늦어.");
     expect(praise.get("Delta")).toContain("관측 4판 기준");
     // 양쪽 소생이 이미 개인 칭찬에 쓰였으면 팀 화제로 다시 꺼내지 않는다.
     expect(pair).not.toContain("서로");
