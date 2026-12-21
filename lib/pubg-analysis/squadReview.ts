@@ -1,97 +1,193 @@
 import { summarizeSquadLinks, type SquadRelations } from "./squadLinks";
 import { MAP_NAMES } from "./constants";
 import type { SquadCauseScene } from "./squadCauseScenes";
+import { pickVariant } from "./squadPunchlines";
 import { normalizeName } from "./utils";
 
-type Member = { name?: string; DBNOs?: number; assists?: number; timeSurvived?: number };
-type Match = { matchId?: string; winPlace?: number; fullResult: { team?: Member[] } };
+type Member = { name?: string; DBNOs?: number; assists?: number; kills?: number; damageDealt?: number; revives?: number; timeSurvived?: number };
+type Match = { matchId?: string; mapName?: string; winPlace?: number; fullResult: { team?: Member[]; mapName?: string } };
 type Scene = Pick<SquadCauseScene, "type" | "confidence" | "mapName" | "displayTime">;
 
-// 장면의 실제 관측 범위만 사용한다. 연막의 효과나 전원 사망 여부는 알 수 없다.
+// 저장된 결과에는 내부 맵 ID와 한글 맵명이 섞여 있다. 둘 다 한글 맵명으로 맞추고 그 밖의 값은 버린다.
+const KOREAN_MAPS = new Set(Object.values(MAP_NAMES));
+export function squadMapLabel(name: unknown): string | null {
+  if (typeof name !== "string" || !name) return null;
+  if (Object.hasOwn(MAP_NAMES, name)) return MAP_NAMES[name];
+  return KOREAN_MAPS.has(name) ? name : null;
+}
+
+// 장면의 실제 관측 범위만 사용한다. 연막의 효과, 전원 사망 여부, 퇴로와 원인은 알 수 없다.
 const scenes = {
-  team_collapse: ["30초 안에 전원이 기절 또는 사망", "단체로 눕는 데 합 맞추지 말고, 첫 기절 직전에 어디로 빠질 수 있었는지 찍어 봐."],
-  revive_save: ["기절 후 15초 안에 근처 연막, 30초 안에 소생 성공", "이건 다시 볼 만하다. 연막이 실제로 시야를 끊었는지 상대 각도에서 확인해 봐."],
-  recall_recovery: ["사망 이후 리콜 또는 복귀 기록", "엔딩 크레딧 올라가다 말았네. 복귀 직후 어디서 다시 합류할 수 있었어?"],
-  clutch_recovery: ["여러 아군의 기절·사망 기록 뒤 소생 또는 복귀", "로비행 취소 버튼을 찾았네. 다시 싸울 여유는 어디서 났는지 돌려 봐."],
-  focus_fire_success: ["10초 안에 서로 다른 적에게 피해 기록", "딜량표 말고 적 위치를 봐. 같은 상대부터 노릴 각도 있었어?"],
+  team_collapse: ["30초 안에 전원이 기절 또는 사망", "단체 관광 출발 장면이다. 첫 기절 5초 전에 멈추고 각자 어디 있었는지만 말해 봐."],
+  revive_save: ["기절 후 15초 안에 근처 연막, 30초 안에 소생 성공", "이건 하이라이트 각이다. 디코에 클립 올리고 연막 던진 사람 이름 불러 줘."],
+  recall_recovery: ["사망 이후 리콜 또는 복귀 기록", "엔딩 크레딧 올라가다 말았네. 돌아와서 팀이랑 다시 붙기까지 몇 초 걸렸는지만 재 봐."],
+  clutch_recovery: ["여러 아군의 기절·사망 기록 뒤 소생 또는 복귀", "로비행 취소 버튼을 찾았네. 그 판 끝까지 버틴 사람한테 박수 한 번 쳐 줘."],
+  focus_fire_success: ["10초 안에 서로 다른 적에게 피해 기록", "다들 각자 다른 놈을 때렸네. 다음 교전은 첫 탄 쏜 사람이 찍은 놈부터 같이 패 보자."],
 };
+
+const valid = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value) && value >= 0;
+const SHORT_LIFE_SECONDS = 300;
+
+/** 경기 기록에서 맵별 반전·흑역사, 최고/최저 경기를 고른다. 생존 시간은 사실로만 쓰고 원인을 붙이지 않는다. */
+function pickStories(rows: { map: string | null; rank: number | null; members: (Member | undefined)[] }[]): string[] {
+  const byMap = new Map<string, { games: number; top4: number; wins: number; short: number }>();
+  for (const { map, rank, members } of rows) {
+    if (!map || rank === null) continue;
+    const entry = byMap.get(map) ?? { games: 0, top4: 0, wins: 0, short: 0 };
+    entry.games++;
+    if (rank <= 4) entry.top4++;
+    if (rank === 1) entry.wins++;
+    const times = members.map(m => m?.timeSurvived);
+    if (members.length > 1 && times.every(t => valid(t) && t > 0) && times.some(t => t! < SHORT_LIFE_SECONDS)) entry.short++;
+    byMap.set(map, entry);
+  }
+  const maps = [...byMap].filter(([, e]) => e.games >= 3);
+  const hot = maps.filter(([, e]) => e.top4 >= 3 && e.top4 / e.games >= 0.6)
+    .sort((a, b) => b[1].wins - a[1].wins || b[1].top4 / b[1].games - a[1].top4 / a[1].games)[0];
+  const cursed = maps.filter(([map, e]) => map !== hot?.[0] && e.short >= 2 && e.short / e.games >= 0.6)
+    .sort((a, b) => b[1].short / b[1].games - a[1].short / a[1].games)[0];
+  const stories: string[] = [];
+  if (hot) {
+    const [map, e] = hot;
+    stories.push(`${map} ${e.games}판 중 TOP4 ${e.top4}번${e.wins ? `, 치킨 ${e.wins}번` : ""}. ${map}만 가면 사람이 바뀌네.`);
+  }
+  if (cursed) {
+    const [map, e] = cursed;
+    stories.push(`${map} ${e.games}판 중 ${e.short}판은 누군가 5분도 못 버텼어. ${map} 뜨면 낙하산 펴기 전에 보험부터 들어.`);
+  }
+  // 맵 이야기가 하나 이하일 때만 최고·최저 경기를 붙인다. 같은 맵의 1등과 꼴찌도 반전으로 본다.
+  const ranked = rows.filter((row): row is typeof row & { map: string; rank: number } => !!row.map && row.rank !== null);
+  if (stories.length < 2 && ranked.length >= 3) {
+    const best = ranked.reduce((a, b) => b.rank < a.rank ? b : a);
+    const worst = ranked.reduce((a, b) => b.rank > a.rank ? b : a);
+    if (best.rank <= 4 && worst.rank - best.rank >= 10) {
+      stories.push(best.map === worst.map
+        ? `같은 ${best.map}에서 ${best.rank}등도 찍고 ${worst.rank}등도 찍었네. 한 팀에 인격이 둘이야.`
+        : `최고 경기는 ${best.map} ${best.rank}등, 최저는 ${worst.map} ${worst.rank}등. 같은 팀 맞냐?`);
+    }
+  }
+  return stories;
+}
 
 export function buildSquadReview(matches: Match[], names: string[], events: Scene[]) {
   const scene = events.find(e => e.confidence !== "low" && Object.hasOwn(scenes, e.type)
-    && Object.hasOwn(MAP_NAMES, e.mapName) && /^\d+:[0-5]\d$/.test(e.displayTime));
+    && squadMapLabel(e.mapName) && /^\d+:[0-5]\d$/.test(e.displayTime));
   const replay = scene ? scenes[scene.type as keyof typeof scenes] : null;
-  const clip = scene && replay ? { fact: `${MAP_NAMES[scene.mapName]} ${scene.displayTime} · ${replay[0]}`, question: replay[1] } : null;
+  const clip = scene && replay ? { fact: `${squadMapLabel(scene.mapName)} ${scene.displayTime} · ${replay[0]}`, question: replay[1] } : null;
   const rows = matches.map(match => {
     const team = match.fullResult.team ?? [];
-    return { rank: match.winPlace, members: names.map(name => team.find(m => normalizeName(m.name ?? "") === normalizeName(name))) };
+    const rank = Number.isInteger(match.winPlace) && match.winPlace! >= 1 ? match.winPlace! : null;
+    return { map: squadMapLabel(match.mapName ?? match.fullResult.mapName), rank,
+      members: names.map(name => team.find(m => normalizeName(m.name ?? "") === normalizeName(name))) };
   });
   const members = names.map((name, index) => {
     const records = rows.map(row => row.members[index]);
-    const total = (key: "DBNOs" | "assists") => {
+    // 한 경기라도 기록이 빠지면 합계를 만들지 않는다. 일부 경기만 더한 값을 팀 최다로 비교하지 않기 위해서다.
+    const total = (key: "DBNOs" | "assists" | "kills" | "damageDealt" | "revives") => {
       const values = records.map(m => m?.[key]);
-      return values.every((v): v is number => typeof v === "number" && Number.isInteger(v) && v >= 0)
-        ? values.reduce((sum, value) => sum + value, 0) : null;
+      return values.length > 0 && values.every(valid) ? values.reduce((sum, value) => sum + value, 0) : null;
     };
-    const times = records.map(m => m?.timeSurvived).filter((t): t is number => typeof t === "number" && Number.isFinite(t) && t > 0);
-    return { name, knocks: total("DBNOs"), assists: total("assists"), played: times.length, survived: times.filter(t => t >= 300).length };
+    const times = records.map(m => m?.timeSurvived).filter((t): t is number => valid(t) && t > 0);
+    return { name, knocks: total("DBNOs"), assists: total("assists"), kills: total("kills"), damage: total("damageDealt"),
+      revives: total("revives"), played: times.length, survived: times.filter(t => t >= SHORT_LIFE_SECONDS).length,
+      avgSurvival: times.length ? times.reduce((a, b) => a + b, 0) / times.length : null };
   });
-  // 같은 조합 전원의 생존 시간이 있는 판만 비교한다. 리콜이 있어도 연속 생존으로 해석하지 않는다.
-  const early = rows.flatMap(({rank, members}) => {
-    const times = members.map(m => m?.timeSurvived);
-    if (!rank || !Number.isInteger(rank) || rank < 1 || members.length < 2 ||
-      !times.every((t): t is number => typeof t === "number" && Number.isFinite(t) && t > 0)) return [];
-    return [{ won: rank === 1, short: times.some(t => t < 300) }];
-  });
-  const wins = early.filter(r => r.won), others = early.filter(r => !r.won);
-  const comparison = wins.length >= 3 && others.length >= 3
-    ? `생존 시간이 5분 미만인 팀원이 나온 판은 우승 ${wins.length}판 중 ${wins.filter(r => r.short).length}판, 비우승 ${others.length}판 중 ${others.filter(r => r.short).length}판` : "";
+  const stories = pickStories(rows);
   const links = summarizeSquadLinks(matches.map(({matchId, fullResult}) => ({matchId: matchId ?? "", fullResult})), names);
-  return { members, clip, comparison, links };
+  return { members, clip, stories, links };
 }
 
 export type SquadReview = ReturnType<typeof buildSquadReview>;
+type ReviewMember = SquadReview["members"][number];
+
+type Award = { name: string; title: string; line: string };
+
+/** 팀 최다·최장 기록이 한 명에게만 있을 때 별명을 준다. 한 사람에 한 별명, 한 별명에 한 사람이다. */
+function pickAwards(members: ReviewMember[]): Award[] {
+  if (members.length < 2) return [];
+  const leader = (value: (m: ReviewMember) => number | null, teamMin: number, own: number, gap = 0) => {
+    const values = members.map(value);
+    if (values.some(v => v === null)) return;
+    const sum = values.reduce((a, b) => a! + b!, 0)!;
+    if (sum < teamMin) return;
+    const index = values.findIndex((v, i) => v! >= own && values.every((other, j) => j === i || v! > other! + gap));
+    return index >= 0 ? members[index] : undefined;
+  };
+  const awards: Award[] = [];
+  const give = (member: ReviewMember | undefined, title: string, line: string) => {
+    if (!member || awards.some(a => a.name === member.name || a.title === title)) return;
+    awards.push({ name: member.name, title, line });
+  };
+  const knocks = leader(m => m.knocks, 10, 3);
+  give(knocks, "포복 훈련 교관", `적 기절 ${knocks?.knocks}회로 팀 최다. 상대팀 바닥 체험은 네가 다 시켜 줬네.`);
+  const assists = leader(m => m.assists, 10, 3);
+  give(assists, "어시스트 장부 관리인", `어시스트 ${assists?.assists}회로 팀 최다. 킬로그 자랑하는 놈 있으면 이 장부부터 펼쳐라.`);
+  const revives = leader(m => m.revives, 3, 2);
+  give(revives, "전담 구급대원", `소생 ${revives?.revives}회로 팀 최다. 이 팀 보험은 사실상 너 하나로 굴러간다.`);
+  // 경기 수가 같아야 평균 생존 시간을 비교한다. 1분 넘게 차이 날 때만 상을 준다.
+  if (members.every(m => m.played >= 5 && m.played === members[0].played)) {
+    const survivor = leader(m => m.avgSurvival, 0, 0, 60);
+    give(survivor, "로비 지각생", `평균 생존 ${Math.round((survivor?.avgSurvival ?? 0) / 60)}분으로 팀 최장. 로비엔 맨날 제일 늦게 오네.`);
+  }
+  // 딜과 킬 비중이 모두 n분의 1에 3%p 이내면 "인간 더치페이"다. 팀 킬이 적으면 비중이 흔들려 보지 않는다.
+  const teamKills = members.every(m => m.kills !== null) ? members.reduce((a, m) => a + m.kills!, 0) : 0;
+  const teamDamage = members.every(m => m.damage !== null) ? members.reduce((a, m) => a + m.damage!, 0) : 0;
+  if (members.length >= 3 && teamKills >= 10 && teamDamage > 0) {
+    const fair = 100 / members.length;
+    const even = members.map(m => ({ m, d: Math.round(m.damage! / teamDamage * 100), k: Math.round(m.kills! / teamKills * 100) }))
+      .filter(({ d, k }) => Math.abs(d - fair) <= 3 && Math.abs(k - fair) <= 3)
+      .sort((a, b) => Math.abs(a.d - a.k) - Math.abs(b.d - b.k))[0];
+    if (even) give(even.m, "인간 더치페이", `딜 ${even.d}%, 킬 ${even.k}%. 치킨 나눌 때 저울 들고 오는 타입이네.`);
+  }
+  return awards;
+}
+
+const RELATION_LINES = {
+  revive: [
+    (to: string, n: number) => `${to} 소생 ${n}회. 구급상자에 ${to} 전용 단골 도장 찍어 줘라.`,
+    (to: string, n: number) => `${to} ${n}번 일으켜 세웠네. 이쯤 되면 둘이 보험 하나로 묶어.`,
+  ],
+  trade: [
+    (to: string, n: number) => `${to} 눕힌 적을 30초 안에 잡은 게 ${n}회. 복수 대행업체 사장님 오셨다.`,
+    (to: string, n: number) => `${to} 건드린 놈은 ${n}번이나 바로 정산당했어. ${to}한텐 경호원이 붙어 있네.`,
+  ],
+  smoke: [
+    (to: string, n: number) => `${to} 기절 뒤 근처 연막에 소생까지 이어진 게 ${n}건. 연막 배달 기사 인정.`,
+  ],
+} as const;
 
 export function squadContributions({ members, links }: SquadReview) {
   const praise = new Map<string, string>();
-  const leader = (key: "knocks" | "assists") => {
-    if (members.length < 2 || members.some(m => m[key] === null)) return;
-    const sum = members.reduce((total, m) => total + m[key]!, 0);
-    if (sum < 10) return;
-    return members.find(m => m[key]! >= 3 && members.every(other => other === m || m[key]! > other[key]!));
-  };
-  const knocks = leader("knocks"), assists = leader("assists");
-  if (knocks) praise.set(knocks.name, `적 기절 ${knocks.knocks}회로 팀 최다. 상대팀 포복 훈련 교관이 여기 있었네.`);
-  if (assists) praise.set(assists.name, assists === knocks
-    ? `적 기절 ${knocks.knocks}회에 어시스트 ${assists.assists}회, 둘 다 팀 최다. 주연이랑 조연 출연료를 다 받아 가네.`
-    : `어시스트 ${assists.assists}회로 팀 최다. 킬로그만 들고 자랑하는 놈 있으면 어시스트 장부부터 펼쳐라.`);
-  // 한 보고서에서 같은 장면을 반복하지 않도록 개인별로 한 가지 관계만 강조한다.
+  const awards = pickAwards(members);
+  for (const award of awards) praise.set(award.name, `${award.title}: ${award.line}`);
+  // 한 보고서에서 같은 관계를 두 번 말하지 않도록 개인별로 한 가지 관계만 강조하고, 쓴 관계는 팀 화제에서 뺀다.
   const highlighted = new Set<string>();
+  const used = new Set<string>();
   for (const {from, to, kind, count, matches} of links) {
     if (kind === "focus" || count < 2 || highlighted.has(from)) continue;
     highlighted.add(from);
-    const line = {
-      revive: `${to} 소생 ${count}회. 이쯤 되면 구급상자에 단골 도장도 넣어 다녀라.`,
-      trade: `${to}를 눕힌 적을 30초 안에 잡은 게 ${count}회. 킬로그에 복수 대행업체 차렸냐?`,
-      smoke: `${to} 기절 뒤 네가 근처에서 연막을 쓰고 소생까지 이어진 장면이 ${count}건. 리플레이에서 그 연막이 누구 시야를 가렸나 보자.`,
-    }[kind];
-    praise.set(from, [praise.get(from), `관측 ${matches}판에서 ${line}`].filter(Boolean).join(" "));
+    used.add(`${kind}:${from}:${to}`);
+    const line = pickVariant(RELATION_LINES[kind].map(make => make(to, count)), from + to + kind)!;
+    praise.set(from, [praise.get(from), `관측 ${matches}판 기준 ${line}`].filter(Boolean).join(" "));
   }
-  const pair = relationTopic(links) || (knocks && assists && knocks !== assists
-    ? `기절 최다는 ${knocks.name}, 어시스트 최다는 ${assists.name}. 둘이 같은 적을 때린 장면도 있었는지 킬로그 맞춰 봐.` : "");
-  return { praise, pair };
+  const knocks = awards.find(a => a.title === "포복 훈련 교관"), assists = awards.find(a => a.title === "어시스트 장부 관리인");
+  const pair = relationTopic(links, used) || (knocks && assists
+    ? `기절 최다 ${knocks.name}, 어시스트 최다 ${assists.name}. 다음 판은 "${knocks.name} 눕히고 ${assists.name} 마무리" 콤보로 가 보자.` : "");
+  // 총평에 붙일 시상식이다. 상이 둘 이상일 때만 시상식이라고 부른다.
+  const ceremony = awards.length >= 2 ? `오늘의 시상식: ${awards.map(a => `${a.title} ${a.name}`).join(", ")}.` : "";
+  return { praise, pair, ceremony };
 }
 
-
-function relationTopic(links: SquadRelations): string {
+function relationTopic(links: SquadRelations, used: ReadonlySet<string>): string {
   for (const link of links) {
     const {kind, from, to, matches, count} = link;
     if (count < 2) continue;
     if (kind === "focus") {
-      return `관측 ${matches}판에서 ${from}·${to} 둘이 5초 안에 같은 적에게 총을 맞힌 구간이 ${count}번. 상대 입장에선 청구서가 두 장씩 날아오네. 첫 탄은 누가 열었어?`;
+      return `관측 ${matches}판에서 ${from}·${to} 둘이 5초 안에 같은 적을 때린 게 ${count}번. 상대는 청구서를 두 장씩 받았네. 다음에도 둘이 같은 놈 찍어.`;
     }
-    if (kind === "revive") {
-      const reverse = links.find(r => r.kind === kind && r.from === to && r.to === from);
-      if (reverse) return `관측 ${matches}판 소생 장부는 ${from} → ${to} ${count}회, 반대 방향 ${reverse.count}회. 다음 판엔 둘 다 서서 끝내 볼래?`;
+    if (kind === "revive" && !used.has(`revive:${from}:${to}`)) {
+      const reverse = links.find(r => r.kind === kind && r.from === to && r.to === from && !used.has(`revive:${to}:${from}`));
+      if (reverse) return `${from}·${to} 둘이 서로 ${count}번, ${reverse.count}번 살려 줬어. 다음 판엔 둘 다 서서 끝내 보자.`;
     }
   }
   return "";
