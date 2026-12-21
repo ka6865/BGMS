@@ -5,6 +5,8 @@ import { UNSUPPORTED_PLAY_INTENT, COACHING_JUDGMENT_WITHHELD, isNegatedCoachingD
 // provider regressions; they are not a general natural-language fact checker.
 const UNSUPPORTED_INFERENCES = [
   { id: "play_intent", pattern: UNSUPPORTED_PLAY_INTENT },
+  // 평균과 비율만으로 모든 교전의 결과나 사용자의 성향을 단정할 수 없다.
+  { id: "absolute_outcome", pattern: /(?:매번|항상|늘\s|매\s*(?:판|경기|교전)(?:마다)?)[^.!?\n]{0,36}?(?:당하잖|당했|맞잖|맞았|맞아(?=[.!?])|맞고|눕잖|누워|죽(?:어|었|잖)|(?:탈락|사망)(?:하잖|했|해)|지잖|졌|이기잖|이겼|못하잖)|맞기만\s*(?:하|했|한|할)|소극적으로\s*(?:하|했|플레이)/u },
   { id: "damage_distribution_stable", pattern: /(?:피해량|화력)\s*분포(?:가|는)?\s*안정적으로\s*유지(?:되고|되었)/u },
   { id: "focus_maintained", pattern: /집중력(?:을|이)?\s*(?:잘\s*)?유지하고\s*있/u },
   { id: "consistent_damage", pattern: /(?:꾸준히|일관되게|매\s*경기)\s*(?:높은|안정적인)\s*(?:피해량|화력)(?:을|를)?\s*(?:기록했|기록한|기록하며|기록하고\s*있|유지했|보여주었)/u },

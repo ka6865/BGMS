@@ -5,6 +5,8 @@ import { createElement } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   applyMatchAiSceneRefs,
+  applyMatchAiClockPolicy,
+  buildMatchAiSceneContext,
   buildMatchAiSceneCatalog,
   findMatchAiScene,
   formatMatchAiSceneLine,
@@ -31,6 +33,18 @@ const match = {
 };
 
 describe("AI 코칭 장면 목록", () => {
+  it("같은 장면 자료를 재사용해도 프롬프트, 시각·거리, 장면 ID가 같다", () => {
+    const matchData = { stats: {}, ...match };
+    const scenes = buildMatchAiSceneContext(matchData);
+    expect(buildMatchAiCoachingPrompt({ matchData, scenes })).toEqual(buildMatchAiCoachingPrompt({ matchData }));
+    const text = JSON.stringify({ briefFeedback: ["5:12에 45m에서 기절시켰어.", "9:59에 83m에서 사격했어."], briefFeedbackSceneIds: ["KNOCK-312450", "bad"] });
+    const checked = applyMatchAiClockPolicy(text, matchData, scenes);
+    expect(checked).toBe(applyMatchAiClockPolicy(text, matchData));
+    expect(applyMatchAiClockPolicy(checked, matchData, scenes)).toBe(checked);
+    expect(applyMatchAiSceneRefs(checked, matchData, text, scenes.catalog)).toBe(applyMatchAiSceneRefs(checked, matchData, text));
+    expect(buildMatchAiSceneContext({ timeline: [] }).catalog).toEqual([]);
+  });
+
   it("위치가 있는 교전 장면만 ID를 받고 시간순으로 정렬한다", () => {
     const catalog = buildMatchAiSceneCatalog(match);
     expect(catalog.map((scene) => scene.id)).toEqual(["KNOCK-312450", "TEAM_KNOCK-500000", "DOWNED-900000"]);

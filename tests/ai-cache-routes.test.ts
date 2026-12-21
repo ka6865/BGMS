@@ -5903,6 +5903,37 @@ describe("AI cache route stabilization", () => {
     expect(records.find((record) => record.type === "visuals")?.data.latestMatchCount).toBe(10);
   });
 
+  it("ai-summary 필수 보충 조회는 한 건이 밀려도 빈 슬롯을 채우고 동시 두 건을 넘지 않는다", async () => {
+    const supabase = createSupabaseMock({
+      processed_match_telemetry: createQueryChain({ data: [], error: null }),
+    });
+    mockWithAuthGuard.mockResolvedValue({ user: { id: "user-1" }, supabaseAdmin: supabase });
+    const ids = ["slow", "second", "third", "fourth"];
+    const started: string[] = [];
+    let release!: () => void;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    let active = 0;
+    let peak = 0;
+    vi.stubGlobal("fetch", async (url: string) => {
+      const id = new URL(url).searchParams.get("matchId")!;
+      started.push(id);
+      peak = Math.max(peak, ++active);
+      if (id === "slow") await gate;
+      else await Promise.resolve();
+      active--;
+      return new Response(null, { status: 404 });
+    });
+    const pending = aiSummaryPOST(createRequest({ matchIds: ids, nickname: "Player_A", platform: "kakao", force: true }));
+    try {
+      await vi.waitFor(() => expect(started).toEqual(ids));
+      expect(peak).toBe(2);
+    } finally {
+      release();
+    }
+    await pending;
+    expect(active).toBe(0);
+  });
+
   it("ai-summary는 요청 최신 창의 첫 fallback이 AI로 제외되어도 뒤의 missing ID를 계속 hydrate한다", async () => {
     let capturedPrompt = "";
     mockSummaryGeminiResponse((prompt) => {

@@ -255,8 +255,8 @@ export async function getSquadAnalysisData(nickname: string, platform: string = 
   // 팀 관측 비교 기준은 지원하는 계산 버전(2·3·4)의 집계를 합쳐 쓴다. 팀 관측값의 산식은 버전과 무관하다.
   // 선택 경기에 지원하지 않는 계산 버전이 섞이거나 조회가 실패하면 비교를 보류한다.
   const calculationVersions = new Set(analysisMatches.map(match => match.data?.fullResult?.calculationVersion));
-  let teamBenchmark = null;
-  if (calculationVersions.size > 0 && [...calculationVersions].every(isSupportedAnalysisCalculationVersion)) {
+  const loadTeamBenchmark = async () => {
+    if (!calculationVersions.size || ![...calculationVersions].every(isSupportedAnalysisCalculationVersion)) return null;
     const { data: benchmarkRows, error: benchmarkError } = await supabase
       .from("pubg_team_benchmarks")
       // 잡을 수 있었던 기절 열은 migration 적용 전에도 조회가 실패하지 않도록 *로 읽는다.
@@ -265,11 +265,12 @@ export async function getSquadAnalysisData(nickname: string, platform: string = 
       .in("calculation_version", [...SUPPORTED_ANALYSIS_CALCULATION_VERSIONS])
       .eq("observation_version", SQUAD_OBSERVATION_VERSION);
     if (benchmarkError) console.warn("[SQUAD-TEAM-BENCHMARK]", benchmarkError.message);
-    else teamBenchmark = toTeamBenchmarkStats(
+    else return toTeamBenchmarkStats(
       sumTeamBenchmarkRows(Array.isArray(benchmarkRows) ? benchmarkRows as TeamBenchmarkRow[] : []),
       selectedGroup.teamMode,
     );
-  }
+    return null;
+  };
   const squadObservation = aggregateSquadObservations(analysisMatches.map(squadObservationInput));
 
   // 팀원 경기당 피해량 비교 평균. 조회가 실패하거나 표본이 모자라면 피해량 기록을 만들지 않고 나머지 분석은 그대로 진행한다.
@@ -277,9 +278,9 @@ export async function getSquadAnalysisData(nickname: string, platform: string = 
     const { mode, matchType } = match.__eligibility ?? {};
     return mode && matchType ? [[`${mode}|${matchType}`, { gameMode: mode, matchType }]] : [];
   })).values()];
-  let damageBaseline: number | null = null;
-  // 모드·경기 유형을 모르는 경기가 하나라도 있으면 그 경기의 비교 기준을 정할 수 없어 쓰지 않는다.
-  if (damageCombos.length > 0 && analysisMatches.every(match => match.__eligibility?.mode && match.__eligibility?.matchType)) {
+  const loadDamageBaseline = async () => {
+    // 모드·경기 유형을 모르는 경기가 하나라도 있으면 그 경기의 비교 기준을 정할 수 없어 쓰지 않는다.
+    if (!damageCombos.length || !analysisMatches.every(match => match.__eligibility?.mode && match.__eligibility?.matchType)) return null;
     try {
       const { data: damageRows, error: damageError } = await supabase
         .from("benchmark_stats_by_tier_v2")
@@ -288,11 +289,26 @@ export async function getSquadAnalysisData(nickname: string, platform: string = 
         .in("match_type", [...new Set(damageCombos.map(combo => combo.matchType))])
         .in("calculation_version", [...SUPPORTED_ANALYSIS_CALCULATION_VERSIONS]);
       if (damageError) console.warn("[SQUAD-DAMAGE-BASELINE]", damageError.message);
-      else damageBaseline = squadDamageBaseline((damageRows ?? []).filter(isTrustedBenchmarkAggregate), damageCombos);
+      else return squadDamageBaseline((damageRows ?? []).filter(isTrustedBenchmarkAggregate), damageCombos);
     } catch (error) {
       console.warn("[SQUAD-DAMAGE-BASELINE]", (error as Error)?.message || error);
     }
-  }
+    return null;
+  };
+
+  // 조합과 분석 경기를 확정한 뒤 서로 의존하지 않는 세 조회를 함께 시작한다.
+  const [teamBenchmark, damageBaseline, recordedSummary] = await Promise.all([
+    loadTeamBenchmark(),
+    loadDamageBaseline(),
+    readRecordedSquadMatches({
+      supabase,
+      playerId: lowerNickname,
+      platform: cachePlatform,
+      teamMode: selectedGroup.teamMode,
+      teammateNames: selectedGroup.members,
+      analyzedMatchIds: new Set(analysisMatches.map(match => match.match_id)),
+    }),
+  ]);
 
   const memberNameByKey = new Map<string, string>();
   const addSquadMember = (name: string) => {
@@ -423,15 +439,6 @@ export async function getSquadAnalysisData(nickname: string, platform: string = 
       shares,
       records: memberRecords.get(key) ?? null
     };
-  });
-
-  const recordedSummary = await readRecordedSquadMatches({
-    supabase,
-    playerId: lowerNickname,
-    platform: cachePlatform,
-    teamMode: selectedGroup.teamMode,
-    teammateNames: selectedGroup.members,
-    analyzedMatchIds: new Set(analysisMatches.map(match => match.match_id)),
   });
 
   const teamStats = {

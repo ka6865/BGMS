@@ -8,11 +8,10 @@ const finite = (value: unknown): number | null => typeof value === 'number' && N
 const display = (value: number) => Number(value.toFixed(1));
 
 /** 후보가 있으면 선택 ID와 장면을 서버 근거로 확정한다. 자연어를 다시 판정하지 않아 캐시에도 같은 결과를 낸다. */
-export function applyMatchAiActionPolicy(text: string, match: unknown): string {
+export function applyMatchAiActionPolicy(text: string, match: unknown, hints = buildMatchAiActionHints(match)): string {
   try {
     const record = JSON.parse(text);
     if (!record || typeof record !== 'object' || Array.isArray(record)) return text;
-    const hints = buildMatchAiActionHints(match);
     if (hints.length === 0) {
       if (!Array.isArray(record.actionItems) || record.actionItems.length === 0) return text;
       // 후보가 없으면 행동 제안을 비운다. 수치를 인용해도 모델이 만든 조건·행동은 근거가 없다("1:1 승률 60%인 상황이 오면 → 엄폐 확보").

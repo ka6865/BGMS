@@ -932,27 +932,27 @@ export async function POST(request: Request) {
       };
 
       try {
-        const requiredMissingIds = new Set(
-          missingMatchIds.filter((id) => requestedLatestWindowIds.has(id)),
-        );
-        for (
-          let i = 0;
-          i < missingMatchIds.length && !fallbackSignal.signal.aborted;
-          i += AI_SUMMARY_FALLBACK_CONCURRENCY
-        ) {
-          // A complete older cache must not suppress hydration of any missing
-          // requested-window ID. Probe every required ID before allowing the
-          // normal ten-match stop condition to bound optional older work.
-          const pendingRequiredIds = missingMatchIds
-            .slice(i)
-            .some((id) => requiredMissingIds.has(id));
-          if (countEligibleCanonicalMatches() >= 10 && !pendingRequiredIds) break;
-          if (fallbackDeadlineAt - Date.now() <= 0) {
-            fallbackDeadlineController.abort();
-            break;
+        // missingMatchIds는 요청 순서다. 최신 창을 포함한 기존 필수 배치까지만
+        // 빈 슬롯을 바로 채우고, 더 오래된 후보는 종전처럼 배치마다 10경기 충족 여부를 본다.
+        const requiredCount = missingMatchIds.filter(id => requestedLatestWindowIds.has(id)).length;
+        const limit = AI_SUMMARY_FALLBACK_CONCURRENCY;
+        const requiredEnd = Math.min(missingMatchIds.length, Math.ceil(requiredCount / limit) * limit);
+        const canStart = () => {
+          if (fallbackSignal.signal.aborted) return false;
+          if (Date.now() < fallbackDeadlineAt) return true;
+          fallbackDeadlineController.abort();
+          return false;
+        };
+        let cursor = 0;
+        const drainRequired = async () => {
+          while (cursor < requiredEnd && canStart()) {
+            await runFallbackFetch(missingMatchIds[cursor++]);
           }
-          const batch = missingMatchIds.slice(i, i + AI_SUMMARY_FALLBACK_CONCURRENCY);
-          await Promise.all(batch.map((id: string) => runFallbackFetch(id)));
+        };
+        await Promise.all(Array.from({ length: Math.min(limit, requiredEnd) }, drainRequired));
+        for (let i = requiredEnd; i < missingMatchIds.length && canStart(); i += limit) {
+          if (countEligibleCanonicalMatches() >= 10) break;
+          await Promise.all(missingMatchIds.slice(i, i + limit).map(runFallbackFetch));
         }
       } finally {
         fallbackTimedOut = fallbackDeadlineController.signal.aborted

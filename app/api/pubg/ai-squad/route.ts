@@ -1,4 +1,4 @@
-import { NextResponse } from "next/server";
+import { after, NextResponse } from "next/server";
 import { Output, streamText, type Schema } from "ai";
 import { createGoogle } from "@ai-sdk/google";
 import { jsonrepair } from "jsonrepair";
@@ -55,7 +55,7 @@ type SquadGeneration =
     ok: true;
     text: string;
     modelName: string;
-    usage: SquadTokenUsage | null;
+    usage: Promise<SquadTokenUsage | null>;
     firstPartMs: number;
     totalMs: number;
     attempts: SquadAttempt[];
@@ -159,6 +159,11 @@ async function settleSquadUsage(usage: PromiseLike<SquadTokenUsage | undefined>)
   } finally {
     clearTimeout(timer);
   }
+}
+
+// 사용량 기록은 응답과 분리하되 런타임이 종료되기 전에 완료하도록 등록한다.
+async function retainUsage(task: Promise<void>) {
+  try { after(task); } catch { await task; }
 }
 
 function errorMessageOf(error: unknown): string {
@@ -267,7 +272,7 @@ async function generateSquadCoaching(input: {
           if (part?.type === "text-delta" && typeof part.text === "string") text += part.text;
         }
         // 사용량은 summary route와 같은 usage 정산 값을 쓴다. 정산이 늦어도 응답을 붙잡지 않는다.
-        const usage = await settleSquadUsage(aiResult.usage);
+        const usage = settleSquadUsage(aiResult.usage);
         attempts.push({ model: modelName, outcome: "selected", ms: Date.now() - attemptStartedAt });
         return {
           ok: true,
@@ -502,11 +507,11 @@ async function runSquadRoute(request: Request, requestId: string, startedAt: num
 
       if (!cacheErr && cached && cached.ai_result) {
         timing.stages.cacheLookup = Date.now() - cacheLookupStartedAt;
-        trackAiUsage(authenticatedUserId, "gemini-cache", 0, 0, "squad", {
+        await retainUsage(trackAiUsage(authenticatedUserId, "gemini-cache", 0, 0, "squad", {
           durationMs: Date.now() - startedAt,
           requestId,
           platform: requestedPlatform,
-        });
+        }));
         timing.outcome = "cache_hit";
         return NextResponse.json(applySquadEvidencePolicy(
           sanitizeSquadAbilityClaims(sanitizeAiCoachingLanguage(cached.ai_result), policyCoachingStyle),
@@ -601,11 +606,12 @@ async function runSquadRoute(request: Request, requestId: string, startedAt: num
     } catch {
       // 파싱 오류 문구에는 모델 원문 일부가 들어갈 수 있어 길이만 남긴다.
       console.warn(`[AI-SQUAD] Generated response could not be parsed (length=${generation.text.length})`);
+      const usage = await generation.usage;
       await trackAiFailure(authenticatedUserId, "squad", "Squad AI response JSON invalid", {
         errorCode: "parse",
         modelName: generation.modelName,
-        promptTokens: generation.usage?.inputTokens ?? 0,
-        completionTokens: generation.usage?.outputTokens ?? 0,
+        promptTokens: usage?.inputTokens ?? 0,
+        completionTokens: usage?.outputTokens ?? 0,
         durationMs: Date.now() - startedAt,
         requestId,
         platform: requestedPlatform,
@@ -613,14 +619,15 @@ async function runSquadRoute(request: Request, requestId: string, startedAt: num
       return factsOnlyResponse("provider");
     }
 
-    await trackAiUsage(
+    const durationMs = Date.now() - startedAt;
+    await retainUsage(generation.usage.then(usage => trackAiUsage(
       authenticatedUserId,
       generation.modelName,
-      generation.usage?.inputTokens ?? 0,
-      generation.usage?.outputTokens ?? 0,
+      usage?.inputTokens ?? 0,
+      usage?.outputTokens ?? 0,
       "squad",
-      { durationMs: Date.now() - startedAt, requestId, platform: requestedPlatform },
-    );
+      { durationMs, requestId, platform: requestedPlatform },
+    )));
 
     // 3. Write to DB Cache
     if (request.signal.aborted) throw new SquadRequestAbortedError();

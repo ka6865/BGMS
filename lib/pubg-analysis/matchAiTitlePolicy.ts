@@ -112,7 +112,10 @@ function safeTitle(match: MatchRecord): string {
   const badge = ["slayer", "ace"].map((id) => badges.find((item: any) => item?.id === id)).find(Boolean);
   if (badge && typeof badge.name === "string") return badge.name;
   const damage = finite(match.stats?.damageDealt) ?? 0;
-  return damage >= 100 ? "화력 기여형 플레이어" : "경기 기록 점검";
+  if (damage >= 100) return "화력 기여형 플레이어";
+  const seconds = Math.floor(finite(match.stats?.timeSurvived) ?? 0);
+  if (seconds > 0) return `${seconds >= 60 ? Math.floor(seconds / 60) + "분 " : ""}${seconds % 60}초 생존 기록`;
+  return "경기 기록 점검";
 }
 
 function factSentence(match: MatchRecord): string {
@@ -187,7 +190,7 @@ function dropTitleMeta(record: MatchRecord, fallback: string): void {
 /** 칭호 단어가 하나도 없는 칭호(보류 문구, "미라마 무사 통과 대원" 같은 지어낸 칭호)를 근거 있는 칭호로 바꾼다. 서버 칭호·배지 이름은 그대로 둔다. */
 function replaceFreeTitle(record: MatchRecord, match: MatchRecord, judged: Record<TitleRule["id"], boolean>): boolean {
   const badges = praiseBadges(match).map((badge: any) => badge?.name).filter((name: unknown) => typeof name === "string");
-  const serverTitles = new Set([...badges, "화력 기여형 플레이어", "경기 기록 점검"]);
+  const serverTitles = new Set([...badges, safeTitle(match), "화력 기여형 플레이어", "경기 기록 점검"]);
   if (TITLE_RULES.some((rule) => rule.pattern.test(record.signature)) || serverTitles.has(record.signature.trim())) return false;
   const supported = TITLE_PRIORITY.find((id) => judged[id]);
   record.signature = supported ? SINGLE_TITLE[supported] : safeTitle(match);
@@ -394,6 +397,23 @@ function dropLatinSentences(value: unknown, allowed: Set<string>, fallback: stri
 
 const PROSE_KEYS = ["signature", "signatureSub", "finalVerdict"] as const;
 
+// 배지의 달성 기준은 실제 처치 수와 다를 수 있다. 본인 경기 합계만 교정한다.
+function reconcileMatchTotals(text: string, match: MatchRecord, subtitle = false): string {
+  return text.replace(/(?:[^.!?。！？\n]|\.(?=\d))+/gu, sentence => {
+    if (!subtitle && !/(?:이번|이)\s*(?:경기|판)|경기\s*전체/u.test(sentence)) return sentence;
+    if (/팀|아군|상대|적이|적에게|교전|장면|구간|페이즈|무기|헤드샷|근거리|원거리|연속|당했|당한|평균|추가|더\s|필요|부족|모자라|남았|[~～–-]|\d:\d|배지|목표|다음|이상|이하|미만|조건|하면|노려/u.test(sentence)) return sentence;
+    return sentence.replace(/(?<![\d.,])\d+\s*(킬|기절|녹다운|처치)(?=(?:[을를]?\s*(?:달성|기록|확보|올렸)|[과와,]\s*\d+\s*(?:킬|기절|녹다운|처치)))/gu, (whole, unit, offset: number) => {
+      // 무기명·시간대 등 부분 기록의 수식어를 전부 열거할 수 없으므로 합계 문맥만 허용한다.
+      const prefix = sentence.slice(0, offset).trim();
+      const totals = /^(?:(?:이번|이)\s*(?:경기|판)(?:에서|에|은|는)?|경기\s*전체(?:에서|로)?)?\s*(?:총\s*)?(?:\d+\s*(?:킬|기절|녹다운|처치)[과와,]\s*)*$/u;
+      const percentile = /^(?:BGMS\s*기록\s*기준\s*)?공식\s*피해량\s*상위\s*\d+(?:\.\d+)?%\s*와$/u;
+      if (!totals.test(prefix) && !(subtitle && percentile.test(prefix))) return whole;
+      const actual = finite(unit === "킬" || unit === "처치" ? match.stats?.kills : match.stats?.DBNOs);
+      return actual !== null && Number.isInteger(actual) ? `${actual}${unit}` : whole;
+    });
+  });
+}
+
 /** 칭호 근거, 긴 소수, 매운맛 결론 반말, 영어 단어를 정리한다. JSON이 아니면 그대로 둔다. */
 export function applyMatchAiTitlePolicy(text: string, match: unknown, coachingStyle: string): string {
   let record: MatchRecord;
@@ -418,7 +438,11 @@ export function applyMatchAiTitlePolicy(text: string, match: unknown, coachingSt
     record.briefFeedback = record.briefFeedback.map((item: unknown) => {
       if (typeof item !== "string") return item;
       const cleaned = dropLatinSentences(roundLongDecimals(item), names, fact);
-      return typeof cleaned === "string" ? tidyMatchAiProse(cleaned, source) : cleaned;
+      if (typeof cleaned !== "string") return cleaned;
+      const feedback = reconcileMatchTotals(tidyMatchAiProse(cleaned, source), source);
+      // 장면 연결 뒤에 과거형(종성 ㅆ)으로 끝난 연결 어미만 고친다.
+      return feedback.replace(/([가-힣])는데[.。]?\s*$/u, (whole, syllable) =>
+        (syllable.charCodeAt(0) - 0xac00) % 28 === 20 ? syllable + (coachingStyle === "spicy" ? "어." : "습니다.") : whole);
     });
   }
   if (Array.isArray(record.actionItems)) {
@@ -432,6 +456,12 @@ export function applyMatchAiTitlePolicy(text: string, match: unknown, coachingSt
     });
   }
   guardTitle(record, source);
+  if (record.signature === "경기 기록 점검") {
+    record.signature = safeTitle(source);
+  }
+  for (const key of ["signatureSub", "finalVerdict"]) {
+    if (typeof record[key] === "string") record[key] = reconcileMatchTotals(record[key], source, key === "signatureSub");
+  }
   if (coachingStyle === "spicy") {
     if (typeof record.finalVerdict === "string") record.finalVerdict = toMatchSpicyBanmal(record.finalVerdict);
     if (typeof record.signatureSub === "string") record.signatureSub = toMatchSpicyBanmal(record.signatureSub);

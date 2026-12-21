@@ -1,5 +1,5 @@
 import { applyMatchAiActionPolicy, applyMatchAiEvidencePolicy } from "@/lib/pubg-analysis/matchAiEvidence";
-import { applyMatchAiClockPolicy, unwrapMatchAiJson, applyMatchAiSceneRefs } from "@/lib/pubg-analysis/matchAiScenes";
+import { buildMatchAiSceneContext, applyMatchAiClockPolicy, unwrapMatchAiJson, applyMatchAiSceneRefs } from "@/lib/pubg-analysis/matchAiScenes";
 import { applyMatchAiPercentiles, fetchMatchAiPercentiles, type MatchAiPercentile } from "@/lib/pubg-analysis/matchAiPercentiles";
 import { applyMatchSpicyBanmal, applyMatchSpicyJab } from "@/lib/pubg-analysis/spicyPunchlines";
 import { applyMatchAiTitlePolicy } from "@/lib/pubg-analysis/matchAiTitlePolicy";
@@ -31,10 +31,11 @@ function withStyleJab(text: string, match: unknown, coachingStyle: string): stri
 // 새 응답과 캐시 응답에 같은 순서로 적용한다. 정책이 재적용에 안정적이라 이미 처리된 캐시 텍스트는 그대로 남는다.
 // percentiles는 새 생성에서만 주고, 캐시 응답은 저장된 benchmarkPercentiles로 검증한다.
 // 행동 후보가 있으면 선택 ID·문장·장면을 서버 후보로 확정하고, 저장된 백분위까지 정해진 뒤 칭호 근거·숫자·말투·영어를 정리한다.
-function finalizeMatchAiText(text: string, match: unknown, coachingStyle: string, percentiles?: readonly MatchAiPercentile[]): string {
-  const tidied = applyMatchAiClockPolicy(unwrapMatchAiJson(text), match);
-  const checked = applyMatchAiClockPolicy(applyMatchAiPercentiles(applyMatchAiEvidencePolicy(tidied, match), percentiles), match);
-  const confirmed = applyMatchAiTitlePolicy(applyMatchAiActionPolicy(applyMatchAiSceneRefs(checked, match, tidied), match), match, coachingStyle);
+function finalizeMatchAiText(text: string, match: unknown, coachingStyle: string, percentiles?: readonly MatchAiPercentile[], scenes = buildMatchAiSceneContext(match)): string {
+  const tidied = applyMatchAiClockPolicy(unwrapMatchAiJson(text), match, scenes);
+  const checked = applyMatchAiClockPolicy(applyMatchAiPercentiles(applyMatchAiEvidencePolicy(tidied, match), percentiles), match, scenes);
+  const linked = applyMatchAiSceneRefs(checked, match, tidied, scenes.catalog);
+  const confirmed = applyMatchAiTitlePolicy(applyMatchAiActionPolicy(linked, match, scenes.actionHints), match, coachingStyle);
   return withStyleJab(confirmed, match, coachingStyle);
 }
 
@@ -375,7 +376,9 @@ export async function POST(request: Request) {
     }
 
     const percentiles = await fetchMatchAiPercentiles(supabase, { matchId, platform: cachePlatform, playerId }, routeSignal.signal);
+    const scenes = buildMatchAiSceneContext(canonicalFullResult);
     const { fullPrompt, backupContext } = buildMatchAiCoachingPrompt({
+      scenes,
       matchData: canonicalFullResult,
       coachingStyle,
       percentiles,
@@ -410,7 +413,7 @@ export async function POST(request: Request) {
             if (!isRouteAborted()) controller.enqueue(encoder.encode(JSON.stringify({ type: "error", ...AI_PROVIDER_BUSY }) + "\n"));
             return;
           }
-          const aiResponseText = finalizeMatchAiText(sanitizeAiCoachingLanguageText(sanitizeBackupCoachingText(text, backupContext)), canonicalFullResult, coachingStyle, percentiles);
+          const aiResponseText = finalizeMatchAiText(sanitizeAiCoachingLanguageText(sanitizeBackupCoachingText(text, backupContext)), canonicalFullResult, coachingStyle, percentiles, scenes);
           controller.enqueue(encoder.encode(JSON.stringify({ type: "chunk", data: aiResponseText }) + "\n"));
 
           if (aiResponseText) {

@@ -174,7 +174,8 @@ describe("스쿼드 칸 성격 정리 (2026-12-06 운영 사례)", () => {
       weakness: "최근 3경기에서 우승 1회를 기록했어. 치킨 먹은 기록은 부정할 수가 없네.",
       coaching: "연막 구출 성공 수 2회로 연막 구출 점수 24점인데 더 신중하게 던져 봐." }, stats, null, undefined, [], options);
     expect(once.weakness).toBe("");
-    expect(once.coaching).toBe("");
+    expect(once.coaching).toContain("우승한 판");
+    expect(once.coaching).not.toMatch(/점수|24점/);
     expect(applySquadEvidencePolicy(once, stats, null, undefined, [], options)).toEqual(once);
   });
 
@@ -219,4 +220,22 @@ describe("스쿼드 칸 성격 정리 리뷰 반영 (PR #548)", () => {
     expect(once.strength).toBe("");
     expect(once.coaching).toBe("최근 3경기 기록부터 보렴");
   });
+});
+
+it("개인별 관측 범위를 구분하고 약점이 없어도 기록을 복기한다", () => {
+  const common = { firstDeaths: { matches: 8, count: 1 }, initiative: null, farFromTeam: null };
+  const profiles = [
+    { name: "A", records: { ...common, initiative: { attempts: 8, successes: 5, matches: 4 } } },
+    { name: "B", records: { ...common, damage: { avg: 180, baseline: 200, matches: 5 } } },
+    { name: "C", records: { ...common, damage: { avg: 100, baseline: 200, matches: 4 } } },
+  ];
+  const input = { coaching: "", weakness: "", memberFeedbacks: profiles.map(({ name }) => ({ name, advice: "", fault: "" })) };
+  const options = { coachingStyle: "spicy", matchesSummary: [{ winPlace: 1 }] };
+  const once = applySquadEvidencePolicy(input, {}, null, undefined, profiles, options);
+  expect(once.coaching).toContain("우승한 판");
+  expect(once.memberFeedbacks.map(m => m.fault)).toEqual(["", "", ""]);
+  expect(once.memberFeedbacks[0].advice).toContain("8회 중 5회");
+  expect(once.memberFeedbacks[1].advice).toContain("5분 이상 생존한 5경기의 평균 피해량은 180");
+  expect(once.memberFeedbacks[2].advice).toContain("8경기 중 팀 내 첫 사망은 1회");
+  expect(applySquadEvidencePolicy(once, {}, null, undefined, profiles, options)).toEqual(once);
 });
