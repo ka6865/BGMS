@@ -123,6 +123,7 @@ interface AiFeedback {
   memberFeedbacks?: TeammateFeedback[];
   overallOpinion?: string;
   awards?: SquadAward[];
+  roasts?: SquadAward[];
 }
 
 interface TeamGroup {
@@ -1360,23 +1361,26 @@ export default function SquadAnalysisPanel({
                     </div>
                   )}
 
-                  {aiFeedback.awards && aiFeedback.awards.length > 0 && (
-                    <section className="col-span-12 min-w-0 border-t border-amber-300/15 pt-5" aria-label="오늘의 시상식">
-                      <h5 className="flex items-center gap-2 text-sm font-bold text-amber-200">
-                        <Award className="h-4 w-4" aria-hidden="true" />
-                        오늘의 시상식
+                  {[
+                    { title: "오늘의 시상식", items: aiFeedback.awards, icon: Award, color: "text-amber-200", card: "border-amber-200/15 bg-amber-300/5" },
+                    { title: "매운맛 불명예 시상식", items: aiFeedback.roasts, icon: Flame, color: "text-orange-300", card: "border-orange-300/20 bg-orange-400/5" },
+                  ].map(({ title, items, icon: Icon, color, card }) => items?.length ? (
+                    <section key={title} className="col-span-12 min-w-0 border-t border-white/10 pt-5" aria-label={title}>
+                      <h5 className={`flex items-center gap-2 text-sm font-bold ${color}`}>
+                        <Icon className="h-4 w-4" aria-hidden="true" />
+                        {title}
                       </h5>
-                      <ul className="mt-3 grid grid-cols-1 gap-3 md:grid-cols-2">
-                        {aiFeedback.awards.map(award => (
-                          <li key={award.name} className="min-w-0 rounded-xl border border-amber-200/15 bg-amber-300/5 p-4">
-                            <p className="text-xs font-bold text-amber-200">{award.title}</p>
+                      <ul className={`mt-3 grid grid-cols-1 gap-3 ${items.length > 1 ? "md:grid-cols-2" : ""}`}>
+                        {items.map(award => (
+                          <li key={award.name} className={`min-w-0 rounded-xl border p-4 ${card}`}>
+                            <p className={`text-xs font-bold ${color}`}>{award.title}</p>
                             <p className="mt-1 text-sm font-bold text-zinc-50 [overflow-wrap:anywhere]">{award.name}</p>
                             <p className="mt-1 text-xs leading-relaxed text-zinc-300">{award.stat}</p>
                           </li>
                         ))}
                       </ul>
                     </section>
-                  )}
+                  ) : null)}
                 </div>
                 
                 {/* 브랜딩 워터마크 추가 */}

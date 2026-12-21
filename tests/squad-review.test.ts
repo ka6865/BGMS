@@ -171,3 +171,48 @@ describe("팀 장면과 경기별 기여", () => {
     expect(`${clip.fact} ${clip.question}`).not.toMatch(/총|피해|맞|각자|다들|쐈/);
   });
 });
+
+describe("매운맛 반복 부진과 불명예 시상식", () => {
+  const games = (short: number, empty: number, second = 0) => Array.from({length:10}, (_,i) => ({
+    winPlace:i < second ? 2 : 8,
+    fullResult:{team:[member("Alpha", {timeSurvived:i < short ? 179 : 180, kills:i < empty ? 0 : 1, damageDealt:i < empty ? 0 : 40}),member("Bravo")]},
+  }));
+  const report = (rows: ReturnType<typeof games>, style = "spicy", input = source) =>
+    applySquadEvidencePolicy(input, {}, null, undefined, profiles, {review:buildSquadReview(rows,names,[]),coachingStyle:style});
+  it("반복과 강한 지적 경계, 180초, 누락과 0킬 0딜을 구분한다", () => {
+    expect(report(games(3,3)).memberFeedbacks[0].fault).toBe("");
+    const short = report(games(4,0));
+    expect(short.roasts?.[0].title).toBe("낙하산 전문가");
+    const rows = games(0,4);
+    expect(report(rows).roasts?.[0].title).toBe("총기 상태 S급");
+    rows[0].fullResult.team[0].damageDealt = NaN;
+    expect(report(rows).roasts).toBeUndefined();
+    rows.splice(4);
+    expect(report(rows).memberFeedbacks[0].fault).toBe("");
+  });
+  it("부진 두 가지와 준우승이 겹쳐도 개인상은 하나만 주고 착한맛과 캐시를 분리한다", () => {
+    const rows = games(6,5,3);
+    const first = report(rows);
+    expect(first.roasts?.map(a=>a.title)).toEqual(["낙하산 전문가","치킨 냄새만 맡은 상"]);
+    expect(first.memberFeedbacks[0].fault).toMatch(/3분 미만.*0킬 0딜/);
+    expect(first.memberFeedbacks[0].advice).toContain("핑");
+    expect(report(rows,"spicy",first)).toEqual(first);
+    expect(report(rows,"mild",first)).not.toHaveProperty("roasts");
+    expect(report(games(0,0,2),"spicy",first)).not.toHaveProperty("roasts");
+  });
+  it("강한 지적은 반복이 뚜렷한 개인 기록에만 적용한다", () => {
+    const rows = games(0,0);
+    rows.forEach(row => {row.fullResult.team[0].timeSurvived = 600;});
+    const run = (record: Partial<import("@/lib/pubg-analysis/squadMemberRecords").SquadMemberRecords>) =>
+      applySquadEvidencePolicy(source, {}, null, undefined, [{name:"Alpha", records:{...profiles[0].records,...record}},profiles[1]],
+        {review:buildSquadReview(rows,names,[]),coachingStyle:"spicy"});
+    expect(run({firstDeaths:{matches:10,count:6}}).roasts?.[0].title).toBe("관전 모드 VIP");
+    expect(run({farFromTeam:{count:3,measured:5}}).roasts?.[0].title).toBe("전국 일주상");
+    expect(run({initiative:{successes:3,attempts:12,matches:2}}).roasts).toBeUndefined();
+    expect(run({initiative:{successes:3,attempts:12,matches:3}}).roasts?.[0].title).toBe("선빵 후근심상");
+    expect(run({damage:{matches:10,avg:40,baseline:300}}).roasts?.[0].title).toBe("자연인상");
+    const low = run({firstDeaths:{matches:10,count:4},damage:{matches:10,avg:40,baseline:100}});
+    expect(low.roasts).toBeUndefined();
+    expect(low.memberFeedbacks[0].fault).toMatch(/10판 중 4판.*평균 딜 40/);
+  });
+});

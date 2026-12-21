@@ -140,7 +140,7 @@ function memberReview(records: SquadMemberRecords | null | undefined, spicy: boo
     first.count > 0 ? "생존 시간이 가장 짧았던 판의 마지막 교전 장면을" : "가장 일찍 끝난 판의 마지막 교전 장면을");
 }
 
-export function applySquadEvidencePolicy<T>(result: T, stats: Record<string, unknown>, grade: string | null, scores?: Record<string, unknown>, roleProfiles: Array<{ name: string; shares?: Record<string, number | null>; totalKills?: number | null; records?: SquadMemberRecords | null }> = [], options: SquadEvidencePolicyOptions = {}): T & { awards?: SquadAward[] } {
+export function applySquadEvidencePolicy<T>(result: T, stats: Record<string, unknown>, grade: string | null, scores?: Record<string, unknown>, roleProfiles: Array<{ name: string; shares?: Record<string, number | null>; totalKills?: number | null; records?: SquadMemberRecords | null }> = [], options: SquadEvidencePolicyOptions = {}): T & { awards?: SquadAward[]; roasts?: SquadAward[] } {
   if (!result || typeof result !== "object" || Array.isArray(result)) throw new Error("Invalid squad coaching result");
   const coachingStyle = options.coachingStyle;
   // 백업 속도는 복수 표본이 기준 미만이면 관측되지 않은 것으로 보고, 해당 문장을 보류한다.
@@ -335,8 +335,9 @@ export function applySquadEvidencePolicy<T>(result: T, stats: Record<string, unk
   }
   // 개인 기록을 가진 roleProfiles면 못한 점과 조언은 모델 문장 대신 서버가 고정 기준으로 쓴 문장으로 확정한다.
   // 모델이 없는 기준을 만들거나 비꼬는 말투를 지우는 일을 막고, 후보가 없는 팀원은 빈 칸으로 둔다.
+  const review = coachingStyle === "spicy" ? options.review : undefined;
   const recordsAware = roleProfiles.length > 0 && roleProfiles.every(profile => profile.records !== undefined);
-  const fixedFeedback = recordsAware ? squadMemberFaultFeedback(roleProfiles, coachingStyle === "spicy" ? "spicy" : "mild", lineSeed) : null;
+  const fixedFeedback = recordsAware ? squadMemberFaultFeedback(roleProfiles, coachingStyle === "spicy" ? "spicy" : "mild", lineSeed, review) : null;
   const opinionCandidates = scopedPunchlines;
   // 다른 칸에 이미 나온 사실은 총평에서 다시 말하지 않는다. 서버가 채운 약점도 같은 화면에 보이므로 포함한다.
   const statedElsewhere = ["summary", "strength", "weakness", "coaching"].map(field => typeof output[field] === "string" ? (output[field] as string).replace(/\s+/gu, "") : "").join("|");
@@ -380,7 +381,6 @@ export function applySquadEvidencePolicy<T>(result: T, stats: Record<string, unk
   } else if (coachingStyle === "spicy" && typeof output.overallOpinion === "string") {
     output.overallOpinion = output.overallOpinion.trim() || "기록부는 여기까지야.";
   }
-  const review = coachingStyle === "spicy" ? options.review : undefined;
   const contributions = review && squadContributions(review);
   if (review && typeof output.coaching === "string") {
     // 실제 장면 하나, 맵 이야기(최대 둘), 팀원 관계 하나를 쓴다. 근거가 없는 고정 숙제는 붙이지 않는다.
@@ -392,6 +392,10 @@ export function applySquadEvidencePolicy<T>(result: T, stats: Record<string, unk
   // 모델이나 캐시가 넘긴 수상자는 신뢰하지 않고 현재 팀 기록으로 매번 확정한다.
   if (contributions?.awards.length) output.awards = contributions.awards;
   else delete output.awards;
+  const roasts = [...(fixedFeedback?.values() ?? [])].flatMap(item => item.roast ? [item.roast] : []);
+  if (review?.runnerUp) roasts.push(review.runnerUp);
+  if (roasts.length) output.roasts = roasts;
+  else delete output.roasts;
   if (Array.isArray(data.memberFeedbacks)) {
     const cleanMember = (text: unknown) => {
       if (typeof text !== "string") return text;
@@ -433,5 +437,5 @@ export function applySquadEvidencePolicy<T>(result: T, stats: Record<string, unk
       return { ...member, praise, fault: checkShare(member.fault), advice: checkShare(member.advice) };
     });
   }
-  return output as T & { awards?: SquadAward[] };
+  return output as T & { awards?: SquadAward[]; roasts?: SquadAward[] };
 }
