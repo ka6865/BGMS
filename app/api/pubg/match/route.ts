@@ -1,3 +1,4 @@
+import { playerHistory } from "@/lib/pubg/playerHistory.server";
 import { isRecentlyNotFound, rememberNotFound, forgetNotFound } from "@/lib/pubg/matchNotFoundCache";
 import { buildCalculationPendingMatch } from "@/lib/pubg-analysis/calculationAvailability";
 import { countBotParticipants, humanDamageRankPct } from "@/lib/pubg-analysis/botShare";
@@ -1228,7 +1229,7 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ error: "Invalid platform" }, { status: 400 });
   }
   const platformParam = normalizePlatform(platformValue);
-  const lowerNickname = normalizeName(nickname || "");
+  let lowerNickname = normalizeName(nickname || "");
   const force = searchParams.get("force") === "true";
   const sourceParam = searchParams.get("source") || "user";
 
@@ -1297,6 +1298,8 @@ export async function GET(request: NextRequest) {
   }
 
   try {
+    const owner = source === "user" && !recoveryAuthorized ? await playerHistory(supabase, platform, nickname, [matchId]) : null;
+    if (owner) lowerNickname = owner.at(matchId);
     const shouldForce = force;
     let populationReanalysisRequired = false;
     let cachedFullResult: any = null;
@@ -1322,6 +1325,7 @@ export async function GET(request: NextRequest) {
         platform,
         minResultVersion: 0,
       });
+      if (owner && cachedFullResult && !owner.accepts(matchId, cachedFullResult.stats)) return upstreamIdentityMismatchResponse();
       if (source === "user" && cachedFullResult) {
         const cachedAccountId = [
           cachedFullResult.accountId,
@@ -1460,6 +1464,7 @@ export async function GET(request: NextRequest) {
     if (!myParticipant) throw new Error(`Player ${nickname} not found in match participants`);
 
     const myAccountId = myParticipant.attributes.stats.playerId || myParticipant.attributes.accountId;
+    if (owner?.account && owner.account !== myAccountId) return upstreamIdentityMismatchResponse();
     if (!myAccountId) {
       return NextResponse.json({ error: "Player account identifier is unavailable" }, { status: 404 });
     }

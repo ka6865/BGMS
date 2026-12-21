@@ -1,3 +1,4 @@
+import { buildPlayerMatchIdentityFilter } from "@/lib/pubg/playerMatches";
 import {NextRequest,NextResponse} from 'next/server';
 import {encounterContext,matchForContext,readEncounter,collectEncounter,encounterProfile} from '@/lib/pubg/encounterPage.server';
 import {BanWatchError,acquireEncounterRequest} from '@/lib/pubg/banWatch.server';
@@ -15,13 +16,13 @@ export async function GET(request:NextRequest){try{
   const q=request.nextUrl.searchParams,c=await encounterContext(q.get('platform'),q.get('nickname'));
   const page=Number(q.get('page')||1);
   if(!Number.isInteger(page)||page<1||page>100)throw new BanWatchError('invalid_input',400,'페이지 번호가 올바르지 않습니다.');
-  let query=c.db.from('pubg_player_matches').select('*',{count:'exact'}).eq('platform',c.platform).eq('player_id',c.playerId).gte('played_at',new Date(Date.now()-90*86400000).toISOString()).order('played_at',{ascending:false}).order('match_id',{ascending:false});
+  let query=c.db.from('pubg_player_matches').select('*',{count:'exact'}).eq('platform',c.platform).or(buildPlayerMatchIdentityFilter(c.playerId,c.accountId)!).gte('played_at',new Date(Date.now()-90*86400000).toISOString()).order('played_at',{ascending:false}).order('match_id',{ascending:false});
   if(q.get('matchId'))query=query.eq('match_id',q.get('matchId'));
   const {data,error,count}=await query.range((page-1)*10,page*10-1);
   if(error)throw error;
   const matches=[];
   // 저장된 팀원 원본(계정 ID 포함)은 응답에 싣지 않는다.
-  for(const {teammates:_stored,...m} of data||[]){void _stored;if(m.account_id&&m.account_id!==c.accountId)continue;matches.push({...m,encounter:await readEncounter(c,m.match_id)});}
+  for(const {teammates:_stored,...m} of data||[]){void _stored;if(c.privateNames.has(m.player_id)||(m.account_id&&m.account_id!==c.accountId))continue;matches.push({...m,encounter:await readEncounter(c,m.match_id)});}
   return json({matches,page,totalPages:Math.ceil((count||0)/10),accountId:c.accountId,nickname:c.nickname});
 }catch(error){return failed(error);}}
 export async function POST(request:NextRequest){let release:(()=>void)|undefined;try{

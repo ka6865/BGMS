@@ -1,3 +1,4 @@
+import type { PlayerHistory } from "@/lib/pubg/playerHistory.server";
 import { isPlayerMatchTeammateList, type PlayerMatchTeammate } from "@/lib/pubg/playerMatchTeammateList";
 import { getPrivatePlayersList, matchesPrivatePlayer } from "@/lib/pubg/privatePlayers";
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -27,20 +28,22 @@ type RecordedMatch = {
   teammates: PlayerMatchTeammate[];
 };
 
-export async function loadSquadHistory(db: SupabaseClient, platform: string, player: string) {
+export async function loadSquadHistory(db: SupabaseClient, platform: string, owner: PlayerHistory) {
   const now = Date.now();
   const since = new Date(now - MATCH_DETAIL_RETENTION_DAYS * 86_400_000).toISOString();
   const rows = new Map<string, RecordedMatch>();
   try {
     for (let offset = 0; ; offset += PAGE_SIZE) {
-      const query = db.from("pubg_player_matches")
-        .select("match_id, played_at, game_mode, win_place, teammates")
-        .eq("platform", platform).eq("player_id", player)
+      const base = db.from("pubg_player_matches")
+        .select("match_id, played_at, game_mode, win_place, teammates, player_id, account_id")
+        .eq("platform", platform);
+      const query = (owner.account ? base.eq("account_id", owner.account) : base.eq("player_id", owner.current))
         .in("game_mode", [...teamModeFamily("duo"), ...teamModeFamily("squad")])
         .gte("played_at", since).order("played_at", { ascending: false }).order("match_id");
       const { data, error } = await (offset ? query.range(offset, offset + PAGE_SIZE - 1) : query.limit(PAGE_SIZE));
       if (error || !Array.isArray(data)) return null;
       for (const row of data) {
+        if (owner.account && (row.account_id !== owner.account || row.player_id !== owner.at(row.match_id))) continue;
         if (!row.match_id || !isPlayerMatchTeammateList(row.teammates) || !row.teammates.length ||
             getMatchDetailRetention(row.played_at, now).status !== "available") continue;
         rows.set(row.match_id, row);
@@ -107,7 +110,7 @@ export async function resolveSquadNames<T extends Detail>(db: SupabaseClient, pl
       return name ? [{...m, name}] : [];
     });
     if (new Set(team.map(m => normalizeName(m.name))).size !== original.length) return [];
-    return [{...row, data: {...row.data, fullResult: {...result, team}}, originalTeam: original}];
+    return [{...row, data: {...row.data, fullResult: {...result, team}}}];
   });
   return { details: resolved, history: visible };
 }

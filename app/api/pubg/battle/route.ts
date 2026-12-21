@@ -1,3 +1,4 @@
+import { playerHistory } from "@/lib/pubg/playerHistory.server";
 import { isSupportedAnalysisCalculationVersion } from "@/lib/pubg-analysis/constants";
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
@@ -156,29 +157,33 @@ export async function GET(request: Request) {
   }
 
   const SELECT_COLS = [
-    "calculation_version", "damage", "kills", "initiative_rate", "reversal_rate", "eligible_first_reply_latency_ms", "revive_rate", "trade_rate",
+    "match_id", "player_id", "calculation_version", "damage", "kills", "initiative_rate", "reversal_rate", "eligible_first_reply_latency_ms", "revive_rate", "trade_rate",
     "duel_win_rate", "solo_kill_rate", "death_phase", "tier", "score", "game_mode", "created_at", "platform",
   ].join(", ");
 
-  const buildQuery = (player: ResolvedBattlePlayer) => {
+  const buildQuery = async (player: ResolvedBattlePlayer) => {
+    const owner = await playerHistory(supabase, player.platform, player.playerId, "comparison", player.accountId);
     let q = supabase
       .from("global_benchmarks")
       .select(SELECT_COLS)
-      .eq("player_id", player.playerId)
       .eq("platform", player.platform)
       .eq("filter_version", BENCHMARK_FILTER_VERSION)
       .eq("population_evidence_version", BENCHMARK_POPULATION_EVIDENCE_VERSION)
       .in("game_mode", ["solo", "solo-fpp", "duo", "duo-fpp", "squad", "squad-fpp"])
       .in("match_type", ["official", "competitive"])
       .order("created_at", { ascending: false })
-      .limit(MAX_COMPARE_MATCHES);
+      .limit(owner.names.size ? 200 : MAX_COMPARE_MATCHES);
+    q = owner.aliases.length > 1 ? q.in("player_id", owner.aliases) : q.eq("player_id", player.playerId);
 
     if (matchType === "official") {
       q = q.eq("match_type", "official");
     } else if (matchType === "competitive") {
       q = q.eq("match_type", "competitive");
     }
-    return q;
+    const result = await q;
+    if (!owner.account || !result.data) return result;
+    const rows = result.data as unknown as {match_id:string; player_id:string}[];
+    return {...result, data: rows.filter(row => owner.names.get(row.match_id) === row.player_id).slice(0, MAX_COMPARE_MATCHES)};
   };
 
   const [r1, r2] = await Promise.all([

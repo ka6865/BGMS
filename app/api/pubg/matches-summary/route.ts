@@ -1,3 +1,4 @@
+import { playerHistory } from "@/lib/pubg/playerHistory.server";
 import { readPerformanceCache, readPerformanceStates } from "@/lib/pubg/performanceCache";
 import { readRetainedPerformance } from "@/lib/pubg/retainedPerformance";
 import { toBattleRoyaleMapId } from "@/lib/stats/mapDisplayName";
@@ -63,13 +64,24 @@ export async function POST(request: NextRequest) {
       return response;
     };
 
-    // 1순위: processed_match_telemetry (3D/AI 풀 분석 완료 매치)
-    const { data: telemetryData, error } = await supabase
-      .from("processed_match_telemetry")
-      .select("match_id, data")
-      .eq("platform", platform)
-      .eq("player_id", playerId)
-      .in("match_id", matchIds);
+    let query = supabase
+      .from("pubg_player_matches")
+      .select("match_id, player_id, platform, account_id, played_at, game_mode, map_name, kills, damage, win_place, match_type, knocks, survival_time, teammates, travel_distance, longest_kill")
+      .eq("platform", platform);
+    const identityFilter = buildPlayerMatchIdentityFilter(playerId, accountId);
+    query = identityFilter ? query.or(identityFilter) : query.eq("player_id", playerId);
+    const { data: playerMatchesData, error: playerMatchesError } = await query.in("match_id", matchIds);
+    if (playerMatchesError) {
+      console.error("[MATCHES-SUMMARY] player match read failed", playerMatchesError);
+      return NextResponse.json({ error: "최근 매치 요약을 불러오지 못했습니다." }, { status: 503 });
+    }
+
+    const owner = accountId ? await playerHistory(supabase, platform, playerId, matchIds, accountId, playerMatchesData ?? []) : null;
+    // 경기별 계정이 검증된 경우에만 이전 이름의 상세 분석을 조회한다.
+    const telemetry = supabase.from("processed_match_telemetry")
+      .select("match_id, player_id, platform, data").eq("platform", platform);
+    const scoped = owner && owner.aliases.length > 1 ? telemetry.in("player_id", owner.aliases) : telemetry.eq("player_id", playerId);
+    const { data: telemetryData, error } = await scoped.in("match_id", matchIds);
 
     if (error) {
       console.error("[MATCHES-SUMMARY] performance read failed", error);
@@ -84,12 +96,15 @@ export async function POST(request: NextRequest) {
     for (const row of telemetryData || []) {
       const matchId = normalizeMatchId(row.match_id);
       if (!matchId || !matchIds.includes(matchId)) continue;
-      const fullResult = getLegacyFullResultForHistory(row, playerId, platform);
+      const historical = owner?.at(matchId) ?? playerId;
+      if (historical !== playerId && (row.player_id !== historical || row.platform !== platform)) continue;
+      const fullResult = getLegacyFullResultForHistory(row, historical, platform);
       if (!fullResult || fullResult.v !== RESULT_VERSION) continue;
       const embeddedAccountId = fullResult.stats?.playerId;
       if (embeddedAccountId != null && !isAccountId(embeddedAccountId)) continue;
       const resultAccountId = isAccountId(fullResult.stats?.playerId) ? fullResult.stats.playerId : undefined;
       if (accountId && resultAccountId && resultAccountId !== accountId) continue;
+      if (historical !== playerId && resultAccountId !== accountId) continue;
       const cachePrivateResponse = await checkCachePrivacy(resultAccountId);
       if (cachePrivateResponse) return cachePrivateResponse;
       const embeddedId = fullResult.matchId || fullResult.match_id;
@@ -102,6 +117,7 @@ export async function POST(request: NextRequest) {
         // authoritative navigation identity for history/detail consumers.
         summary.matchId = matchId;
         summaries[matchId] = summary;
+        if (historical !== playerId) continue;
         cachedRecords.set(matchId, {
           // 경기 기록에는 맵 ID를 저장한다. 분석 요약의 mapName은 한글 표시명이라 되돌린다.
           created_at: summary.createdAt, game_mode: summary.gameMode, map_name: toBattleRoyaleMapId(summary.mapName) ?? summary.mapName,
@@ -114,18 +130,6 @@ export async function POST(request: NextRequest) {
 
     // 2순위: pubg_player_matches (기본 스탯 DB)
     {
-      let query = supabase
-        .from("pubg_player_matches")
-        .select("match_id, player_id, platform, account_id, played_at, game_mode, map_name, kills, damage, win_place, match_type, knocks, survival_time, teammates, travel_distance, longest_kill")
-        .eq("platform", platform);
-      const identityFilter = buildPlayerMatchIdentityFilter(playerId, accountId);
-      query = identityFilter ? query.or(identityFilter) : query.eq("player_id", playerId);
-      const { data: playerMatchesData, error: playerMatchesError } = await query.in("match_id", matchIds);
-      if (playerMatchesError) {
-        console.error("[MATCHES-SUMMARY] player match read failed", playerMatchesError);
-        return NextResponse.json({ error: "최근 매치 요약을 불러오지 못했습니다." }, { status: 503 });
-      }
-
       const teammates = await readTeammateNames(supabase, platform, (playerMatchesData || []).flatMap(row => {
         const matchId = normalizeMatchId(row.match_id);
         return matchId ? [{ ...row, match_id: matchId }] : [];

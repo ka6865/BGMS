@@ -2,13 +2,22 @@ import { ANALYSIS_CALCULATION_VERSION } from '../lib/pubg-analysis/constants';
 import {beforeEach,describe,it,expect,vi} from 'vitest';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-const m=vi.hoisted(()=>({rpc:vi.fn(),abort:vi.fn()}));
+const m=vi.hoisted(()=>({rpc:vi.fn(),abort:vi.fn(),from:vi.fn()}));
 vi.mock('next/cache',()=>({unstable_cache:(fn:unknown)=>fn}));
-vi.mock('@supabase/supabase-js',()=>({createClient:()=>({rpc:(...args:unknown[])=>({abortSignal:(signal:AbortSignal)=>{m.abort(signal);return m.rpc(...args);}})})}));
+vi.mock('@supabase/supabase-js',()=>({createClient:()=>({from:m.from,rpc:(...args:unknown[])=>({abortSignal:(signal:AbortSignal)=>{m.abort(signal);return m.rpc(...args);}})})}));
 import {getWeeklyTopDamage,getTopTierRanking} from '@/actions/rankings';
 const generatedAt='2026-10-10T04:00:00Z';
 beforeEach(()=>{vi.clearAllMocks();m.rpc.mockResolvedValue({data:{entries:[],generated_at:generatedAt,cache_hit:true,database_ms:2},error:null});});
 describe('랭킹 데이터 원장',()=>{
+ it('랭킹 계정과 플랫폼이 일치할 때만 최신 닉네임으로 연결한다',async()=>{
+  m.rpc.mockResolvedValueOnce({data:{generated_at:generatedAt,entries:[{platform:"steam",player_id:"former",account_id:"account.one",value:8,secondary:1}]}});
+  m.from.mockImplementation((table:string)=>({select:()=>table==="pubg_player_cache"
+    ? {in:()=>({data:[{id:"account.one",platform:"steam",nickname:"NewName"},{id:"account.one",platform:"kakao",nickname:"Wrong"}]})}
+    : {eq:()=>({maybeSingle:()=>({data:null})})}}));
+  const result=await getWeeklyTopDamage();
+  expect(result.data[0]).toMatchObject({nickname:"NewName",player_id:"newname"});
+  expect(JSON.stringify(result)).not.toContain("account.one");
+ });
  it('SQL의 플랫폼과 실제 경기 시각을 보존한다',async()=>{
   m.rpc.mockResolvedValue({error:null,data:{entries:[{platform:'kakao',player_id:'same',value:1234,secondary:8,tier:null,game_mode:'squad-fpp',map_name:'Kiki_Main',played_at:'2026-09-12T00:00:00Z',match_count:600}],generated_at:generatedAt,cache_hit:true,database_ms:2}});
   expect(await getWeeklyTopDamage('squad','fpp','official')).toMatchObject({hasError:false,generatedAt,cacheStatus:'hit',data:[{platform:'kakao',nickname:'same',created_at:'2026-09-12T00:00:00Z',match_count:600,map_name:'데스턴'}]});

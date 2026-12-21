@@ -55,7 +55,7 @@ const shared = {
 
 function query(data: unknown, error: unknown = null) {
   const q: any = {};
-  for (const method of ["select", "eq", "lte", "order", "limit", "abortSignal"]) q[method] = vi.fn(() => q);
+  for (const method of ["select", "eq", "in", "lte", "order", "limit", "abortSignal"]) q[method] = vi.fn(() => q);
   q.then = (resolve: (value: unknown) => unknown) => Promise.resolve({ data, error }).then(resolve);
   return q;
 }
@@ -120,6 +120,23 @@ describe("historical telemetry route", () => {
     expect(await response.json()).toEqual(expect.objectContaining({
       errorCode: "PUBG_MATCH_DETAIL_RETENTION_UNAVAILABLE", retryable: true,
     }));
+  });
+
+  it("현재 닉네임으로 같은 계정의 닉변 전 리플레이를 읽는다", async () => {
+    const history = query(playerMatchRow());
+    mocks.from.mockImplementation((table:string) => {
+      if (table === "pubg_player_matches") return history;
+      if (table === "telemetry_map_cache_entries") return query([mapRow()]);
+      const q = query([]);
+      q.maybeSingle = () => ({data:table === "pubg_player_cache" ? {id:ACCOUNT} : null});
+      return q;
+    });
+    const publicIdentity = {matchId:MATCH, platform:"steam", playerKey:buildTelemetryPlayerKey(ACCOUNT), mode:"lite", telemetryVersion:TELEMETRY_VERSION};
+    mocks.readMap.mockResolvedValue({downloadUrl:"https://r2.example/private-map",payload:{identity:publicIdentity}, storagePath:mapRow().storage_path});
+    const response = await GET(new Request(request().url.replace("OldPlayer","NewPlayer")));
+    expect(response.status).toBe(200);
+    expect(history.eq).toHaveBeenCalledWith("player_id","oldplayer");
+    expect(mocks.guard).toHaveBeenCalledWith("steam","NewPlayer",ACCOUNT);
   });
 
   it("serves a saved ready map offline after account-aware privacy check", async () => {

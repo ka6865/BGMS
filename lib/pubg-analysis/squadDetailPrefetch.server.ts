@@ -1,3 +1,4 @@
+import { playerHistory } from "@/lib/pubg/playerHistory.server";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { normalizePlatform } from "@/lib/pubg-analysis/cacheIdentity";
 import { MATCH_DETAIL_RETENTION_DAYS } from "@/lib/pubg-analysis/matchRetention";
@@ -45,27 +46,28 @@ export async function prefetchRecentTeamMatchDetails(input: SquadDetailPrefetchI
   recentPrefetches.set(key, now);
 
   const since = new Date(now - PREFETCH_WINDOW_DAYS * 86_400_000).toISOString();
-  const { data: recent, error: recentError } = await input.supabase
+  const owner = await playerHistory(input.supabase, platform, playerId, "recent");
+  const history = input.supabase
     .from("pubg_player_matches")
-    .select("match_id, played_at")
-    .eq("platform", platform)
-    .eq("player_id", playerId)
+    .select("match_id, played_at, player_id")
+    .eq("platform", platform);
+  const { data: recent, error: recentError } = await (owner.account ? history.eq("account_id", owner.account) : history.eq("player_id", playerId))
     .in("game_mode", TEAM_MODES)
     .gte("played_at", since)
     .order("played_at", { ascending: false })
     .limit(20);
   if (recentError) return { status: "skipped", reason: "read_failed", attempted: 0, analyzed: 0 };
-  const recentIds = (recent ?? []).map(row => row.match_id).filter((id): id is string => typeof id === "string" && Boolean(id));
+  const recentIds = (recent ?? []).filter(row => !owner.account || row.player_id === owner.at(row.match_id)).map(row => row.match_id).filter((id): id is string => typeof id === "string" && Boolean(id));
   if (!recentIds.length) return { status: "skipped", reason: "no_candidates", attempted: 0, analyzed: 0 };
 
-  const { data: analyzed, error: analyzedError } = await input.supabase
+  const processed = input.supabase
     .from("processed_match_telemetry")
-    .select("match_id")
-    .eq("platform", platform)
-    .eq("player_id", playerId)
+    .select("match_id,player_id")
+    .eq("platform", platform);
+  const { data: analyzed, error: analyzedError } = await (owner.aliases.length > 1 ? processed.in("player_id", owner.aliases) : processed.eq("player_id", playerId))
     .in("match_id", recentIds);
   if (analyzedError) return { status: "skipped", reason: "read_failed", attempted: 0, analyzed: 0 };
-  const analyzedIds = new Set((analyzed ?? []).map(row => row.match_id));
+  const analyzedIds = new Set((analyzed ?? []).filter(row => !owner.account || row.player_id === owner.at(row.match_id)).map(row => row.match_id));
   const targets = recentIds.filter(id => !analyzedIds.has(id)).slice(0, SQUAD_DETAIL_PREFETCH_MAX_MATCHES);
   if (!targets.length) return { status: "skipped", reason: "no_candidates", attempted: 0, analyzed: 0 };
 
