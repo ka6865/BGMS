@@ -4,6 +4,7 @@ import React, { useMemo } from "react";
 import { ArrowDownRight, ArrowRight, ArrowUpRight, ChevronDown, Minus, RefreshCw } from "lucide-react";
 import { CartesianGrid, Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 
+import RankerWeaponBurst from "./RankerWeaponBurst";
 import { useUrlParam } from "./useUrlParam";
 import { useWeaponMetaReport, type WeaponMetaReportHeader, type WeaponMetaMatchType } from "./useWeaponMetaReport";
 
@@ -321,6 +322,8 @@ export default function WeaponMetaDashboard() {
           </div>
         </section>
       </>}
+
+      {data && <RankerWeaponBurst highlight={activeWeapon?.weapon_name} />}
 
       {data?.burstCollection && (
         <details className="border-b border-zinc-700/75">

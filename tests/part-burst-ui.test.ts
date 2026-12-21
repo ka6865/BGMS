@@ -2,7 +2,7 @@
 import "@testing-library/jest-dom/vitest";
 import { createElement } from "react";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import PartBurst from "@/components/meta/PartBurst";
 import type { RankerPartBurstReport } from "@/lib/pubg-analysis/rankerWeaponLoadouts";
 
@@ -31,14 +31,10 @@ const bodyRows = (caption: RegExp) => within(screen.getByRole("table", { name: c
   .map(row => [...row.children].map(cell => cell.textContent));
 
 describe("첫 1초 피해 UI", () => {
-  it("무기별 순위와 선택 무기의 파츠별 평균을 보이고, 거리 구간으로 다시 계산한다", () => {
+  it("선택 무기의 파츠별 평균만 보이고, 거리 구간으로 다시 계산한다", () => {
     renderView();
     expect(screen.getByText(/빗나간 초탄도 포함/)).toBeInTheDocument();
-    expect(bodyRows(/무기별 첫 1초 피해/)).toEqual([
-      ["AUG", "60.0", "50.0%", "800", "60"],
-      ["M416", "50.0", "43.3%", "600", "60"],
-    ]);
-    expect(screen.getByRole("row", { current: true })).toHaveTextContent("M416");
+    expect(screen.queryByRole("table", { name: /무기별/ })).toBeNull();
     expect(bodyRows(/총구 파츠별/)).toEqual([
       ["보정기", "45.0", "40.0%", "400", "40"],
       ["제동기", "표본 부족", "—비교 불가", "200", "20"],
@@ -46,7 +42,10 @@ describe("첫 1초 피해 UI", () => {
     fireEvent.click(screen.getByRole("button", { name: "50m 미만" }));
     expect(bodyRows(/총구 파츠별/)[0]).toEqual(["보정기", "50.0", "50.0%", "300", "30"]);
     fireEvent.click(screen.getByRole("button", { name: "50m 이상" }));
-    expect(bodyRows(/무기별/)).toEqual([["M416", "표본 부족", "—비교 불가", "100", "10"]]);
+    expect(bodyRows(/총구 파츠별/)).toEqual([["보정기", "표본 부족", "—비교 불가", "100", "10"]]);
+    window.scrollTo = vi.fn();
+    fireEvent.click(screen.getByRole("button", { name: "메타 탭" }));
+    expect(new URLSearchParams(window.location.search).get("tab")).toBe("meta");
   });
 
   it("명중률처럼 조합 기준을 골라 조합별 평균을 본다", () => {

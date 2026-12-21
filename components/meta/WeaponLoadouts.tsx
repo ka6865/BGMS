@@ -2,7 +2,7 @@
 
 import { RANKER_LOADOUT_WEAPONS } from "@/lib/pubg/weaponMetaLinks";
 import { useUrlParam } from "./useUrlParam";
-import { ChevronDown, RefreshCw } from "lucide-react";
+import { RefreshCw } from "lucide-react";
 import { RANKER_LOADOUT_LIMIT, type RankerLoadoutReport, type RankerPartAccuracyReport, type RankerPartBurstReport } from "@/lib/pubg-analysis/rankerWeaponLoadouts";
 import PartAccuracy from "./PartAccuracy";
 import PartBurst from "./PartBurst";
@@ -39,6 +39,12 @@ const attachmentSlots = [
 
 const controlClass = "min-h-11 min-w-0 w-full rounded-md border border-slate-600 bg-slate-950 px-2.5 text-slate-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400";
 
+function UsageBar({ percent }: { percent: number }) {
+  return <span aria-hidden="true" className="mt-1.5 block h-1 overflow-hidden rounded-full bg-slate-700">
+    <span className="block h-full rounded-full bg-amber-400" style={{ width: `${percent}%` }} />
+  </span>;
+}
+
 export default function WeaponLoadouts() {
   const { data, loading, loadError, retry, selectedPatch, setSelectedPatch } = useWeaponMetaReport<WeaponMetaReportHeader & {
     rankerLoadouts?: RankerLoadoutReport[] | null;
@@ -62,6 +68,8 @@ export default function WeaponLoadouts() {
     return { key: JSON.stringify(parts), votes, cells, other };
   }) ?? [];
   const showOther = combinations.some(({ other }) => other.length > 0);
+  const percent = (votes: number) => 100 * votes / (active?.sample_count || 1);
+  const share = (votes: number) => percent(votes).toLocaleString("ko-KR", { maximumFractionDigits: 1 });
 
   return (
     <section className="min-w-0 space-y-4 text-zinc-100" aria-labelledby="weapon-loadout-title">
@@ -84,19 +92,10 @@ export default function WeaponLoadouts() {
         </label>}
         {active && <p className="w-full pb-1 text-sm text-zinc-300 sm:w-auto">표본 {active.sample_count.toLocaleString("ko-KR")}건</p>}
       </div>}
-      {active && !loading && <div role="group" aria-label="파츠 조합 보기" className="hidden rounded-lg border border-zinc-700 p-1 sm:inline-flex">
+      {active && !loading && <div role="group" aria-label="파츠 조합 보기" className="grid w-full grid-cols-3 rounded-lg border border-zinc-700 p-1 sm:inline-flex sm:w-auto">
         {([["loadouts", "랭커 조합"], ["accuracy", "파츠별 명중률"], ["burst", "첫 1초 피해"]] as const).map(([value, label]) => <button key={value} type="button" aria-pressed={view === value} onClick={() => setView(value)}
-          className={`min-h-11 rounded-md px-3 text-sm font-bold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 ${view === value ? "bg-amber-400 text-zinc-950" : "text-zinc-300 hover:text-white"}`}>{label}</button>)}
+          className={`min-h-11 break-keep rounded-md px-2 text-sm font-bold leading-tight focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 sm:px-3 ${view === value ? "bg-amber-400 text-zinc-950" : "text-zinc-300 hover:text-white"}`}>{label}</button>)}
       </div>}
-      {active && !loading && ([["accuracy", "파츠별 명중률", "part-accuracy"], ["burst", "첫 1초 피해", "part-burst"]] as const).map(([value, label, id]) =>
-        <button key={value} type="button" aria-expanded={view === value} aria-controls={id}
-          onClick={() => setView(view === value ? "loadouts" : value)}
-          className="flex min-h-11 w-full items-center justify-between rounded-lg border border-zinc-700 px-3 text-sm font-bold focus-visible:outline-2 focus-visible:outline-amber-400 sm:hidden">
-          {label}
-          <span className="flex items-center gap-1 text-amber-400">{view === value ? "접기" : "펼치기"}
-            <ChevronDown aria-hidden="true" className={`size-4 ${view === value ? "rotate-180" : ""}`} />
-          </span>
-        </button>)}
       {loading ? <p role="status" className="flex min-h-24 items-center gap-2 text-sm text-zinc-300">
         <RefreshCw aria-hidden="true" className="size-4 motion-safe:animate-spin" /> 파츠 조합 불러오는 중…
       </p> : report == null ? <div role="alert" className="rounded-xl border border-amber-700/40 p-4 text-sm text-amber-100">
@@ -121,35 +120,55 @@ export default function WeaponLoadouts() {
             : <PartBurst reports={data.rankerPartBurst} weaponName={active.weapon_name}
               patchVersion={selectedPatch || data.patchVersion || "버전 미확인"} partLabel={attachmentLabel} />)}
         </div>
-        {view === "loadouts" && <div role="region" aria-label="파츠 조합 표 스크롤" tabIndex={0}
-          className="relative max-w-full overflow-x-auto rounded-xl border border-slate-700/80 bg-slate-800/80 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400">
-          <table className={`w-full table-fixed border-collapse text-left text-sm ${showOther ? "min-w-[43rem]" : "min-w-[36rem]"}`}>
-            <caption className="sr-only">{active.weapon_name} 랭커 파츠 조합</caption>
-            <thead className="border-b border-slate-700/80 text-sky-100">
-              <tr>
-                <th scope="col" className="w-12 px-2 py-3">순위</th>
-                {attachmentSlots.map(({ label }) => <th key={label} scope="col" className="px-2 py-3">{label}</th>)}
-                {showOther && <th scope="col" className="px-2 py-3">기타</th>}
-                <th scope="col" className="w-24 px-2 py-3 text-right">사용 비율</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-700/80">
-              {combinations.map(({ key, votes, cells, other }, index) => (
-                <tr key={key}>
-                  <th scope="row" className="px-2 py-3 tabular-nums">{index + 1}</th>
-                  {(showOther ? [...cells, other] : cells).map((parts, column) => (
-                    <td key={column} className="break-keep px-2 py-3 wrap-break-word">
-                      {parts.length ? parts.join(" · ") : <><span aria-hidden="true" className="text-zinc-400">—</span><span className="sr-only">미장착</span></>}
-                    </td>
-                  ))}
-                  <td className="whitespace-nowrap px-2 py-3 text-right tabular-nums text-zinc-300">
-                    {votes.toLocaleString("ko-KR")}건 · <strong className="text-zinc-100">{(100 * votes / active.sample_count).toLocaleString("ko-KR", { maximumFractionDigits: 1 })}%</strong>
-                  </td>
+        {view === "loadouts" && <>
+          <ol aria-label={`${active.weapon_name} 랭커 파츠 조합`} className="space-y-2 sm:hidden">
+            {combinations.map(({ key, votes, cells, other }, index) => (
+              <li key={key} className="rounded-xl border border-slate-700/80 bg-slate-800/80 p-3">
+                <div className="flex items-baseline justify-between gap-3">
+                  <span className="text-sm font-bold text-zinc-300">{index + 1}위</span>
+                  <span className="tabular-nums text-sm text-zinc-300">{votes.toLocaleString("ko-KR")}건 · <strong className="text-lg text-zinc-100">{share(votes)}%</strong></span>
+                </div>
+                <UsageBar percent={percent(votes)} />
+                <dl className="mt-3 grid grid-cols-[4.5rem_1fr] gap-x-3 gap-y-1.5 text-sm">
+                  {[...attachmentSlots.map(({ label }, column) => [label, cells[column]] as const), ...(other.length ? [["기타", other] as const] : [])].map(([label, parts]) => <div key={label} className="contents">
+                    <dt className="text-zinc-400">{label}</dt>
+                    <dd className="break-keep">{parts.length ? parts.join(" · ") : <span className="text-zinc-500">미장착</span>}</dd>
+                  </div>)}
+                </dl>
+              </li>
+            ))}
+          </ol>
+          <div role="region" aria-label="파츠 조합 표 스크롤" tabIndex={0}
+            className="relative hidden max-w-full overflow-x-auto rounded-xl border border-slate-700/80 bg-slate-800/80 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 sm:block">
+            <table className={`w-full table-fixed border-collapse text-left text-sm ${showOther ? "min-w-[43rem]" : "min-w-[36rem]"}`}>
+              <caption className="sr-only">{active.weapon_name} 랭커 파츠 조합</caption>
+              <thead className="border-b border-slate-700/80 text-sky-100">
+                <tr>
+                  <th scope="col" className="w-12 px-2 py-3">순위</th>
+                  {attachmentSlots.map(({ label }) => <th key={label} scope="col" className="px-2 py-3">{label}</th>)}
+                  {showOther && <th scope="col" className="px-2 py-3">기타</th>}
+                  <th scope="col" className="w-28 px-2 py-3 text-right">사용 비율</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>}
+              </thead>
+              <tbody className="divide-y divide-slate-700/80">
+                {combinations.map(({ key, votes, cells, other }, index) => (
+                  <tr key={key}>
+                    <th scope="row" className="px-2 py-3 tabular-nums">{index + 1}</th>
+                    {(showOther ? [...cells, other] : cells).map((parts, column) => (
+                      <td key={column} className="break-keep px-2 py-3 wrap-break-word">
+                        {parts.length ? parts.join(" · ") : <><span aria-hidden="true" className="text-zinc-400">—</span><span className="sr-only">미장착</span></>}
+                      </td>
+                    ))}
+                    <td className="whitespace-nowrap px-2 py-3 text-right tabular-nums text-zinc-300">
+                      {votes.toLocaleString("ko-KR")}건 · <strong className="text-zinc-100">{share(votes)}%</strong>
+                      <UsageBar percent={percent(votes)} />
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </>}
       </> : <p role="status" className="text-sm text-zinc-300">이 패치에서 집계된 파츠 조합이 아직 없습니다.</p>}
     </section>
   );

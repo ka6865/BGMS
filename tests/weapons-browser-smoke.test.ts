@@ -299,25 +299,20 @@ describe.skipIf(process.env.RUN_WEAPONS_BROWSER_SMOKE !== "true")("도감 실제
     } finally { await page.close(); }
   });
 
-  it.each(viewports)("파츠별 명중률 접기 및 파츠·조합별 표 $width×$height", async (viewport) => {
+  it.each(viewports)("파츠별 명중률 보기 전환 및 파츠·조합별 표 $width×$height", async (viewport) => {
     const page = await open(viewport);
     try {
       await page.waitForSelector(`${list} button`);
       await button(page, "파츠 조합", 'nav[aria-label="도감 분류"] button');
       const loadouts = 'section[aria-labelledby="weapon-loadout-title"]';
       await page.waitForSelector(`${loadouts} table`);
-      const toggle = 'button[aria-controls="part-accuracy"]';
-      if (viewport.width < 640) {
-        await page.waitForSelector(toggle, { visible: true });
-        expect(await page.$eval(toggle, el => el.getAttribute("aria-expanded"))).toBe("false");
-        expect(await page.$eval("#part-accuracy", el => el.hasAttribute("hidden"))).toBe(true);
-        await page.focus(toggle);
-        await page.keyboard.press("Enter");
-        await page.waitForSelector(`${toggle}[aria-expanded="true"]`);
-      } else {
-        expect(await page.$eval(toggle, el => el.getBoundingClientRect().width)).toBe(0);
-        await button(page, "파츠별 명중률", '[aria-label="파츠 조합 보기"] button');
-      }
+      const views = '[aria-label="파츠 조합 보기"] button';
+      expect(await page.$eval("#part-accuracy", el => el.hasAttribute("hidden"))).toBe(true);
+      // 모바일과 데스크톱이 같은 보기 전환을 쓴다.
+      expect(await page.$$eval(views, buttons => buttons.every(button => button.getBoundingClientRect().height >= 44))).toBe(true);
+      await page.focus(`${views}:nth-child(2)`);
+      await page.keyboard.press("Enter");
+      await page.waitForSelector(`${views}:nth-child(2)[aria-pressed="true"]`);
       await page.waitForSelector('#part-accuracy table', { visible: true });
       expect(await page.$$eval("#part-accuracy tbody tr", (rows) => rows.map((row) =>
         Array.from(row.querySelectorAll("th,td"), (cell) => cell.textContent?.trim())))).toEqual([
@@ -339,13 +334,10 @@ describe.skipIf(process.env.RUN_WEAPONS_BROWSER_SMOKE !== "true")("도감 실제
         .toEqual(["보정기 + 수직 손잡이", "제동기 + 틸티드 그립", "총구 없음 + 손잡이 없음", "보정기 + 하프 그립"]);
       expect(await page.$eval("#part-accuracy tbody td", el => el.textContent)).toBe("14.0%");
       await checkLayout(page);
-      if (viewport.width < 640) {
-        await page.click(toggle);
-        await page.waitForSelector(`${toggle}[aria-expanded="false"]`);
-        await page.waitForSelector('[aria-label="파츠 조합 표 스크롤"]', { visible: true });
-        await page.click(toggle);
-        await page.waitForSelector("#part-accuracy table", { visible: true });
-      }
+      await button(page, "랭커 조합", views);
+      await page.waitForSelector(viewport.width < 640 ? `${loadouts} ol li` : '[aria-label="파츠 조합 표 스크롤"]', { visible: true });
+      await button(page, "파츠별 명중률", views);
+      await page.waitForSelector("#part-accuracy table", { visible: true });
       await page.select(`${loadouts} label:nth-child(2) select`, "AUG");
       await page.waitForSelector(`${loadouts} ::-p-text(AUG의 명중률 표본이 아직 없습니다.)`);
       await page.select(`${loadouts} [aria-label="패치 선택"]`, "44.1");
@@ -354,28 +346,21 @@ describe.skipIf(process.env.RUN_WEAPONS_BROWSER_SMOKE !== "true")("도감 실제
     } finally { await page.close(); }
   });
 
-  it.each(viewports)("첫 1초 피해 접기 및 무기·파츠별 표 $width×$height", async (viewport) => {
+  it.each(viewports)("첫 1초 피해 보기 전환 및 파츠별 표 $width×$height", async (viewport) => {
     const page = await open(viewport);
     try {
       await page.waitForSelector(`${list} button`);
       await button(page, "파츠 조합", 'nav[aria-label="도감 분류"] button');
       const loadouts = 'section[aria-labelledby="weapon-loadout-title"]';
       await page.waitForSelector(`${loadouts} table`);
-      const toggle = 'button[aria-controls="part-burst"]';
-      if (viewport.width < 640) {
-        await page.waitForSelector(toggle, { visible: true });
-        expect(await page.$eval("#part-burst", el => el.hasAttribute("hidden"))).toBe(true);
-        await page.click(toggle);
-        await page.waitForSelector(`${toggle}[aria-expanded="true"]`);
-      } else {
-        await button(page, "첫 1초 피해", '[aria-label="파츠 조합 보기"] button');
-      }
+      expect(await page.$eval("#part-burst", el => el.hasAttribute("hidden"))).toBe(true);
+      await button(page, "첫 1초 피해", '[aria-label="파츠 조합 보기"] button');
       await page.waitForSelector("#part-burst table", { visible: true });
       const rows = (caption: string) => page.$$eval(`#part-burst table`, (tables, text) => {
         const table = tables.find(item => item.querySelector("caption")?.textContent?.includes(text as string));
         return Array.from(table?.querySelectorAll("tbody tr") ?? [], row => Array.from(row.querySelectorAll("th,td"), cell => cell.textContent?.trim()));
       }, caption);
-      expect(await rows("무기별")).toEqual([["AUG", "56.0", "40.0%", "700", "50"], ["M416", "48.0", "37.1%", "550", "45"]]);
+      expect(await rows("무기별")).toEqual([]);
       expect(await rows("파츠별")).toEqual([["보정기", "48.0", "36.0%", "400", "33"], ["제동기", "표본 부족", "—비교 불가", "150", "12"]]);
       await checkLayout(page);
       await page.$eval(loadouts, (section) => section.scrollIntoView({ block: "start", behavior: "instant" }));
@@ -387,11 +372,9 @@ describe.skipIf(process.env.RUN_WEAPONS_BROWSER_SMOKE !== "true")("도감 실제
       expect(await rows("조합별")).toEqual([["보정기 + 틸티드 그립", "50.0", "40.0%", "310", "24"]]);
       await page.screenshot({ path: `tmp/weapons-browser-qa/part-burst-combos-${viewport.width}.png` });
       await checkLayout(page);
-      if (viewport.width < 640) {
-        await page.click(toggle);
-        await page.waitForSelector('[aria-label="파츠 조합 표 스크롤"]', { visible: true });
-        expect(await page.$eval('button[aria-controls="part-accuracy"]', el => el.getAttribute("aria-expanded"))).toBe("false");
-      }
+      // 무기끼리 비교한 순위는 메타 탭으로 옮겼다.
+      await button(page, "메타 탭", "#part-burst button");
+      await page.waitForSelector("#weapon-meta-compare-title");
     } finally { await page.close(); }
   });
 
@@ -420,6 +403,11 @@ describe.skipIf(process.env.RUN_WEAPONS_BROWSER_SMOKE !== "true")("도감 실제
       ]);
       await page.$eval(loadouts, section => section.scrollIntoView({ block: "center", behavior: "instant" }));
       await (await page.$(loadouts))!.screenshot({ path: `tmp/weapons-browser-qa/ranker-loadouts-${viewport.width}.png` });
+      if (viewport.width < 640) {
+        expect(await page.$$eval(`${loadouts} ol li`, items => items.map(item => [item.querySelector("strong")?.textContent, item.querySelector("dl")?.textContent])))
+          .toEqual([["60%", "총구제동기손잡이엄지 그립탄창대용량 퀵드로우 탄창개머리판전술 개머리판조준기레드 도트 사이트"], ["40%", "총구보정기손잡이미장착탄창미장착개머리판미장착조준기3배율 스코프"]]);
+        expect(await page.$eval('[aria-label="파츠 조합 표 스크롤"]', el => el.getBoundingClientRect().height)).toBe(0);
+      }
       expect(await page.$$eval(`${loadouts} label:nth-child(2) option`, options => options.map(option => option.textContent)))
         .toEqual(["M416", "AUG"]);
       await page.select(`${loadouts} label:nth-child(2) select`, "AUG");
@@ -432,6 +420,11 @@ describe.skipIf(process.env.RUN_WEAPONS_BROWSER_SMOKE !== "true")("도감 실제
       await button(page, "메타", 'nav[aria-label="도감 분류"] button');
       await page.waitForSelector("#weapon-meta-compare-title");
       expect(await page.$(loadouts)).toBeNull();
+      await button(page, "랭커 첫 1초 피해", "summary");
+      await page.waitForSelector("table::-p-text(AUG)");
+      expect(await page.$$eval("details table tbody tr", rows => rows.map(row => Array.from(row.querySelectorAll("th,td"), cell => cell.textContent?.trim()))))
+        .toEqual([["AUG", "56.0", "40.0%", "700", "50"], ["M416", "48.0", "37.1%", "550", "45"]]);
+      await checkLayout(page);
       await page.select("#weapon-meta-category", "CROSSBOW");
       expect(await page.$$eval("#weapon-meta-chart-weapon option", (options) => options.map((option) => option.textContent)))
         .toEqual(["분류 전체", "석궁", "연발 석궁"]);
