@@ -37,8 +37,8 @@ export const AI_CACHE_VERSION = "2026-10-28.first-reply-evidence-v6"; // 적격 
 // 단일 경기 코칭만의 프롬프트 버전. 문장별 장면 ID(briefFeedbackSceneIds, actionItems[].sceneId)를 출력에 더했으므로 단일 경기 캐시만 새로 만든다(스쿼드는 유지).
 // 이전 값 nearest-teammate-v1은 가장 가까운 아군 거리 표기 변경이었다.
 export const AI_MATCH_PROMPT_VERSION = `${AI_CACHE_VERSION}.scene-flow-pct-action-title-v5`; // 칭호 키워드 근거 검증·입력 숫자 반올림·매운맛 결론 반말·영어 문장 정리
-// 이전 값 v20은 적격 팀 약점·방향별 총평·실측 개인 칭찬을 서버에서 확정한 버전이다.
-export const AI_SQUAD_CACHE_VERSION = `${AI_CACHE_VERSION}.squad-scope-calc${ANALYSIS_CALCULATION_VERSION}-v21`; // 딜 비중 비난 제거·절대 피해량 못한 점·영어 문장 제거·칸 간 반복 제거
+// 이전 값 v21은 딜 비중 비난·영어 문장·칸 간 반복을 제한한 버전이다.
+export const AI_SQUAD_CACHE_VERSION = `${AI_CACHE_VERSION}.squad-scope-calc${ANALYSIS_CALCULATION_VERSION}-v22`; // 듀오·스쿼드별 팀 대사와 인원별 조언 분리
 export const AI_SUMMARY_CACHE_VERSION = "2026-12-16.summary-topic-selection-v43"; // 최근 동일 조건 반복 기록(v43)·근거 기반 주제 선택·1:1 관측 카드·보조행(v41: 비교 평균을 경기별 점수 구간 평균으로, v40: 재반박 1인칭 다짐 차단·보류 사유에 지표 이름, v39: 티어 계열 비교, v38: 차이 크기 판정·놀림 강도·반박/재반박)
 // Evidence marker for canonical rows written after the human BR population
 // boundary. This is deliberately independent of RESULT/telemetry/cache

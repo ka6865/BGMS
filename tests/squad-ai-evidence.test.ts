@@ -239,3 +239,20 @@ it("개인별 관측 범위를 구분하고 약점이 없어도 기록을 복기
   expect(once.memberFeedbacks[2].advice).toContain("8경기 중 팀 내 첫 사망은 1회");
   expect(applySquadEvidencePolicy(once, {}, null, undefined, profiles, options)).toEqual(once);
 });
+
+it("같은 2인이라도 게임 모드에 맞는 복수 대사만 사용하고 캐시 재처리 시 보존한다", () => {
+  const members = [{ name: "A" }, { name: "B" }];
+  const stats = { avgTradeLatency: 14000, totalTradeKills: 5 };
+  const raw = { summary: "기록 확인.", weakness: "", coaching: "", overallOpinion: "" };
+  for (const teamMode of ["duo", "squad"] as const) {
+    const options = { coachingStyle: "spicy", teamMode, benchmarkStats: { avgTradeLatency: 10000 } };
+    const run = (input: typeof raw) => applySquadEvidencePolicy(input, stats, null, {}, members, options);
+    const result = run(raw);
+    expect(result.weakness).toContain("14.0초");
+    expect(result.weakness).toMatch(teamMode === "duo" ? /둘이|짝꿍/ : /회의|이자/);
+    if (teamMode === "duo") expect(result.coaching).toContain("짝꿍");
+    expect(run(result)).toEqual(result);
+    expect(run({ ...raw, summary: "듀오 기록입니다. 스쿼드 기록입니다. 4인 합류가 필요합니다." }).summary)
+      .toBe(teamMode === "duo" ? "듀오 기록입니다." : "스쿼드 기록입니다.");
+  }
+});

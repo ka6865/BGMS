@@ -61,6 +61,46 @@ const viewports = [{ width: 375, height: 667 }, { width: 390, height: 844 }, { w
     if (server) await new Promise<void>((resolve) => server.close(() => resolve()));
   });
 
+  it.each(viewports)("미분석 듀오를 선택해 상세 기록만 채운다 $width", async (viewport) => {
+    const page = await browser.newPage();
+    const ids: string[] = [];
+    const errors: string[] = [];
+    try {
+      await page.setViewport(viewport);
+      await page.setRequestInterception(true);
+      page.on("pageerror", error => errors.push(String(error)));
+      page.on("request", async request => {
+        const url = new URL(request.url());
+        const json = (body: unknown) => request.respond({ status: 200, contentType: "application/json", body: JSON.stringify(body) });
+        if (url.pathname === "/api/pubg/match") {
+          ids.push(url.searchParams.get("matchId")!);
+          return json({});
+        }
+        if (url.pathname === "/api/pubg/squad-analyze") {
+          if (url.searchParams.has("groupKey")) {
+            if (!ids.length) errors.push("상세 기록 준비 전 조회");
+            return json({ ...squadReady.details.g1, teamMode: "duo" });
+          }
+          return json({ groups: [
+            { groupKey: "g1", teamMode: "duo", members: ["Alpha"], matchCount: ids.length, matchIds: ids, pendingMatchIds: ids.length ? [] : ["a", "b", "c"] },
+            { groupKey: "g2", teamMode: "squad", members: ["Alpha"], matchCount: 0, pendingMatchIds: ["other"] },
+          ] });
+        }
+        if (url.pathname === "/api/pubg/ai-squad") { errors.push("AI 자동 생성"); return json({}); }
+        return request.continue();
+      });
+      await page.goto(baseUrl);
+      await page.waitForFunction(() => document.body.innerText.includes("상세 분석 3판 채우기"));
+      expect(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)).toBe(false);
+      await page.evaluate(() => [...document.querySelectorAll("button")].find(b => b.textContent?.includes("3판 채우기"))!.click());
+      await page.waitForFunction(() => document.body.innerText.includes("AI 듀오 분석 피드백"));
+      expect(ids).toEqual(["a", "b", "c"]);
+      expect(await page.evaluate(() => document.body.innerText.includes("3경기를 팀 분석에 반영했습니다."))).toBe(true);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)).toBe(false);
+      expect(errors).toEqual([]);
+    } finally { await page.close(); }
+  }, 60_000);
+
   it.each(viewports)("member feedback, facts-only and too-few states fit at $width", async (viewport) => {
     for (const name of ["facts-only", "too-few", "members"] as const) {
       const page = await browser.newPage();

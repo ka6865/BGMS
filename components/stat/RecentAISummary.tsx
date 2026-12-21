@@ -1492,7 +1492,7 @@ export const RecentAISummary = ({
             </div>
             <p className="mt-2 text-xs leading-5 text-gray-500 break-keep">
               {neutralBenchmarkLabel(row.benchmarkLabel, {
-                gameMode: card.context.gameMode, matchType: card.context.matchType, tier: card.context.tier ?? undefined,
+                gameMode: card.context.gameMode, matchType: card.context.matchType, tier: row.benchmarkTier ?? card.context.tier ?? undefined,
               })} · {observationScope} · 비교 표본 {row.sampleCount}건
             </p>
             {row.metricId === "smoke_opportunity_rate" && row.denominator !== undefined && row.numerator !== undefined && (
@@ -1512,7 +1512,7 @@ export const RecentAISummary = ({
               <div className="text-sm font-bold text-gray-300">{row.label}</div>
               <div className="text-lg md:text-xl font-black text-indigo-400">{row.userValue}</div>
             </div>
-            <p className="mt-1 text-xs leading-5 text-gray-500">{observationScope} · 평균 비교 없음</p>
+            <p className="mt-1 text-xs leading-5 text-gray-500">{observationScope} · 평균 비교 없음{row.unavailableReason ? ` · ${row.unavailableReason}` : ""}</p>
             {row.metricId === "utility_throws" && utilityDetails.length > 0 && (
               <p className="mt-3 border-t border-white/5 pt-3 text-xs leading-5 text-gray-400">
                 {utilityDetails.map((detail) => `${detail.label} ${detail.userValue ?? "측정 기록 없음"}`).join(" · ")}

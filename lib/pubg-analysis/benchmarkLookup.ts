@@ -384,6 +384,8 @@ export function combineCalculationBenchmarkRows(rows: any[], targetTier: string 
 export type BenchmarkAverageField = (typeof AVERAGE_FIELDS)[number];
 /** 사용자 경기 하나의 점수 구간과 지표별 가중치(비율 지표의 기회 수 등). 가중치가 없는 지표는 1(경기 수)로 센다. */
 export type MatchBand = { tier: string; weights?: Partial<Record<BenchmarkAverageField, number>> };
+// 요청 안에서만 쓰는 원본 구간별 표본. 응답이나 캐시에는 노출하지 않는다.
+const bandSources = Symbol("bandSources");
 type BandRow = { row: any | null; weights: Partial<Record<BenchmarkAverageField, number>> };
 
 /**
@@ -391,26 +393,34 @@ type BandRow = { row: any | null; weights: Partial<Record<BenchmarkAverageField,
  * 평균 점수 하나로 구간을 고르면 잘한 판과 일찍 끝난 판이 섞인 사용자가 낮은 구간 전체와 비교돼 차이가 부풀려진다.
  * 가중치는 사용자 값의 분모와 같게 준다(비율 지표는 기회 수, 연속형은 경기 수). 가중치가 0인 구간은 그 지표에 끼지 않는다.
  * 가중치가 있는 구간 중 하나라도 값이나 표본(MIN_BENCHMARK_SAMPLE_COUNT 이상)이 없으면 그 지표는 비교하지 않는다.
- * 표본 수는 같은 계열(B+/B/B-) 안에서 최댓값만 센다. 정확 구간 행과 계열 폴백 행이 겹칠 수 있어 더하면 표본이 부풀기 때문이다.
+ * 요약 v2는 원본 등급·계산 버전별로 중복을 제거하고, 출처가 없는 구형 행은 같은 계열의 최댓값만 센다.
  */
 export function combineMatchBandBenchmarkRows(bands: ReadonlyArray<BandRow>): any | null {
   if (bands.length === 0 || bands.some((band) => !band.row || getMatchCount(band.row) < MIN_BENCHMARK_SAMPLE_COUNT)) return null;
   const rows = bands.map((band) => band.row);
-  if (new Set(rows).size === 1) return rows[0];
-  const familyMax = (count: (row: any) => number | null): number | null => {
-    const byFamily = new Map<string, number>();
-    for (const row of new Set(rows)) {
-      const value = count(row);
-      if (value === null) return null;
-      const family = getBaseTier(row.tier);
-      byFamily.set(family, Math.max(byFamily.get(family) ?? 0, value));
+  if (!rows[0][bandSources] && new Set(rows).size === 1) return rows[0];
+  // 정확 구간과 계열의 집계 버전 범위가 달라도 같은 원본 행은 한 번만 센다.
+  const sampleTotal = (used: readonly BandRow[], field?: BenchmarkAverageField) => {
+    const samples = new Map<string, number>();
+    for (const { row } of used) {
+      const source = row[bandSources]?.[field ?? "all"];
+      if (source) {
+        for (const part of source) {
+          const key = `${part.tier}:${part.calculation_version}`;
+          samples.set(key, field ? getMetricSampleCount(part, field) ?? 0 : getMatchCount(part));
+        }
+      } else {
+        const key = getBaseTier(row.tier);
+        samples.set(key, Math.max(samples.get(key) ?? 0, field ? getMetricSampleCount(row, field) ?? 0 : getMatchCount(row)));
+      }
     }
-    return [...byFamily.values()].reduce((sum, value) => sum + value, 0);
+    return [...samples.values()].reduce((sum, value) => sum + value, 0);
   };
   const combined: any = {
     ...rows[0],
     tier: [...new Set(rows.map((row) => row.tier))].join("/"),
-    match_count: familyMax(getMatchCount),
+    match_count: sampleTotal(bands),
+    ...(rows[0][bandSources] ? { metricTiers: {} } : {}),
     calculation_version: Math.max(...rows.map((row) => Number(row.calculation_version) || 0)),
   };
   delete combined.sample_count;
@@ -426,26 +436,29 @@ export function combineMatchBandBenchmarkRows(bands: ReadonlyArray<BandRow>): an
     for (const { row, weights } of used) {
       const value = getFiniteMetricValue(row[field], field);
       const rowCount = getMetricSampleCount(row, field);
-      if (value === null || rowCount === null || rowCount < MIN_BENCHMARK_SAMPLE_COUNT) return;
+      if (value === null || rowCount === null) return;
+      if (row.metricTiers && rowCount < MIN_COMPARISON_SAMPLE_COUNT) {
+        const key = NORMALIZED_METRIC_KEYS[field];
+        combined.insufficientTiers ??= {};
+        combined.insufficientTiers[key] = row.metricTiers[key];
+        return;
+      }
+      if (rowCount < MIN_BENCHMARK_SAMPLE_COUNT) return;
       const weight = weights[field] ?? 1;
       weighted += value * weight;
       totalWeight += weight;
     }
-    const usedRows = new Set(used.map((band) => band.row));
-    const byFamily = new Map<string, number>();
-    usedRows.forEach((row) => {
-      const family = getBaseTier(row.tier);
-      byFamily.set(family, Math.max(byFamily.get(family) ?? 0, getMetricSampleCount(row, field) ?? 0));
-    });
+    const key = NORMALIZED_METRIC_KEYS[field];
+    if (combined.metricTiers) combined.metricTiers[key] = [...new Set(used.map(({ row }) => row.metricTiers[key]))].join("/");
     combined[field] = weighted / totalWeight;
-    combined[`${field}_count`] = [...byFamily.values()].reduce((sum, value) => sum + value, 0);
+    combined[`${field}_count`] = sampleTotal(used, field);
   });
   return combined;
 }
 
 /**
  * 경기별 점수 구간으로 구간별 기준을 조회해 combineMatchBandBenchmarkRows로 합친다.
- * D 계열 구간은 먼저 그대로 조회하고, 모집단이 없을 때만 바로 위 C- 구간으로 대신한다(합친 tier 표기에 C-가 남는다).
+ * 요약 v2 이외에는 D 계열 구간을 먼저 그대로 조회하고, 모집단이 없을 때만 바로 위 C- 구간으로 대신한다(합친 tier 표기에 C-가 남는다).
  */
 export async function fetchMatchBandBenchmarkStats(
   supabase: any,
@@ -453,14 +466,15 @@ export async function fetchMatchBandBenchmarkStats(
     gameMode: string; matchType?: string | null; matches: readonly MatchBand[]; signal?: AbortSignal;
     /** 한 요청 안에서 같은 모드·유형·구간 조회를 재사용한다. */
     tierCache?: Map<string, Promise<any | null>>;
+    perMetric?: boolean;
   },
 ): Promise<any | null> {
   const fetchTier = (tier: string) => {
-    const key = `${options.gameMode}:${options.matchType ?? ""}:${tier}`;
+    const key = `${options.perMetric ? "metric:" : ""}${options.gameMode}:${options.matchType ?? ""}:${tier}`;
     const cached = options.tierCache?.get(key);
     if (cached) return cached;
     const pending = fetchTierBenchmarkStats(supabase, {
-      gameMode: options.gameMode, matchType: options.matchType, tier, signal: options.signal,
+      gameMode: options.gameMode, matchType: options.matchType, tier, signal: options.signal, perMetric: options.perMetric,
     });
     options.tierCache?.set(key, pending);
     return pending;
@@ -468,7 +482,7 @@ export async function fetchMatchBandBenchmarkStats(
   const tiers = [...new Set(options.matches.map((match) => match.tier))];
   const fetched = await Promise.all(tiers.map(fetchTier));
   const rowByTier = new Map(tiers.map((tier, index) => [tier, fetched[index]]));
-  if (tiers.some((tier) => !rowByTier.get(tier) && getBaseTier(tier) === "D")) {
+  if (!options.perMetric && tiers.some((tier) => !rowByTier.get(tier) && getBaseTier(tier) === "D")) {
     const fallback = rowByTier.get("C-") ?? await fetchTier("C-");
     tiers.forEach((tier) => { if (!rowByTier.get(tier) && getBaseTier(tier) === "D") rowByTier.set(tier, fallback); });
   }
@@ -484,6 +498,7 @@ export async function fetchTierBenchmarkStats(
     gameMode: string;
     matchType?: string | null;
     tier: string | null;
+    perMetric?: boolean;
     signal?: AbortSignal;
   }
 ): Promise<any | null> {
@@ -512,9 +527,12 @@ export async function fetchTierBenchmarkStats(
     ? exactRows[0] : combineCalculationBenchmarkRows(exactRows, exactTier);
   const exactUsable = exact && getMatchCount(exact) >= MIN_BENCHMARK_SAMPLE_COUNT;
   // 같은 티어로 모든 지표를 비교할 수 있으면 계열을 조회하지 않는다.
-  if (exactUsable && comparableMetricCount(exact) === comparableMetricFields(exact).length) return { ...exact, tier: exactTier };
+  if (!options.perMetric && exactUsable && comparableMetricCount(exact) === comparableMetricFields(exact).length) return { ...exact, tier: exactTier };
 
   const family = new Set(getBenchmarkTierFamily(exactTier));
+  if (options.perMetric && exactUsable && AVERAGE_FIELDS.every(field => comparable(exact, field))) {
+    return selectMetricSources(exactTier, exact, null, exactRows, []);
+  }
   const trustedGrouped: any[] = [];
   for (const calculation of SUPPORTED_ANALYSIS_CALCULATION_VERSIONS) {
     let query: any = supabase.from("benchmark_stats_by_tier_v2").select("*")
@@ -530,10 +548,49 @@ export async function fetchTierBenchmarkStats(
   }
   const aggregated = combineCalculationBenchmarkRows(trustedGrouped, exactTier);
   const familyUsable = aggregated && getMatchCount(aggregated) >= MIN_BENCHMARK_SAMPLE_COUNT;
+  if (options.perMetric) return selectMetricSources(exactTier, exactUsable ? exact : null, familyUsable ? aggregated : null, exactRows, trustedGrouped);
   // 같은 티어 표본이 지표별로 부족하면(예: 듀오 경쟁전 A-의 계산 5 이상 교전 지표 27경기) 계열(A+/A/A-)이
   // 비교 가능한 지표가 더 많을 때만 계열을 쓴다. 계열 결과의 tier는 기본 티어("A")라 화면 표기도 계열로 바뀐다.
   if (exactUsable && (!familyUsable || comparableMetricCount(aggregated) <= comparableMetricCount(exact))) return { ...exact, tier: exactTier };
   return familyUsable ? aggregated : null;
+}
+
+function comparable(row: any, field: BenchmarkAverageField) {
+  return row && getFiniteMetricValue(row[field], field) !== null
+    && (getMetricSampleCount(row, field) ?? 0) >= MIN_COMPARISON_SAMPLE_COUNT;
+}
+
+// 요약만 지표별로 출처를 선택한다. 표본 부족 행도 보류 이유를 표시할 수 있게 보존한다.
+function selectMetricSources(tier: string, exact: any, family: any, exactRows: any[], familyRows: any[]) {
+  if (!exact && !family) return null;
+  const base = getBaseTier(tier);
+  const contributing = (rows: any[]) => {
+    const current = rows.filter(row => row.calculation_version === ANALYSIS_CALCULATION_VERSION);
+    return current.reduce((n, row) => n + getMatchCount(row), 0) >= CALCULATION_5_FULL_SWITCH_MIN_MATCHES ? current : rows;
+  };
+  const direct = contributing(exactRows), grouped = contributing(familyRows);
+  const sources: Record<string, any[]> = { all: exact ? direct : grouped };
+  const result = { ...(exact ?? family), tier: exact ? tier : base, metricTiers: {} as Record<string, string> };
+  Object.defineProperty(result, bandSources, { value: sources });
+  delete result.metric_sample_counts;
+  delete result.metricSampleCounts;
+  for (const field of AVERAGE_FIELDS) {
+    const source = comparable(exact, field) ? exact : family?.[field] != null ? family : exact ?? family;
+    removeMetricCountFields(result, field);
+    result[field] = source[field];
+    const count = getMetricSampleCount(source, field);
+    if (count !== null) result[`${field}_count`] = count;
+    if (source === family && exact) sources.all = [...direct, ...grouped];
+    const min = minimumCalculationForMetric(field) ?? 0;
+    sources[field] = (source === exact ? direct : grouped).filter(row =>
+      row.calculation_version >= min && getFiniteMetricValue(row[field], field) !== null);
+    result.metricTiers[NORMALIZED_METRIC_KEYS[field]] = source === exact ? tier : `${base} 계열`;
+  }
+  // 계열 지표의 표본도 전체 표본 이하라는 검증을 통과하도록 원본 행의 합집합을 센다.
+  const unique = new Map(sources.all.map(row => [`${row.tier}:${row.calculation_version}`, getMatchCount(row)]));
+  result.match_count = [...unique.values()].reduce((sum, n) => sum + n, 0);
+  delete result.sample_count;
+  return result;
 }
 
 /** 비교에 쓸 수 있는 지표(표본 MIN_COMPARISON_SAMPLE_COUNT 이상) 목록. */

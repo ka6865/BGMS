@@ -234,3 +234,23 @@ it('반복 점검 권유와 판단 유보를 경기 결과 단정으로 처리�
     expect(summaryInferenceRuleId(line)).toBeNull();
   }
 });
+
+it('선제 타격 9회 성공을 전면 실패로 과장하거나 화력으로 투척 조언을 하지 않는다', () => {
+  const { cards, provider } = evaluate([metric('damage_average', 296, 339, '', 5),
+    { ...metric('initiative_rate', 9 / 13 * 100, 75.8, '%', 5), numerator: 9, denominator: 13 }]);
+  provider.debateIssues[0].spicyOpinion = '교전 중 투척 무기 활용을 더 적극적으로 찾아봐.';
+  provider.debateIssues[1].spicyOpinion = '선제 타격은 실패하고 대응은 늦으니 교전 주도권을 완전히 내주고 있어.';
+  const result = normalizeSummaryCardFinal(provider, cards, options)!;
+  expect(result.cacheable).toBe(true);
+  expect(result.final.cards[1].spicyOpinion).toContain('선제 타격 성공률');
+  expect(JSON.stringify(result.final)).not.toMatch(/완전히 내주|투척 무기 활용/);
+});
+
+it('압박 지수 우위를 비슷한 선제 타격 성공률까지 확대하지 않는다', () => {
+  const { cards, provider } = evaluate([metric('initiative_rate', 84, 82, '%', 5), metric('pressure_index', 6.08, 5.07, '', 5)]);
+  provider.debateIssues[1].kindOpinion = '선제 타격 성공률을 비롯해 교전에서 적극적으로 우위를 점하는 모습이 아주 훌륭합니다. 압박 지수가 높습니다.';
+  const result = normalizeSummaryCardFinal(provider, cards, options)!;
+  expect(result.final.cards[1].kindOpinion).not.toContain('아주 훌륭');
+  expect(result.final.cards[1].kindOpinion).toContain('압박');
+  expect(result.cacheable).toBe(true);
+});

@@ -1,5 +1,6 @@
+import { readTeammateNames } from "@/lib/pubg/playerMatchTeammates";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { MATCH_DETAIL_RETENTION_DAYS } from "./matchRetention";
+import { getMatchDetailRetention, MATCH_DETAIL_RETENTION_DAYS } from "./matchRetention";
 import { normalizeName } from "./utils";
 
 // 전적 기록(pubg_player_matches)은 상세 분석 여부와 상관없이 남는다. 이 조합으로 최근에 몇 판을 했는지 세는 데 쓴다.
@@ -62,5 +63,58 @@ export async function readRecordedSquadMatches(input: {
     };
   } catch {
     return null;
+  }
+}
+
+// 상세 분석이 아직 없는 조합도 목록에만 노출한다. 점수·AI 입력은 상세 분석 검증을 통과한 경기로만 만든다.
+type TeamGroup = { groupKey: string; teamMode: "duo" | "squad"; members: string[]; matchCount: number; matchIds: string[]; pendingMatchIds?: string[] };
+
+export async function withPendingTeamMatches(
+  supabase: SupabaseClient, platform: string, playerId: string, groups: TeamGroup[], processed: ReadonlySet<string>,
+) {
+  const now = Date.now();
+  try {
+    const { data, error } = await supabase.from("pubg_player_matches")
+      .select("match_id, played_at, game_mode, teammates")
+      .eq("platform", platform).eq("player_id", playerId)
+      .in("game_mode", [...teamModeFamily("duo"), ...teamModeFamily("squad")])
+      .gte("played_at", new Date(now - MATCH_DETAIL_RETENTION_DAYS * 86_400_000).toISOString())
+      .order("played_at", { ascending: false }).limit(RECORDED_LIMIT);
+    if (error || !data) return groups;
+
+    const visible = await readTeammateNames(supabase, platform, data);
+    const keyOf = (mode: string, members: string[]) => JSON.stringify([mode, members.map(normalizeName).sort()]);
+    const output = groups.map(group => ({ ...group }));
+    const byKey = new Map(output.map(group => [keyOf(group.teamMode, group.members), group]));
+    const pending = new Map<string, { teamMode: "duo" | "squad"; members: string[]; ids: Set<string> }>();
+    for (const row of data) {
+      if (!Array.isArray(row.teammates) || typeof row.match_id !== "string" || !row.match_id
+        || getMatchDetailRetention(row.played_at, now).status !== "available") continue;
+      if (!teamModeFamily("duo").includes(row.game_mode) && !teamModeFamily("squad").includes(row.game_mode)) continue;
+      const teamMode = teamModeFamily("duo").includes(row.game_mode) ? "duo" : "squad";
+      const members = (visible.get(row.match_id) ?? []).map(name => name.trim()).filter(Boolean);
+      const names = new Set(members.map(normalizeName));
+      if (!members.length || names.size !== row.teammates.length || names.has(playerId)
+        || members.length > (teamMode === "duo" ? 1 : 3)) continue;
+      const key = keyOf(teamMode, members);
+      const entry = pending.get(key) ?? { teamMode, members, ids: new Set<string>() };
+      if (entry.ids.size < 10) entry.ids.add(row.match_id);
+      pending.set(key, entry);
+    }
+    for (const [key, { teamMode, members, ids }] of pending) {
+      const pendingMatchIds = [...ids].filter(id => !processed.has(id));
+      if (!pendingMatchIds.length) continue;
+      const group = byKey.get(key);
+      if (group) {
+        group.pendingMatchIds = pendingMatchIds;
+      } else {
+        members.sort((a, b) => normalizeName(a).localeCompare(normalizeName(b)));
+        const groupKey = (teamMode === "duo" ? "듀오 · " : "") + members.join(", ");
+        output.push({ groupKey, teamMode, members, matchCount: 0, matchIds: [], pendingMatchIds });
+      }
+    }
+    return output;
+  } catch {
+    return groups;
   }
 }

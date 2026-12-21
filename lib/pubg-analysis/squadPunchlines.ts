@@ -11,6 +11,7 @@ export interface SquadPunchline {
   kind: SquadPunchlineKind;
   fact: string;
   metric: string;
+  jab?: string;
 }
 
 export interface SquadMemberPunchline extends SquadPunchline {
@@ -25,11 +26,12 @@ export interface SquadPunchlineMember {
 }
 
 export interface SquadPunchlineInput {
+  teamMode?: "duo" | "squad";
   stats?: Record<string, unknown> | null;
   scores?: Record<string, unknown> | null;
   squadGrade?: string | null;
   benchmarkStats?: Record<string, unknown> | null;
-  matchesSummary?: ReadonlyArray<{ winPlace?: unknown }> | null;
+  matchesSummary?: ReadonlyArray<{ winPlace?: unknown; matchId?: unknown }> | null;
   roleProfiles?: ReadonlyArray<SquadPunchlineMember> | null;
 }
 
@@ -249,12 +251,14 @@ export function selectSquadPunchlines(input: SquadPunchlineInput): SquadPunchlin
   const candidates = teamCandidates(input)
     .sort((a, b) => b.weight - a.weight || a.id.localeCompare(b.id));
   const picked: SquadPunchline[] = [];
+  const seed = squadLineSeed(input);
   const kindCount: Record<SquadPunchlineKind, number> = { roast: 0, hype: 0 };
   for (const candidate of candidates) {
     if (picked.length >= SQUAD_PUNCHLINE_LIMIT) break;
     if (kindCount[candidate.kind] >= SQUAD_PUNCHLINE_KIND_LIMIT) continue;
     kindCount[candidate.kind] += 1;
-    picked.push({ id: candidate.id, kind: candidate.kind, fact: candidate.fact, metric: candidate.metric });
+    const jab = input.teamMode && teamJab(candidate, input.teamMode, seed);
+    picked.push({ id: candidate.id, kind: candidate.kind, fact: candidate.fact, metric: candidate.metric, ...(jab ? { jab } : {}) });
   }
   return picked;
 }
@@ -340,9 +344,50 @@ export function pickVariant(variants: readonly string[] | undefined, seed: strin
   return variants[hash % variants.length];
 }
 
+// 실제 게임 모드로 고른다. 스쿼드에서 두 명만 함께한 경우도 듀오로 바꾸지 않는다.
+const TEAM_JABS: Record<string, { duo: string[]; squad: string[]; strong?: string[] }> = {
+  backup_slow: {
+    duo: ["둘이 찍는 복수극인데 전개가 좀 길다.", "복수까지 기다리다 짝꿍 목 빠지겠어."],
+    squad: ["복수 처치까지 팀 회의 한 번 열겠는데?", "갚긴 갚았어. 근데 복수에 이자가 붙겠네."],
+    strong: ["복수 처치까지 몇 부작이냐? 결말은 봐서 다행이야.", "복수 기다리다 원한부터 식겠다."],
+  },
+  trade_rate_low: {
+    duo: ["둘이서 복수극 찍기엔 결말이 좀 싱겁다.", "짝꿍 복수 성공률은 포장해 줄 수가 없네."],
+    squad: ["팀 복수 성공률 앞에선 의리 얘기 잠깐 접자.", "복수 성공률에 사이다가 좀 모자라네."],
+    strong: ["이 성공률로 복수극 찍으면 관객이 먼저 복수하겠다.", "복수 성공률 보니까 내 속이 다 막히네."],
+  },
+  knocks_many: {
+    duo: ["둘이 바닥이랑 친해질 필요까진 없잖아.", "듀오 기절 기록이 꽤 묵직한데?"],
+    squad: ["단체로 바닥 체험하러 왔냐?", "팀 기절 기록은 단체 할인도 없어."],
+    strong: ["침대 회사에서 협찬 들어오겠어.", "여기 배틀그라운드야, 요가 교실이야?"],
+  },
+  wins_zero: {
+    duo: ["둘이 치킨 한 마리 나눠 먹기가 이렇게 어렵네.", "둘이서 치킨 메뉴판만 본 셈이네."],
+    squad: ["치킨 회식은 일단 다음 판으로 미루자.", "팀 회식 메뉴에서 치킨은 잠시 빼자."],
+  },
+  backup_fast: { duo: ["짝꿍 복수는 특급 배송이네.", "둘이 찍는 복수극에 뜸 들이는 장면은 짧네."], squad: ["이 팀 복수는 당일 배송도 느리겠다.", "복수 처치 속도는 인정이야."] },
+  trade_rate_high: { duo: ["짝꿍 복수 기록은 속이 시원하네.", "이 듀오 복수극은 결말 맛집이네."], squad: ["복수 성공률은 팀 자랑으로 써도 되겠어.", "이 팀 복수극은 사이다네."] },
+  knocks_few: { duo: ["둘이 바닥이랑 거리 두기 잘했네.", "이 듀오 기절 기록은 깔끔하네."], squad: ["바닥이 이 팀을 좀 서운해하겠어.", "팀 기절 기록은 잔소리할 맛이 안 나네."] },
+  revive_high: { duo: ["둘이서 응급실까지 운영하냐?", "짝꿍 일으키는 기록은 인정할게."], squad: ["이 팀은 응급실 간판 달아도 되겠네.", "소생 기록만 보면 의료진이 따로 없네."] },
+  smoke_rescue_high: { duo: ["짝꿍 구출 연막은 박수 쳐 줄게.", "이 듀오 연막 구출 기록은 인정."], squad: ["팀 연막 구출 기록은 내 잔소리까지 가렸네.", "연막 구출 기록은 팀 자랑감이야."] },
+  wins_some: { duo: ["둘이 치킨 맛은 봤네. 인정.", "이 듀오 치킨값은 실적으로 냈네."], squad: ["치킨 회식 영수증은 확실하네.", "이 팀 치킨 기록엔 토 달 수가 없네."] },
+  best_rank_top: { duo: ["둘이서 시상대까지는 올라갔네.", "듀오 최고 순위는 자랑해도 되겠어."], squad: ["최고 순위는 팀 사진 찍을 만하네.", "이 팀 최고 순위에는 박수 칠게."] },
+};
+
+export function squadLineSeed(input: Pick<SquadPunchlineInput, "teamMode" | "matchesSummary">): string {
+  return [input.teamMode, ...(input.matchesSummary ?? []).map(match => match.matchId).filter(Boolean).sort()].join("|");
+}
+
+function teamJab(candidate: Candidate, mode: "duo" | "squad", seed: string) {
+  const lines = TEAM_JABS[candidate.id];
+  if (!lines) return null;
+  // 비교 차이가 60% 이상인 지표에만 센 표현을 쓴다. 무승은 순위 기록만 가볍게 짚는다.
+  return pickVariant(candidate.weight >= 0.6 && lines.strong ? lines.strong : lines[mode], `${seed}:${candidate.id}:${candidate.fact}`);
+}
+
 /** 재료 id의 한마디 변형 전체. 모델이 한마디를 다른 칸에 옮겨 썼는지 확인할 때 쓴다. */
 export function squadPunchlineJabVariants(id: string): readonly string[] {
-  return SQUAD_PUNCHLINE_JABS[id] ?? [];
+  return [...(SQUAD_PUNCHLINE_JABS[id] ?? []), ...Object.values(TEAM_JABS[id] ?? {}).flat()];
 }
 
 function squadPunchlineJab(id: string, seed: string): string | null {
@@ -354,7 +399,7 @@ function squadPunchlineJab(id: string, seed: string): string | null {
 type SquadCloserKind = SquadPunchlineKind | "mixed" | "member_fault";
 const SQUAD_SPICY_CLOSERS: Readonly<Record<SquadCloserKind, readonly string[]>> = {
   roast: [
-    "기록부가 할 말이 많은 스쿼드네. 다음 판엔 핑계 말고 숫자로 반박해 봐.",
+    "기록부가 할 말이 많은 팀이네. 다음 판엔 핑계 말고 숫자로 반박해 봐.",
     "매운맛이 할 일이 많았던 기록이야. 다음 리포트는 좀 심심해지길 빈다.",
     "기록부 빨간 줄이 꽤 길어. 다음 판엔 그 줄부터 지워 와.",
   ],
@@ -392,6 +437,7 @@ export function squadMemberPraise(
   coachingStyle?: string,
   shares?: Record<string, number | null>,
   lowSurvivedDamage = false,
+  seed = "",
 ): string {
   const damage = shareOf(shares?.damage);
   const kill = shareOf(shares?.kill);
@@ -404,13 +450,13 @@ export function squadMemberPraise(
   // 팀 딜 비중이 높아도 절대 피해량이 평균의 절반 미만이면 "화력 엔진" 같은 평가어를 붙이지 않는다. 같은 칸의 피해량 지적과 모순된다(2026-12-06 운영 사례).
   const high = (punchline.id === "member_damage_carry" && !lowSurvivedDamage) || punchline.id === "member_kill_share";
   if (high) {
-    const praise = pickVariant(SQUAD_MEMBER_PRAISE[punchline.id], punchline.name)!;
+    const praise = pickVariant(SQUAD_MEMBER_PRAISE[punchline.id], seed + punchline.name)!;
     return `${fact}, ${spicy ? praise : praise.replace(/야\.$/u, "입니다.").replace(/(?:네|어)\.$/u, "습니다.")}`;
   }
   if (measured.length) return `${fact}를 ${spicy ? "기록했네." : "기록했습니다."}`;
   // 실측 비중이 모두 0%면 칭찬할 재료가 없어 칸을 비운다.
   if (shares) return "";
-  const praise = spicy && !(lowSurvivedDamage && punchline.id === "member_damage_carry") ? pickVariant(SQUAD_MEMBER_PRAISE[punchline.id], punchline.name) : null;
+  const praise = spicy && !(lowSurvivedDamage && punchline.id === "member_damage_carry") ? pickVariant(SQUAD_MEMBER_PRAISE[punchline.id], seed + punchline.name) : null;
   return praise ? `${fact}, ${praise}` : `${fact}${spicy ? "를 기록했네." : "를 기록했습니다."}`;
 }
 
@@ -447,13 +493,13 @@ export function formatSquadPunchlineBlock(
   members: readonly SquadMemberPunchline[],
   options: { jabs?: boolean } = {},
 ): string {
-  const jab = (id: string, seed: string) => {
-    const line = options.jabs ? squadPunchlineJab(id, seed) : null;
+  const jab = (id: string, seed: string, selected?: string) => {
+    const line = options.jabs ? selected ?? squadPunchlineJab(id, seed) : null;
     return line ? ` → 한마디: ${line}` : "";
   };
   const fact = (text: string) => options.jabs ? toSpicySquadFact(text) : text;
   const teamLines = team.length > 0
-    ? team.map((item) => `- [${item.kind}] ${item.id}: ${fact(item.fact)}${jab(item.id, item.id)}`).join("\n")
+    ? team.map((item) => `- [${item.kind}] ${item.id}: ${fact(item.fact)}${jab(item.id, item.id, item.jab)}`).join("\n")
     : "- 측정 가능한 팀 재료가 없습니다.";
   const memberLines = members.length > 0
     ? members.map((item) => `- ${item.name} [${item.kind}] ${item.id}: ${fact(item.fact)}${jab(item.id, item.name)}`).join("\n")
