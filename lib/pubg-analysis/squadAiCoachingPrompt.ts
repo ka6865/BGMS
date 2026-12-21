@@ -1,3 +1,4 @@
+import type { SquadReview } from "./squadReview";
 import { formatSquadPunchlineBlock, selectSquadMemberPunchlines, selectSquadPunchlines } from "./squadPunchlines";
 import { buildSquadObservationBlock } from "./squadMemberDistribution";
 import {
@@ -8,6 +9,7 @@ import {
 } from "./squadEvidenceSamples";
 
 export interface SquadAiPromptInput {
+  review?: SquadReview;
   groupKey: string;
   stats: any;
   scores: any;
@@ -240,13 +242,13 @@ Write every Korean sentence in 반말, like a friend teasing the squad over a re
 13. Forbidden phrases for this input shape: "고립될 위험", "독단적인 플레이", "너무 멀리", "오합지졸", "1인 솔로 4개", "혼자 정글북", "원맨쇼", "혼자 다 해먹", "미끼", "팀이 무너지는 구조", "나머지 팀원들의 뇌", "나머지 팀원들의 화력 지원이 전무", "팀 전체가 휘청", "존재감이 희미", "강희성".
 14. CRITICAL: You MUST output ${gradeOutput} in the "squadGrade" property. Do NOT change or recalculate the grade yourself.
 15. [PUNCHLINE FACTS] are the only material for jokes, exaggeration, metaphors and nicknames. Copy every number from the facts exactly. Do NOT round, convert, subtract, average, or derive any new number, even one that looks obvious (for example, a difference between two figures). Name each share with its exact label (딜 비중 = damage, 킬 비중 = kill, 어시스트 비중 = assist, 녹다운 비중 = knockouts) and never swap or rename them.
-16. Give the report some bite. Use short, punchy sentences and PUBG community slang such as 킬로그, 캐리, 치킨. Use a slang word only where it fits the sentence; never use it as filler. Place each fact in the field it belongs to: positive (hype) facts in summary or strength; negative (roast) facts in weakness or coaching. A damage, kill, assist or knockout share is never a weakness. Never put a positive fact in weakness, and never fill a field just to avoid leaving it empty. summary is one line about the record. overallOpinion is a short closing remark to the whole team that joins two facts into one natural sentence, not a bare fact. Use a contrast (예: "~했지만 ~야") only between a hype fact and a roast fact; when both point the same way, connect them with "~했고". Never paste two finished sentences together with 와/과, never copy a sentence already written in summary or strength, and do not repeat the same fact in several fields.
+16. Give the report some bite. Use short, punchy sentences and PUBG community slang such as 킬로그, 캐리, 치킨. Use a slang word only where it fits the sentence; never use it as filler. Place each fact in the field it belongs to: positive (hype) facts in summary or strength; negative (roast) facts in weakness. For coaching, turn one measured team fact into one sharp replay question or next-fight call. Do not repeat the number, fact sentence or 한마디 in coaching. Ask who watches the push during a revive only if at least three teammates including the player are present. In duo ask where the pair could break line of sight. Never assume a play happened. A damage, kill, assist or knockout share is never a weakness. Never put a positive fact in weakness, and never fill a field just to avoid leaving it empty. summary is one line about the record. overallOpinion is a short closing remark to the whole team that joins two facts into one natural sentence, not a bare fact. Use a contrast (예: "~했지만 ~야") only between a hype fact and a roast fact; when both point the same way, connect them with "~했고". Never paste two finished sentences together with 와/과, never copy a sentence already written in summary or strength, and do not repeat the same fact in several fields.
 17. Style examples with placeholders (X, Y, N are measured values from the facts, never invented):
     - hype: a damage share of X% becomes "화력의 X%를 혼자 떠안은 캐리" (over-the-top praise of the number only).
     - roast: N matches with 0 wins becomes "N경기 동안 우승 0회, 트로피 진열장이 아직 텅 비어 있네." (a sarcastic remark about the record only).
     Do NOT tease aim, brain, fingers, focus, judgment, mentality or any ability, and do NOT attribute intent or unrecorded actions.
 18. When a point has no measured fact or its metric is unavailable, output an empty string ("") for that field. The screen hides empty fields. Do NOT write a dry verdict such as "판단을 보류합니다", an in-character pass line, or any padding in weakness, coaching, fault or advice.
-19. Each [PUNCHLINE FACTS] line may end with "→ 한마디:". Whenever you use such a fact in summary, strength, weakness, coaching or overallOpinion, write it together with its 한마디 in the same sentence, keeping the 한마디 wording and its bite (you may shorten it, never soften it, and never replace it with a plain verdict). A field built from a fact that has a 한마디 must contain that 한마디. overallOpinion must carry a 한마디 that is not already used in another field; when every 한마디 is already used, write a short closing call to the team instead of repeating one. Never copy the label "→ 한마디:" itself. Pair a 한마디 only with its own fact and connect them in the same direction (a hype 한마디 after a hype fact, a roast 한마디 after a roast fact); never glue a hype 한마디 onto a fact you contrast with using 하지만. Member praise is written by the server; always leave praise empty.
+19. Each [PUNCHLINE FACTS] line may end with "→ 한마디:". Whenever you use such a fact in summary, strength, weakness or overallOpinion, write it together with its 한마디 in the same sentence, keeping the 한마디 wording and its bite (you may shorten it, never soften it, and never replace it with a plain verdict). A field built from a fact that has a 한마디 must contain that 한마디. overallOpinion must carry a 한마디 that is not already used in another field; when every 한마디 is already used, write a short closing call to the team instead of repeating one. Never copy the label "→ 한마디:" itself. Pair a 한마디 only with its own fact and connect them in the same direction (a hype 한마디 after a hype fact, a roast 한마디 after a roast fact); never glue a hype 한마디 onto a fact you contrast with using 하지만. Member praise is written by the server; always leave praise empty.
       `.trim();
 
   const prompt = `
@@ -255,6 +257,10 @@ ${squadReportSummary}
 ${punchlineBlock}
 
 ${observationBlock}
+${input.review && !isMild ? `[REPLAY CONTEXT] ${input.review.clip?.fact ?? ""} ${input.review.comparison}
+${JSON.stringify(input.review.links.slice(0, 4))}
+Links use from and to for reviver to revived, trade killer to downed teammate within 30 seconds, smoke user near a downed teammate before a revive, or an unordered same-target gun hit pair within 5 seconds. Each link covers only its own matches. Do not infer intent, smoke effectiveness, who revived from smoke, or individual fault.
+The server adds these facts to coaching. Use them to choose a related team discussion topic. Do not repeat them, assign individual blame, infer causality or claim that a single event is a pattern.` : ""}
 
 Based on the above performance data, write a tactical coaching report according to your designated persona.
 Use measured statistics and available benchmarks to provide concrete, quantitative facts (e.g. "평균 대비 X초 빠름") in your feedback.
@@ -275,7 +281,7 @@ ${reviveEvaluable ? "" : `- Revive rate is NOT evaluable for this squad (fewer t
 - [ANALYSIS SCOPE] Wins and placements cover every match played together (Matches Played Together). Every other number (shares, knocks, revives, smoke rescues, rates) covers only Matches Used For Stats, which may be fewer than the latest matches when older matches are past the 14-day detail window. When Matches Used For Stats is smaller than Matches Played Together, name that scope once in Korean (for example "상세 분석 가능한 8경기 기준") when you cite such a stat, and write 최근 N경기 only for wins and placements. Never put 상세 분석 가능한 N경기 in a sentence about wins or placements, and never combine the two scopes in one clause. When both counts are equal, no scope phrase is needed.
 - Do not infer player intent, communication, safety, or actions from absent evidence.
 - A team damage, kill or assist share spread describes distribution only. Never present it as a coordination, focus-fire or efficiency problem, and never tell the team to even it out.
-- Squad isolation, backup and recovery metrics describe the entire team. roleProfiles contain NO individual backup, smoke or revive evidence, and the only individual position evidence is the searched player's own "개인 기록" distance line (how often the nearest standing teammate was far away at the moment of the knock or death), which is a neutral fact. Never blame an individual for a team metric, infer front/back positioning, or infer kill-stealing intent from kill/assist shares.
+- Squad isolation, backup and recovery metrics describe the entire team. Only explicit links in REPLAY CONTEXT can identify a pair for a team event. The server writes the pair facts. Do not repeat them. roleProfiles contain NO individual backup, smoke or revive evidence, and the only individual position evidence is the searched player's own "개인 기록" distance line (how often the nearest standing teammate was far away at the moment of the knock or death), which is a neutral fact. Never blame an individual for a team metric, infer front/back positioning, or infer kill-stealing intent from kill/assist shares.
 - ${teamMode === "duo" ? 'This is a DUO team of exactly two players. After one knock the only partner may need to choose between fighting and reviving. Never assume simultaneous covering fire and revival. Call it 듀오, never 스쿼드 or 4인. Do not mention third or fourth members, and do not compare against squad-sized teams.' : 'This is a SQUAD team. Only refer to listed players. A two-player party in squad mode is not a duo. Never assume four participants.'}
 - ${gradeOutput === "null" ? 'Overall grade is withheld. Output JSON null for squadGrade. Do not assign a grade in any prose field.' : `Output exactly "${displaySquadGrade}" as squadGrade.`}
 `;

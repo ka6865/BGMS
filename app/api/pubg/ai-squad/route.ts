@@ -193,6 +193,7 @@ function canonicalSquadIdentity(data: any): unknown {
     stats: data.stats,
     scores: data.scores,
     roleProfiles: data.roleProfiles,
+    review: data.review,
     squadGrade: data.squadGrade,
     benchmarkStats: data.benchmarkStats,
     teamMode: data.teamMode,
@@ -463,6 +464,7 @@ async function runSquadRoute(request: Request, requestId: string, startedAt: num
       benchmarkStats: canonicalBenchmarkStats,
       matchesSummary: canonicalMatchesSummary,
       analyzedMatchCount: canonicalMatchCount,
+      review: policyCoachingStyle === "spicy" ? squadData.review : undefined,
     };
 
     // 계산된 팀 지표만 담은 사실 응답. AI 해석이 없음을 명시하고 캐시에는 저장하지 않는다.
@@ -550,6 +552,7 @@ async function runSquadRoute(request: Request, requestId: string, startedAt: num
       stats: canonicalStats,
       scores: canonicalScores,
       roleProfiles: canonicalRoleProfiles,
+      review: policyOptions.review,
       nickname,
       coachingStyle,
       squadGrade: canonicalGrade,
