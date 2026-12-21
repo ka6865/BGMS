@@ -77,7 +77,7 @@ export function listReplacedSquadFields(raw: unknown, processed: unknown): strin
 }
 
 // 약점 기준을 통과하지 않은 개인에게는 관측 범위와 복기할 장면만 제안한다.
-function memberReview(records: SquadMemberRecords | null | undefined, spicy: boolean, used: Set<string>, seed: string): string {
+function memberReview(records: SquadMemberRecords | null | undefined, spicy: boolean, used: Set<string>, seed: string, life?: SquadReview["members"][number]): string {
   const { initiative, damage, firstDeaths: first } = records ?? {};
   const distinct = (...lines: string[]) => {
     const line = pickVariant(lines.filter(value => !used.has(value)), seed) ?? lines[0];
@@ -89,13 +89,34 @@ function memberReview(records: SquadMemberRecords | null | undefined, spicy: boo
     : `${fact}입니다. ${scene} 돌아보세요.`;
   if (initiative && Number.isInteger(initiative.attempts) && initiative.attempts >= SQUAD_INITIATIVE_MIN_ATTEMPTS
     && Number.isInteger(initiative.successes) && initiative.successes >= 0 && initiative.successes <= initiative.attempts) {
-    if (spicy && initiative.successes < initiative.attempts) {
-      return `선제 타격 ${initiative.attempts}회 중 ${initiative.successes}회 성공. 먼저 맞힌 장면은 하이라이트로 빼고, 나머지 ${initiative.attempts - initiative.successes}회에서 상대가 보인 순간이랑 조준점 위치부터 대조해 봐.`;
+    if (spicy) {
+      const fact = `선제 타격 ${initiative.attempts}회 중 ${initiative.successes}회 성공.`;
+      // 시도 자체가 먼저 맞힌 교전이다. 성공으로 집계되지 않아도 상대 선타나 패배로 볼 수 없다.
+      const missed = initiative.attempts - initiative.successes;
+      if (!missed) return `${fact} ${distinct(
+        "인사 한 번 빠르네. 다음엔 첫발 맞히자마자 핑도 찍어서 팀원들한테 소개해 줘.",
+        "선빵 출석률 만점. 다음엔 첫발 넣고 바로 엄폐해서 답장은 받지 말자.",
+      )}`;
+      return `${fact} 나머지 ${missed}회도 먼저 맞히긴 했어. ${distinct(
+        "다음엔 첫발 맞히면 핑부터 찍어. 혼자 먹기엔 아깝잖아.",
+        "다음엔 한 대 치고 옆 창문으로 옮겨 봐. 답장은 빈집으로 받자.",
+        "다음엔 적이 숨은 바위 끝에 조준점 대 놔. 고개 내밀면 2차전 개장이다.",
+      )}`;
     }
     const scene = initiative.successes === initiative.attempts
       ? "먼저 맞힌 뒤 엄폐로 돌아갈 수 있었는지"
       : "선제 타격에 실패한 순간 상대가 보였는지";
     return review(`선제 타격 성공은 ${initiative.attempts}회 중 ${initiative.successes}회`, scene);
+  }
+  if (spicy && life && life.played >= 5 && !initiative && first && first.matches >= 3) {
+    const shortest = first.count ? `, 팀에서 생존 시간이 가장 짧았던 판은 비교 가능한 ${first.matches}판 중 ${first.count}판` : "";
+    const task = distinct(
+      "착륙하자마자 총부터 챙겨. 신발은 치킨 먹고 쇼핑하자.",
+      "다음 판엔 내릴 집부터 핑 찍자. 주소를 알아야 팀원도 찾아오지.",
+      "첫 교전 전에 숨을 바위 하나 찜해 둬. 총알 날아올 때 집 보러 다니면 늦어.",
+      "다음엔 착륙 전에 옆집에 몇 명 내리는지 불러 줘. 이웃 소개는 네 담당이야.",
+    );
+    return `5분 이상 버틴 판은 ${life.played}판 중 ${life.survived}판${shortest}. ${task}`;
   }
   if (damage && Number.isInteger(damage.matches) && damage.matches >= SQUAD_LOW_DAMAGE_MIN_MATCHES && Number.isFinite(damage.avg) && damage.avg >= 0) {
     const fact = `5분 이상 생존한 ${damage.matches}경기의 평균 피해량은 ${damage.avg}`;
@@ -103,7 +124,9 @@ function memberReview(records: SquadMemberRecords | null | undefined, spicy: boo
       const task = distinct(
         "첫 탄 맞힌 장면에서 멈춰 봐. 상대가 엄폐하기 전에 한 발 더 꽂을 각이 있었어?",
         "딜량표는 잠깐 접어 둬. 네가 쏜 적을 아군도 볼 수 있었는지 팀원 시점으로 돌려 봐.",
-        "가장 아프게 때린 판 하나 골라. 그때 쓴 엄폐물에서 재장전까지 안전했는지 봐.",
+        "다음엔 한 대 맞히자마자 핑 찍어 줘. 맛보기는 네가, 본식은 다 같이 가자.",
+        "다음엔 탄창 갈기 전에 엄폐부터 해. 장전 소리까지 적한테 생중계할 필요는 없잖아.",
+        "상대가 바위 뒤로 숨으면 어느 쪽으로 갔는지 불러 줘. 숨바꼭질은 술래가 많아야 재밌지.",
         "총알값 뽑은 장면만 보지 말고, 쏘고 나서 빠질 길이 어디였는지 짚어 봐.",
       );
       return `${fact}. ${task}`;
@@ -313,7 +336,7 @@ export function applySquadEvidencePolicy<T>(result: T, stats: Record<string, unk
   // 개인 기록을 가진 roleProfiles면 못한 점과 조언은 모델 문장 대신 서버가 고정 기준으로 쓴 문장으로 확정한다.
   // 모델이 없는 기준을 만들거나 비꼬는 말투를 지우는 일을 막고, 후보가 없는 팀원은 빈 칸으로 둔다.
   const recordsAware = roleProfiles.length > 0 && roleProfiles.every(profile => profile.records !== undefined);
-  const fixedFeedback = recordsAware ? squadMemberFaultFeedback(roleProfiles, coachingStyle === "spicy" ? "spicy" : "mild") : null;
+  const fixedFeedback = recordsAware ? squadMemberFaultFeedback(roleProfiles, coachingStyle === "spicy" ? "spicy" : "mild", lineSeed) : null;
   const opinionCandidates = scopedPunchlines;
   // 다른 칸에 이미 나온 사실은 총평에서 다시 말하지 않는다. 서버가 채운 약점도 같은 화면에 보이므로 포함한다.
   const statedElsewhere = ["summary", "strength", "weakness", "coaching"].map(field => typeof output[field] === "string" ? (output[field] as string).replace(/\s+/gu, "") : "").join("|");
@@ -404,13 +427,8 @@ export function applySquadEvidencePolicy<T>(result: T, stats: Record<string, unk
       const punchline = profile && memberPunchlines.get(profile.name);
       const praise = contributions?.praise.get(profile?.name ?? "") ?? (punchline ? squadMemberPraise(punchline, coachingStyle === "spicy" ? "spicy" : "mild", profile?.shares, hasLowSurvivedDamage(profile?.records), lineSeed, roleProfiles.length) : "");
       if (fixed) {
-        const life = review?.members.find(m => m.name === profile?.name);
-        const first = profile?.records?.firstDeaths;
-        // firstDeaths는 비교 가능한 판에서 팀원 중 생존 시간이 가장 짧았던 횟수다. 사망 순서·로비 복귀·원인으로 바꿔 말하지 않는다.
-        // 5분 기준은 300초 이상이고, 두 기록은 분모가 달라 따로 적는다.
-        const survival = life && life.played >= 5 && !profile?.records?.initiative && first && first.matches >= 3
-          ? `5분 이상 버틴 판은 ${life.played}판 중 ${life.survived}판${first.count ? `, 팀에서 생존 시간이 가장 짧았던 판은 비교 가능한 ${first.matches}판 중 ${first.count}판` : ""}. 다음 판 미션: 5분 버티기.` : "";
-        const advice = fixed.advice || (!praise && survival) || memberReview(profile?.records, coachingStyle === "spicy", usedReviews, lineSeed + member.name);
+        const life = !praise ? review?.members.find(m => m.name === profile?.name) : undefined;
+        const advice = fixed.advice || memberReview(profile?.records, coachingStyle === "spicy", usedReviews, lineSeed + member.name, life);
         return { ...member, praise, fault: fixed.fault, advice };
       }
       return { ...member, praise, fault: checkShare(member.fault), advice: checkShare(member.advice) };

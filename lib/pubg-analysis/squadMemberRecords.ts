@@ -173,28 +173,44 @@ const FAULT_TEXT: Record<FaultKind, Record<SquadFaultTone, (a: number, b: number
   },
   initiative: {
     mild: (attempts, successes) => `선제 타격 시도 ${attempts}회 중 ${successes}회만 성공했습니다.`,
-    spicy: (attempts, successes) => `선제 타격 ${attempts}회 시도에 ${successes}회 성공, 선제 타격 성적표는 초라해. 성공보다 실패가 더 많았고 선제권은 상대가 더 자주 챙겨 갔어.`,
+    spicy: (attempts, successes) => `선제 타격 ${attempts}회 시도에 ${successes}회 성공, 성공률이 절반도 안 돼서 합격점은 못 줘. 예고편은 잘 뽑았는데 본편 어디 갔어?`,
   },
 };
 
 // 조언은 후보 종류마다 조건부 확인 문장이다. 기준을 새로 만들거나 원인을 말하지 않는다.
-// 같은 종류가 리포트마다 반복되지 않게 팀원 이름을 시드로 변형을 고른다.
+// 매운맛은 경기 구성과 이름으로 고르고 착한맛은 기존 이름 기준을 유지한다.
 const ADVICE: Record<FaultKind, Record<SquadFaultTone, readonly string[]>> = {
   far: {
     mild: ["다음 교전 전에 가장 가까운 아군의 위치를 확인해 보세요.", "다음 이동 전에 아군과의 거리를 한 번 확인해 보세요."],
-    spicy: ["다음 교전 전에 제일 가까운 아군 위치부터 확인해.", "다음 이동 전엔 아군이랑 거리부터 한 번 봐."],
+    spicy: [
+      "다음 교전 전에 제일 가까운 아군 위치부터 확인해.", "다음 이동 전엔 아군이랑 거리부터 한 번 봐.",
+      "다음 이동 전에 미니맵부터 열어 봐. 옆에 있어야 할 팀원이 관광 명소처럼 멀면 일단 합류부터 해.",
+      "다음 능선 넘기 전엔 뒤 한번 돌아봐. 단체 사진 찍는데 너만 다음 동네에 있으면 곤란해.",
+    ],
   },
   firstDeath: {
     mild: ["다음 교전에서는 아군이 함께 사격할 수 있는지 확인한 뒤 들어가 보세요.", "다음 교전 전에 아군이 바로 지원할 수 있는 거리인지 확인해 보세요."],
-    spicy: ["다음 교전에선 아군이 같이 쏠 수 있는지부터 확인하고 들어가.", "다음 교전 전엔 아군이 바로 받쳐 줄 거리인지부터 봐."],
+    spicy: [
+      "다음 교전에선 아군이 같이 쏠 수 있는지부터 확인하고 들어가.", "다음 교전 전엔 아군이 바로 받쳐 줄 거리인지부터 봐.",
+      "다음 판 첫 교전은 둘이서 열자. 입장권 한 장에 동반 한 명 무료야.",
+      "다음엔 문 열기 전에 팀원한테 준비됐냐고 물어봐. 초인종 누르자마자 혼자 들어가진 말고.",
+    ],
   },
   lowDamage: {
     mild: ["다음 교전에서는 아군이 사격을 시작할 때 같은 적을 맞힐 수 있는 자리인지 확인해 보세요.", "다음 교전에서는 아군이 노리는 적이 보이는 자리인지 확인해 보세요."],
-    spicy: ["다음 교전에선 아군이 쏘기 시작할 때 같은 적을 맞힐 수 있는 자리인지부터 확인해.", "다음 교전에선 아군이 노리는 적이 보이는 자리인지부터 봐."],
+    spicy: [
+      "다음 교전에선 아군이 쏘기 시작할 때 같은 적을 맞힐 수 있는 자리인지부터 확인해.", "다음 교전에선 아군이 노리는 적이 보이는 자리인지부터 봐.",
+      "다음엔 팀원이 찍은 적부터 같이 쏴 봐. 딜은 나눠 먹어도 칼로리 안 줄어.",
+      "다음엔 아군이 쏘는 적 옆구리가 보이는 엄폐물을 잡아 봐. 앞줄 만석이면 옆자리도 있어.",
+    ],
   },
   initiative: {
     mild: ["먼저 사격할 수 있는 각도와 상대 위치를 확인해 보세요.", "교전 전에 먼저 쏠 수 있는 자리인지 확인해 보세요."],
-    spicy: ["먼저 쏠 수 있는 각도랑 상대 위치부터 확인해.", "교전 전엔 먼저 쏠 수 있는 자리인지부터 봐."],
+    spicy: [
+      "다음엔 첫발 맞히면 바로 적 위치를 불러 줘. 후속타는 단체 주문도 돼.",
+      "다음엔 첫발 맞히고 탄창부터 확인해. 하이라이트 중간에 장전 광고 들어가면 아깝잖아.",
+      "상대가 숨으면 무작정 따라가지 말고 나올 길에 조준해 둬. 배달 말고 포장 손님 받자.",
+    ],
   },
 };
 // 한 사람에게 지적이 몰리면 읽기 어렵다(운영 사례: 첫 사망·피해량·선제 타격 4문장). 우선순위가 높은 두 가지만 쓴다.
@@ -248,9 +264,9 @@ export function squadFaultCandidates(members: ReadonlyArray<FaultMember>, tone: 
 }
 
 /** 화면에 나가는 개인 못한 점과 조언. 후보가 없으면 둘 다 빈 문자열이다. */
-export function squadMemberFaultFeedback(members: ReadonlyArray<FaultMember>, tone: SquadFaultTone): Map<string, { fault: string; advice: string }> {
+export function squadMemberFaultFeedback(members: ReadonlyArray<FaultMember>, tone: SquadFaultTone, seed = ""): Map<string, { fault: string; advice: string }> {
   return new Map([...faultItems(members, tone)].map(([name, items]) => [name, {
     fault: items.slice(0, MAX_FAULTS_PER_MEMBER).map(item => item.text).join(" "),
-    advice: items.length > 0 ? pickVariant(ADVICE[items[0].kind][tone], name) ?? ADVICE[items[0].kind][tone][0] : "",
+    advice: items.length > 0 ? pickVariant(ADVICE[items[0].kind][tone], tone === "spicy" ? seed + name : name)! : "",
   }]));
 }
