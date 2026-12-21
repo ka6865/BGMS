@@ -127,7 +127,7 @@ describe("squadFaultCandidates 말투", () => {
     expect(mild.join("")).not.toContain("상습 1위");
     expect(spicy.join(" ")).toContain("같은 판에 아군이 있었는데 기록은 개인전이었네.");
     expect(spicy.join(" ")).toContain("이 부문 1위는 트로피가 아니야.");
-    expect(spicy.join(" ")).toContain("성공보다 실패가 더 많았고 선제권은 상대가 더 자주 챙겨 갔어.");
+    expect(spicy.join(" ")).toContain("성공률이 절반도 안 돼서 합격점은 못 줘. 예고편은 잘 뽑았는데 본편 어디 갔어?");
     spicy.forEach(text => { expect(text).toMatch(/낙제|합격점|초라/); expect(text.match(/[.!?]/g)).toHaveLength(2); });
     mild.forEach(text => expect(text).not.toMatch(/낙제|합격점|초라|성공보다 실패|변명/));
   });

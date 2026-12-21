@@ -38,6 +38,25 @@ describe("팀 장면과 경기별 기여", () => {
     const mild = applySquadEvidencePolicy(source, {}, null, undefined, profiles, {review, coachingStyle:"mild", teamMode:"duo"});
     expect(JSON.stringify(mild)).not.toMatch(/에란겔 18:32|시상식|포복 훈련 교관/);
   });
+  it("같은 경기 구성은 순서와 캐시 재처리에 무관하고 새 경기에서는 조언 후보가 달라질 수 있다", () => {
+    const ids = Array.from({length:10}, (_, i) => `match-${i}`);
+    const run = (matches: string[], input = source, successes = 23) => {
+      const players = profiles.map((p, i) => ({ ...p, records: { ...p.records,
+        initiative: { attempts:34, successes:i ? 5 : successes, matches:10 } } }));
+      return applySquadEvidencePolicy(input, {}, null, undefined, players, {
+        coachingStyle:"spicy", teamMode:"duo", matchesSummary:matches.map(matchId => ({matchId})),
+      });
+    };
+    const original = run(ids);
+    expect(run([...ids].reverse())).toEqual(original);
+    expect(run(ids, original)).toEqual(original);
+    expect(original.memberFeedbacks[0].advice).toContain("34회 중 23회 성공. 나머지 11회도 먼저 맞히긴 했어.");
+    expect(run(ids, source, 34).memberFeedbacks[0].advice).toMatch(/34회 중 34회 성공\. (?!나머지)/);
+    const variants = ids.map(id => run([...ids, `new-${id}`], original));
+    for (const i of [0, 1]) {
+      expect(new Set(variants.map(v => v.memberFeedbacks[i].advice)).size).toBeGreaterThan(1);
+    }
+  });
   it("한글 맵명으로 저장된 장면도 놓치지 않는다", () => {
     expect(squadMapLabel("Neon_Main")).toBe("론도");
     expect(squadMapLabel("론도")).toBe("론도");
@@ -52,7 +71,7 @@ describe("팀 장면과 경기별 기여", () => {
     expect(review.stories).toEqual([]);
     expect(squadContributions(review).praise.size).toBe(0);
     const result = applySquadEvidencePolicy(source, {}, null, undefined, profiles, {review, coachingStyle:"spicy"});
-    expect(result.memberFeedbacks[1].advice).toBe("5분 이상 버틴 판은 5판 중 2판, 팀에서 생존 시간이 가장 짧았던 판은 비교 가능한 6판 중 1판. 다음 판 미션: 5분 버티기.");
+    expect(result.memberFeedbacks[1].advice).toMatch(/^5분 이상 버틴 판은 5판 중 2판, 팀에서 생존 시간이 가장 짧았던 판은 비교 가능한 6판 중 1판\. .+/);
     expect(result.memberFeedbacks[1].advice).not.toMatch(/로비|첫 사망|먼저 죽/);
     expect(result.coaching).toBe("");
     const tie = buildSquadReview(matches, names, []);
