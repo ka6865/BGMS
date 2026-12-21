@@ -4,7 +4,7 @@ import { squadDamageBaseline, sumTeamBenchmarkRows, toTeamBenchmarkStats, type T
 import { isTrustedBenchmarkAggregate } from "./benchmarkLookup";
 import { aggregateSquadFocusFire } from "./squadFocusFire";
 import { computeSquadGrade, computeSquadScores } from "./squadScore";
-import { readRecordedSquadMatches, withPendingTeamMatches } from "./squadRecordedMatches";
+import { loadSquadHistory, resolveSquadNames, recordedSquadSummary, withPendingTeamMatches } from "./squadRecordedMatches";
 import { createServiceRoleSupabase } from "@/lib/server/serviceRoleSupabase.server";
 import {
   extractSquadCauseScenes,
@@ -12,6 +12,7 @@ import {
   SquadCauseSceneMatchInput
 } from "@/lib/pubg-analysis/squadCauseScenes";
 import { hasSupportedCalculation, getValidFullResultForMatch, normalizePlatform } from "@/lib/pubg-analysis/cacheIdentity";
+import { buildSquadReview } from "./squadReview";
 import { normalizeName } from "@/lib/pubg-analysis/utils";
 import { buildSquadMemberRecords } from "@/lib/pubg-analysis/squadMemberRecords";
 import { evaluateMatchEligibility } from "@/lib/pubg-analysis/matchEligibility";
@@ -67,13 +68,16 @@ export async function getSquadAnalysisData(nickname: string, platform: string = 
   const cachePlatform = normalizePlatform(platform);
   const supabase = createServiceRoleSupabase();
 
-  const { data: matchData, error: dbError } = await supabase
+  const telemetry = supabase
     .from("processed_match_telemetry")
     .select("match_id, player_id, platform, data, updated_at")
     .eq("platform", cachePlatform)
     .eq("player_id", lowerNickname)
     .order("updated_at", { ascending: false })
     .limit(SQUAD_ANALYSIS_SOURCE_LIMIT);
+  const [{ data: matchData, error: dbError }, records] = await Promise.all([
+    telemetry, loadSquadHistory(supabase, cachePlatform, lowerNickname),
+  ]);
 
   if (dbError) {
     console.error("[SQUAD-DB-ERROR]", dbError);
@@ -121,7 +125,9 @@ export async function getSquadAnalysisData(nickname: string, platform: string = 
     return null;
   };
   // 상세 보관 기간이 지난 경기는 그룹 목록과 모든 집계에서 뺀다. 만료 경기로만 이뤄진 그룹은 목록에 나타나지 않는다.
-  const squadMatches = validMatchData.filter((m) => teamModeOf(m) !== null && isSquadDetailAvailable(m));
+  const eligibleMatches = validMatchData.filter((m) => teamModeOf(m) !== null && isSquadDetailAvailable(m));
+
+  const { details: squadMatches, history } = await resolveSquadNames(supabase, cachePlatform, lowerNickname, eligibleMatches, records);
 
   if (validMatchData.length === 0 && groupKey) {
     return {
@@ -228,7 +234,7 @@ export async function getSquadAnalysisData(nickname: string, platform: string = 
   }).sort((a, b) => b.matchCount - a.matchCount);
 
   if (!groupKey) {
-    return { groups: await withPendingTeamMatches(supabase, cachePlatform, lowerNickname, groups,
+    return { groups: withPendingTeamMatches(history, lowerNickname, groups,
       new Set(squadMatches.map(match => match.match_id))) };
   }
 
@@ -297,19 +303,9 @@ export async function getSquadAnalysisData(nickname: string, platform: string = 
     return null;
   };
 
-  // 조합과 분석 경기를 확정한 뒤 서로 의존하지 않는 세 조회를 함께 시작한다.
-  const [teamBenchmark, damageBaseline, recordedSummary] = await Promise.all([
-    loadTeamBenchmark(),
-    loadDamageBaseline(),
-    readRecordedSquadMatches({
-      supabase,
-      playerId: lowerNickname,
-      platform: cachePlatform,
-      teamMode: selectedGroup.teamMode,
-      teammateNames: selectedGroup.members,
-      analyzedMatchIds: new Set(analysisMatches.map(match => match.match_id)),
-    }),
-  ]);
+  const [teamBenchmark, damageBaseline] = await Promise.all([loadTeamBenchmark(), loadDamageBaseline()]);
+  const recordedSummary = recordedSquadSummary(history, selectedGroup.teamMode, selectedGroup.members,
+    new Set(analysisMatches.map(match => match.match_id)));
 
   const memberNameByKey = new Map<string, string>();
   const addSquadMember = (name: string) => {
@@ -497,7 +493,9 @@ export async function getSquadAnalysisData(nickname: string, platform: string = 
     };
   });
 
-  const causeScenes: SquadCauseScene[] = extractSquadCauseScenes(causeSceneInputs, {
+  // 장면의 닉네임은 해당 경기 타임라인과 일치해야 한다.
+  const causeScenes: SquadCauseScene[] = extractSquadCauseScenes(causeSceneInputs.map((input, i) =>
+    analysisMatches[i].originalTeam ? {...input, fullResult: {...input.fullResult, team: analysisMatches[i].originalTeam}} : input), {
     maxScenes: 5,
     benchmarkTradeLatencyMs: null
   });
@@ -524,6 +522,7 @@ export async function getSquadAnalysisData(nickname: string, platform: string = 
     gradeBasis: { measuredAxes: gradeResult.measuredAxes, totalAxes: gradeResult.totalAxes, score: gradeResult.score },
     roleProfiles,
     causeScenes,
+    review: buildSquadReview(causeSceneInputs, roleProfiles.map(profile => profile.name), causeScenes),
     benchmarkStats: teamBenchmark ?? {
       tier: null,
       avgIsolation: null,

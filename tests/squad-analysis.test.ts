@@ -5,7 +5,7 @@ const { mockCreateClient } = vi.hoisted(() => ({ mockCreateClient: vi.fn() }));
 // squadAnalysis는 플레이어 테이블을 service role 클라이언트로 읽는다(동기 생성).
 vi.mock("@/lib/server/serviceRoleSupabase.server", () => ({ createServiceRoleSupabase: mockCreateClient }));
 
-type TeamMember = { name: string; damageDealt?: number; kills?: number; assists?: number; DBNOs?: number };
+type TeamMember = { name: string; playerId?: string; damageDealt?: number; kills?: number; assists?: number; DBNOs?: number };
 
 function matchRow(index: number, team: TeamMember[]) {
   const matchId = `match-${index}`;
@@ -67,7 +67,7 @@ describe("PUBG Squad Synergy Analysis Tests", () => {
   beforeEach(() => { vi.useFakeTimers({ toFake: ["Date"] }); vi.setSystemTime(new Date("2026-09-02T00:00:00Z")); });
   afterEach(() => { vi.useRealTimers(); });
 
-  it("확정된 조합의 팀 기준, 피해 기준, 최근 전적을 서로 기다리지 않고 조회한다", async () => {
+  it("최근 전적과 상세 기록을 함께 읽고 조합 확정 후 두 비교 기준을 병렬 조회한다", async () => {
     const rows = [matchRow(1, [{ name: "Beta" }, { name: "Gamma" }])];
     const started: string[] = [];
     let release!: () => void;
@@ -77,8 +77,9 @@ describe("PUBG Squad Synergy Analysis Tests", () => {
         const query: any = {};
         for (const method of ["select", "eq", "order", "limit", "in", "gte"]) query[method] = () => query;
         query.then = async (resolve: (value: unknown) => void) => {
-          if (table === "processed_match_telemetry") return resolve({ data: rows });
           started.push(table);
+          if (table === "processed_match_telemetry") return resolve({ data: rows });
+          if (table === "pubg_player_matches") return resolve({ data: [] });
           await gate;
           resolve({ data: [] });
         };
@@ -88,11 +89,42 @@ describe("PUBG Squad Synergy Analysis Tests", () => {
     const load = await loadSquadAnalysis();
     const pending = load("Player_A", "steam", "Beta, Gamma");
     try {
-      await vi.waitFor(() => expect(started.sort()).toEqual(["benchmark_stats_by_tier_v2", "pubg_player_matches", "pubg_team_benchmarks"]));
+      await vi.waitFor(() => expect(started.sort()).toEqual(["benchmark_stats_by_tier_v2", "processed_match_telemetry", "pubg_player_matches", "pubg_team_benchmarks"]));
     } finally {
       release();
     }
     expect(await pending).toMatchObject({ groupKey: "Beta, Gamma", matchCount: 1 });
+  });
+
+  it("닉변 전후의 상세·미분석 경기와 전적을 계정으로 묶고, 이전 닉네임을 인수한 계정은 분리한다", async () => {
+    const old = matchRow(8, [{name:"Old", playerId:"account.friend", damageDealt:70}]);
+    const newer = matchRow(7, [{name:"New", playerId:"account.friend", damageDealt:230}]);
+    const unknown = matchRow(3, [{name:"Latest", damageDealt:500}]);
+    const other = matchRow(1, [{name:"Old", playerId:"account.other", damageDealt:99}]);
+    const history = Array.from({length: 502}, (_, i) => ({
+      match_id: "game-" + i, game_mode: "squad", win_place: 1,
+      played_at: new Date(Date.UTC(2026,8,1,1,0,0) - i * 60000).toISOString(),
+      teammates: [{name:i < 500 ? "Latest" : "Old",account_id:"account.friend"}],
+    }));
+    mockCreateClient.mockReturnValue({from(table: string) {
+      const q: any = {};
+      for (const method of ["select","eq","order","in","gte","limit"]) q[method] = () => q;
+      q.maybeSingle = () => ({data:null});
+      q.range = (start:number, end:number) => ({data:history.slice(start,end+1)});
+      q.then = (resolve: (value: unknown) => void) => resolve({data: table === "processed_match_telemetry"
+        ? [old,other,newer,unknown] : table === "pubg_player_matches" ? history.slice(0,500) : []});
+      return q;
+    }});
+    const get = await loadSquadAnalysis();
+    const list = await get("Player_A","steam");
+    expect(list.groups).toMatchObject([{groupKey:"Latest", matchCount:2, pendingMatchIds:history.slice(0,10).map(r=>r.match_id)},
+      {groupKey:"Old", matchCount:1}]);
+    expect(JSON.stringify(list.groups)).not.toContain("account.");
+    const detail = await get("Player_A","steam","Latest");
+    expect(detail).toMatchObject({recordedSummary:{total:502,wins:502}, roleProfiles:expect.arrayContaining([
+      expect.objectContaining({name:"Latest",totalDamage:300}),
+    ])});
+    expect(old.data.fullResult.team[1].name).toBe("Old");
   });
 
   it("groups squad matches by teammate composition and keeps the first-seen nickname casing", async () => {

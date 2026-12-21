@@ -438,6 +438,7 @@ export function squadMemberPraise(
   shares?: Record<string, number | null>,
   lowSurvivedDamage = false,
   seed = "",
+  teamSize = 0,
 ): string {
   const damage = shareOf(shares?.damage);
   const kill = shareOf(shares?.kill);
@@ -449,6 +450,18 @@ export function squadMemberPraise(
   const fact = measured.length ? `팀 ${measured.join("와 ")}` : punchline.fact.replace(/입니다\.$/u, "");
   // 팀 딜 비중이 높아도 절대 피해량이 평균의 절반 미만이면 "화력 엔진" 같은 평가어를 붙이지 않는다. 같은 칸의 피해량 지적과 모순된다(2026-12-06 운영 사례).
   const high = (punchline.id === "member_damage_carry" && !lowSurvivedDamage) || punchline.id === "member_kill_share";
+  if (spicy && !lowSurvivedDamage && damage && !killOnly && teamSize === 4 && damage >= 25 * SHARE_HIGH_FAIR_RATIO) {
+    const jab = pickVariant([
+      "오늘 딜량표는 네가 단톡방에 올려라.",
+      "이 정도면 총기 수리비는 팀 경비로 청구해.",
+      "딜량표 가리고 겸손한 척하기엔 이미 늦었다.",
+    ], seed + punchline.name);
+    return `${fact}, 넷이 똑같이 나누면 25%인데 혼자 화력 ${Number((damage / 25).toFixed(2))}인분을 갈겼네. ${jab}`;
+  }
+  if (spicy && punchline.id === "member_steady" && !lowSurvivedDamage && damage && kill && punchline.metric === "damageShare,killShare") {
+    if (kill - damage >= 5) return `${fact}. 딜량표보다 킬로그가 더 마음에 들지? 나 같아도 그쪽부터 캡처하겠다.`;
+    if (teamSize === 4 && Math.abs(damage - 25) <= 2 && Math.abs(kill - 25) <= 2) return `${fact}. 치킨 네 조각 나누는데 저울까지 챙겨 왔냐? 딜도 킬도 딱 네 몫이네.`;
+  }
   if (high) {
     const praise = pickVariant(SQUAD_MEMBER_PRAISE[punchline.id], seed + punchline.name)!;
     return `${fact}, ${spicy ? praise : praise.replace(/야\.$/u, "입니다.").replace(/(?:네|어)\.$/u, "습니다.")}`;

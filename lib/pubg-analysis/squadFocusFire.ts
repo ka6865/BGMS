@@ -1,3 +1,4 @@
+import type { SquadLinks } from "./squadLinks";
 /** Experimental observation, not a calibrated score or proof of cover intent. */
 export const SQUAD_FOCUS_FIRE_VERSION = 1;
 export const SQUAD_FOCUS_FIRE_WINDOW_MS = 5_000;
@@ -38,7 +39,7 @@ export class SquadFocusFireCollector {
   private numerator = 0;
   private denominator = 0;
 
-  constructor(teamAccountIds: ReadonlySet<string>, mode: string, private readonly windowMs = SQUAD_FOCUS_FIRE_WINDOW_MS) {
+  constructor(teamAccountIds: ReadonlySet<string>, mode: string, private readonly windowMs = SQUAD_FOCUS_FIRE_WINDOW_MS, private readonly links?: SquadLinks) {
     this.mode = mode.trim().toLowerCase();
     this.team = new Set([...teamAccountIds].filter((id) => typeof id === "string" && id.trim() && !id.startsWith("ai.")));
     if (!finite(windowMs) || windowMs <= 0) throw new Error("Focus-fire window must be positive");
@@ -109,6 +110,8 @@ export class SquadFocusFireCollector {
       this.denominator += 1;
     }
     const previous = episode.attackers.size;
+    if (episode.attackers.has(attacker)) return;
+    for (const other of episode.attackers) this.links?.add("focus", attacker, other);
     episode.attackers.add(attacker);
     if (previous === 1 && episode.attackers.size === 2) this.numerator += 1;
   }

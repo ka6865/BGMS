@@ -123,6 +123,7 @@ describe("analysis engine focus-fire observation contract", () => {
     const engine = new AnalysisEngine("account.a", "account.a", team, team, new Set(), new Set(), "roster");
     const result = engine.run(events, { id: "match-a", gameMode: "squad" }, [], [], { damageDealt: 20, kills: 0 }, [], {});
     expect(result.squadFocusFire).toMatchObject({ status: "observed", numerator: 1, denominator: 1, rate: 100, calibration: "pending" });
+    expect(result.squadObservation?.links).toEqual([["focus", 0, 1, 1]]);
     expect(result.tradeStats.coverRate).toBeNull();
     expect(result.tradeStats.coverRateSampleCount).toBe(0);
   });

@@ -1,3 +1,4 @@
+import { SquadLinks } from "./squadLinks";
 import { orderedReplayEvents } from "../replay/orderedEvents";
 /**
  * @fileoverview PUBG Telemetry Analysis Engine (V11.9.2 Modularized)
@@ -210,8 +211,9 @@ export class AnalysisEngine {
     // Map coordinates normalization logic
 
     this.buildMappings(rosters, participants);
-    const focusFire = new SquadFocusFireCollector(this.state.teamAccountIds, this.state.gameMode);
-    const squadObservation = new SquadObservationCollector(this.state.teamAccountIds, this.state.gameMode);
+    const links = new SquadLinks(this.state.teamAccountIds);
+    const focusFire = new SquadFocusFireCollector(this.state.teamAccountIds, this.state.gameMode, undefined, links);
+    const squadObservation = new SquadObservationCollector(this.state.teamAccountIds, this.state.gameMode, links);
     const matchReport = new MatchReportCollector({
       lowerNickname: this.state.lowerNickname,
       myAccountId: this.state.myAccountId,

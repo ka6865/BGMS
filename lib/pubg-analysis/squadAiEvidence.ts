@@ -1,8 +1,9 @@
+import { squadContributions, type SquadReview } from "./squadReview";
 import { UNSUPPORTED_PLAY_INTENT, COACHING_JUDGMENT_WITHHELD, findDisallowedLatinWords, requiresRescueOpportunityEvidence } from './aiCoachingQuality';
 import { isSquadWithheldCopy, SQUAD_SPICY_PASS_LINES, squadMetricWithheldCopy, squadWithheldCopy } from './squadAiPolicy';
 import { isSquadReviveRateEvaluable, isSquadTradeLatencyEvaluable } from './squadEvidenceSamples';
 import { SQUAD_INITIATIVE_MIN_ATTEMPTS, SQUAD_LOW_DAMAGE_MIN_MATCHES, hasLowSurvivedDamage, squadMemberFaultFeedback, type SquadMemberRecords } from './squadMemberRecords';
-import { squadLineSeed, selectSquadMemberPunchlines, selectSquadPunchlines, squadMemberPraise, squadPunchlineJabVariants, squadSpicyCloser, squadOverallOpinion, toSpicySquadFact } from './squadPunchlines';
+import { pickVariant, squadLineSeed, selectSquadMemberPunchlines, selectSquadPunchlines, squadMemberPraise, squadPunchlineJabVariants, squadSpicyCloser, squadOverallOpinion, toSpicySquadFact } from './squadPunchlines';
 
 // Keep absent observations out of coaching, including results read from cache.
 const metrics = [
@@ -24,6 +25,7 @@ export function hasSquadObservations(stats: Record<string, unknown>): boolean {
 }
 
 export interface SquadEvidencePolicyOptions {
+  review?: SquadReview;
   teamMode?: "duo" | "squad";
   // "spicy"만 넘김 문장으로 바꾼다. 그 밖의 값은 기존 보류 문구를 쓴다.
   coachingStyle?: string;
@@ -75,13 +77,21 @@ export function listReplacedSquadFields(raw: unknown, processed: unknown): strin
 }
 
 // 약점 기준을 통과하지 않은 개인에게는 관측 범위와 복기할 장면만 제안한다.
-function memberReview(records: SquadMemberRecords | null | undefined, spicy: boolean): string {
+function memberReview(records: SquadMemberRecords | null | undefined, spicy: boolean, used: Set<string>, seed: string): string {
   const { initiative, damage, firstDeaths: first } = records ?? {};
+  const distinct = (...lines: string[]) => {
+    const line = pickVariant(lines.filter(value => !used.has(value)), seed) ?? lines[0];
+    used.add(line);
+    return line;
+  };
   const review = (fact: string, scene: string) => spicy
     ? `${fact}야. ${scene} 돌아봐.`
     : `${fact}입니다. ${scene} 돌아보세요.`;
   if (initiative && Number.isInteger(initiative.attempts) && initiative.attempts >= SQUAD_INITIATIVE_MIN_ATTEMPTS
     && Number.isInteger(initiative.successes) && initiative.successes >= 0 && initiative.successes <= initiative.attempts) {
+    if (spicy && initiative.successes < initiative.attempts) {
+      return `선제 타격 ${initiative.attempts}회 중 ${initiative.successes}회 성공. 먼저 맞힌 장면은 하이라이트로 빼고, 나머지 ${initiative.attempts - initiative.successes}회에서 상대가 보인 순간이랑 조준점 위치부터 대조해 봐.`;
+    }
     const scene = initiative.successes === initiative.attempts
       ? "먼저 맞힌 뒤 엄폐로 돌아갈 수 있었는지"
       : "선제 타격에 실패한 순간 상대가 보였는지";
@@ -89,6 +99,15 @@ function memberReview(records: SquadMemberRecords | null | undefined, spicy: boo
   }
   if (damage && Number.isInteger(damage.matches) && damage.matches >= SQUAD_LOW_DAMAGE_MIN_MATCHES && Number.isFinite(damage.avg) && damage.avg >= 0) {
     const fact = `5분 이상 생존한 ${damage.matches}경기의 평균 피해량은 ${damage.avg}`;
+    if (spicy && damage.avg > 0) {
+      const task = distinct(
+        "첫 탄 맞힌 장면에서 멈춰 봐. 상대가 엄폐하기 전에 한 발 더 꽂을 각이 있었어?",
+        "딜량표는 잠깐 접어 둬. 네가 쏜 적을 아군도 볼 수 있었는지 팀원 시점으로 돌려 봐.",
+        "가장 아프게 때린 판 하나 골라. 그때 쓴 엄폐물에서 재장전까지 안전했는지 봐.",
+        "총알값 뽑은 장면만 보지 말고, 쏘고 나서 빠질 길이 어디였는지 짚어 봐.",
+      );
+      return `${fact}. ${task}`;
+    }
     const scene = damage.avg > 0 ? "피해를 준 판에서 후속 사격 기회가 있었는지" : "처음 적을 볼 기회가 있었는지";
     return spicy ? `${fact}. ${scene} 돌아봐.` : `${fact}입니다. ${scene} 돌아보세요.`;
   }
@@ -129,7 +148,7 @@ export function applySquadEvidencePolicy<T>(result: T, stats: Record<string, unk
           ? squadWithheldCopy(coachingStyle, "rescueNoOpportunity")
           : squadWithheldCopy(coachingStyle, "rescueLow");
       }
-      if (UNSUPPORTED_PLAY_INTENT.test(sentence)) return "";
+      if (/독립\s*운동가/u.test(sentence) || UNSUPPORTED_PLAY_INTENT.test(sentence)) return "";
       if (/연막\s*(?:구출|구조|소생|복구)[^.!?]{0,25}\d+\s*(?:회|건|번)[^.!?]{0,12}(?:그[침쳤치]|불과|뿐|밖에|고작|부족|아쉽)/u.test(sentence)) return "";
       if (/연막.{0,35}(?:아껴|아꼈|안\s*쓰|쓰지\s*않|국\s*끓)/.test(sentence)) return "연막 구출 성공 횟수만으로 연막 사용 여부나 구출 의도를 판단할 수 없습니다.";
       const unavailable = missing.find(({ pattern }) => pattern.test(sentence));
@@ -282,7 +301,13 @@ export function applySquadEvidencePolicy<T>(result: T, stats: Record<string, unk
       knocksPerMatch: "첫 교전 전 팀원 사이의 간격을",
     };
     const scene = scopedPunchlines.find(item => item.kind === "hype" && focus[item.metric]);
-    if (scene) output.coaching = focus[scene.metric] + (coachingStyle === "spicy" ? " 같이 확인해 봐." : " 함께 확인해 보세요.");
+    if (coachingStyle === "spicy" && scopedPunchlines.some(item => item.id === "revive_high")) {
+      output.coaching = options.teamMode === "duo"
+        ? "짝꿍 살린 장면 하나만 다시 봐. 어디까지 기어가야 적한테 안 보이는지 둘이 찍어 봐."
+        : roleProfiles.length >= 3
+          ? "소생 성공한 장면에서 멈춰 봐. 다음에 같은 자리에서 한 명이 살리는 동안 적이 밀고 올 길은 누가 볼 거야?"
+          : "소생 성공한 장면에서 멈춰 봐. 적이 밀고 와도 버틸 엄폐물이 어디였어?";
+    } else if (scene) output.coaching = focus[scene.metric] + (coachingStyle === "spicy" ? " 같이 확인해 봐." : " 함께 확인해 보세요.");
   }
   // 개인 기록을 가진 roleProfiles면 못한 점과 조언은 모델 문장 대신 서버가 고정 기준으로 쓴 문장으로 확정한다.
   // 모델이 없는 기준을 만들거나 비꼬는 말투를 지우는 일을 막고, 후보가 없는 팀원은 빈 칸으로 둔다.
@@ -317,11 +342,30 @@ export function applySquadEvidencePolicy<T>(result: T, stats: Record<string, unk
     const punch = coachingStyle === "spicy" && (!visibleFault || teamFault)
       ? opinionFacts.slice(0, 2).find(item => item.jab && (!visibleFault || item.kind === "roast")
         && !statedElsewhere.includes(compact(item.jab)))?.jab : null;
+    const rescueAndTrade = coachingStyle === "spicy" && !visibleFault && !teamFault
+      && opinionCandidates.some(item => item.id === "revive_high")
+      && opinionCandidates.some(item => item.id === "trade_rate_high");
+    const closing = rescueAndTrade
+      ? options.teamMode === "duo"
+        ? "짝꿍 살리기랑 복수 둘 다 평균을 넘겼어. 둘이 우정 테스트 하러 와서 상대 혈압까지 테스트하냐?"
+        : "너희 팀원 한 명 눕히면 왜 상대가 손해 보는 기분이냐? 아군은 일으켜 세우고 눕힌 놈한텐 영수증까지 끊어 주네."
+      : punch ?? closer;
     output.overallOpinion = opinionFacts.length
-      ? `${squadOverallOpinion(opinionFacts, coachingStyle)} ${punch ?? closer ?? ""}`.trim()
-      : takeaway;
+      ? `${squadOverallOpinion(opinionFacts, coachingStyle)} ${closing ?? ""}`.trim()
+      : rescueAndTrade ? closing : takeaway;
   } else if (coachingStyle === "spicy" && typeof output.overallOpinion === "string") {
     output.overallOpinion = output.overallOpinion.trim() || "기록부는 여기까지야.";
+  }
+  const review = coachingStyle === "spicy" ? options.review : undefined;
+  const contributions = review && squadContributions(review);
+  if (review && typeof output.coaching === "string") {
+    const { clip, comparison } = review;
+    const replay = clip && `${clip.fact}. ${clip.question}`;
+    const detail = [replay, comparison && comparison + ".", contributions?.pair].filter(Boolean);
+    if (detail.length) {
+      if (!replay && !contributions?.pair) detail.push("첫 교전 직전에 전원이 같은 경로로 빠질 수 있었는지 두 판을 골라 비교해 봐.");
+      output.coaching = detail.join(" ");
+    }
   }
   if (Array.isArray(data.memberFeedbacks)) {
     const cleanMember = (text: unknown) => {
@@ -337,6 +381,7 @@ export function applySquadEvidencePolicy<T>(result: T, stats: Record<string, unk
     };
     // 낮은 비중도 중립 기록으로 확정해 모델의 과찬과 잘못된 수치를 남기지 않는다.
     const memberPunchlines = new Map(selectSquadMemberPunchlines({ roleProfiles }).map(item => [item.name, item]));
+    const usedReviews = new Set<string>();
     output.memberFeedbacks = data.memberFeedbacks.map((member) => {
       const profile = roleProfiles.find(profile => profile.name.toLowerCase() === String(member.name).toLowerCase());
       const checkShare = (value: unknown) => {
@@ -354,9 +399,13 @@ export function applySquadEvidencePolicy<T>(result: T, stats: Record<string, unk
       };
       const fixed = profile ? fixedFeedback?.get(profile.name) : undefined;
       const punchline = profile && memberPunchlines.get(profile.name);
-      const praise = punchline ? squadMemberPraise(punchline, coachingStyle === "spicy" ? "spicy" : "mild", profile?.shares, hasLowSurvivedDamage(profile?.records), lineSeed) : "";
+      const praise = contributions?.praise.get(profile?.name ?? "") ?? (punchline ? squadMemberPraise(punchline, coachingStyle === "spicy" ? "spicy" : "mild", profile?.shares, hasLowSurvivedDamage(profile?.records), lineSeed, roleProfiles.length) : "");
       if (fixed) {
-        const advice = fixed.advice || memberReview(profile?.records, coachingStyle === "spicy");
+        const life = review?.members.find(m => m.name === profile?.name);
+        const first = profile?.records?.firstDeaths;
+        const survival = life && life.played >= 5 && !profile?.records?.initiative && first && first.matches >= 3
+          ? `생존 5분 이상은 ${life.played}판 중 ${life.survived}판, 비교 가능한 ${first.matches}판 중 팀 내 첫 사망은 ${first.count}판. ${first.count ? "첫 탈락 직전에 아군이 보이는 쪽으로 빠질 길이 있었어?" : "첫 교전에서 아군과 같은 상대를 볼 수 있는 위치였어?"}` : "";
+        const advice = fixed.advice || (!praise && survival) || memberReview(profile?.records, coachingStyle === "spicy", usedReviews, lineSeed + member.name);
         return { ...member, praise, fault: fixed.fault, advice };
       }
       return { ...member, praise, fault: checkShare(member.fault), advice: checkShare(member.advice) };

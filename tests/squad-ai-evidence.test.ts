@@ -256,3 +256,36 @@ it("같은 2인이라도 게임 모드에 맞는 복수 대사만 사용하고 �
       .toBe(teamMode === "duo" ? "듀오 기록입니다." : "스쿼드 기록입니다.");
   }
 });
+
+describe("매운맛 팀 조합 복기", () => {
+  const profiles = [[37,34,0],[21,26,253],[24,26,310],[18,14,265]].map(([damage,kill,avg], i) => ({
+    name: "Player" + i, shares: { damage, kill }, totalKills: 5,
+    records: { firstDeaths: null, farFromTeam: null,
+      initiative: i ? null : { successes: 21, attempts: 30, matches: 9 },
+      damage: i ? { avg, matches: 7, baseline: 320 } : null },
+  }));
+  const stats = { totalRevives: 23, totalTeammateKnocks: 46, totalTradeableKnocks: 40, totalTradeableTradeKills: 11 };
+  const options = { coachingStyle: "spicy", benchmarkStats: { avgReviveRate: 33.8, avgTradeableTradeRate: 19.6 },
+    matchesSummary: [1,1,1,3,5,8,9,10,11].map(winPlace => ({ winPlace })) };
+  const source = { summary: "", weakness: "", coaching: "", overallOpinion: "", memberFeedbacks: profiles.map(({name}) => ({name, praise:"", fault:"", advice:""})) };
+  it("4인 화력과 킬 분담을 구분하고 복기 질문과 캐시 재처리를 검증한다", () => {
+    const run = (input: typeof source) => applySquadEvidencePolicy(input, stats, "A-", undefined, profiles, {...options, teamMode:"squad"});
+    const result = run(source);
+    const members = result.memberFeedbacks;
+    expect(members[0].praise).toContain("1.48인분");
+    expect(members[0].advice).toContain("나머지 9회");
+    expect(members[1].praise).toContain("킬로그");
+    expect(members[2].praise).toContain("저울");
+    expect(members.every(m => !m.fault)).toBe(true);
+    expect(new Set(members.slice(1).map(m => m.advice.split(". ")[1])).size).toBe(3);
+    expect(result.overallOpinion).toContain("영수증");
+    expect(run(result)).toEqual(result);
+  });
+  it("듀오에 4인 기준이나 동시 역할 분담을 넣지 않는다", () => {
+    const duo = profiles.slice(0,2).map((p,i) => ({...p, shares:{damage:i?39:61,kill:i?25:75}}));
+    const result = applySquadEvidencePolicy({...source, memberFeedbacks:source.memberFeedbacks.slice(0,2)}, stats, "A", undefined, duo, {...options,teamMode:"duo"});
+    expect(result.overallOpinion).toContain("짝꿍");
+    expect(result.coaching).toContain("둘이");
+    expect(result.memberFeedbacks[0].praise).not.toContain("인분");
+  });
+});

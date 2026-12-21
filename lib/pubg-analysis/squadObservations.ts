@@ -1,9 +1,11 @@
+import type { SquadLinks } from "./squadLinks";
 /** Team observations, independent of the player requesting the analysis. */
 export const SQUAD_OBSERVATION_VERSION = 1;
 export type SquadObservation = {
   version: number;
   scope: 'squad';
   teamAccountIds: string[];
+  links?: SquadLinks["rows"];
   status: 'observed' | 'missing' | 'unsupported';
   issues: string[];
   knocks: number | null;
@@ -18,7 +20,7 @@ export type SquadObservation = {
 // 공격자와 쓰러진 아군의 거리가 이 안이어야 백업으로 잡을 수 있었던 기절로 본다(cm).
 const TRADE_ELIGIBLE_MAX_DISTANCE_CM = 10_000;
 type Point = { x: number; y: number; z: number };
-type Knock = { ts: number; point: Point | null; smokes: Array<Point | null> };
+type Knock = { ts: number; point: Point | null; smokes: Array<{thrower:string; location:Point|null}> };
 type TelemetryEvent = Record<string, any>;
 const id = (actor: any): string | null => [actor?.accountId, actor?.playerId]
   .find(value => typeof value === 'string' && value.trim()) ?? null;
@@ -51,7 +53,7 @@ export class SquadObservationCollector {
   private eligibleKnockCount = 0;
   private eligibleTradeCount = 0;
   private eligibleComplete = true;
-  constructor(teamAccountIds: ReadonlySet<string>, private readonly mode: string) {
+  constructor(teamAccountIds: ReadonlySet<string>, private readonly mode: string, private readonly links?: SquadLinks) {
     this.team = new Set([...teamAccountIds].filter(value=>typeof value==='string' && value.trim()));
   }
   observe(e: TelemetryEvent, ts: number): void {
@@ -108,6 +110,7 @@ export class SquadObservationCollector {
         const prior = this.revenge.get(victim);
         if (this.team.has(killer) && !this.team.has(victim) && prior && killer!==prior.victim
           && ts>=prior.ts && ts-prior.ts<30_000) {
+          this.links?.add("trade", killer, prior.victim);
           this.tradeCount++; this.tradeTotalMs+=ts-prior.ts;
           if (prior.eligible) this.eligibleTradeCount++;
         }
@@ -127,11 +130,20 @@ export class SquadObservationCollector {
       }
       const reviver = id(e.reviver ?? e.attacker);
       if (!reviver || !this.team.has(reviver) || reviver===victim) { this.issues.add('missing_reviver_identity'); return; }
+      this.links?.add("revive", reviver, victim);
       this.reviveCount++; this.revived.add(victim);
       if (ts-knock.ts <=30_000) {
-        const near = knock.smokes.some(p=>p && knock.point && Math.hypot(p.x-knock.point.x,p.y-knock.point.y,p.z-knock.point.z)<=10_000);
-        if (near) this.smokeCount++;
-        else if (knock.smokes.length && (!knock.point || knock.smokes.some(p=>!p))) this.smokeComplete=false;
+        let missing = false;
+        const credited = new Set<string>();
+        for (const {thrower, location:p} of knock.smokes) {
+          if (!p || !knock.point) missing = true;
+          else if (Math.hypot(p.x-knock.point.x,p.y-knock.point.y,p.z-knock.point.z)<=10_000) {
+            credited.add(thrower);
+          }
+        }
+        for (const thrower of credited) this.links?.add("smoke", thrower, victim);
+        if (credited.size) this.smokeCount++;
+        else if (missing) this.smokeComplete=false;
       }
       this.knocks.delete(victim); this.dead.delete(victim);
       return;
@@ -145,7 +157,7 @@ export class SquadObservationCollector {
       const key = `${thrower}:${attack??`${weapon}:${ts}`}`;
       if (this.throws.has(key)) return;
       this.throws.add(key);
-      for (const knock of this.knocks.values()) if (ts>=knock.ts && ts-knock.ts<=15_000) knock.smokes.push(point(actor));
+      for (const knock of this.knocks.values()) if (ts>=knock.ts && ts-knock.ts<=15_000) knock.smokes.push({thrower, location:point(actor)});
     }
   }
   result(): SquadObservation {
@@ -156,6 +168,7 @@ export class SquadObservationCollector {
     const status = !supported ? 'unsupported' : issues.length ? 'missing' : 'observed';
     const observed = status==='observed';
     return { version:SQUAD_OBSERVATION_VERSION,scope:'squad',teamAccountIds:[...this.team].sort(),status,issues,
+      ...(observed && this.links ? {links:this.links.rows} : {}),
       knocks:observed?this.knockCount:null,revives:observed?this.reviveCount:null,
       smokeRescues:observed&&this.smokeComplete?this.smokeCount:null,
       tradeKills:observed?this.tradeCount:null,tradeLatencyTotalMs:observed?this.tradeTotalMs:null,
