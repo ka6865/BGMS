@@ -284,3 +284,18 @@ it("배지 하한, 팀 합계, 가정, 부분 기록은 본인 합계로 덮지 
     expect(run({ signatureSub }, baseMatch({ stats: { kills: 6 } })).signatureSub).toBe(signatureSub);
   }
 });
+
+it("무기별·시간대별 처치를 경기 전체 합계로 바꾸지 않는다", () => {
+  const match = baseMatch({ stats: { kills: 6, DBNOs: 4 } });
+  const fields = {
+    signature: "슬레이어",
+    signatureSub: "수류탄으로 2킬을 기록했어.",
+    finalVerdict: "이번 경기에서 초반에 1킬을 올렸어.",
+    briefFeedback: ["이번 판에 차량으로 1킬과 2기절을 기록했어.", "이번 경기에서 5킬을 기록했어."],
+  };
+  const out = run(fields, match);
+  expect(out.signatureSub).toBe(fields.signatureSub);
+  expect(out.finalVerdict).toBe(fields.finalVerdict);
+  expect(out.briefFeedback).toEqual([fields.briefFeedback[0], "이번 경기에서 6킬을 기록했어."]);
+  expect(run(out, match)).toEqual(out);
+});

@@ -402,7 +402,12 @@ function reconcileMatchTotals(text: string, match: MatchRecord, subtitle = false
   return text.replace(/(?:[^.!?。！？\n]|\.(?=\d))+/gu, sentence => {
     if (!subtitle && !/(?:이번|이)\s*(?:경기|판)|경기\s*전체/u.test(sentence)) return sentence;
     if (/팀|아군|상대|적이|적에게|교전|장면|구간|페이즈|무기|헤드샷|근거리|원거리|연속|당했|당한|평균|추가|더\s|필요|부족|모자라|남았|[~～–-]|\d:\d|배지|목표|다음|이상|이하|미만|조건|하면|노려/u.test(sentence)) return sentence;
-    return sentence.replace(/(?<![\d.,])\d+\s*(킬|기절|녹다운|처치)(?=(?:[을를]?\s*(?:달성|기록|확보|올렸)|[과와,]\s*\d+\s*(?:킬|기절|녹다운|처치)))/gu, (whole, unit) => {
+    return sentence.replace(/(?<![\d.,])\d+\s*(킬|기절|녹다운|처치)(?=(?:[을를]?\s*(?:달성|기록|확보|올렸)|[과와,]\s*\d+\s*(?:킬|기절|녹다운|처치)))/gu, (whole, unit, offset: number) => {
+      // 무기명·시간대 등 부분 기록의 수식어를 전부 열거할 수 없으므로 합계 문맥만 허용한다.
+      const prefix = sentence.slice(0, offset).trim();
+      const totals = /^(?:(?:이번|이)\s*(?:경기|판)(?:에서|에|은|는)?|경기\s*전체(?:에서|로)?)?\s*(?:총\s*)?(?:\d+\s*(?:킬|기절|녹다운|처치)[과와,]\s*)*$/u;
+      const percentile = /^(?:BGMS\s*기록\s*기준\s*)?공식\s*피해량\s*상위\s*\d+(?:\.\d+)?%\s*와$/u;
+      if (!totals.test(prefix) && !(subtitle && percentile.test(prefix))) return whole;
       const actual = finite(unit === "킬" || unit === "처치" ? match.stats?.kills : match.stats?.DBNOs);
       return actual !== null && Number.isInteger(actual) ? `${actual}${unit}` : whole;
     });
