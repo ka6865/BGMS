@@ -148,13 +148,26 @@ export function buildSquadReview(matches: Match[], names: string[], events: Scen
       return values.length > 0 && values.every(valid) ? values.reduce((sum, value) => sum + value, 0) : null;
     };
     const times = records.map(m => m?.timeSurvived).filter((t): t is number => valid(t) && t > 0);
-    return { name, highlight: personalHighlight(rows, index, index === mostKills), knocks: total("DBNOs"), assists: total("assists"), kills: total("kills"), damage: total("damageDealt"),
+    const combat = records.filter(m => valid(m?.kills) && valid(m?.damageDealt));
+    const longGames = records.filter(m => valid(m?.damageDealt) && valid(m.timeSurvived) && m.timeSurvived >= 600);
+    const repeats = {
+      short: times.filter(t => t < 180).length,
+      empty: combat.filter(m => m?.kills === 0 && m.damageDealt === 0).length,
+      measured: combat.length,
+      longCount: longGames.length,
+      longDamage: longGames.reduce((sum, m) => sum + m!.damageDealt!, 0),
+    };
+    return { name, repeats, highlight: personalHighlight(rows, index, index === mostKills), knocks: total("DBNOs"), assists: total("assists"), kills: total("kills"), damage: total("damageDealt"),
       revives: total("revives"), played: times.length, survived: times.filter(t => t >= SHORT_LIFE_SECONDS).length,
       avgSurvival: times.length ? times.reduce((a, b) => a + b, 0) / times.length : null };
   });
   const stories = pickStories(rows);
   const links = summarizeSquadLinks(matches.map(({matchId, fullResult}) => ({matchId: matchId ?? "", fullResult})), names);
-  return { members, clip, stories, links };
+  const ranked = rows.filter(row => row.rank !== null);
+  const seconds = ranked.filter(row => row.rank === 2).length;
+  const runnerUp = seconds >= 3 && seconds / ranked.length >= 0.3
+    ? { name: "팀 전체", title: "치킨 냄새만 맡은 상", stat: `${ranked.length}판 중 준우승 ${seconds}번` } : null;
+  return { members, clip, stories, links, runnerUp };
 }
 
 export type SquadReview = ReturnType<typeof buildSquadReview>;
