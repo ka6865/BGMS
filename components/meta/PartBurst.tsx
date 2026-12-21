@@ -1,10 +1,10 @@
 import { useUrlParam } from "./useUrlParam";
 import {
-  PART_ACCURACY_MIN_PLAYER_MATCHES, PART_ACCURACY_SLOTS, PART_BURST_MIN_ENGAGEMENTS, PART_BURST_NEAR_METERS, comboBurstRows, partBurstRows, weaponBurstRows,
+  PART_ACCURACY_MIN_PLAYER_MATCHES, PART_ACCURACY_SLOTS, PART_BURST_MIN_ENGAGEMENTS, PART_BURST_NEAR_METERS, comboBurstRows, partBurstRows,
   type BurstBand, type BurstRow, type RankerPartBurstReport,
 } from "@/lib/pubg-analysis/rankerWeaponLoadouts";
 import { COMBO_BASES, COMBO_BASIS_VALUES, PART_UNITS, SLOT_LABELS, comboName } from "./PartAccuracy";
-const BANDS: { value: BurstBand; label: string }[] = [
+export const BANDS: { value: BurstBand; label: string }[] = [
   { value: "all", label: "전체 거리" },
   { value: "near", label: `${PART_BURST_NEAR_METERS}m 미만` },
   { value: "far", label: `${PART_BURST_NEAR_METERS}m 이상` },
@@ -12,9 +12,9 @@ const BANDS: { value: BurstBand; label: string }[] = [
 const controlClass = "min-h-11 min-w-0 w-full rounded-md border border-slate-600 bg-slate-950 px-2.5 text-slate-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400";
 const number = (value: number) => value.toLocaleString("ko-KR");
 const fixed = (value: number) => value.toLocaleString("ko-KR", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
-const byDamage = (a: BurstRow, b: BurstRow) => (b.damage ?? -1) - (a.damage ?? -1) || b.engagements - a.engagements;
+export const byDamage = (a: BurstRow, b: BurstRow) => (b.damage ?? -1) - (a.damage ?? -1) || b.engagements - a.engagements;
 
-function BurstTable({ caption, nameHeader, rows, nameOf, highlight }: {
+export function BurstTable({ caption, nameHeader, rows, nameOf, highlight }: {
   caption: string; nameHeader: string; rows: BurstRow[]; nameOf: (row: BurstRow) => string; highlight?: string;
 }) {
   return <div role="region" aria-label={`${caption} 스크롤`} tabIndex={0}
@@ -60,7 +60,7 @@ export default function PartBurst({ reports, weaponName, patchVersion, partLabel
   const [mode, setMode] = useUrlParam("unit", "parts", PART_UNITS);
   const [slot, setSlot] = useUrlParam<string>("slot", "Muzzle", PART_ACCURACY_SLOTS);
   const [basis, setBasis] = useUrlParam<string>("basis", COMBO_BASES[0].value, COMBO_BASIS_VALUES);
-  const weapons = weaponBurstRows(reports, band).sort(byDamage);
+  const [, setTab] = useUrlParam<string>("tab", "weapons");
   const report = reports.find((weapon) => weapon.weapon_name === weaponName);
   const rows = (mode === "parts" ? partBurstRows(report, slot, band) : comboBurstRows(report, basis, band)).sort(byDamage);
   const scope = mode === "parts" ? SLOT_LABELS[slot] : COMBO_BASES.find((item) => item.value === basis)?.label;
@@ -72,15 +72,11 @@ export default function PartBurst({ reports, weaponName, patchVersion, partLabel
       <dt className="font-bold text-zinc-100">10초 내 기절</dt><dd>첫 1초에 맞힌 적을 본인이 10초 안에 기절시킨 교전의 비율입니다.</dd>
       <dt className="font-bold text-zinc-100">표본·해석</dt><dd>위 랭커 조합과 같은 표본 · {patchVersion} 패치. 첫 1초 피해 집계를 시작한 뒤 수집된 경기만 포함합니다. 교전 {number(PART_BURST_MIN_ENGAGEMENTS)}건 또는 선수·경기 {PART_ACCURACY_MIN_PLAYER_MATCHES}건 미만은 표본 부족으로 표시합니다. 거리, 상황, 사용자 실력이 함께 반영된 관찰값으로 파츠 성능만의 차이를 뜻하지 않습니다.</dd>
     </dl>
-    {weapons.length === 0 ? <p role="status" className="text-sm text-zinc-300">이 패치의 첫 1초 피해 표본이 아직 없습니다.</p> : <>
+    {reports.length === 0 ? <p role="status" className="text-sm text-zinc-300">이 패치의 첫 1초 피해 표본이 아직 없습니다.</p> : <>
       <div role="group" aria-label="교전 거리" className="inline-flex self-start rounded-lg border border-zinc-700 p-1">
         {BANDS.map(({ value, label }) => <button key={value} type="button" aria-pressed={band === value} onClick={() => setBand(value)}
           className={`min-h-11 rounded-md px-3 text-sm font-bold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 ${band === value ? "bg-sky-400 text-zinc-950" : "text-zinc-300 hover:text-white"}`}>{label}</button>)}
       </div>
-      <section aria-labelledby="burst-weapons-title" className="space-y-2">
-        <h3 id="burst-weapons-title" className="text-base font-bold">무기별</h3>
-        <BurstTable caption="무기별 첫 1초 피해" nameHeader="무기" rows={weapons} nameOf={(row) => row.label ?? row.key} highlight={weaponName} />
-      </section>
       <section aria-labelledby="burst-parts-title" className="space-y-2">
         <h3 id="burst-parts-title" className="text-base font-bold">{weaponName} 파츠·조합</h3>
         <div role="group" aria-label="첫 1초 피해 집계 단위" className="inline-flex rounded-lg border border-zinc-700 p-1">
@@ -102,6 +98,8 @@ export default function PartBurst({ reports, weaponName, patchVersion, partLabel
           : <BurstTable caption={`${weaponName} ${scope} ${mode === "parts" ? "파츠별" : "조합별"} 첫 1초 피해`} nameHeader={mode === "parts" ? "파츠" : "조합"} rows={rows}
             nameOf={(row) => mode === "parts" ? (row.label ? partLabel(row.label) : "미장착") : comboName(row.parts, basis, partLabel)} />}
       </section>
+      <p className="text-sm text-zinc-300">무기끼리 비교한 순위는{" "}
+        <button type="button" onClick={() => { setTab("meta"); window.scrollTo({ top: 0 }); }} className="min-h-11 font-bold text-amber-400 underline underline-offset-2 hover:text-amber-300 focus-visible:outline-2 focus-visible:outline-amber-400">메타 탭</button>에서 볼 수 있습니다.</p>
     </>}
   </div>;
 }
