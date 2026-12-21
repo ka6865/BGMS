@@ -1,3 +1,4 @@
+import { playerHistory } from "@/lib/pubg/playerHistory.server";
 import { after, NextResponse } from "next/server";
 import { APICallError, streamText, Output } from "ai";
 import { createGoogle } from "@ai-sdk/google";
@@ -573,17 +574,18 @@ export async function POST(request: Request) {
       if (canonicalId && !requestedIndexByCanonicalId.has(canonicalId)) requestedIndexByCanonicalId.set(canonicalId, index);
     });
 
+    const owner = await playerHistory(supabase, cachePlatform, nickname, searchMatchIds);
     let cachedMatches: any[] = [];
     let processedDependencyFailure: SummaryDependencyFailure | null = null;
     const processedStartedAt = Date.now();
     try {
-      const processedResult = await awaitWithAbort(supabase.from("processed_match_telemetry")
+      const processedQuery = supabase.from("processed_match_telemetry")
         .select("match_id, player_id, platform, data")
         .in("match_id", searchMatchIds)
-        .eq("platform", cachePlatform)
-        .eq("player_id", lowerNickname)
-        .abortSignal(routeSignal.signal)
-        .limit(searchMatchIds.length || 1), routeSignal.signal);
+        .eq("platform", cachePlatform);
+      const scoped = owner.aliases.length > 1 ? processedQuery.in("player_id", owner.aliases) : processedQuery.eq("player_id", lowerNickname);
+      const processedResult = await awaitWithAbort(scoped.abortSignal(routeSignal.signal)
+        .limit(searchMatchIds.length * owner.aliases.length || 1), routeSignal.signal);
       cachedMatches = processedResult.data || [];
       if (processedResult.error) {
         processedDependencyFailure = classifySummaryDependencyFailure(processedResult.error);
@@ -613,11 +615,11 @@ export async function POST(request: Request) {
         // never synthesize identity from request values at this boundary.
         const fullResult = getValidFullResultForMatch(m, {
           matchId: m?.match_id,
-          playerId: lowerNickname,
+          playerId: owner.at(m?.match_id),
           platform: cachePlatform,
           minResultVersion: 0,
         });
-        if (fullResult) {
+        if (fullResult && owner.accepts(m.match_id, fullResult.stats)) {
           const storageId = normalizeMatchId(m?.match_id);
           const embeddedId = normalizeMatchId(fullResult.matchId ?? fullResult.match_id ?? fullResult.id);
           if (storageId && embeddedId && storageId !== embeddedId) {
@@ -877,28 +879,30 @@ export async function POST(request: Request) {
             console.warn(`[AI-SUMMARY] Ignored fallback with mismatched ID: requested=${requestedCanonicalId}, returned=${returnedCanonicalId}`);
             return;
           }
+          const atMatch = owner.at(requestedCanonicalId);
+          if (!owner.accepts(requestedCanonicalId, fallbackValue?.stats)) return;
           if (fallbackValue?.analysisAvailability === "basic_only"
             && fallbackValue?.analysisUnavailableReason === "calculation_upgrade_required"
-            && isFullResultForPlayerPlatform(fallbackValue, lowerNickname, cachePlatform)) {
+            && isFullResultForPlayerPlatform(fallbackValue, atMatch, cachePlatform)) {
             calculationUpgradePending = true;
             calculationPendingIds.add(requestedCanonicalId);
             return;
           }
           const validatedFallback = getValidFullResultForMatch({
             match_id: requestedCanonicalId,
-            player_id: lowerNickname,
+            player_id: atMatch,
             platform: cachePlatform,
             data: { fullResult: fallbackValue },
           }, {
             matchId: requestedCanonicalId,
-            playerId: lowerNickname,
+            playerId: atMatch,
             platform: cachePlatform,
             minResultVersion: 0,
           });
           const normalizedData = validatedFallback
             ? { ...validatedFallback, __selectionRawId: id }
             : null;
-          if (!normalizedData || !isFullResultForPlayerPlatform(normalizedData, lowerNickname, cachePlatform)) {
+          if (!normalizedData || !isFullResultForPlayerPlatform(normalizedData, atMatch, cachePlatform)) {
             console.warn(`[AI-SUMMARY] Ignored invalid fallback full result for ${requestedCanonicalId}`);
             return;
           }
@@ -1026,7 +1030,7 @@ export async function POST(request: Request) {
     // this check after filtering so a stale row plus only excluded current
     // rows cannot silently fall through to a metadata-only response.
     const hasUsableCanonicalSelection = selection.selected.some(({ value }) => (
-      isFullResultForPlayerPlatform(value, lowerNickname, cachePlatform)
+      isFullResultForPlayerPlatform(value, owner.at(value.matchId), cachePlatform)
       && hasCurrentResultVersion(value)
     ));
     if (isRouteAborted()) return abortResponse();
@@ -1070,7 +1074,7 @@ export async function POST(request: Request) {
     const selectedMatches = selection.selected.map(({ value }) => value);
     const bestMatches = bestMatchCandidates.map(({ value }) => value);
     const selectedFullResults = selectedMatches.filter((match: any) => (
-      isFullResultForPlayerPlatform(match, lowerNickname, cachePlatform)
+      isFullResultForPlayerPlatform(match, owner.at(match.matchId), cachePlatform)
       && hasCurrentResultVersion(match)
     ));
     const selectionKey = buildMatchSelectionKey(

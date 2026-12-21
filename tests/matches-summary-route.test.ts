@@ -8,6 +8,7 @@ vi.mock("@/lib/pubg/privatePlayers", () => ({
   isPlayerPrivate: vi.fn().mockResolvedValue(false),
   getCachedPlayerAccountId: vi.fn(async () => database.accountId),
   getPrivatePlayersList: vi.fn(async () => []),
+  matchesPrivatePlayer: vi.fn(() => false),
 }));
 vi.mock("@/lib/pubg/privatePlayerIdentity", () => ({
   resolvePrivatePlayerAccountId: vi.fn().mockResolvedValue(null),
@@ -58,7 +59,7 @@ vi.mock("@supabase/supabase-js", () => ({
           }
           return { error: database.errors[`${table}:write`] ?? null };
         },
-        in: async () => invalidColumn
+        in: (column: string) => column === "player_id" ? query : invalidColumn
           ? { data: null, error: { code: "42703", message: "column does not exist" } }
           : { data: database.rows[table] ?? [], error: database.errors[table] ?? null },
       };
@@ -127,6 +128,17 @@ describe("matches-summary raw timestamp fallback", () => {
   afterEach(() => {
     vi.useRealTimers();
     vi.unstubAllEnvs();
+  });
+
+  it("검증한 옛 닉네임의 상세 요약을 표시하며 새 닉네임으로 중복 저장하지 않는다", async () => {
+    database.accountId = "account.current";
+    const old = processedRow("m1",database.accountId);
+    old.data.fullResult.stats.name = "OldName";
+    database.rows.processed_match_telemetry = [{...old,player_id:"oldname",platform:"steam"}];
+    database.rows.pubg_player_matches = [{...basicRow("m1"),account_id:database.accountId,player_id:"oldname"}];
+    const body = await (await POST(request(["m1"], false))).json();
+    expect(body.summaries.m1.stats.kills).toBe(8);
+    expect(database.writes).toEqual([]);
   });
 
   it("닉네임 변경 전 경기는 캐시에서 확인한 계정 ID로 수집한다", async () => {

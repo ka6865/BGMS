@@ -1,4 +1,5 @@
 import 'server-only';
+import { buildPlayerMatchIdentityFilter } from './playerMatches';
 import { getBanWatchAdminClient, requireBanWatchUserId, BanWatchError } from './banWatch.server';
 import { isBanAccountId,isBanPlatform } from './banStatus';
 import { loadDeathEncounters, type DeathEncounterLoadResult } from './deathEncounters.server';
@@ -26,9 +27,9 @@ export async function encounterContext(platform:unknown,nickname:unknown) {
 export type EncounterContext=Awaited<ReturnType<typeof encounterContext>>;
 export async function matchForContext(c:EncounterContext,matchId:unknown) {
   if(typeof matchId!=='string'||matchId.length>128)throw new BanWatchError('invalid_input',400,'경기를 확인해주세요.');
-  const {data,error}=await c.db.from('pubg_player_matches').select('*').eq('platform',c.platform).eq('player_id',c.playerId).eq('match_id',matchId).maybeSingle();
+  const {data,error}=await c.db.from('pubg_player_matches').select('*').eq('platform',c.platform).or(buildPlayerMatchIdentityFilter(c.playerId,c.accountId)!).eq('match_id',matchId).maybeSingle();
   if(error)throw new BanWatchError('store_unavailable',503,'경기 저장소를 확인하지 못했습니다.');
-  if(!data || (data.account_id && data.account_id!==c.accountId))throw new BanWatchError('not_found',404,'선택한 플레이어의 경기가 아닙니다.');
+  if(!data || c.privateNames.has(data.player_id) || (data.account_id && data.account_id!==c.accountId))throw new BanWatchError('not_found',404,'선택한 플레이어의 경기가 아닙니다.');
   return data;
 }
 async function visible(c:EncounterContext,result:DeathEncounterLoadResult):Promise<DeathEncounterLoadResult> {
@@ -56,7 +57,7 @@ export async function collectEncounter(c:EncounterContext,matchId:string) {
   if(error)throw new BanWatchError('store_failed',503,'상대 기록 수집을 시작하지 못했습니다.');
   if(!token)throw new BanWatchError('encounter_busy',429,'이 경기의 상대 기록을 확인 중입니다.',15);
   try {
-    const result=await loadDeathEncounters({platform:c.platform,matchId,subjectAccountId:c.accountId,nickname:c.nickname});
+    const result=await loadDeathEncounters({platform:c.platform,matchId,subjectAccountId:c.accountId});
     const saved=await c.db.rpc('finish_pubg_encounter',{p_token:token,p_result:result});
     if(saved.error||saved.data!==true)throw new BanWatchError('store_failed',503,'상대 기록을 저장하지 못했습니다.');
     return visible(c,result);

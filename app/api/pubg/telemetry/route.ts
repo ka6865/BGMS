@@ -1,3 +1,4 @@
+import { playerHistory } from "@/lib/pubg/playerHistory.server";
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { TELEMETRY_VERSION } from "@/lib/pubg-analysis/constants";
@@ -181,10 +182,11 @@ export async function GET(request: Request) {
     return invalidRequest("지원하지 않는 telemetry platform 또는 mode입니다.");
   }
 
-  const lowerNickname = normalizeName(nickname);
   try {
     const privateResponse = await blockPrivatePlayer(platform, nickname);
     if (privateResponse) return privateResponse;
+    const owner = await playerHistory(supabase, platform, nickname, [matchId]);
+    const lowerNickname = owner.at(matchId);
     // Historical identity authorizes offline saved-map lookup. Its absence
     // leaves the ordinary authoritative shared/upstream participant flow intact.
     let historical: Awaited<ReturnType<typeof readHistoricalAccountId>>;
@@ -202,6 +204,7 @@ export async function GET(request: Request) {
       return notFound("저장된 매치의 플레이어 식별자가 일치하지 않습니다.");
     }
     const historicalPlayerId = historicalIdentity.status === "resolved" ? historicalIdentity.accountId : null;
+    if (owner.account && historicalPlayerId && owner.account !== historicalPlayerId) return notFound("경기 계정이 일치하지 않습니다.");
     if (isMatchDetailExpired(historical.playedAt)) return expiredMatchDetailResponse(historical.playedAt);
 
     let trustedPlayedAtForSigning: unknown = historical.playedAt;
@@ -278,7 +281,7 @@ export async function GET(request: Request) {
       matchData = sharedSource.matchData;
       if (!hasMatchingUpstreamMatchId(matchData, matchId)) return upstreamIdentityMismatch();
       ({ participants, rosters } = getParticipantsAndRosters(matchData));
-      myInfo = findRequestedParticipant(participants, lowerNickname, historicalPlayerId || undefined);
+      myInfo = findRequestedParticipant(participants, lowerNickname, historicalPlayerId || owner.account);
       if (!myInfo) return notFound("플레이어를 매치에서 찾을 수 없습니다.");
       telemetryEvents = sharedSource.events;
     } else {
@@ -296,7 +299,7 @@ export async function GET(request: Request) {
       matchData = await matchRes.json();
       if (!hasMatchingUpstreamMatchId(matchData, matchId)) return upstreamIdentityMismatch();
       ({ participants, rosters } = getParticipantsAndRosters(matchData));
-      myInfo = findRequestedParticipant(participants, lowerNickname, historicalPlayerId || undefined);
+      myInfo = findRequestedParticipant(participants, lowerNickname, historicalPlayerId || owner.account);
       if (!myInfo) return notFound("플레이어를 매치에서 찾을 수 없습니다.");
       const assetBinding = relationshipBoundTelemetryAsset(matchData);
       const asset = assetBinding?.asset as { attributes?: { URL?: string } } | undefined;

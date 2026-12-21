@@ -1,3 +1,4 @@
+import { playerHistory } from "@/lib/pubg/playerHistory.server";
 import { applyMatchAiActionPolicy, applyMatchAiEvidencePolicy } from "@/lib/pubg-analysis/matchAiEvidence";
 import { buildMatchAiSceneContext, applyMatchAiClockPolicy, unwrapMatchAiJson, applyMatchAiSceneRefs } from "@/lib/pubg-analysis/matchAiScenes";
 import { applyMatchAiPercentiles, fetchMatchAiPercentiles, type MatchAiPercentile } from "@/lib/pubg-analysis/matchAiPercentiles";
@@ -11,7 +12,6 @@ import { withAuthGuard } from "@/utils/supabase/guard";
 import { trackAiFailure, trackAiUsage } from "@/lib/pubg-analysis/aiUsageTracker";
 import { AI_GENERATION_DISABLED_ERROR_CODE, AI_GENERATION_DISABLED_MESSAGE, isAiGenerationDisabled } from "@/lib/pubg-analysis/aiGenerationSwitch";
 import { AI_MATCH_PROMPT_VERSION, isSupportedAnalysisCalculationVersion, GEMINI_MODELS_TO_TRY, RESULT_VERSION } from "@/lib/pubg-analysis/constants";
-import { normalizeName } from "@/lib/pubg-analysis/utils";
 import { getValidFullResultForMatch, normalizePlatform } from "@/lib/pubg-analysis/cacheIdentity";
 import { normalizeMatchId } from "@/lib/pubg-analysis/recentMatchSelection";
 import { sanitizeBackupCoachingText } from "@/lib/pubg-analysis/backupCoaching";
@@ -253,11 +253,12 @@ export async function POST(request: Request) {
       await logFailure("Missing matchId", { errorCode: "invalid_input" });
       return NextResponse.json({ error: "Missing matchId" }, { status: 400 });
     }
-    const playerId = normalizeName(nickname);
     const cachePlatform = normalizePlatform(platform);
     const privateResponse = await blockPrivatePlayer(cachePlatform, nickname, undefined, { lookupUpstream: true });
     if (privateResponse) return privateResponse;
 
+    const owner = await playerHistory(supabase, cachePlatform, nickname, [matchId]);
+    const playerId = owner.at(matchId);
     let canonicalRow: unknown = null;
     try {
       const { data, error } = await awaitWithAbort(supabase
@@ -293,6 +294,9 @@ export async function POST(request: Request) {
     const retentionResult = getValidFullResultForMatch(canonicalRow, {
       matchId, playerId, platform: cachePlatform, minResultVersion: 0,
     });
+    if (retentionResult && !owner.accepts(matchId, retentionResult.stats)) {
+      return NextResponse.json({error:"경기 계정이 일치하지 않습니다."}, {status:409});
+    }
     const playedAt = resolveTrustedMatchPlayedAt(historyPlayedAt, canonicalMatchPlayedAt(retentionResult));
     if (isMatchDetailExpired(playedAt)) return expiredMatchDetailResponse(playedAt);
 

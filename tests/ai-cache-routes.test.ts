@@ -148,6 +148,9 @@ vi.mock("@/lib/pubg-analysis/aiUsageTracker", () => ({
 }));
 vi.mock("@/lib/pubg/privatePlayers", () => ({
   isPlayerPrivate: vi.fn().mockResolvedValue(false),
+  getCachedPlayerAccountId: vi.fn().mockResolvedValue(null),
+  getPrivatePlayersList: vi.fn().mockResolvedValue([]),
+  matchesPrivatePlayer: vi.fn().mockReturnValue(false),
 }));
 vi.mock("@/lib/pubg/privatePlayerIdentity", () => ({
   resolvePrivatePlayerAccountId: vi.fn().mockResolvedValue(null),
@@ -1605,6 +1608,29 @@ describe("AI cache route stabilization", () => {
     expect(matchCache.eq).toHaveBeenCalledWith("coaching_style", coachingStyle ?? "spicy");
     expect(telemetry.select).toHaveBeenCalledWith("match_id,player_id,platform,data");
     expect(mockGenerateContentStream).not.toHaveBeenCalled();
+  });
+
+  it("닉변 전 상세 분석은 경기 당시 이름으로 검증하고 요약 캐시는 현재 이름으로 저장한다", async () => {
+    const {getCachedPlayerAccountId} = await import("@/lib/pubg/privatePlayers");
+    vi.mocked(getCachedPlayerAccountId).mockImplementation(async (_, name) => name.toLowerCase() === "renamed" ? "account.mine" : null);
+    const row = createCanonicalAnalyzeRow("match-1", {stats:{...createSummaryMatch().stats,playerId:"account.mine"}});
+    const history = createQueryChain({data:[{platform:"kakao",match_id:"match-1",player_id:"player_a",account_id:"account.mine",played_at:recentMatchDate()}],error:null});
+    const matchCache = createQueryChain({data:{ai_result:{text:"cached-style"}},error:null});
+    const summaryCache = createQueryChain();
+    const telemetry = createQueryChain({data:row,error:null});
+    const db = createSupabaseMock({pubg_player_matches:history,processed_match_telemetry:telemetry,
+      match_ai_coaching_cache:matchCache,player_ai_summary_cache:summaryCache,
+      global_benchmarks:createQueryChain({data:[],error:null}),benchmark_stats_by_tier_v2:createQueryChain()});
+    mockWithAuthGuard.mockResolvedValue({user:{id:"user-1"},supabaseAdmin:db});
+    const single = await aiAnalyzePOST(createRequest({nickname:"Renamed",platform:"kakao",matchData:{matchId:"match-1"}}));
+    await single.text();
+    expect(single.status).toBe(200);
+    expect(matchCache.eq).toHaveBeenCalledWith("player_id","player_a");
+    telemetry.limit.mockResolvedValue({data:[row],error:null});
+    mockSummaryGeminiResponse();
+    const response = await aiSummaryPOST(createRequest({nickname:"Renamed",platform:"kakao",matchIds:["match-1"],force:true}));
+    expect(await response.text()).toContain('"type":"done"');
+    expect(summaryCache.upsert.mock.calls[0]?.[0]?.player_id).toBe("renamed");
   });
 
   it("ai-summary는 force=true일 때 기존 AI 캐시 조회를 건너뛰고 새 결과를 upsert한다", async () => {

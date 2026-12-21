@@ -1,3 +1,4 @@
+import { playerHistory } from "@/lib/pubg/playerHistory.server";
 import { buildCalculationPendingMatch } from "./calculationAvailability";
 import { aggregateSquadObservations, SQUAD_OBSERVATION_VERSION } from './squadObservations';
 import { squadDamageBaseline, sumTeamBenchmarkRows, toTeamBenchmarkStats, type TeamBenchmarkRow } from "./teamBenchmark";
@@ -68,15 +69,16 @@ export async function getSquadAnalysisData(nickname: string, platform: string = 
   const cachePlatform = normalizePlatform(platform);
   const supabase = createServiceRoleSupabase();
 
-  const telemetry = supabase
+  const owner = await playerHistory(supabase, cachePlatform, lowerNickname, "recent");
+  const base = supabase
     .from("processed_match_telemetry")
     .select("match_id, player_id, platform, data, updated_at")
-    .eq("platform", cachePlatform)
-    .eq("player_id", lowerNickname)
+    .eq("platform", cachePlatform);
+  const telemetry = (owner.aliases.length > 1 ? base.in("player_id", owner.aliases) : base.eq("player_id", lowerNickname))
     .order("updated_at", { ascending: false })
     .limit(SQUAD_ANALYSIS_SOURCE_LIMIT);
   const [{ data: matchData, error: dbError }, records] = await Promise.all([
-    telemetry, loadSquadHistory(supabase, cachePlatform, lowerNickname),
+    telemetry, loadSquadHistory(supabase, cachePlatform, owner),
   ]);
 
   if (dbError) {
@@ -86,15 +88,20 @@ export async function getSquadAnalysisData(nickname: string, platform: string = 
 
   const validMatchData = (matchData || [])
     .flatMap((m: any, sourceIndex: number) => {
+      const historical = owner.at(m?.match_id);
       const fullResult = getValidFullResultForMatch(m, {
         matchId: m?.match_id,
-        playerId: lowerNickname,
+        playerId: historical,
         platform: cachePlatform,
         minResultVersion: RESULT_VERSION,
         requirePopulationEvidence: true,
         requireExactResultVersion: true,
       });
-      if (!fullResult) return [];
+      if (!fullResult || !owner.accepts(m.match_id, fullResult.stats)) return [];
+      const team = Array.isArray(fullResult.team) ? fullResult.team : [];
+      const renamed = historical !== lowerNickname;
+      if (renamed && !team.some(member => normalizeName(member.name) === historical &&
+          (member.playerId || member.accountId) === owner.account)) return [];
       const eligibility = evaluateMatchEligibility({
         ...fullResult,
         ...m,
@@ -107,12 +114,14 @@ export async function getSquadAnalysisData(nickname: string, platform: string = 
       if (!eligibility.eligible) return [];
       return [{
         ...m,
+        originalTeam: team,
         __sourceIndex: sourceIndex,
         __calculationPending: !hasSupportedCalculation(fullResult),
         __eligibility: eligibility,
         data: {
           ...(m.data || {}),
-          fullResult,
+          fullResult: !renamed ? fullResult : {...fullResult, team: team.map(member =>
+            (member.playerId || member.accountId) === owner.account ? {...member, name:nickname} : member)},
         },
       }];
     }) as any[];

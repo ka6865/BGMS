@@ -127,6 +127,28 @@ describe("PUBG Squad Synergy Analysis Tests", () => {
     expect(old.data.fullResult.team[1].name).toBe("Old");
   });
 
+  it("검색자 본인 닉변 전 기록은 계정이 검증된 경기에서만 현재 이름으로 합친다", async () => {
+    const rows = [matchRow(1,[{name:"Beta",playerId:"account.beta"}]),matchRow(2,[{name:"Beta",playerId:"account.beta"}])];
+    for (const [i,row] of rows.entries()) {
+      const playerId = i ? "account.thief" : "account.mine";
+      Object.assign(row.data.fullResult.stats,{playerId});
+      Object.assign(row.data.fullResult.team[0],{playerId});
+    }
+    mockCreateClient.mockReturnValue({from(table:string) {
+      const q:any={};
+      for(const method of ["select","eq","order","limit","in","gte"]) q[method]=()=>q;
+      q.maybeSingle=()=>({data:table==="pubg_player_cache"?{id:"account.mine"}:null});
+      q.then=(resolve:(v:unknown)=>void)=>resolve({data:table==="processed_match_telemetry"?rows:table==="pubg_player_matches"?
+        rows.map(r=>({match_id:r.match_id, platform:"steam",player_id:"player_a",account_id:"account.mine",
+          played_at:r.updated_at,game_mode:"squad",teammates:[{name:"Beta",account_id:"account.beta"}]})):[]});
+      return q;
+    }});
+    const get=await loadSquadAnalysis();
+    expect(await get("Renamed","steam","Beta")).toMatchObject({matchCount:1,roleProfiles:expect.arrayContaining([
+      expect.objectContaining({name:"Renamed",totalDamage:100}),
+    ])});
+  });
+
   it("groups squad matches by teammate composition and keeps the first-seen nickname casing", async () => {
     configureRows([
       matchRow(1, [{ name: "MiaeQ_Q" }, { name: "PlayerC" }, { name: "PlayerD" }]),

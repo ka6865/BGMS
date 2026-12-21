@@ -1,6 +1,7 @@
 'use server';
 import { ANALYSIS_CALCULATION_VERSION, RESULT_VERSION } from "@/lib/pubg-analysis/constants";
 
+import { getPrivatePlayersList, matchesPrivatePlayer } from "@/lib/pubg/privatePlayers";
 import { createClient } from '@supabase/supabase-js';
 import {
   BENCHMARK_FILTER_VERSION,
@@ -119,9 +120,26 @@ async function readRanking(tab: 'damage' | 'kills' | 'tier', mode: GameModeFilte
     if (error || !Array.isArray(data?.entries) || !Number.isFinite(Date.parse(data.generated_at))) {
       throw error || new Error('Missing ranking response');
     }
+    const names = new Map<string, string>();
+    const ids = [...new Set<string>(data.entries.map((row: {account_id?:string}) => row.account_id).filter(Boolean))];
+    if (ids.length) {
+      const { data: players, error: lookupError } = await supabase.from("pubg_player_cache")
+        .select("id,platform,nickname").in("id", ids);
+      if (lookupError) throw lookupError;
+      const privacy = await getPrivatePlayersList(supabase);
+      for (const player of players ?? []) {
+        if (!player.nickname) continue;
+        const hidden = matchesPrivatePlayer(privacy, player.platform, player.nickname, player.id);
+        names.set(player.platform + ":" + player.id, hidden ? "" : player.nickname);
+      }
+    }
+    const entries = data.entries.flatMap((row: {platform:string;account_id?:string;player_id:string}) => {
+      const nickname = names.get(row.platform + ":" + row.account_id) ?? row.player_id;
+      return nickname ? [{...row, nickname}] : [];
+    });
     return { hasError: false, generatedAt: data.generated_at, period, cacheStatus: data.cache_hit ? 'hit' : 'miss',
-      databaseMs: data.database_ms, aggregationMs: data.aggregation_ms, data: data.entries.map((row: any, index: number) => ({
-      rank: index + 1, platform: row.platform, player_id: row.player_id, nickname: row.player_id,
+      databaseMs: data.database_ms, aggregationMs: data.aggregation_ms, data: entries.map((row: any, index: number) => ({
+      rank: index + 1, platform: row.platform, player_id: row.nickname.toLowerCase(), nickname: row.nickname,
       value: Math.round(row.value), secondary: Math.round(row.secondary), tier: row.tier || undefined,
       game_mode: GAME_MODE_KO[row.game_mode] || row.game_mode,
       map_name: MAP_NAME_KO[row.map_name] || row.map_name || '', created_at: row.played_at,

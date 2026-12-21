@@ -20,7 +20,7 @@ function configureSquadClient(processed:any,teamBenchmarkRow:any=null,damageRows
   recordedChain.then=(resolve:any,reject:any)=>Promise.resolve({data:[],error:null}).then(resolve,reject);
   // 팀원 경기당 피해량 비교 평균은 모드 전체 집계 뷰만 읽는다. 개인 benchmark 행은 읽지 않는다.
   const damageChain=queryChain({data:damageRows,error:null});
-  const from=vi.fn((table:string)=>{if(table==='processed_match_telemetry')return processed;if(table==='pubg_team_benchmarks')return teamChain;if(table==='pubg_player_matches')return recordedChain;if(table==='benchmark_stats_by_tier_v2')return damageChain;benchmarkChains.push(table);throw new Error('Personal benchmark must not be queried for a squad');});
+  const from=vi.fn((table:string)=>{if(table==='pubg_player_cache')return {select:()=>({eq(){return this;},maybeSingle:async()=>({data:null})})};if(table==='processed_match_telemetry')return processed;if(table==='pubg_team_benchmarks')return teamChain;if(table==='pubg_player_matches')return recordedChain;if(table==='benchmark_stats_by_tier_v2')return damageChain;benchmarkChains.push(table);throw new Error('Personal benchmark must not be queried for a squad');});
   mockCreateClient.mockReturnValue({from});return {from,benchmarkChains,teamChain,damageChain};
 }
 const observation=(extra:Partial<SquadObservation>={}):SquadObservation=>({version:1,scope:'squad',teamAccountIds:['a','b'],status:'observed',issues:[],knocks:3,revives:1,smokeRescues:0,tradeKills:1,tradeLatencyTotalMs:6000,...extra});
@@ -126,7 +126,7 @@ describe("strict squad analysis population and scope",()=>{
     expect(a.stats).toEqual({avgIsolation:null,avgTradeLatency:null,totalSmokeRescues:null,totalRevives:null,avgCoverRate:null,totalTeamWipes:null,totalTeammateKnocks:null,totalTradeKills:null,observedMatchCount:null,totalTradeableKnocks:null,totalTradeableTradeKills:null});
     expect(Object.values(a.scores)).toEqual([null,null,null,null,null]);expect(a.squadGrade).toBeNull();
     expect(Object.values(a.benchmarkStats).every(v=>v===null)).toBe(true);
-    expect(from.mock.calls.map(([table]:[string])=>table).filter(table=>table!=='pubg_team_benchmarks'&&table!=='pubg_player_matches'&&table!=='benchmark_stats_by_tier_v2')).toEqual(['processed_match_telemetry']);expect(a.roleProfiles).toHaveLength(2);
+    expect(from.mock.calls.map(([table]:[string])=>table).filter(table=>table!=='pubg_player_cache'&&table!=='pubg_team_benchmarks'&&table!=='pubg_player_matches'&&table!=='benchmark_stats_by_tier_v2')).toEqual(['processed_match_telemetry']);expect(a.roleProfiles).toHaveLength(2);
   });
   it('compares each member\'s survived-match damage with the trusted mode-wide damage average',async()=>{
     const rows=Array.from({length:6},(_,index)=>canonicalRow(index+1,{team:[
