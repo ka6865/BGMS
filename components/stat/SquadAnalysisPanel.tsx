@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useEffect, useRef, useCallback } from "react";
+import type { SquadAward } from "@/lib/pubg-analysis/squadReview";
 import { useRouter } from "next/navigation";
 import {
   Loader2,
@@ -121,6 +122,7 @@ interface AiFeedback {
   coaching: string;
   memberFeedbacks?: TeammateFeedback[];
   overallOpinion?: string;
+  awards?: SquadAward[];
 }
 
 interface TeamGroup {
@@ -1356,6 +1358,24 @@ export default function SquadAnalysisPanel({
                         <p className="text-xs text-zinc-200 leading-relaxed font-semibold">{aiFeedback.overallOpinion}</p>
                       </div>
                     </div>
+                  )}
+
+                  {aiFeedback.awards && aiFeedback.awards.length > 0 && (
+                    <section className="col-span-12 min-w-0 border-t border-amber-300/15 pt-5" aria-label="오늘의 시상식">
+                      <h5 className="flex items-center gap-2 text-sm font-bold text-amber-200">
+                        <Award className="h-4 w-4" aria-hidden="true" />
+                        오늘의 시상식
+                      </h5>
+                      <ul className="mt-3 grid grid-cols-1 gap-3 md:grid-cols-2">
+                        {aiFeedback.awards.map(award => (
+                          <li key={award.name} className="min-w-0 rounded-xl border border-amber-200/15 bg-amber-300/5 p-4">
+                            <p className="text-xs font-bold text-amber-200">{award.title}</p>
+                            <p className="mt-1 text-sm font-bold text-zinc-50 [overflow-wrap:anywhere]">{award.name}</p>
+                            <p className="mt-1 text-xs leading-relaxed text-zinc-300">{award.stat}</p>
+                          </li>
+                        ))}
+                      </ul>
+                    </section>
                   )}
                 </div>
                 
