@@ -17,7 +17,7 @@ const recap = (extra: Parameters<typeof buildSquadRecap>[0] | object, style: "sp
   buildSquadRecap({ teamMode: "squad", matchCount: 18, review: review(), recapFacts: facts(), ...extra }, { style, roasts });
 const row = (value: ReturnType<typeof recap>, title: string) => value?.rows.find(item => item.title === title);
 
-describe("인간 패치노트 10판 비교", () => {
+describe("요즘 폼 10판 비교", () => {
   // 최신순: 앞 10판이 최근, 뒤 10판이 직전이다.
   const records = (recent: number, previous: number, count = 20) => Array.from({ length: count }, (_, i) => ({
     match_id: `m${i}`, match_type: "official", damage: i < 10 ? recent : previous }));
@@ -52,10 +52,10 @@ describe("인간 패치노트 10판 비교", () => {
   });
   it("기준과 방향을 적고 착한맛은 하락을 숨긴다", () => {
     const down = { recapFacts: facts({ damageTrend: [{ name: "Alpha", previous: 339, recent: 227, basis: "recorded" }] }), review: review() };
-    expect(row(recap(down), "인간 패치노트")?.stat).toMatch(/^평균 피해량 직전 10판 339 → 최근 10판 227 \(기본 전적 기준\)/u);
+    expect(row(recap(down), "요즘 폼")?.stat).toMatch(/^평균 피해량 직전 10판 339 → 최근 10판 227 \(기본 전적 기준\)/u);
     expect(recap(down, "mild")).toBeNull();
     const up = { recapFacts: facts({ damageTrend: [{ name: "Beta", previous: 207, recent: 278, basis: "detail" }] }) };
-    expect(row(recap(up, "mild"), "인간 패치노트")?.stat).toBe("평균 피해량 직전 10판 207 → 최근 10판 278 (상세 분석 기준). 최근 기록이 올라갔습니다.");
+    expect(row(recap(up, "mild"), "요즘 폼")?.stat).toBe("평균 피해량 직전 10판 207 → 최근 10판 278 (상세 분석 기준). 최근 기록이 올라갔습니다.");
   });
 });
 
@@ -122,8 +122,8 @@ describe("시상과 카드", () => {
       causeScenes: [{ type: "team_collapse", confidence: "medium", mapDisplayName: "미라마", displayTime: "1:00", metricSnapshot: { collapseKnocks: 0, collapseDeaths: 2 } }] },
     "spicy", [{ name: "Beta", title: "자연인상", stat: "기록" }]);
     const relations = [link("revive", "Alpha", "Beta", 5), link("focus", "Alpha", "Beta", 6)];
-    expect(run(relations)?.rows.map(r => r.title)).toEqual(["오늘의 주인공", "포복 훈련 교관", "전담 의료진", "영혼의 듀오", "인간 패치노트", "팀 흑역사"]);
-    expect(run(relations.slice(1))?.rows.map(r => r.title)).toEqual(["오늘의 주인공", "포복 훈련 교관", "영혼의 듀오", "인간 패치노트", "자연인상", "팀 흑역사"]);
+    expect(run(relations)?.rows.map(r => r.title)).toEqual(["오늘의 주인공", "포복 훈련 교관", "전담 의료진", "영혼의 듀오", "요즘 폼", "팀 흑역사"]);
+    expect(run(relations.slice(1))?.rows.map(r => r.title)).toEqual(["오늘의 주인공", "포복 훈련 교관", "영혼의 듀오", "요즘 폼", "자연인상", "팀 흑역사"]);
     expect(run([])?.rows).toHaveLength(6);
   });
   it("전체 판수·순위 확인 판수·분석 판수를 따로 담고 같은 입력은 같은 카드를 만든다", () => {

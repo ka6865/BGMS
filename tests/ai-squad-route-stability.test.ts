@@ -225,7 +225,7 @@ describe("AI squad route stability", () => {
     expect(hit.body).toEqual(fresh.body);
     const changed = await run({ damageTrend: [{ name: "Beta", previous: 100, recent: 200, basis: "detail" }], revivesComplete: true }, fresh.saved.ai_result);
     expect(changed.hash).toBe(fresh.hash);
-    expect(changed.body.recap.rows.map((row: { title: string }) => row.title)).toContain("인간 패치노트");
+    expect(changed.body.recap.rows.map((row: { title: string }) => row.title)).toContain("요즘 폼");
     expect(streamCalls).toHaveLength(1);
   });
 
