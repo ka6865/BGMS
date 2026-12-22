@@ -22,9 +22,9 @@ const zero = punch("wins_zero", "roast"), slow = punch("trade_rate_low", "roast"
 describe("AI 한줄평 기록 대조", () => {
   it.each([
     "치킨집 간판만 보고 돌아온 팀이네.",
-    "치킨은 아직 배달 중인데 서로 살리는 손은 바쁘네.",
+    "서로 살리는 손이 구급차보다 바쁘네.",
     "Ace_King 앞에선 상대가 줄줄이 눕네.",
-    "Bravo가 살리느라 바쁜데 치킨은 언제 먹냐?",
+    "Bravo 옆에 누우면 알람이 울리나 보네. 바로 살려 주네.",
     "팀원 복수는 자꾸 다음 화로 넘어가네.",
   ])("기록이 있는 자연스러운 문장은 그대로 살린다: %s", line => expect(check(line, [zero, slow, high])).toBe(line));
 
@@ -37,12 +37,21 @@ describe("AI 한줄평 기록 대조", () => {
     ["반대로 말한 기록", "이 팀 치킨은 이미 먹었네. 축하한다."], ["없는 속도 기록", "복수가 너무 늦어서 상대가 졸겠네."],
     ["다른 사람의 기록", "Bravo 앞에선 상대가 줄줄이 눕네."], ["이름이 비슷한 다른 팀원", "Ace 앞에선 상대가 줄줄이 눕네."],
     ["도움을 받은 쪽", "Bravo를 살리느라 다들 바쁘네."], ["두 사람을 묶은 기록", "Ace가 Bravo를 살리느라 바쁘네."],
-    ["돈 농담", "치킨값은 다음 판에 받으러 와라."], ["세 문장", "치킨은 없네. 살리긴 잘해. 치킨은 다음에."], ["짧은 문장", "치킨 없네."],
+    ["돈 농담", "치킨값은 다음 판에 받으러 와라."], ["세 문장", "치킨은 없네. 살리긴 잘해. 치킨은 다음에."],
+    ["실제 응답: 두 근거와 한글 횟수", "치킨은 겨우 한 번 맛봤지만 소생은 부지런히 했네."], ["실제 응답: 횟수 언급", "소생 횟수랑 우승 횟수가 아주 볼만하네"],
+    ["두 근거", "치킨은 아직 배달 중인데 서로 살리는 손은 바쁘네."], ["한 판", "치킨은 아직인 한 판이었네. 배고프다."], ["여러 번", "서로 여러 번 살려 주는 팀이네."],
+    ["소생에 섞은 적 기절", "서로 살리는 동안 상대가 줄줄이 눕네."], ["닉네임 없는 개인 기록", "상대가 줄줄이 눕는 팀이네. 무섭다."],
+    ["짧은 문장", "치킨 없네."],
   ])("%s 문장은 쓰지 않는다", (_, line) => expect(check(line, [zero, slow, high])).toBeNull());
 
   it("착한맛은 존댓말과 좋은 기록만 쓰고, 기록이 없거나 값이 없으면 쓰지 않는다", () => {
     expect(check("서로 살려 주는 손이 참 따뜻한 팀입니다.", [zero, high], "mild")).toBe("서로 살려 주는 손이 참 따뜻한 팀입니다.");
     expect(check("서로 살려 주는 손이 참 따뜻하네.", [zero, high], "mild")).toBeNull();
+    expect(check("Bravo 님은 누운 팀원을 살리는 알람 시계 같네요.", [], "mild")).toBe("Bravo 님은 누운 팀원을 살리는 알람 시계 같네요.");
+    expect(check("Bravo 님을 살리는 손길이 참 따뜻합니다.", [high], "mild")).toBeNull();
+    const won = punch("wins_some", "hype");
+    expect(check("Bravo 님께서 보여주신 헌신적인 소생 덕분에 치킨의 기쁨을 누릴 수 있었습니다.", [won, high], "mild")).toBeNull();
+    expect(check("최근 63경기에서 우승 6회를 기록했습니다.", [won, high], "mild")).toBeNull();
     expect(check("치킨은 아직이지만 곧 만나실 겁니다.", [zero, high], "mild")).toBeNull();
     for (const value of [undefined, null, 3, "", { text: "치킨" }]) expect(check(value, [zero])).toBeNull();
     expect(verifySquadTeamLine("치킨집 간판만 보고 돌아온 팀이네.", [], names, "spicy")).toBeNull();
@@ -76,32 +85,51 @@ describe("AI 한줄평 보고서와 카드 연결", () => {
   const card = (output: any) => buildSquadRecap({ teamMode: "squad", matchCount: 10, review: team }, { style: "spicy", teamLine: output.teamLine, matchesSummary: matches });
 
   it("통과한 문장은 총평과 카드에 그대로 나오고 캐시를 다시 읽어도 같다", () => {
-    const once = run({ teamLine: line });
+    const once = run({ teamLines: ["치킨까지 10판이면 충분하겠네.", line, "치킨은 겨우 한 번 봤네."] });
+    expect(once).not.toHaveProperty("teamLines");
     expect([once.overallOpinion, once.teamLine, card(once)?.quote]).toEqual([line, line, line]);
     expect(run(once)).toEqual(once);
   });
+  it("통과한 후보가 여럿이면 순서대로 정한 하나만 남기고 재검증해도 같다", () => {
+    const pool = [line, "치킨은 아직 냄새만 맡고 다니네.", "Ace_King 앞에선 상대가 줄줄이 눕네."];
+    const once = run({ teamLines: pool });
+    expect(pool).toContain(once.teamLine);
+    expect(run({ teamLines: pool })).toEqual(once);
+    expect(run(once)).toEqual(once);
+    expect(pool.filter(value => JSON.stringify(once).includes(value))).toEqual([once.teamLine]);
+    for (const value of [[], [null, 3], "문장", {}]) expect(run({ teamLines: value })).toEqual(run({}));
+  });
   it("통과하지 못한 문장은 기존 문구로 바꾸고 바뀐 칸으로 남긴다", () => {
-    const bad = run({ teamLine: "치킨까지 10판이면 충분하겠네." }), none = run({});
+    const bad = run({ teamLines: ["치킨까지 10판이면 충분하겠네."] }), none = run({});
     expect(bad).toEqual(none);
     expect(bad).not.toHaveProperty("teamLine");
     expect(bad.overallOpinion).not.toBe("");
     expect(card(bad)?.quote).not.toContain("10판이면");
     expect(run(bad)).toEqual(bad);
-    expect(listReplacedSquadFields({ teamLine: "x" }, bad)).toContain("teamLine");
+    expect(listReplacedSquadFields({ teamLines: ["x"] }, bad)).toContain("teamLines");
   });
   it("다른 칸과 같은 문장이면 총평에서 되풀이하지 않는다", () => {
-    expect(run({ summary: line, teamLine: line })).not.toHaveProperty("teamLine");
+    expect(run({ summary: line, teamLines: [line] })).not.toHaveProperty("teamLine");
   });
   it("같은 경기면 지시가 같고 새 경기가 쌓이면 방향이 바뀐다", () => {
     const prompt = (count: number, coachingStyle = "spicy") => buildSquadAiCoachingPrompt({ groupKey: "g", stats: {}, scores: {}, roleProfiles: profiles, nickname: "Ace",
       coachingStyle, teamMode: "squad", review: team, matchesSummary: Array.from({ length: count }, (_, i) => ({ matchId: `m${i}`, winPlace: 9 })) }).prompt;
-    const angle = (text: string) => /Angle for this team: (.+)/u.exec(text)?.[1];
+    const section = (text: string) => text.slice(text.indexOf("[한줄평 후보]"));
+    const assigned = (text: string, label: string) => [...section(text).matchAll(new RegExp(`- ${label}: (.+)`, "gu"))].map(match => match[1]);
     expect(prompt(10)).toBe(prompt(10));
-    expect(new Set(Array.from({ length: 12 }, (_, i) => angle(prompt(10 + i)))).size).toBeGreaterThanOrEqual(4);
+    expect(new Set(Array.from({ length: 12 }, (_, i) => assigned(prompt(10 + i), "쓰는 방식").join())).size).toBeGreaterThanOrEqual(4);
+    // 후보마다 재료와 각도가 다르고 재료에는 숫자가 없다.
+    for (const label of ["재료", "쓰는 방식"]) expect(new Set(assigned(prompt(10), label)).size).toBe(3);
+    expect(assigned(prompt(10), "재료").join().replaceAll("Ace_King", "")).not.toMatch(/\d/u);
     // 착한맛 재료에는 무승 기록을 넘기지 않는다.
-    const section = (text: string) => text.slice(text.indexOf("[TEAM LINE]"), text.indexOf("Angle for this team"));
-    expect(section(prompt(10))).toContain("우승 기록이 0회");
-    expect(section(prompt(10, "mild"))).not.toContain("우승 기록이 0회");
+    expect(assigned(prompt(10, "mild"), "재료").join()).not.toContain("못 먹은");
+  });
+  it("수치를 쓰라는 다른 지시는 한줄평에 적용하지 않고 후보 지시를 맨 끝에 둔다", () => {
+    const { prompt, systemInstruction } = buildSquadAiCoachingPrompt({ groupKey: "g", stats: {}, scores: {}, roleProfiles: profiles, nickname: "Ace",
+      coachingStyle: "spicy", teamMode: "squad", review: team, matchesSummary: matches });
+    expect(prompt.indexOf("in every field except teamLines")).toBeLessThan(prompt.indexOf("[한줄평 후보]"));
+    expect(systemInstruction).toContain("teamLines follows only the [한줄평 후보] section");
+    expect(prompt).not.toContain("[TEAM LINE]");
   });
 });
 

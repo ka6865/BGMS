@@ -2,7 +2,7 @@ import { squadContributions, squadMildPraise, squadSignature, varyReportTail, ty
 import { MAP_NAMES } from './constants';
 import { UNSUPPORTED_PLAY_INTENT, COACHING_JUDGMENT_WITHHELD, findDisallowedLatinWords, requiresRescueOpportunityEvidence } from './aiCoachingQuality';
 import { hasSquadFeedbackContent, isSquadWithheldCopy, SQUAD_SPICY_PASS_LINES, squadMetricWithheldCopy, squadWithheldCopy } from './squadAiPolicy';
-import { squadTeamLineMaterials, verifySquadTeamLine } from './squadTeamLine';
+import { selectSquadTeamLine, squadTeamLineMaterials, verifySquadTeamLine } from './squadTeamLine';
 import { isSquadReviveRateEvaluable, isSquadTradeLatencyEvaluable } from './squadEvidenceSamples';
 import { SQUAD_INITIATIVE_MIN_ATTEMPTS, SQUAD_LOW_DAMAGE_MIN_MATCHES, hasLowSurvivedDamage, squadMemberFaultFeedback, type SquadMemberRecords } from './squadMemberRecords';
 import { pickVariant, replaceRetiredJabs, squadCloserSeed, squadLineSeed, selectSquadMemberPunchlines, selectSquadPunchlines, squadMemberPraise, squadPunchlineJabVariants, squadSpicyCloser, squadOverallOpinion, toSpicySquadFact } from './squadPunchlines';
@@ -129,9 +129,10 @@ export function listReplacedSquadFields(raw: unknown, processed: unknown): strin
   const before = (raw && typeof raw === "object" ? raw : {}) as Record<string, any>;
   const after = (processed && typeof processed === "object" ? processed : {}) as Record<string, any>;
   const changed: string[] = [];
-  for (const field of ["summary", "strength", "weakness", "coaching", "teamLine", "overallOpinion"]) {
+  for (const field of ["summary", "strength", "weakness", "coaching", "overallOpinion"]) {
     if (typeof before[field] === "string" && before[field] !== after[field]) changed.push(field);
   }
+  if (Array.isArray(before.teamLines) && before.teamLines.length > 0 && !after.teamLine) changed.push("teamLines");
   if (Array.isArray(before.memberFeedbacks)) {
     before.memberFeedbacks.forEach((member: any, index: number) => {
       for (const field of ["praise", "fault", "advice"]) {
@@ -514,10 +515,15 @@ export function applySquadEvidencePolicy<T>(result: T, stats: Record<string, unk
     output.overallOpinion = output.overallOpinion.trim() || "기록부는 여기까지야.";
   }
   // 모델 한줄평은 기록과 대조해 통과한 것만 총평으로 쓴다. 통과하지 못하면 위에서 만든 총평이 남는다.
-  const teamLine = coachingStyle === "spicy" || coachingStyle === "mild" ? verifySquadTeamLine(data.teamLine,
-    squadTeamLineMaterials(teamPunchlines, review, coachingStyle), roleProfiles.map(profile => profile.name), coachingStyle) : null;
-  const repeated = teamLine && ["summary", "strength", "weakness", "coaching"].some(field => typeof output[field] === "string" && compact(output[field] as string).includes(compact(teamLine)));
-  if (teamLine && !repeated) output.teamLine = output.overallOpinion = teamLine;
+  const lineStyle = coachingStyle === "spicy" || coachingStyle === "mild" ? coachingStyle : null;
+  const lineMaterials = lineStyle ? squadTeamLineMaterials(teamPunchlines, review, lineStyle) : [];
+  const teamLine = lineStyle && selectSquadTeamLine(data, closerSeed, value => {
+    const line = verifySquadTeamLine(value, lineMaterials, roleProfiles.map(profile => profile.name), lineStyle);
+    return line && !["summary", "strength", "weakness", "coaching"].some(field => typeof output[field] === "string" && compact(output[field] as string).includes(compact(line))) ? line : null;
+  });
+  // 고르지 않은 후보는 응답과 캐시에 남기지 않는다.
+  delete output.teamLines;
+  if (teamLine) output.teamLine = output.overallOpinion = teamLine;
   else delete output.teamLine;
   const contributions = review && squadContributions(review);
   const mildPraise = mildReview && squadMildPraise(mildReview);

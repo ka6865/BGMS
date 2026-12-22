@@ -258,15 +258,15 @@ ${squadReportSummary}
 ${punchlineBlock}
 
 ${observationBlock}
-
-${squadTeamLinePrompt(squadTeamLineMaterials(teamPunchlines, input.review, isMild ? "mild" : "spicy"), isMild ? "mild" : "spicy", { teamMode, matchesSummary }, roleProfiles.map((profile: any) => profile.name))}
 ${input.review && !isMild ? `[REPLAY CONTEXT] ${input.review.clip?.fact ?? ""} ${(input.review.stories ?? []).map(varyReportTail).join(" ")}
 ${JSON.stringify(input.review.links.slice(0, 4))}
 Links use from and to for reviver to revived, trade killer to downed teammate within 30 seconds, smoke user near a downed teammate before a revive, or an unordered same-target gun hit pair within 5 seconds. Each link covers only its own matches. Do not infer intent, smoke effectiveness, who revived from smoke, or individual fault.
 The server adds these facts to coaching. Use them to choose a related team discussion topic. Do not repeat them, assign individual blame, infer causality or claim that a single event is a pattern.` : ""}
 
 Based on the above performance data, write a tactical coaching report according to your designated persona.
-Use measured statistics and available benchmarks to provide concrete, quantitative facts (e.g. "평균 대비 X초 빠름") in your feedback.
+Use measured statistics and available benchmarks to provide concrete, quantitative facts (e.g. "평균 대비 X초 빠름") in every field except teamLines.
+
+${squadTeamLinePrompt(squadTeamLineMaterials(teamPunchlines, input.review, isMild ? "mild" : "spicy"), isMild ? "mild" : "spicy", { teamMode, matchesSummary }, roleProfiles.map((profile: any) => profile.name))}
     `.trim();
 
   const evidenceRules = `
@@ -277,6 +277,7 @@ Use measured statistics and available benchmarks to provide concrete, quantitati
 - Zero smoke rescues counts successful recorded rescues, NOT smoke attempts, unused smoke, or a refusal to save. Do not say 연막을 아꼈다/국 끓인다 or blame recovery skill from a success count alone.
 - Personal shares describe distribution only. Do not infer 소극적, 적극적, 후방 지원, 위치 선정, 연계 부족, 협공 능력, or intent from shares. Always output empty strings for praise, fault and advice; the server writes all member feedback from canonical records.
 - These are team-scope observations across the selected matches, not the target player alone. Individual isolation/wipe/cover values cannot replace missing team metrics.
+- teamLines follows only the [한줄평 후보] section at the end of the report. The number, unit, analysis-scope and 한마디 rules above and below do not apply to it.
 - Only discuss measured metrics. If no supported weakness is evident, output an empty string for that field instead of inventing a fault.
 ${tradeEvaluable ? "" : `- Backup speed is NOT evaluable for this squad (fewer than ${SQUAD_MIN_TRADE_KILLS} measured trade kills). Do NOT state any backup speed value or backup timing, do NOT compare it with the global average, and do NOT praise, blame or advise on backup timing.`}
 ${reviveEvaluable ? "" : `- Revive rate is NOT evaluable for this squad (fewer than ${SQUAD_MIN_KNOCKS} measured knocks). Do NOT state any revive rate, and do NOT compare revive counts with the global revive rate.`}
