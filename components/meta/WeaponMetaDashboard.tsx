@@ -179,7 +179,7 @@ export default function WeaponMetaDashboard() {
 
   const controlClass = "min-h-11 min-w-0 w-full rounded-md border border-slate-600 bg-slate-950 px-2.5 text-slate-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400";
   const panelClass = "rounded-xl border border-slate-700/80 bg-slate-800/80";
-  const disclosureClass = "group flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 text-sm font-semibold text-zinc-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 [&::-webkit-details-marker]:hidden";
+  const disclosureClass = "flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 text-sm font-semibold text-zinc-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 [&::-webkit-details-marker]:hidden";
   const statusIcon = <ChevronDown aria-hidden="true" className="size-4 shrink-0 text-zinc-300 group-open:rotate-180" />;
   const comparison = filteredWeapons.map(weapon => ({ weapon, values: comparisonMetrics(weapon) }));
   const scopeName = activeWeapon?.weapon_name ?? categoryLabel(selectedCategory);
@@ -221,7 +221,7 @@ export default function WeaponMetaDashboard() {
             </select>
           </label>
         </div>}
-        <details>
+        <details className="group">
           <summary className={disclosureClass}>패치 비교 기간 {statusIcon}</summary>
           <div className="space-y-1 pb-2 text-sm leading-relaxed text-zinc-300">
             <p>패치 전 · {formatPatchDate(data?.preStartedAt)} ~ {formatPatchDate(data?.preEndedAt)}</p>
@@ -283,7 +283,7 @@ export default function WeaponMetaDashboard() {
                   <div className="min-w-0 pr-2"><dt className="mb-1 text-sm font-medium text-slate-300">채용률</dt><dd><MetricChange values={values.pick} delta={values.pickDelta} stacked /></dd></div>
                   <div className="min-w-0 pl-3"><dt className="mb-1 text-sm font-medium text-slate-300">평균 피해</dt><dd><MetricChange values={values.damage} delta={values.damageDelta} stacked /></dd></div>
                 </dl>
-                <details className="mt-1">
+                <details className="group mt-1">
                   <summary className={disclosureClass}><span>상세 지표<span className="sr-only"> · {w.weapon_name}</span></span> {statusIcon}</summary>
                   <dl className="space-y-2 border-t border-slate-700/80 pb-3 pt-3">
                     <div className="flex flex-wrap justify-between gap-x-3"><dt className="text-sm text-zinc-300">집계 표본</dt><dd><MetricChange values={[`${w.pre_patch.match_count}경기`, `${w.post_patch.match_count}경기`]} /></dd></div>
@@ -326,7 +326,7 @@ export default function WeaponMetaDashboard() {
       {data && <RankerWeaponBurst highlight={activeWeapon?.weapon_name} />}
 
       {data?.burstCollection && (
-        <details className="border-b border-zinc-700/75">
+        <details className="group border-b border-zinc-700/75">
           <summary className={disclosureClass}>집계 기준과 수집 현황 {statusIcon}</summary>
           <div className="space-y-2 pb-4 text-sm leading-relaxed text-zinc-300">
             <p>지속 교전 명중은 같은 적과 1~3초 이어진 교전에서 맞힌 탄 수입니다. 연사 표본 20경기부터 비교합니다.</p>
