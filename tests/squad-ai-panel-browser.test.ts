@@ -87,7 +87,7 @@ const viewports = [{ width: 375, height: 667 }, { width: 390, height: 844 }, { w
             return json({ ...squadReady.details.g2, matchCount: ids.length, teamMode: "duo" });
           }
           return json({ groups: [
-            { groupKey: "g1", teamMode: "squad", members: ["Alpha"], matchCount: 3 },
+            { groupKey: "g1", teamMode: "squad", members: ["Alpha"], matchCount: 20, recordedMatchCount: 154, pendingMatchIds: ["x"] },
             { groupKey: "g2", teamMode: "duo", members: ["Alpha"], matchCount: ids.length, matchIds: ids, pendingMatchIds: ids.length ? [] : ["a", "b", "c"] },
             { groupKey: "g3", teamMode: "squad", members: ["LongNickname_100", "LongNickname_200", "LongNickname_300"], matchCount: 0, pendingMatchIds: ["other"] },
           ] });
@@ -103,6 +103,8 @@ const viewports = [{ width: 375, height: 667 }, { width: 390, height: 844 }, { w
       expect(await page.$eval(picker, b => b.getAttribute("aria-expanded"))).toBe("false");
       await page.click(picker);
       const list = '[aria-label="팀 목록"]';
+      expect(await page.$eval(list + ' button[value="g1"]', el => el.textContent)).toContain("14일 기록 154판 · 상세 분석 20판 · 미분석 1판");
+      expect(await page.evaluate(() => document.body.innerText)).toContain("최신 20경기 중 최대 4판씩");
       expect(await page.$eval(list, el => el.scrollWidth <= el.clientWidth)).toBe(true);
       if (process.env.SQUAD_PANEL_SCREENSHOT_DIR) {
         await page.screenshot({ path: join(process.env.SQUAD_PANEL_SCREENSHOT_DIR, `picker-${viewport.width}.png`) });
