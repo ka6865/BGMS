@@ -45,6 +45,10 @@ describe("AI 한줄평 기록 대조", () => {
     ["짧은 문장", "치킨 없네."],
   ])("%s 문장은 쓰지 않는다", (_, line) => expect(check(line, [zero, slow, high])).toBeNull());
 
+  it.each(["Bravo 저 선수가 기절한 동료들을 다 살려내네.", "Bravo가 누운 팀원을 전부 살리네.", "Bravo가 팀원 모두 일으켜 세우네.", "Bravo는 모든 팀원을 살리는 사람이네.",
+    "Bravo가 누운 팀원을 싹 살려 놓네.", "Bravo가 누운 팀원을 다살려 놓네.", "Ace_King 앞에선 상대가 다 눕네."])("전부 해냈다고 단정하면 쓰지 않는다: %s", line => expect(check(line, [])).toBeNull());
+  it.each(["Bravo가 누운 팀원을 다시 살려 놓네.", "Bravo 다음엔 누가 팀원 살리냐? 궁금하네.", "Bravo가 살리는 손은 다르네. 인정한다.", "Bravo가 살리면 다 같이 춤추겠네."])("전량 단정이 아닌 말은 막지 않는다: %s", line => expect(check(line, [])).toBe(line));
+
   it("착한맛은 존댓말과 좋은 기록만 쓰고, 기록이 없거나 값이 없으면 쓰지 않는다", () => {
     expect(check("서로 살려 주는 손이 참 따뜻한 팀입니다.", [zero, high], "mild")).toBe("서로 살려 주는 손이 참 따뜻한 팀입니다.");
     expect(check("서로 살려 주는 손이 참 따뜻하네.", [zero, high], "mild")).toBeNull();
@@ -101,6 +105,11 @@ describe("AI 한줄평 보고서와 카드 연결", () => {
       expect([once.teamLine, once.overallOpinion]).toEqual([value, value]);
       expect(mild(once)).toEqual(once);
     }
+  });
+  it("전부 단정한 후보는 건너뛰고 다른 후보를 고르며 캐시를 다시 읽어도 같다", () => {
+    const once = run({ teamLines: ["Bravo가 기절한 동료들을 다 살려내네.", "Bravo가 누운 팀원을 다시 살려 놓네.", "Bravo가 팀원을 전부 살리네."] });
+    expect(once.teamLine).toBe("Bravo가 누운 팀원을 다시 살려 놓네.");
+    expect(run(once)).toEqual(once);
   });
   it("확인된 이름 앞의 닉네임 라벨만 떼고 이름 안의 글자는 남긴다", () => {
     const once = run({ teamLines: ["닉네임 Ace_King 앞에선 상대가 줄줄이 눕네."] });
