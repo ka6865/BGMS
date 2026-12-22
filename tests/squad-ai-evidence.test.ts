@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { buildSquadReview, varyReportTail } from "@/lib/pubg-analysis/squadReview";
 import { sanitizeAiCoachingLanguage } from "@/lib/pubg-analysis/aiCoachingQuality";
+import { sanitizeSquadAbilityClaims } from "@/lib/pubg-analysis/squadAiPolicy";
 import { applySquadEvidencePolicy } from "@/lib/pubg-analysis/squadAiEvidence";
 
 describe("squad partial evidence prose", () => {
@@ -518,5 +519,29 @@ describe("강점·약점 분류와 작은 차이의 과찬", () => {
     expect(run({ summary: plain }, "mild").summary).toBe(plain);
     expect(run({ summary }, "mild", { avgTradeLatency: 9000 }).summary).toBe(summary);
     expect(run({ summary }, "spicy").summary).toBe(summary);
+  });
+});
+
+describe("우승 범위와 한마디 문장 경계", () => {
+  const matchesSummary = Array.from({ length: 47 }, (_, i) => ({ matchId: `m${i}`, winPlace: i ? 9 : 1 }));
+  const apply = (summary: string, coachingStyle: "spicy" | "mild") => applySquadEvidencePolicy(
+    sanitizeSquadAbilityClaims({ summary, strength: "", weakness: "", coaching: "", overallOpinion: "총평", memberFeedbacks: [] }, coachingStyle),
+    {}, null, undefined, [], { teamMode: "duo", coachingStyle, matchesSummary, analyzedMatchCount: 20 });
+  const jab = "둘이 치킨 맛은 봤네. 인정.";
+  it.each([
+    ["라벨이 있는 원문", "상세 분석 가능한 20경기 기준, 최근 47경기에서 우승 1회를 기록했어 → 한마디: "],
+    ["라벨이 지워진 기존 캐시", "상세 분석 가능한 20경기 기준, 최근 47경기에서 우승 1회를 기록했어 "],
+    ["조사와 쉼표", "최근 47경기 중 상세 분석 가능한 20경기 기준으로, 최근 47경기에서 우승 1회를 기록했어. → 한마디: "],
+  ])("%s에서 전체 경기 범위만 남기고 문장을 나눈다", (_, lead) => {
+    for (const style of ["spicy", "mild"] as const) {
+      const once = apply(lead + jab, style);
+      expect(once.summary).toBe(`최근 47경기에서 우승 1회를 기록했어. ${jab}`);
+      expect(apply(once.summary, style).summary).toBe(once.summary);
+    }
+  });
+  it("이어 쓴 문장과 다른 지표의 상세 범위는 바꾸지 않는다", () => {
+    for (const summary of [`최근 47경기에서 우승 1회를 기록했는데 ${jab}`, "상세 분석 가능한 20경기 기준, 적 기절 23회를 기록했어."]) {
+      expect(apply(summary, "spicy").summary).toBe(summary);
+    }
   });
 });

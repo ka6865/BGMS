@@ -127,10 +127,12 @@ export function buildSquadRecap(data: {
       .filter(([count]) => count).map(([count, label]) => `${label} ${count}명`).join(", ")}. ${pickVariant(COLLAPSE_LINES, seed)}` }] : [];
 
   const hero = heroRow(review.members, data.matchCount);
-  const rest = [...relationRows(review.links, recapFacts?.revivesComplete === true, spicy), ...patches,
-    ...(spicy ? (options.roasts ?? []).slice(0, 1).map((roast): SquadRecapRow => ({ ...roast, tone: "roast" })) : []), ...collapse];
-  // 메신저에서 한 장으로 읽히도록 다른 줄이 많으면 상을 줄인다.
-  const rows = [...hero, ...awards.slice(0, Math.min(3, Math.max(1, MAX_ROWS - hero.length - rest.length))), ...rest];
+  const relations = relationRows(review.links, recapFacts?.revivesComplete === true, spicy);
+  // 메신저에서 한 장으로 읽히도록 여섯 줄을 넘기지 않는다. 상 하나까지 넣고 자리가 남을 때만 불명예상을, 그다음 나머지 상을 넣는다.
+  let room = MAX_ROWS - hero.length - relations.length - patches.length - collapse.length - Math.min(1, awards.length);
+  const roasts = (spicy ? options.roasts ?? [] : []).slice(0, Math.min(1, room)).map((roast): SquadRecapRow => ({ ...roast, tone: "roast" }));
+  room -= roasts.length;
+  const rows = [...hero, ...awards.slice(0, Math.min(3, 1 + room)), ...relations, ...patches, ...roasts, ...collapse];
   const quote = squadSignature(review, options.style, seed);
   if (!rows.length && !quote) return null;
   return {

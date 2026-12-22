@@ -115,13 +115,16 @@ describe("시상과 카드", () => {
     expect(spicy?.rows.map(r => r.title)).toEqual(["포복 훈련 교관", "인간 저울", "자연인상"]);
     expect(mild?.rows.map(r => r.title)).toEqual(["믿음직한 화력"]);
   });
-  it("모든 근거가 있어도 상을 줄여 일곱 줄을 넘기지 않는다", () => {
+  it("모든 근거가 있어도 여섯 줄을 넘기지 않고, 자리가 남을 때만 불명예상을 넣는다", () => {
     const members = [best("Alpha", 8), best("Beta", 5)].map((m, i) => ({ ...m, knocks: i ? 4 : 12, assists: i ? 12 : 4, revives: i }));
-    const full = recap({ review: review({ members, links: [link("revive", "Alpha", "Beta", 5), link("focus", "Alpha", "Beta", 6)] }),
+    const run = (links: Link[]) => recap({ review: review({ members, links }),
       recapFacts: facts({ damageTrend: [{ name: "Alpha", previous: 339, recent: 227, basis: "recorded" }] }),
       causeScenes: [{ type: "team_collapse", confidence: "medium", mapDisplayName: "미라마", displayTime: "1:00", metricSnapshot: { collapseKnocks: 0, collapseDeaths: 2 } }] },
     "spicy", [{ name: "Beta", title: "자연인상", stat: "기록" }]);
-    expect(full?.rows.map(r => r.title)).toEqual(["오늘의 주인공", "포복 훈련 교관", "전담 의료진", "영혼의 듀오", "인간 패치노트", "자연인상", "팀 흑역사"]);
+    const relations = [link("revive", "Alpha", "Beta", 5), link("focus", "Alpha", "Beta", 6)];
+    expect(run(relations)?.rows.map(r => r.title)).toEqual(["오늘의 주인공", "포복 훈련 교관", "전담 의료진", "영혼의 듀오", "인간 패치노트", "팀 흑역사"]);
+    expect(run(relations.slice(1))?.rows.map(r => r.title)).toEqual(["오늘의 주인공", "포복 훈련 교관", "영혼의 듀오", "인간 패치노트", "자연인상", "팀 흑역사"]);
+    expect(run([])?.rows).toHaveLength(6);
   });
   it("전체 판수·순위 확인 판수·분석 판수를 따로 담고 같은 입력은 같은 카드를 만든다", () => {
     const matches = [1, 0, 4].map((winPlace, i) => ({ matchId: `m${i}`, playedAt: "", winPlace }));
