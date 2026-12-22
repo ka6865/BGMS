@@ -348,17 +348,17 @@ export function pickVariant(variants: readonly string[] | undefined, seed: strin
 const TEAM_JABS: Record<string, { duo: string[]; squad: string[]; strong?: string[] }> = {
   backup_slow: {
     duo: ["둘이 찍는 복수극인데 전개가 좀 길다.", "복수까지 기다리다 짝꿍 목 빠지겠어."],
-    squad: ["복수 처치까지 팀 회의 한 번 열겠는데?", "갚긴 갚았어. 근데 복수에 이자가 붙겠네."],
+    squad: ["복수 처치까지 팀 회의 한 번 열겠는데?", "갚긴 갚았어. 근데 갚을 때쯤엔 다들 까먹었겠다."],
     strong: ["복수 처치까지 몇 부작이냐? 결말은 봐서 다행이야.", "복수 기다리다 원한부터 식겠다."],
   },
   trade_rate_low: {
-    duo: ["둘이서 복수극 찍기엔 결말이 좀 싱겁다.", "짝꿍 복수 성공률은 포장해 줄 수가 없네."],
+    duo: ["둘이서 복수극 찍기엔 결말이 좀 싱겁다.", "짝꿍 복수 성공률은 응원 소리로도 안 가려지네."],
     squad: ["팀 복수 성공률 앞에선 의리 얘기 잠깐 접자.", "복수 성공률에 사이다가 좀 모자라네."],
     strong: ["이 성공률로 복수극 찍으면 관객이 먼저 복수하겠다.", "복수 성공률 보니까 내 속이 다 막히네."],
   },
   knocks_many: {
     duo: ["둘이 바닥이랑 친해질 필요까진 없잖아.", "듀오 기절 기록이 꽤 묵직한데?"],
-    squad: ["단체로 바닥 체험하러 왔냐?", "팀 기절 기록은 단체 할인도 없어."],
+    squad: ["단체로 바닥 체험하러 왔냐?", "이 팀 기절 기록이면 눕기 대회는 예선 통과야."],
     strong: ["침대 회사에서 협찬 들어오겠어.", "여기 배틀그라운드야, 요가 교실이야?"],
   },
   wins_zero: {
@@ -370,12 +370,24 @@ const TEAM_JABS: Record<string, { duo: string[]; squad: string[]; strong?: strin
   knocks_few: { duo: ["둘이 바닥이랑 거리 두기 잘했네.", "이 듀오 기절 기록은 깔끔하네."], squad: ["바닥이 이 팀을 좀 서운해하겠어.", "팀 기절 기록은 잔소리할 맛이 안 나네."] },
   revive_high: { duo: ["둘이서 응급실까지 운영하냐?", "짝꿍 일으키는 기록은 인정할게."], squad: ["이 팀은 응급실 간판 달아도 되겠네.", "소생 기록만 보면 의료진이 따로 없네."] },
   smoke_rescue_high: { duo: ["짝꿍 구출 연막은 박수 쳐 줄게.", "이 듀오 연막 구출 기록은 인정."], squad: ["팀 연막 구출 기록은 내 잔소리까지 가렸네.", "연막 구출 기록은 팀 자랑감이야."] },
-  wins_some: { duo: ["둘이 치킨 맛은 봤네. 인정.", "이 듀오 치킨값은 실적으로 냈네."], squad: ["치킨 회식 영수증은 확실하네.", "이 팀 치킨 기록엔 토 달 수가 없네."] },
+  wins_some: { duo: ["둘이 치킨 맛은 봤네. 인정.", "둘이 닭다리 하나씩은 확실히 챙겼네."], squad: ["치킨 회식은 말로만 한 게 아니네.", "이 팀 치킨 기록엔 토 달 수가 없네."] },
   best_rank_top: { duo: ["둘이서 시상대까지는 올라갔네.", "듀오 최고 순위는 자랑해도 되겠어."], squad: ["최고 순위는 팀 사진 찍을 만하네.", "이 팀 최고 순위에는 박수 칠게."] },
 };
 
 export function squadLineSeed(input: Pick<SquadPunchlineInput, "teamMode" | "matchesSummary">): string {
   return [input.teamMode, ...(input.matchesSummary ?? []).map(match => match.matchId).filter(Boolean).sort()].join("|");
+}
+
+// 저장된 AI 답변에는 예전 한마디가 남아 있다. 캐시를 다시 만들지 않고 읽을 때 지금 문구로 바꾼다.
+const RETIRED_JABS: Readonly<Record<string, string>> = {
+  "갚긴 갚았어. 근데 복수에 이자가 붙겠네.": TEAM_JABS.backup_slow.squad[1],
+  "짝꿍 복수 성공률은 포장해 줄 수가 없네.": TEAM_JABS.trade_rate_low.duo[1],
+  "팀 기절 기록은 단체 할인도 없어.": TEAM_JABS.knocks_many.squad[1],
+  "이 듀오 치킨값은 실적으로 냈네.": TEAM_JABS.wins_some.duo[1],
+  "치킨 회식 영수증은 확실하네.": TEAM_JABS.wins_some.squad[0],
+};
+export function replaceRetiredJabs(text: string): string {
+  return Object.entries(RETIRED_JABS).reduce((result, [old, current]) => result.replaceAll(old, current), text);
 }
 
 function teamJab(candidate: Candidate, mode: "duo" | "squad", seed: string) {
@@ -453,7 +465,7 @@ export function squadMemberPraise(
   if (spicy && !lowSurvivedDamage && damage && !killOnly && teamSize === 4 && damage >= 25 * SHARE_HIGH_FAIR_RATIO) {
     const jab = pickVariant([
       "오늘 딜량표는 네가 단톡방에 올려라.",
-      "이 정도면 총기 수리비는 팀 경비로 청구해.",
+      "이 정도면 총이 먼저 쉬자고 하겠다.",
       "딜량표 가리고 겸손한 척하기엔 이미 늦었다.",
     ], seed + punchline.name);
     return `${fact}, 넷이 똑같이 나누면 25%인데 혼자 화력 ${Number((damage / 25).toFixed(2))}인분을 갈겼네. ${jab}`;

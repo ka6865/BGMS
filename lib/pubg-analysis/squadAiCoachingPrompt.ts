@@ -1,4 +1,4 @@
-import type { SquadReview } from "./squadReview";
+import { varyReportTail, type SquadReview } from "./squadReview";
 import { formatSquadPunchlineBlock, selectSquadMemberPunchlines, selectSquadPunchlines } from "./squadPunchlines";
 import { buildSquadObservationBlock } from "./squadMemberDistribution";
 import {
@@ -257,7 +257,7 @@ ${squadReportSummary}
 ${punchlineBlock}
 
 ${observationBlock}
-${input.review && !isMild ? `[REPLAY CONTEXT] ${input.review.clip?.fact ?? ""} ${(input.review.stories ?? []).join(" ")}
+${input.review && !isMild ? `[REPLAY CONTEXT] ${input.review.clip?.fact ?? ""} ${(input.review.stories ?? []).map(varyReportTail).join(" ")}
 ${JSON.stringify(input.review.links.slice(0, 4))}
 Links use from and to for reviver to revived, trade killer to downed teammate within 30 seconds, smoke user near a downed teammate before a revive, or an unordered same-target gun hit pair within 5 seconds. Each link covers only its own matches. Do not infer intent, smoke effectiveness, who revived from smoke, or individual fault.
 The server adds these facts to coaching. Use them to choose a related team discussion topic. Do not repeat them, assign individual blame, infer causality or claim that a single event is a pattern.` : ""}

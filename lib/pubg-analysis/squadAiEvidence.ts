@@ -1,10 +1,10 @@
-import { squadContributions, squadMildPraise, varyReportTail, type SquadAward, type SquadReview } from "./squadReview";
+import { squadContributions, squadMildPraise, squadSignature, varyReportTail, type SquadAward, type SquadReview } from "./squadReview";
 import { MAP_NAMES } from './constants';
 import { UNSUPPORTED_PLAY_INTENT, COACHING_JUDGMENT_WITHHELD, findDisallowedLatinWords, requiresRescueOpportunityEvidence } from './aiCoachingQuality';
 import { hasSquadFeedbackContent, isSquadWithheldCopy, SQUAD_SPICY_PASS_LINES, squadMetricWithheldCopy, squadWithheldCopy } from './squadAiPolicy';
 import { isSquadReviveRateEvaluable, isSquadTradeLatencyEvaluable } from './squadEvidenceSamples';
 import { SQUAD_INITIATIVE_MIN_ATTEMPTS, SQUAD_LOW_DAMAGE_MIN_MATCHES, hasLowSurvivedDamage, squadMemberFaultFeedback, type SquadMemberRecords } from './squadMemberRecords';
-import { pickVariant, squadLineSeed, selectSquadMemberPunchlines, selectSquadPunchlines, squadMemberPraise, squadPunchlineJabVariants, squadSpicyCloser, squadOverallOpinion, toSpicySquadFact } from './squadPunchlines';
+import { pickVariant, replaceRetiredJabs, squadLineSeed, selectSquadMemberPunchlines, selectSquadPunchlines, squadMemberPraise, squadPunchlineJabVariants, squadSpicyCloser, squadOverallOpinion, toSpicySquadFact } from './squadPunchlines';
 
 const BACKUP_SPEED_PATTERN = /백업|트레이드|복수.*(?:속도|시간)|trade.?latency|backup/i;
 
@@ -231,7 +231,7 @@ export function applySquadEvidencePolicy<T>(result: T, stats: Record<string, unk
   const clean = (text: unknown, field?: string): unknown => {
     if (typeof text !== "string") return text;
     // Split at sentence ends, not decimal points (e.g. 5.36 seconds).
-    let sentences = text.split(/(?<=[.!?。])\s+|\n+/);
+    let sentences = (coachingStyle === "spicy" ? replaceRetiredJabs(text) : text).split(/(?<=[.!?。])\s+|\n+/);
     // 다른 약점과 한 문장에 섞여도 속도 판정을 먼저 거른다. 뒤에 딸린 시간만 남기지 않는다.
     if (field === "weakness" && coachingStyle === "spicy" && !backupSlow) {
       sentences = sentences.filter((sentence, i, all) => !isBackupTiming(sentence)
@@ -489,14 +489,17 @@ export function applySquadEvidencePolicy<T>(result: T, stats: Record<string, unk
     const rescueAndTrade = coachingStyle === "spicy" && !visibleFault && !teamFault
       && opinionCandidates.some(item => item.id === "revive_high")
       && opinionCandidates.some(item => item.id === "trade_rate_high");
+    // 이 조합의 기록으로 만든 마무리를 먼저 쓰고, 근거가 없을 때만 일반 마무리로 돌아간다.
+    const signature = options.review && (coachingStyle === "spicy" || coachingStyle === "mild")
+      ? squadSignature(options.review, coachingStyle, closerSeed) : null;
     const closing = rescueAndTrade
       ? options.teamMode === "duo"
         ? "짝꿍 살리기랑 복수 둘 다 평균을 넘겼어. 둘이 우정 테스트 하러 와서 상대 혈압까지 테스트하냐?"
-        : "너희 팀원 한 명 눕히면 왜 상대가 손해 보는 기분이냐? 아군은 일으켜 세우고 눕힌 놈한텐 영수증까지 끊어 주네."
-      : punch ?? closer;
+        : "너희 팀원 한 명 눕히면 왜 상대가 손해 보는 기분이냐? 아군은 일으켜 세우고 눕힌 놈은 옆자리에 나란히 눕혀 주네."
+      : signature ?? punch ?? closer;
     output.overallOpinion = opinionFacts.length
       ? `${squadOverallOpinion(opinionFacts, coachingStyle)} ${closing ?? ""}`.trim()
-      : rescueAndTrade ? closing : takeaway;
+      : rescueAndTrade || signature ? closing : takeaway;
   } else if (coachingStyle === "spicy" && typeof output.overallOpinion === "string") {
     output.overallOpinion = output.overallOpinion.trim() || "기록부는 여기까지야.";
   }
@@ -505,7 +508,7 @@ export function applySquadEvidencePolicy<T>(result: T, stats: Record<string, unk
   if (review && typeof output.coaching === "string") {
     // 실제 장면 하나, 맵 이야기(최대 둘), 팀원 관계 하나를 쓴다. 근거가 없는 고정 숙제는 붙이지 않는다.
     const { clip, stories } = review;
-    const replay = clip && `${clip.fact}. ${clip.question}`;
+    const replay = clip && varyReportTail(`${clip.fact}. ${clip.question}`);
     const detail = [replay, ...(Array.isArray(stories) ? stories.map(varyReportTail) : []), contributions?.pair].filter(Boolean);
     if (detail.length) output.coaching = detail.join(" ");
   }
