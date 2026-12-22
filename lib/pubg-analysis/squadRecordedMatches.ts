@@ -21,11 +21,13 @@ export type RecordedSquadSummary = {
 
 const teamModeFamily = (teamMode: "duo" | "squad") => (teamMode === "duo" ? ["duo", "duo-fpp"] : ["squad", "squad-fpp"]);
 
-type RecordedMatch = {
+export type RecordedMatch = {
   match_id: string;
   played_at: string;
   game_mode: string;
   win_place: number;
+  match_type?: string;
+  damage?: number;
   teammates: PlayerMatchTeammate[];
 };
 
@@ -36,7 +38,7 @@ export async function loadSquadHistory(db: SupabaseClient, platform: string, own
   try {
     for (let offset = 0; ; offset += PAGE_SIZE) {
       const base = db.from("pubg_player_matches")
-        .select("match_id, played_at, game_mode, win_place, teammates, player_id, account_id")
+        .select("match_id, played_at, game_mode, match_type, win_place, damage, teammates, player_id, account_id")
         .eq("platform", platform);
       const query = (owner.account ? base.eq("account_id", owner.account) : base.eq("player_id", owner.current))
         .in("game_mode", [...teamModeFamily("duo"), ...teamModeFamily("squad")])
@@ -116,12 +118,17 @@ export async function resolveSquadNames<T extends Detail>(db: SupabaseClient, pl
   return { details: resolved, history: visible };
 }
 
+/** 같은 모드·같은 팀원 조합의 전적 기록만 순서(최신순)대로 남긴다. */
+export function recordedTeamMatches(rows: RecordedMatch[], mode: "duo" | "squad", members: string[]): RecordedMatch[] {
+  const expected = JSON.stringify(members.map(normalizeName).sort());
+  return rows.filter(row => teamModeFamily(mode).includes(row.game_mode)
+    && JSON.stringify(row.teammates.map(m => normalizeName(m.name)).sort()) === expected);
+}
+
 export function recordedSquadSummary(rows: RecordedMatch[] | null, mode: "duo" | "squad",
   members: string[], analyzedIds: ReadonlySet<string>): RecordedSquadSummary | null {
   if (!rows) return null;
-  const expected = JSON.stringify(members.map(normalizeName).sort());
-  const matches = rows.filter(row => teamModeFamily(mode).includes(row.game_mode)
-    && JSON.stringify(row.teammates.map(m => normalizeName(m.name)).sort()) === expected)
+  const matches = recordedTeamMatches(rows, mode, members)
     .map(row => ({
       matchId: row.match_id, playedAt: row.played_at,
       winPlace: Number.isInteger(row.win_place) && row.win_place > 0 ? row.win_place : 0,

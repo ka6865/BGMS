@@ -1,11 +1,13 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createServer, type Server } from "node:http";
-import { readFile } from "node:fs/promises";
+import { copyFile, mkdtemp, readdir, readFile, rm, stat } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { build } from "esbuild";
 import postcss from "postcss";
 import tailwind from "@tailwindcss/postcss";
 import puppeteer, { type Browser } from "puppeteer";
+import type { SquadRecap, SquadRecapRow } from "@/lib/pubg-analysis/squadRecap";
 import squadReady from "./fixtures/stats/squad-ready.json";
 import { SQUAD_AI_FACTS_ONLY_ERROR_CODE, SQUAD_AI_TOO_FEW_MATCHES_ERROR_CODE } from "@/lib/pubg-analysis/squadAiContract";
 
@@ -222,5 +224,107 @@ const viewports = [{ width: 375, height: 667 }, { width: 390, height: 844 }, { w
         await page.close();
       }
     }
+  }, 90_000);
+
+  it.each(viewports)("결산 카드를 미리 보고 누를 때만 실제 PNG로 저장·공유한다 $width", async (viewport) => {
+    const rows = (style: string): SquadRecapRow[] => [
+      { tone: "good", title: "오늘의 주인공", name: "LongNickname_100", stat: "분석 18판 중 한 경기 최다 킬 · 미라마 치킨 판 8킬" },
+      { tone: "good", title: style === "mild" ? "믿음직한 화력" : "포복 훈련 교관", name: "LongNickname_100", stat: "적 기절 27회 팀 최다" },
+      { tone: "good", title: style === "mild" ? "최고의 도우미" : "어시스트 공장장", name: "LongNickname_200", stat: "어시스트 18회 팀 최다" },
+      ...(style === "mild" ? [] : [
+        { tone: "team" as const, title: "소생 짝사랑", name: "LongNickname_300 → LongNickname_400", stat: "관측 18판에서 살려 준 횟수 7 대 1. 숫자만 보면 짝사랑이네." },
+        { tone: "roast" as const, title: "인간 패치노트", name: "LongNickname_200", stat: "평균 피해량 직전 10판 339 → 최근 10판 227 (기본 전적 기준). 하향 패치 세게 맞았네. 이전 버전 파일 남아 있냐?" },
+        { tone: "roast" as const, title: "팀 흑역사", name: "론도 10:07", stat: "30초 안에 전원이 쓰러졌어. 사망 3명, 기절 1명. 퇴근 시간은 칼같이 맞췄네." },
+      ]),
+    ];
+    const downloads = await mkdtemp(join(tmpdir(), "squad-recap-"));
+    try {
+      for (const style of ["spicy", "mild"]) {
+        const page = await browser.newPage();
+        const errors: string[] = [], outside: string[] = [];
+        try {
+          await page.setViewport(viewport);
+          await page.evaluateOnNewDocument(() => {
+            const store = window as unknown as { shared: { name: string; type: string; size: number }[] };
+            store.shared = [];
+            Object.defineProperty(navigator, "canShare", { value: () => true, configurable: true });
+            Object.defineProperty(navigator, "share", { configurable: true, value: async ({ files }: { files: File[] }) => {
+              store.shared.push({ name: files[0].name, type: files[0].type, size: files[0].size });
+            } });
+          });
+          const client = await page.createCDPSession();
+          await client.send("Page.setDownloadBehavior", { behavior: "allow", downloadPath: downloads });
+          await page.setRequestInterception(true);
+          page.on("pageerror", error => errors.push(String(error)));
+          page.on("request", request => {
+            const url = new URL(request.url());
+            const json = (body: unknown) => request.respond({ status: 200, contentType: "application/json", body: JSON.stringify(body) });
+            if (url.pathname === "/api/pubg/squad-analyze") return json(url.searchParams.has("groupKey") ? squadReady.details.g1 : { groups: squadReady.groups });
+            if (url.pathname === "/api/pubg/ai-squad") return json({ squadGrade: "B+", summary: "팀 기록", strength: "우승 1회", recap: {
+              members: ["LongNickname_100", "LongNickname_200", "LongNickname_300", "LongNickname_400"], grade: "B+", analyzed: 18,
+              recorded: { days: 14, total: 63, ranked: 60, wins: 6 }, rows: rows(style),
+              quote: "LongNickname_100의 미라마 치킨 판, LongNickname_300의 론도 치킨 판. 치킨 맛집을 두 군데나 뚫어 놨네." } satisfies SquadRecap });
+            if (!["data:", "blob:"].includes(url.protocol) && url.origin !== baseUrl) outside.push(url.href);
+            return request.continue();
+          });
+          const click = (text: string) => page.evaluate(label => [...document.querySelectorAll("button")].find(b => b.textContent?.includes(label))!.click(), text);
+          await page.goto(baseUrl);
+          await page.waitForFunction(() => [...document.querySelectorAll("button")].some(b => b.textContent?.includes("AI 코칭 보고서 생성")));
+          if (style === "mild") await click("다정한 맛");
+          await click("AI 코칭 보고서 생성");
+          const card = await page.waitForSelector('[data-testid="squad-recap-card"]');
+          const text = await card!.evaluate(el => (el as HTMLElement).innerText);
+          for (const part of ["최근 14일 함께한 63판", "순위 확인 60판 중 치킨 6번", "상세 분석 18판 기준", "B+", "bgms.kr", "오늘의 주인공"]) expect(text).toContain(part);
+          if (style === "mild") expect(text).not.toMatch(/흑역사|짝사랑/u);
+          expect(await card!.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+          expect(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)).toBe(false);
+          // 누르기 전에는 저장·공유가 일어나지 않는다. 기존 보고서 공유 버튼은 그대로 있다.
+          expect(await page.evaluate(() => (window as unknown as { shared: unknown[] }).shared.length)).toBe(0);
+          expect(await readdir(downloads)).toEqual([]);
+          for (const label of ["링크 공유", "링크 복사", "이미지 공유", "이미지 저장"]) {
+            expect(await page.evaluate(value => [...document.querySelectorAll("button")].some(b => b.textContent?.trim() === value), label)).toBe(true);
+          }
+
+          await click("카드 저장");
+          await page.waitForFunction(() => document.body.innerText.includes("결산 카드를 저장했어요."));
+          const file = join(downloads, "bgms-squad-recap-FixturePlayer.png");
+          await expect.poll(() => stat(file).then(info => info.size, () => 0), { timeout: 5000 }).toBeGreaterThan(10_000);
+          const png = await readFile(file);
+          expect(png.subarray(0, 8)).toEqual(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]));
+          const box = (await card!.boundingBox())!;
+          expect(Math.abs(png.readUInt32BE(16) - box.width * 3)).toBeLessThanOrEqual(3);
+          expect(Math.abs(png.readUInt32BE(20) - box.height * 3)).toBeLessThanOrEqual(3);
+          // 빈 이미지가 아닌지 네 구역마다 밝은 글자 픽셀을 센다.
+          const bright = await page.evaluate(async (base64) => {
+            const image = new Image();
+            image.src = `data:image/png;base64,${base64}`;
+            await image.decode();
+            const canvas = document.createElement("canvas");
+            canvas.width = image.width; canvas.height = image.height;
+            const context = canvas.getContext("2d")!;
+            context.drawImage(image, 0, 0);
+            return [0, 1, 2, 3].map(part => {
+              const { data } = context.getImageData(0, Math.floor(image.height * part / 4), image.width, Math.floor(image.height / 4));
+              let count = 0;
+              for (let i = 0; i < data.length; i += 4) if (data[i] + data[i + 1] + data[i + 2] > 450) count++;
+              return count;
+            });
+          }, png.toString("base64"));
+          expect(Math.min(...bright)).toBeGreaterThan(500);
+          if (process.env.SQUAD_PANEL_SCREENSHOT_DIR) {
+            await copyFile(file, join(process.env.SQUAD_PANEL_SCREENSHOT_DIR, `recap-card-${style}-${viewport.width}.png`));
+            await card!.evaluate(el => el.scrollIntoView({ block: "start" }));
+            await page.screenshot({ path: join(process.env.SQUAD_PANEL_SCREENSHOT_DIR, `recap-screen-${style}-${viewport.width}.png`) });
+          }
+          await rm(file);
+
+          await click("카드 공유");
+          await page.waitForFunction(() => (window as unknown as { shared: unknown[] }).shared.length === 1);
+          expect(await page.evaluate(() => (window as unknown as { shared: unknown[] }).shared[0])).toMatchObject({ name: "bgms-squad-recap-FixturePlayer.png", type: "image/png" });
+          expect(outside).toEqual([]);
+          expect(errors).toEqual([]);
+        } finally { await page.close(); }
+      }
+    } finally { await rm(downloads, { recursive: true, force: true }); }
   }, 90_000);
 });

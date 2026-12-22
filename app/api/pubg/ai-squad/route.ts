@@ -21,6 +21,8 @@ import {
 } from "@/lib/pubg-analysis/squadAiContract";
 
 import { applySquadEvidencePolicy, hasSquadObservations, listReplacedSquadFields } from "@/lib/pubg-analysis/squadAiEvidence";
+import { buildSquadRecap } from "@/lib/pubg-analysis/squadRecap";
+import type { SquadAward } from "@/lib/pubg-analysis/squadReview";
 import { expiredMatchDetailResponse, isMatchDetailExpired } from "@/lib/pubg-analysis/matchRetention.server";
 
 // 응답 기준 전체 예산(요약 route의 50초 route deadline과 같은 여유를 둔다).
@@ -467,6 +469,12 @@ async function runSquadRoute(request: Request, requestId: string, startedAt: num
       review: squadData.review,
     };
 
+    // 결산 카드는 매번 현재 기록으로 만들어 응답에만 붙인다. AI 캐시에는 저장하지 않는다.
+    const withRecap = <T extends { roasts?: SquadAward[] }>(result: T) => {
+      const recap = buildSquadRecap(squadData, { style: policyCoachingStyle, roasts: result.roasts, matchesSummary: canonicalMatchesSummary });
+      return recap ? { ...result, recap } : result;
+    };
+
     // 계산된 팀 지표만 담은 사실 응답. AI 해석이 없음을 명시하고 캐시에는 저장하지 않는다.
     const factsOnlyResponse = (reason: "timeout" | "provider" | "disabled") => {
       timing.outcome = "facts_only";
@@ -516,14 +524,14 @@ async function runSquadRoute(request: Request, requestId: string, startedAt: num
           platform: requestedPlatform,
         }));
         timing.outcome = "cache_hit";
-        return NextResponse.json(applySquadEvidencePolicy(
+        return NextResponse.json(withRecap(applySquadEvidencePolicy(
           sanitizeSquadAbilityClaims(sanitizeAiCoachingLanguage(cached.ai_result), policyCoachingStyle),
           canonicalStats,
           canonicalGrade,
           canonicalScores,
           canonicalRoleProfiles,
           policyOptions,
-        ));
+        )));
       }
     } catch (dbErr) {
       if (request.signal.aborted) throw new SquadRequestAbortedError();
@@ -591,7 +599,7 @@ async function runSquadRoute(request: Request, requestId: string, startedAt: num
       return factsOnlyResponse(timedOut ? "timeout" : "provider");
     }
 
-    let resultJson: unknown;
+    let resultJson: { roasts?: SquadAward[] };
     try {
       const validJsonString = extractValidJson(generation.text);
       const rawResult = JSON.parse(validJsonString);
@@ -656,7 +664,7 @@ async function runSquadRoute(request: Request, requestId: string, startedAt: num
     timing.stages.persist = Date.now() - persistStartedAt;
 
     timing.outcome = "generated";
-    return NextResponse.json(resultJson);
+    return NextResponse.json(withRecap(resultJson));
 
   } catch (error) {
     console.error("[AI-SQUAD-ERROR]", error);

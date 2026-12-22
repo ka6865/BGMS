@@ -378,6 +378,11 @@ export function squadLineSeed(input: Pick<SquadPunchlineInput, "teamMode" | "mat
   return [input.teamMode, ...(input.matchesSummary ?? []).map(match => match.matchId).filter(Boolean).sort()].join("|");
 }
 
+/** 총평 마무리와 결산 카드가 같은 문구를 고르도록 함께 쓰는 시드. */
+export function squadCloserSeed(input: Parameters<typeof squadLineSeed>[0], names: readonly string[]): string {
+  return squadLineSeed(input) + [...names].sort().join(",");
+}
+
 // 저장된 AI 답변에는 예전 한마디가 남아 있다. 캐시를 다시 만들지 않고 읽을 때 지금 문구로 바꾼다.
 const RETIRED_JABS: Readonly<Record<string, string>> = {
   "갚긴 갚았어. 근데 복수에 이자가 붙겠네.": TEAM_JABS.backup_slow.squad[1],

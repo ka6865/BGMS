@@ -4,7 +4,7 @@ import { UNSUPPORTED_PLAY_INTENT, COACHING_JUDGMENT_WITHHELD, findDisallowedLati
 import { hasSquadFeedbackContent, isSquadWithheldCopy, SQUAD_SPICY_PASS_LINES, squadMetricWithheldCopy, squadWithheldCopy } from './squadAiPolicy';
 import { isSquadReviveRateEvaluable, isSquadTradeLatencyEvaluable } from './squadEvidenceSamples';
 import { SQUAD_INITIATIVE_MIN_ATTEMPTS, SQUAD_LOW_DAMAGE_MIN_MATCHES, hasLowSurvivedDamage, squadMemberFaultFeedback, type SquadMemberRecords } from './squadMemberRecords';
-import { pickVariant, replaceRetiredJabs, squadLineSeed, selectSquadMemberPunchlines, selectSquadPunchlines, squadMemberPraise, squadPunchlineJabVariants, squadSpicyCloser, squadOverallOpinion, toSpicySquadFact } from './squadPunchlines';
+import { pickVariant, replaceRetiredJabs, squadCloserSeed, squadLineSeed, selectSquadMemberPunchlines, selectSquadPunchlines, squadMemberPraise, squadPunchlineJabVariants, squadSpicyCloser, squadOverallOpinion, toSpicySquadFact } from './squadPunchlines';
 
 const BACKUP_SPEED_PATTERN = /백업|트레이드|복수.*(?:속도|시간)|trade.?latency|backup/i;
 
@@ -462,7 +462,7 @@ export function applySquadEvidencePolicy<T>(result: T, stats: Record<string, unk
   const statedElsewhere = ["summary", "strength", "weakness", "coaching"].map(field => typeof output[field] === "string" ? (output[field] as string).replace(/\s+/gu, "") : "").join("|");
   const opinionFacts = opinionCandidates.filter(item => !statedElsewhere.includes(factCore(item.fact))).slice(0, 2);
   // 이 조합의 기록으로 만든 마무리를 먼저 쓰고, 근거가 없을 때만 일반 마무리로 돌아간다.
-  const closerSeed = lineSeed + roleProfiles.map(profile => profile.name).sort().join(",");
+  const closerSeed = squadCloserSeed(options, roleProfiles.map(profile => profile.name));
   const signature = options.review && (coachingStyle === "spicy" || coachingStyle === "mild")
     ? squadSignature(options.review, coachingStyle, closerSeed) : null;
   if (typeof output.overallOpinion === "string" && opinionCandidates.length > 0) {

@@ -205,6 +205,30 @@ describe("AI squad route stability", () => {
     await mockAfter.mock.calls[0][0];
   });
 
+  it("결산 카드는 응답에만 붙이고 AI 캐시와 캐시 키를 바꾸지 않는다", async () => {
+    const member = (name: string, kills: number) => ({ name, repeats: { short: 0, empty: 0, measured: 3, longCount: 0, longDamage: 0 },
+      highlight: `이번 3판 최고 기록은 에란겔 치킨 판에서 ${kills}킬.`, knocks: 0, assists: 0, kills, damage: 900, revives: 0, played: 3, survived: 3, avgSurvival: 900 });
+    const review = { members: [member("Player_A", 8), member("Beta", 5)], clip: null, stories: [], links: [], runnerUp: null };
+    const base = squadFixture({ review });
+    const run = async (recapFacts: unknown, cachedResult: unknown = null) => {
+      mockGetSquadAnalysisData.mockResolvedValue({ ...base, recapFacts });
+      const cache = cacheChain({ data: cachedResult ? { ai_result: cachedResult } : null, error: null });
+      mockSquadSupabase(cache);
+      const body = await (await aiSquadPOST(squadRequest())).json();
+      return { body, saved: cache.upsert.mock.calls[0]?.[0], hash: cache.eq.mock.calls.find(([column]: [string]) => column === "match_ids_hash")[1] };
+    };
+    streamScripts.push({ kind: "ok", text: JSON.stringify(modelResult) });
+    const fresh = await run({ damageTrend: [], revivesComplete: false });
+    expect(fresh.body.recap.rows[0]).toMatchObject({ title: "오늘의 주인공", name: "Player_A" });
+    expect(fresh.saved.ai_result).not.toHaveProperty("recap");
+    const hit = await run({ damageTrend: [], revivesComplete: false }, fresh.saved.ai_result);
+    expect(hit.body).toEqual(fresh.body);
+    const changed = await run({ damageTrend: [{ name: "Beta", previous: 100, recent: 200, basis: "detail" }], revivesComplete: true }, fresh.saved.ai_result);
+    expect(changed.hash).toBe(fresh.hash);
+    expect(changed.body.recap.rows.map((row: { title: string }) => row.title)).toContain("인간 패치노트");
+    expect(streamCalls).toHaveLength(1);
+  });
+
   it("moves to the next model when the first model fails before its response starts, then persists the second model's result", async () => {
     streamScripts.push({ kind: "error", error: new Error("gemini unavailable") }, {
       kind: "ok", text: JSON.stringify(modelResult), usage: { inputTokens: 12, outputTokens: 34 },
