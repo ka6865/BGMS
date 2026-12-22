@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { buildSquadReview } from "@/lib/pubg-analysis/squadReview";
 import { sanitizeAiCoachingLanguage } from "@/lib/pubg-analysis/aiCoachingQuality";
 import { applySquadEvidencePolicy } from "@/lib/pubg-analysis/squadAiEvidence";
 
@@ -313,5 +314,78 @@ describe("매운맛 팀 조합 복기", () => {
     expect(result.overallOpinion).toContain("짝꿍");
     expect(result.coaching).toContain("둘이");
     expect(result.memberFeedbacks[0].praise).not.toContain("인분");
+  });
+});
+
+describe("착한맛 팀 기록 정리", () => {
+  const names = ["Alpha", "Bravo", "Charlie"];
+  const damage = (avg: number) => ({ firstDeaths: null, farFromTeam: null, initiative: null, damage: { avg, matches: 6, baseline: 340 } });
+  const profiles = names.map((name, i) => ({ name, shares: { damage: [60, 25, 15][i], kill: [60, 25, 15][i] }, totalKills: 5, records: damage([300, 136, 250][i]) }));
+  const games = Array.from({ length: 4 }, (_, i) => ({ matchId: `m${i}`, mapName: "Baltic_Main", winPlace: i + 2, fullResult: { team: names.map((name, n) => (
+    { name, DBNOs: 0, assists: 0, revives: 0, timeSurvived: 1200, kills: n === 0 ? (i === 1 ? 5 : 0) : 1, damageDealt: n === 0 && i !== 1 ? 0 : 200 })) } }));
+  const review = { ...buildSquadReview(games, names, []), links: [{ kind: "revive" as const, from: "Bravo", to: "Alpha", count: 2, matches: 4 }] };
+  const source = { summary: "", strength: "", weakness: "부활 성공률이 낮습니다.", coaching: "부활 기회를 더 적극적으로 살려보세요.", overallOpinion: "총평",
+    memberFeedbacks: names.map(name => ({ name, praise: "모델 칭찬", fault: "모델 지적", advice: "모델 조언" })) };
+  const placements = Array.from({ length: 13 }, (_, i) => ({ winPlace: i ? 5 : 1 }));
+  const run = (input: typeof source, stats = {}, extra = {}) => applySquadEvidencePolicy(input, stats, null, undefined, profiles,
+    { coachingStyle: "mild", teamMode: "squad", review, matchesSummary: placements, analyzedMatchCount: 10, benchmarkStats: { avgTradeableTradeRate: 20, avgTradeLatency: 10000 }, ...extra });
+
+  it("개인 칭찬은 비중이 아니라 최고 경기와 팀원을 도운 기록으로 쓰고 근거가 없으면 비운다", () => {
+    const [alpha, bravo, charlie] = run(source).memberFeedbacks;
+    expect(alpha.praise).toBe("이번 4판 최고 기록은 에란겔 3등 판의 5킬입니다.");
+    expect(bravo.praise).toMatch(/^관측 4판에서 Alpha 님을 2번 소생했습니다\. .+입니다\.$|이어 가면 좋겠습니다\.$/u);
+    expect(charlie.praise).toBe("");
+  });
+
+  it("못한 점 판정 없이 중립 기록 하나와 행동 하나만 권한다", () => {
+    const members = run(source).memberFeedbacks;
+    expect(members.every(item => item.fault === "")).toBe(true);
+    expect(members[1].advice).toMatch(/^5분 이상 생존한 6경기의 경기당 피해량은 136, 같은 모드 평균은 340입니다\. [^.]+보세요\.$/u);
+  });
+
+  it("기준에 걸린 기록이 없으면 모델이 쓴 약점을 버리고, 있으면 그 기록과 행동 하나만 쓴다", () => {
+    expect(run(source).weakness).toBe("");
+    expect(run(source).coaching).not.toContain("부활");
+    expect(run(source, { avgTradeLatency: 12999, totalTradeKills: 6 }).weakness).toBe("");
+    const slow = run({ ...source, summary: "기록 확인." }, { avgTradeLatency: 13000, totalTradeKills: 6 });
+    expect(slow.weakness).toContain("백업 속도 평균 13.0초");
+    expect(slow.coaching).toBe("아군이 기절하면 쓰러뜨린 적의 위치부터 함께 확인해 보세요.");
+    const noWin = run(source, {}, { matchesSummary: placements.map(() => ({ winPlace: 5 })) });
+    expect(JSON.stringify(noWin)).not.toMatch(/우승 기록이 0회/u);
+  });
+
+  it("상세 분석 범위로 잘못 적은 우승을 전체 경기 기준으로 바로잡는다", () => {
+    const result = run({ ...source, summary: "상세 분석 가능한 10경기 기준 우승 1회를 기록했고 아군 기절은 경기당 2.9회입니다.",
+      strength: "최근 13경기 중 상세 분석 가능한 10경기 기준 우승 1회를 기록했습니다." });
+    expect(result.summary).toBe("최근 13경기에서 우승 1회를 기록했습니다. 최근 13경기 중 상세 분석 가능한 10경기 기준 아군 기절은 경기당 2.9회입니다.");
+    expect(result.strength).toBe("");
+    expect(run(result)).toEqual(result);
+  });
+
+  it.each([
+    ["상세 분석 가능한 10경기 기준 우승 1회입니다.", "최근 13경기에서 우승 1회를 기록했습니다."],
+    ["상세 분석 가능한 10경기 기준 우승 1회를 거뒀습니다.", "최근 13경기에서 우승 1회를 기록했습니다."],
+    ["상세 분석 가능한 10경기에서 우승은 2회였습니다.", "최근 13경기에서 우승 1회를 기록했습니다."],
+    ["상세 분석 가능한 10경기 기준 1회 우승을 차지했습니다.", "최근 13경기에서 우승 1회를 기록했습니다."],
+    ["상세 분석 가능한 10경기 기준 한 번 우승했습니다.", "최근 13경기에서 우승 1회를 기록했습니다."],
+    ["상세 분석 가능한 10경기 기준 우승 1회를 거뒀고 아군 기절은 경기당 2.9회입니다.", "최근 13경기에서 우승 1회를 기록했습니다. 최근 13경기 중 상세 분석 가능한 10경기 기준 아군 기절은 경기당 2.9회입니다."],
+    ["상세 분석 가능한 10경기 기준 아군 기절은 경기당 2.9회이고 우승은 1회입니다.", "상세 분석 가능한 10경기 기준 아군 기절은 경기당 2.9회이고 최근 13경기에서 우승 1회입니다."],
+    ["상세 분석 가능한 10경기 기준 아군 기절은 경기당 2.9회이며 최근 13경기에서 우승 1회를 기록했습니다.", "상세 분석 가능한 10경기 기준 아군 기절은 경기당 2.9회이며 최근 13경기에서 우승 1회를 기록했습니다."],
+    ["상세 분석 가능한 10경기 기준 아군 기절은 경기당 2.9회입니다.", "상세 분석 가능한 10경기 기준 아군 기절은 경기당 2.9회입니다."],
+  ])("종결 표현과 위치가 달라도 우승 범위를 바로잡는다: %s", (summary, expected) => {
+    const result = run({ ...source, summary });
+    expect(result.summary).toBe(expected);
+    expect(run(result)).toEqual(result);
+  });
+
+  it("요약이 이미 말한 기록은 점검할 기록에서 되풀이하지 않고 행동은 남긴다", () => {
+    const stats = { avgTradeLatency: 14000, totalTradeKills: 6 };
+    const extra = { matchesSummary: [], analyzedMatchCount: undefined };
+    const result = run(source, stats, extra);
+    expect(result.summary).toContain("백업 속도 평균 14.0초");
+    expect(result.weakness).toBe("");
+    expect(result.coaching).toBe("아군이 기절하면 쓰러뜨린 적의 위치부터 함께 확인해 보세요.");
+    expect(run(result, stats, extra)).toEqual(result);
+    expect(run({ ...source, summary: "기록 확인." }, stats, extra).weakness).toContain("백업 속도 평균 14.0초");
   });
 });

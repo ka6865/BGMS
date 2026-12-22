@@ -1265,19 +1265,21 @@ export default function SquadAnalysisPanel({
      
                   {/* Detail Content */}
                   <div className="w-full md:col-span-9 space-y-4 min-w-0">
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                      <div className={`rounded-lg bg-zinc-950/40 p-4 border border-zinc-800/40 ${hasSquadFeedbackContent(aiFeedback.weakness) ? "" : "sm:col-span-2"}`}>
-                        <h5 className="text-xs font-bold text-green-400 mb-1 flex items-center gap-1.5">
-                          <span className="h-1.5 w-1.5 rounded-full bg-green-400" />
-                          {teamLabel} 협동 강점
-                        </h5>
-                        <p className="text-xs text-zinc-200 leading-relaxed font-medium">{aiFeedback.strength}</p>
-                      </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 empty:hidden">
+                      {hasSquadFeedbackContent(aiFeedback.strength) && (
+                        <div className={`rounded-lg bg-zinc-950/40 p-4 border border-zinc-800/40 ${hasSquadFeedbackContent(aiFeedback.weakness) ? "" : "sm:col-span-2"}`}>
+                          <h5 className="text-xs font-bold text-green-400 mb-1 flex items-center gap-1.5">
+                            <span className="h-1.5 w-1.5 rounded-full bg-green-400" />
+                            {teamLabel} 협동 강점
+                          </h5>
+                          <p className="text-xs text-zinc-200 leading-relaxed font-medium">{aiFeedback.strength}</p>
+                        </div>
+                      )}
                       {hasSquadFeedbackContent(aiFeedback.weakness) && (
-                        <div className="rounded-lg bg-zinc-950/40 p-4 border border-zinc-800/40">
+                        <div className={`rounded-lg bg-zinc-950/40 p-4 border border-zinc-800/40 ${hasSquadFeedbackContent(aiFeedback.strength) ? "" : "sm:col-span-2"}`}>
                           <h5 className="text-xs font-bold text-red-400 mb-1 flex items-center gap-1.5">
                             <span className="h-1.5 w-1.5 rounded-full bg-red-400" />
-                            {teamLabel} 취약점
+                            {teamLabel} {coachingStyle === "mild" ? "함께 점검할 기록" : "취약점"}
                           </h5>
                           <p className="text-xs text-zinc-200 leading-relaxed font-medium">{aiFeedback.weakness}</p>
                         </div>

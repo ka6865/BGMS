@@ -85,7 +85,7 @@ describe("squadFaultCandidates", () => {
 
   it("선제 타격 성공이 시도의 절반 미만이고 시도가 6회 이상일 때만 후보가 된다", () => {
     const low = squadFaultCandidates([member("A", { firstDeaths: null, initiative: { successes: 2, attempts: 8, matches: 3 }, farFromTeam: null })]);
-    expect(low.get("A")).toEqual(["선제 타격 시도 8회 중 2회만 성공했습니다."]);
+    expect(low.get("A")).toEqual(["선제 타격은 8회 시도해 2회 성공했습니다."]);
     const half = squadFaultCandidates([member("A", { firstDeaths: null, initiative: { successes: 4, attempts: 8, matches: 3 }, farFromTeam: null })]);
     expect(half.get("A")).toEqual([]);
     const few = squadFaultCandidates([member("A", { firstDeaths: null, initiative: { successes: 0, attempts: 5, matches: 3 }, farFromTeam: null })]);
@@ -94,7 +94,7 @@ describe("squadFaultCandidates", () => {
 
   it("멀리 떨어진 기절·사망은 측정 3경기 이상이고 절반 이상일 때만 후보가 된다", () => {
     const far = (count: number, measured: number) => squadFaultCandidates([member("A", { firstDeaths: null, initiative: null, farFromTeam: { count, measured } })]).get("A");
-    expect(far(3, 5)).toEqual(["기절·사망 순간 가장 가까운 생존 팀원이 80m 밖에 있던 경기가 측정된 5경기 중 3경기입니다."]);
+    expect(far(3, 5)).toEqual(["기절·사망 순간 가장 가까운 생존 팀원이 80m 밖에 있던 경기는 측정된 5경기 중 3경기입니다."]);
     expect(far(2, 5)).toEqual([]);
     expect(far(2, 2)).toEqual([]);
   });
@@ -104,7 +104,7 @@ describe("squadFaultCandidates", () => {
       member("A", { firstDeaths: { count: a, matches: 7 }, initiative: null, farFromTeam: null }),
       member("B", { firstDeaths: { count: b, matches: 7 }, initiative: null, farFromTeam: null }),
     ];
-    expect(squadFaultCandidates(some(3, 1)).get("A")).toEqual(["생존 시간이 기록된 팀원 중 생존 시간이 가장 짧았던 경기가 비교한 7경기 중 3경기로 팀 최다입니다."]);
+    expect(squadFaultCandidates(some(3, 1)).get("A")).toEqual(["생존 시간이 기록된 팀원 중 생존 시간이 가장 짧았던 경기는 비교한 7경기 중 3경기입니다."]);
     expect(squadFaultCandidates(some(3, 3)).get("A")).toEqual([]);
     expect(squadFaultCandidates(some(2, 1)).get("A")).toEqual([]);
   });

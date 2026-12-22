@@ -1,4 +1,4 @@
-import { squadContributions, varyReportTail, type SquadAward, type SquadReview } from "./squadReview";
+import { squadContributions, squadMildPraise, varyReportTail, type SquadAward, type SquadReview } from "./squadReview";
 import { UNSUPPORTED_PLAY_INTENT, COACHING_JUDGMENT_WITHHELD, findDisallowedLatinWords, requiresRescueOpportunityEvidence } from './aiCoachingQuality';
 import { isSquadWithheldCopy, SQUAD_SPICY_PASS_LINES, squadMetricWithheldCopy, squadWithheldCopy } from './squadAiPolicy';
 import { isSquadReviveRateEvaluable, isSquadTradeLatencyEvaluable } from './squadEvidenceSamples';
@@ -48,6 +48,27 @@ const TIME_FOLLOWUP = /^(?:무려\s*)?\d+(?:\.\d+)?\s*초(?:나|가|씩|밖에|�
 function isBackupTiming(sentence: string): boolean {
   return !isSquadWithheldCopy(sentence) && (BACKUP_SPEED_PATTERN.test(sentence)
     || /복수.{0,24}(?:느리|느려|느렸|느린|늦|걸렸|걸린|지연)|(?:느린|늦은)\s*복수/u.test(sentence));
+}
+
+const ANALYZED_SCOPE = /(?:최근 \d+경기 중 )?상세 분석 가능한 \d+경기(?:\s*(?:기준|동안|에서|중))?(?:으로|에서)?,?\s*/u;
+const WIN_COUNT = /우승(?:\s*기록)?(?:은|이|을)?\s*(?:\d+|한|두|세|네)\s*(?:회|번|차례)|(?:\d+|한|두|세|네)\s*(?:회|번|차례)(?:의)?\s*우승/u;
+
+/** 상세 분석 경기 수에 붙은 우승을 순위가 있는 전체 경기 기준으로 바로잡는다. 종결 표현이 아니라 문장 안의 범위로 판정한다. */
+function correctWinScope(text: string, scope: string, total: number, wins: number): string {
+  const count = `최근 ${total}경기에서 우승 ${wins}회`;
+  return text.split(/(?<=[.!?。！？])\s+/u).map(sentence => {
+    const win = WIN_COUNT.exec(sentence);
+    if (!win || !ANALYZED_SCOPE.test(sentence.slice(0, win.index))) return sentence;
+    const before = sentence.slice(0, win.index).replace(new RegExp(`${ANALYZED_SCOPE.source}$`, "u"), "");
+    // 이미 전체 경기 범위가 우승 바로 앞에 있으면 그대로 둔다.
+    if (/최근 \d+경기(?:\s*(?:에서|중|동안|기준))?\s*$/u.test(before)) return sentence;
+    const tail = sentence.slice(win.index + win[0].length).replace(/^을/u, "를");
+    if (before.trim()) return `${before}${count}${tail}`;
+    // 뒤에 다른 팀 지표가 이어지면 문장을 나누고 원래 범위를 돌려준다.
+    const next = /^[^\d,]{0,12}?(?:고|며|지만|는데|으나|면서),?\s+(?=.*\d)(.+)$/u.exec(tail);
+    if (next) return `${count}를 기록했습니다. ${/^최근 \d+경기|^상세 분석/u.test(next[1]) ? "" : scope}${next[1]}`;
+    return /^[^\d]{0,14}$/u.test(tail) ? `${count}를 기록했습니다.` : `${count}${tail}`;
+  }).join(" ");
 }
 
 function oneDecimal(value: number): string {
@@ -152,6 +173,8 @@ function memberReview(records: SquadMemberRecords | null | undefined, spicy: boo
 export function applySquadEvidencePolicy<T>(result: T, stats: Record<string, unknown>, grade: string | null, scores?: Record<string, unknown>, roleProfiles: Array<{ name: string; shares?: Record<string, number | null>; totalKills?: number | null; records?: SquadMemberRecords | null }> = [], options: SquadEvidencePolicyOptions = {}): T & { awards?: SquadAward[]; roasts?: SquadAward[] } {
   if (!result || typeof result !== "object" || Array.isArray(result)) throw new Error("Invalid squad coaching result");
   const coachingStyle = options.coachingStyle;
+  const review = coachingStyle === "spicy" ? options.review : undefined;
+  const mildReview = coachingStyle === "mild" ? options.review : undefined;
   // 백업 속도는 복수 표본이 기준 미만이면 관측되지 않은 것으로 보고, 해당 문장을 보류한다.
   const tradeLatencyEvaluable = isSquadTradeLatencyEvaluable(stats);
   const missing = metrics.filter(({ key }) => !isObserved(stats, key)
@@ -159,7 +182,9 @@ export function applySquadEvidencePolicy<T>(result: T, stats: Record<string, unk
     || (key === "avgCoverRate" && scores !== undefined && !isObserved(scores, "focusFire")));
   // 새 응답과 캐시에서 같은 canonical 기록으로 재료를 한 번만 고른다.
   const lineSeed = squadLineSeed(options);
-  const teamPunchlines = selectSquadPunchlines({ teamMode: options.teamMode, stats, scores, squadGrade: grade, benchmarkStats: options.benchmarkStats, matchesSummary: options.matchesSummary, roleProfiles });
+  const teamPunchlines = selectSquadPunchlines({ teamMode: options.teamMode, stats, scores, squadGrade: grade, benchmarkStats: options.benchmarkStats, matchesSummary: options.matchesSummary, roleProfiles })
+    // 착한맛은 우승이 없다는 사실을 요약이나 점검할 기록으로 내세우지 않는다.
+    .filter(item => !mildReview || item.id !== "wins_zero");
   const backupSlow = teamPunchlines.some(item => item.id === "backup_slow");
   // 닉네임은 라틴 문자여도 허용한다. 그 밖의 영어 단어가 남은 문장은 화면에 내보내지 않는다.
   const memberNames = roleProfiles.map(profile => profile.name);
@@ -276,6 +301,13 @@ export function applySquadEvidencePolicy<T>(result: T, stats: Record<string, unk
   for (const field of ["summary", "strength", "weakness", "coaching", "overallOpinion"]) {
     if (typeof output[field] === "string") output[field] = (output[field] as string).replace(/(?:최근 \d+경기 중 )?상세 분석 가능한 \d+경기 기준\s*(?=최근 \d+경기)/gu, "");
   }
+  // 착한맛에서 상세 분석 범위를 우승에 붙인 문장은 우승 기준 경기 수로 바로잡는다. 뒤에 이어진 팀 지표에는 원래 범위를 돌려준다.
+  if (mildReview && scope) {
+    const places = options.matchesSummary!.map(match => match.winPlace);
+    for (const field of ["summary", "strength", "overallOpinion"]) {
+      if (typeof output[field] === "string") output[field] = correctWinScope(output[field] as string, scope, places.length, places.filter(place => place === 1).length);
+    }
+  }
   // 앞 칸에 이미 나온 문장은 뒤 칸에서 뺀다(요약=강점, 약점=코칭 반복). 분석 범위 머리말 차이는 같은 문장으로 본다.
   const sentenceKey = (sentence: string) => sentence.replace(/^(?:최근 \d+경기 중 )?상세 분석 가능한 \d+경기 기준\s*/u, "").replace(/\s+/gu, "");
   const seenSentences = new Set<string>();
@@ -305,6 +337,18 @@ export function applySquadEvidencePolicy<T>(result: T, stats: Record<string, unk
     ? { ...item, fact: `${scope}${item.fact}` } : item);
   // 구조율과 연막 구출은 선택기에서 칭찬 재료만 만든다. 딜 분배는 재료가 아니다.
   const gap = scopedPunchlines.find(item => item.kind === "roast");
+  if (mildReview) {
+    // 모델이 만든 약점과 과제 대신, 기준에 걸린 팀 기록 하나와 행동 하나만 쓴다. 해당 기록이 없으면 비운다.
+    const advice: Record<string, string> = {
+      trade_rate_low: "가까운 아군이 기절하면 같은 적을 함께 볼 수 있는 자리인지 먼저 확인해 보세요.",
+      knocks_many: "첫 교전 전에 가까운 엄폐물과 팀원 위치를 함께 확인해 보세요.",
+      backup_slow: "아군이 기절하면 쓰러뜨린 적의 위치부터 함께 확인해 보세요.",
+    };
+    // 요약·강점이 이미 말한 기록은 되풀이하지 않고 행동만 남긴다.
+    const stated = `${output.summary ?? ""}${output.strength ?? ""}`.replace(/\s+/gu, "");
+    output.weakness = gap && !stated.includes(factCore(gap.fact)) ? gap.fact : "";
+    output.coaching = gap ? advice[gap.id] ?? "" : "";
+  }
   if (coachingStyle === "spicy" && gap && typeof output.weakness === "string") {
     const weakness = output.weakness.trim() ? output.weakness : [toSpicySquadFact(gap.fact),
       gap.jab && !String(output.summary).includes(gap.jab) ? gap.jab : ""].filter(Boolean).join(" ");
@@ -349,9 +393,8 @@ export function applySquadEvidencePolicy<T>(result: T, stats: Record<string, unk
   }
   // 개인 기록을 가진 roleProfiles면 못한 점과 조언은 모델 문장 대신 서버가 고정 기준으로 쓴 문장으로 확정한다.
   // 모델이 없는 기준을 만들거나 비꼬는 말투를 지우는 일을 막고, 후보가 없는 팀원은 빈 칸으로 둔다.
-  const review = coachingStyle === "spicy" ? options.review : undefined;
   const recordsAware = roleProfiles.length > 0 && roleProfiles.every(profile => profile.records !== undefined);
-  const fixedFeedback = recordsAware ? squadMemberFaultFeedback(roleProfiles, coachingStyle === "spicy" ? "spicy" : "mild", lineSeed, review) : null;
+  const fixedFeedback = recordsAware ? squadMemberFaultFeedback(roleProfiles, coachingStyle === "spicy" ? "spicy" : "mild", lineSeed, options.review) : null;
   const opinionCandidates = scopedPunchlines;
   // 다른 칸에 이미 나온 사실은 총평에서 다시 말하지 않는다. 서버가 채운 약점도 같은 화면에 보이므로 포함한다.
   const statedElsewhere = ["summary", "strength", "weakness", "coaching"].map(field => typeof output[field] === "string" ? (output[field] as string).replace(/\s+/gu, "") : "").join("|");
@@ -396,6 +439,7 @@ export function applySquadEvidencePolicy<T>(result: T, stats: Record<string, unk
     output.overallOpinion = output.overallOpinion.trim() || "기록부는 여기까지야.";
   }
   const contributions = review && squadContributions(review);
+  const mildPraise = mildReview && squadMildPraise(mildReview);
   if (review && typeof output.coaching === "string") {
     // 실제 장면 하나, 맵 이야기(최대 둘), 팀원 관계 하나를 쓴다. 근거가 없는 고정 숙제는 붙이지 않는다.
     const { clip, stories } = review;
@@ -442,7 +486,7 @@ export function applySquadEvidencePolicy<T>(result: T, stats: Record<string, unk
       };
       const fixed = profile ? fixedFeedback?.get(profile.name) : undefined;
       const punchline = profile && memberPunchlines.get(profile.name);
-      const praise = contributions?.praise.get(profile?.name ?? "") ?? (punchline ? squadMemberPraise(punchline, coachingStyle === "spicy" ? "spicy" : "mild", profile?.shares, hasLowSurvivedDamage(profile?.records), lineSeed, roleProfiles.length) : "");
+      const praise = mildPraise ? mildPraise.get(profile?.name ?? "") ?? "" : contributions?.praise.get(profile?.name ?? "") ?? (punchline ? squadMemberPraise(punchline, coachingStyle === "spicy" ? "spicy" : "mild", profile?.shares, hasLowSurvivedDamage(profile?.records), lineSeed, roleProfiles.length) : "");
       if (fixed) {
         const life = !praise ? review?.members.find(m => m.name === profile?.name) : undefined;
         const advice = fixed.advice || memberReview(profile?.records, coachingStyle === "spicy", usedReviews, lineSeed + member.name, life);
