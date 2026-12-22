@@ -154,9 +154,10 @@ const squadResponseSchema = {
         required: ["name", "praise", "fault", "advice"],
       },
     },
+    teamLines: { type: SchemaType.ARRAY, items: { type: SchemaType.STRING } },
     overallOpinion: { type: SchemaType.STRING },
   },
-  required: ["squadGrade", "summary", "strength", "weakness", "coaching", "memberFeedbacks", "overallOpinion"],
+  required: ["squadGrade", "summary", "strength", "weakness", "coaching", "memberFeedbacks", "teamLines", "overallOpinion"],
 };
 
 function createSuccessfulLongBackupMatch() {

@@ -109,9 +109,13 @@ function stableIndex(seed: string, size: number): number {
   return hash % size;
 }
 
+export function hasUnsupportedSquadAbility(text: string): boolean {
+  return SQUAD_UNSUPPORTED_ABILITY_PATTERNS.some(pattern => pattern.test(text));
+}
+
 function isUnsupportedSquadSentence(sentence: string, blameField = false): boolean {
   return hasUnsupportedSummaryInference(sentence)
-    || SQUAD_UNSUPPORTED_ABILITY_PATTERNS.some(pattern => pattern.test(sentence))
+    || hasUnsupportedSquadAbility(sentence)
     || (blameField && SQUAD_SHARE_BLAME_PATTERN.test(sentence));
 }
 

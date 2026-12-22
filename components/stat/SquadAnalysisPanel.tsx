@@ -676,7 +676,8 @@ export default function SquadAnalysisPanel({
       pixelRatio: target === "recap" ? 3 : 2,
       // 가운데 정렬 여백이 이미지 안으로 밀려 들어가지 않게 한다.
       style: { margin: "0" },
-      backgroundColor: "#0c0a1f",
+      // 결산 카드는 맛에 따라 카드 자체의 바탕색을 쓴다.
+      ...(target === "report" ? { backgroundColor: "#0c0a1f" } : {}),
     });
     const response = await fetch(dataUrl);
     return response.blob();
