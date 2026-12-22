@@ -228,12 +228,12 @@ const viewports = [{ width: 375, height: 667 }, { width: 390, height: 844 }, { w
 
   it.each(viewports)("결산 카드를 미리 보고 누를 때만 실제 PNG로 저장·공유한다 $width", async (viewport) => {
     const rows = (style: string): SquadRecapRow[] => [
-      { tone: "good", title: "오늘의 주인공", name: "LongNickname_100", stat: "분석 18판 중 한 경기 최다 킬 · 미라마 치킨 판 8킬" },
+      { tone: "good", hero: true, title: "오늘의 주인공", name: "LongNickname_100", stat: "분석 18판 중 한 경기 최다 킬 · 미라마 치킨 판 8킬" },
       { tone: "good", title: style === "mild" ? "믿음직한 화력" : "포복 훈련 교관", name: "LongNickname_100", stat: "적 기절 27회 팀 최다" },
       { tone: "good", title: style === "mild" ? "최고의 도우미" : "어시스트 공장장", name: "LongNickname_200", stat: "어시스트 18회 팀 최다" },
-      ...(style === "mild" ? [] : [
+      ...(style === "mild" ? [{ tone: "good" as const, trend: "up" as const, title: "인간 패치노트", name: "LongNickname_200", stat: "평균 피해량 직전 10판 207 → 최근 10판 278 (상세 분석 기준). 최근 기록이 올라갔습니다." }] : [
         { tone: "team" as const, title: "소생 짝사랑", name: "LongNickname_300 → LongNickname_400", stat: "관측 18판에서 살려 준 횟수 7 대 1. 숫자만 보면 짝사랑이네." },
-        { tone: "roast" as const, title: "인간 패치노트", name: "LongNickname_200", stat: "평균 피해량 직전 10판 339 → 최근 10판 227 (기본 전적 기준). 하향 패치 세게 맞았네. 이전 버전 파일 남아 있냐?" },
+        { tone: "roast" as const, trend: "down" as const, title: "인간 패치노트", name: "LongNickname_200", stat: "평균 피해량 직전 10판 339 → 최근 10판 227 (기본 전적 기준). 하향 패치 세게 맞았네. 이전 버전 파일 남아 있냐?" },
         { tone: "roast" as const, title: "팀 흑역사", name: "론도 10:07", stat: "30초 안에 전원이 쓰러졌어. 사망 3명, 기절 1명. 퇴근 시간은 칼같이 맞췄네." },
       ]),
     ];
@@ -261,7 +261,7 @@ const viewports = [{ width: 375, height: 667 }, { width: 390, height: 844 }, { w
             const json = (body: unknown) => request.respond({ status: 200, contentType: "application/json", body: JSON.stringify(body) });
             if (url.pathname === "/api/pubg/squad-analyze") return json(url.searchParams.has("groupKey") ? squadReady.details.g1 : { groups: squadReady.groups });
             if (url.pathname === "/api/pubg/ai-squad") return json({ squadGrade: "B+", summary: "팀 기록", strength: "우승 1회", recap: {
-              members: ["LongNickname_100", "LongNickname_200", "LongNickname_300", "LongNickname_400"], grade: "B+", analyzed: 18,
+              style: style as "spicy" | "mild", members: ["LongNickname_100", "LongNickname_200", "LongNickname_300", "LongNickname_400"], grade: "B+", analyzed: 18,
               recorded: { days: 14, total: 63, ranked: 60, wins: 6 }, rows: rows(style),
               quote: "LongNickname_100의 미라마 치킨 판, LongNickname_300의 론도 치킨 판. 치킨 맛집을 두 군데나 뚫어 놨네." } satisfies SquadRecap });
             if (!["data:", "blob:"].includes(url.protocol) && url.origin !== baseUrl) outside.push(url.href);
@@ -274,7 +274,13 @@ const viewports = [{ width: 375, height: 667 }, { width: 390, height: 844 }, { w
           await click("AI 코칭 보고서 생성");
           const card = await page.waitForSelector('[data-testid="squad-recap-card"]');
           const text = await card!.evaluate(el => (el as HTMLElement).innerText);
-          for (const part of ["최근 14일 함께한 63판", "순위 확인 60판 중 치킨 6번", "상세 분석 18판 기준", "B+", "bgms.kr", "오늘의 주인공"]) expect(text).toContain(part);
+          for (const part of ["최근 14일 함께한 63판", "순위 확인 60판 중 치킨 6번", "상세 분석 18판 기준", "B+", "BGMS", "bgms.kr", "오늘의 주인공", style === "mild" ? "▲ 상승" : "▼ 하락"]) expect(text).toContain(part);
+          // 매운맛은 붉은 바탕, 착한맛은 따뜻한 바탕이고 한줄평과 주인공 이름이 다른 줄보다 크다.
+          const [red, green, blue] = await card!.evaluate(el => getComputedStyle(el).backgroundColor.match(/\d+/gu)!.map(Number));
+          expect(style === "mild" ? green > blue : blue >= green).toBe(true);
+          expect(red).toBeGreaterThan(Math.max(green, blue));
+          const size = (label: string) => card!.evaluate((el, value) => parseFloat(getComputedStyle([...el.querySelectorAll("p, span")].filter(node => node.textContent?.trim().startsWith(value)).at(-1)!).fontSize), label);
+          expect(await size("“LongNickname_100")).toBeGreaterThan(await size("LongNickname_200"));
           if (style === "mild") expect(text).not.toMatch(/흑역사|짝사랑/u);
           expect(await card!.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
           expect(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)).toBe(false);
@@ -311,6 +317,18 @@ const viewports = [{ width: 375, height: 667 }, { width: 390, height: 844 }, { w
             });
           }, png.toString("base64"));
           expect(Math.min(...bright)).toBeGreaterThan(500);
+          // 저장된 이미지도 화면과 같은 바탕색이어야 한다. 왼쪽 여백 가운데 점을 읽는다.
+          const saved = await page.evaluate(async (base64) => {
+            const image = new Image();
+            image.src = `data:image/png;base64,${base64}`;
+            await image.decode();
+            const canvas = document.createElement("canvas");
+            canvas.width = image.width; canvas.height = image.height;
+            const context = canvas.getContext("2d")!;
+            context.drawImage(image, 0, 0);
+            return [...context.getImageData(24, Math.floor(image.height / 2), 1, 1).data].slice(0, 3);
+          }, png.toString("base64"));
+          saved.forEach((value, index) => expect(Math.abs(value - [red, green, blue][index])).toBeLessThanOrEqual(3));
           if (process.env.SQUAD_PANEL_SCREENSHOT_DIR) {
             await copyFile(file, join(process.env.SQUAD_PANEL_SCREENSHOT_DIR, `recap-card-${style}-${viewport.width}.png`));
             await card!.evaluate(el => el.scrollIntoView({ block: "start" }));

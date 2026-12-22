@@ -7,6 +7,8 @@ export type SquadAiRawOutput = {
   weakness: string;
   coaching: string;
   memberFeedbacks: Array<{ name: string; praise: string; fault: string; advice: string }>;
+  // 모델이 빠뜨리면 준비된 총평을 쓰므로 필수로 확인하지 않는다.
+  teamLine?: string;
   overallOpinion: string;
 };
 
@@ -37,9 +39,10 @@ export function buildSquadOutputSchema(canonicalGrade: string | null): Schema<Sq
           required: ["name", "praise", "fault", "advice"],
         },
       },
+      teamLine: { type: "string", description: "Fresh closing line in Korean built only from the [TEAM LINE] records, without digits. Empty string \"\" when there are none." },
       overallOpinion: { type: "string", description: "Overall coaching review and warning/encouragement addressed to the entire team (팀원 모두에게 한마디씩 총평)" },
     },
-    required: ["squadGrade", "summary", "strength", "weakness", "coaching", "memberFeedbacks", "overallOpinion"],
+    required: ["squadGrade", "summary", "strength", "weakness", "coaching", "memberFeedbacks", "teamLine", "overallOpinion"],
   });
 }
 

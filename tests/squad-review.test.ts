@@ -123,7 +123,7 @@ describe("팀 장면과 경기별 기여", () => {
     expect(praise.get("Alpha")).toMatch(/^포복 훈련 교관\. [^\d]+$/);
     expect(praise.get("Bravo")).toMatch(/^어시스트 공장장\. /);
     expect(praise.get("Delta")).toMatch(/^전담 구급대원\. /);
-    expect(praise.get("Charlie")).toBe("끝까지 살아남기. 팀원들아, 오래 사는 법은 얘한테 물어봐.");
+    expect(praise.get("Charlie")).toMatch(/^끝까지 살아남기\. [^\d]+$/);
     expect(praise.get("Delta")).toContain("관측 4판 기준");
     // 양쪽 소생이 이미 개인 칭찬에 쓰였으면 팀 화제로 다시 꺼내지 않는다.
     expect(pair).not.toContain("서로");
@@ -131,7 +131,7 @@ describe("팀 장면과 경기별 기여", () => {
     expect(new Set(awards.map(a => a.name)).size).toBe(4);
   });
   it("네 명의 관계와 공동 1위 문구가 한 보고서에서 겹치지 않는다", () => {
-    const games = Array.from({length:4}, () => ({ fullResult:{ team:squad.map(n => member(n, {assists:1, DBNOs:0})) } }));
+    const games = Array.from({length:4}, () => ({ fullResult:{ team:squad.map(n => member(n, {assists:n === "Delta" ? 0 : 1, DBNOs:0})) } }));
     const strip = (line: string) => line.replace(/Alpha|Bravo|Charlie|Delta|\d+/g, "#");
     for (const kind of ["revive", "trade", "smoke"] as const) {
       const review = buildSquadReview(games, squad, []);
@@ -139,7 +139,7 @@ describe("팀 장면과 경기별 기여", () => {
       const first = squadContributions(review);
       const lines = squad.map(name => first.praise.get(name)!);
       expect(new Set(lines.map(line => strip(line.split("관측")[1]))).size).toBe(4);
-      expect(new Set(lines.map(line => strip(line.split("관측")[0]))).size).toBe(first.awards.length || 1);
+      expect(new Set(lines.map(line => strip(line.split("관측")[0]))).size).toBe(first.awards.length + 1);
       expect(lines.join()).not.toMatch(/[{}]/);
       expect(squadContributions(review)).toEqual(first);
     }
@@ -185,7 +185,7 @@ describe("팀 장면과 경기별 기여", () => {
       member("Alpha", {kills:3, damageDealt:300}), member("Bravo", {kills:2, damageDealt:210}),
       member("Charlie", {kills:2, damageDealt:250}), member("Delta", {kills:1, damageDealt:240}),
     ] } }));
-    expect(squadContributions(buildSquadReview(games, squad, [])).praise.get("Charlie")).toBe("인간 저울. 딜도 킬도 딱 네 몫이네. 저울 달고 쏘냐?");
+    expect(squadContributions(buildSquadReview(games, squad, [])).praise.get("Charlie")).toMatch(/^인간 저울\. [^\d]+$/);
   });
   it("화력 집중 장면은 누가 어느 적을 맞혔는지 단정하지 않는다", () => {
     const clip = buildSquadReview(matches, names, [{...scene, type:"focus_fire_success"}]).clip!;

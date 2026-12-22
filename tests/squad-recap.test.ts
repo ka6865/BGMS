@@ -109,7 +109,7 @@ describe("시상과 카드", () => {
     expect(recap({ causeScenes: old })).toBeNull();
   });
   it("착한맛은 불명예상과 비중 농담을 빼고 상 이름을 바꾼다", () => {
-    const members = [member("Alpha", { knocks: 12, kills: 5, damage: 110 }), member("Beta", { knocks: 4, kills: 5, damage: 100 }), member("Gamma", { knocks: 3, kills: 5, damage: 100 })];
+    const members = [member("Alpha", { knocks: 12, kills: 8, damage: 150 }), member("Beta", { knocks: 4, kills: 5, damage: 100 }), member("Gamma", { knocks: 3, kills: 2, damage: 50 })];
     const roast = [{ name: "Beta", title: "자연인상", stat: "딜 부족" }];
     const spicy = recap({ review: review({ members }) }, "spicy", roast), mild = recap({ review: review({ members }) }, "mild", roast);
     expect(spicy?.rows.map(r => r.title)).toEqual(["포복 훈련 교관", "인간 저울", "자연인상"]);

@@ -470,8 +470,8 @@ async function runSquadRoute(request: Request, requestId: string, startedAt: num
     };
 
     // 결산 카드는 매번 현재 기록으로 만들어 응답에만 붙인다. AI 캐시에는 저장하지 않는다.
-    const withRecap = <T extends { roasts?: SquadAward[] }>(result: T) => {
-      const recap = buildSquadRecap(squadData, { style: policyCoachingStyle, roasts: result.roasts, matchesSummary: canonicalMatchesSummary });
+    const withRecap = <T extends { roasts?: SquadAward[]; teamLine?: string }>(result: T) => {
+      const recap = buildSquadRecap(squadData, { style: policyCoachingStyle, roasts: result.roasts, teamLine: result.teamLine, matchesSummary: canonicalMatchesSummary });
       return recap ? { ...result, recap } : result;
     };
 
