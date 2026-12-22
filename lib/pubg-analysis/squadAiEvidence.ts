@@ -1,14 +1,16 @@
-import { squadContributions, type SquadAward, type SquadReview } from "./squadReview";
+import { squadContributions, varyReportTail, type SquadAward, type SquadReview } from "./squadReview";
 import { UNSUPPORTED_PLAY_INTENT, COACHING_JUDGMENT_WITHHELD, findDisallowedLatinWords, requiresRescueOpportunityEvidence } from './aiCoachingQuality';
 import { isSquadWithheldCopy, SQUAD_SPICY_PASS_LINES, squadMetricWithheldCopy, squadWithheldCopy } from './squadAiPolicy';
 import { isSquadReviveRateEvaluable, isSquadTradeLatencyEvaluable } from './squadEvidenceSamples';
 import { SQUAD_INITIATIVE_MIN_ATTEMPTS, SQUAD_LOW_DAMAGE_MIN_MATCHES, hasLowSurvivedDamage, squadMemberFaultFeedback, type SquadMemberRecords } from './squadMemberRecords';
 import { pickVariant, squadLineSeed, selectSquadMemberPunchlines, selectSquadPunchlines, squadMemberPraise, squadPunchlineJabVariants, squadSpicyCloser, squadOverallOpinion, toSpicySquadFact } from './squadPunchlines';
 
+const BACKUP_SPEED_PATTERN = /백업|트레이드|복수.*(?:속도|시간)|trade.?latency|backup/i;
+
 // Keep absent observations out of coaching, including results read from cache.
 const metrics = [
   { key: "avgIsolation", label: "대열 유지", pattern: /고립|대열|이탈|isolation/i },
-  { key: "avgTradeLatency", label: "백업 속도", pattern: /백업|트레이드|복수.*(?:속도|시간)|trade.?latency|backup/i },
+  { key: "avgTradeLatency", label: "백업 속도", pattern: BACKUP_SPEED_PATTERN },
   { key: "totalSmokeRescues", label: "연막 구출", pattern: /연막|smoke/i },
   { key: "totalRevives", label: "아군 소생", pattern: /소생|부활|revive/i },
   { key: "avgCoverRate", label: "엄호·집중사격", pattern: /엄호|커버|집중\s*(?:사격|화력)|동시\s*교전|화력\s*(?:집중|지원)|(?:지원|협동|교차)\s*사격|사격\s*지원|크로스\s*파이어|cover|focus.?fire|crossfire|supporting.?fire/i },
@@ -40,6 +42,13 @@ const RESCUE_ABILITY_PATTERN = /생존\s*케어|(?:소생|부활|연막|구출|�
 const RESCUE_RATE_PATTERN = /(?:소생|부활|연막|구출|복구).{0,20}(?:성공률|확률|비율|률|퍼센트|%)/i;
 // 복수가 "늦었다"는 시간 판정. 백업 속도가 실제로 느린 재료(backup_slow)가 있을 때만 남긴다. 복수 성공률은 비율이라 시간 표현의 근거가 아니다.
 const LATE_TRADE_PATTERN = /(?:복수|백업).{0,20}(?:늦게|늦었|느리게|느렸)|덜\s*기다리게/u;
+
+const TIME_FOLLOWUP = /^(?:무려\s*)?\d+(?:\.\d+)?\s*초(?:나|가|씩|밖에|도)?\s*(?:걸|소요|늦|느|야|다|입니다)/u;
+
+function isBackupTiming(sentence: string): boolean {
+  return !isSquadWithheldCopy(sentence) && (BACKUP_SPEED_PATTERN.test(sentence)
+    || /복수.{0,24}(?:느리|느려|느렸|느린|늦|걸렸|걸린|지연)|(?:느린|늦은)\s*복수/u.test(sentence));
+}
 
 function oneDecimal(value: number): string {
   return (Math.round(value * 10) / 10).toFixed(1);
@@ -154,10 +163,15 @@ export function applySquadEvidencePolicy<T>(result: T, stats: Record<string, unk
   const backupSlow = teamPunchlines.some(item => item.id === "backup_slow");
   // 닉네임은 라틴 문자여도 허용한다. 그 밖의 영어 단어가 남은 문장은 화면에 내보내지 않는다.
   const memberNames = roleProfiles.map(profile => profile.name);
-  const clean = (text: unknown): unknown => {
+  const clean = (text: unknown, field?: string): unknown => {
     if (typeof text !== "string") return text;
     // Split at sentence ends, not decimal points (e.g. 5.36 seconds).
-    const sentences = text.split(/(?<=[.!?。])\s+|\n+/);
+    let sentences = text.split(/(?<=[.!?。])\s+|\n+/);
+    // 다른 약점과 한 문장에 섞여도 속도 판정을 먼저 거른다. 뒤에 딸린 시간만 남기지 않는다.
+    if (field === "weakness" && coachingStyle === "spicy" && !backupSlow) {
+      sentences = sentences.filter((sentence, i, all) => !isBackupTiming(sentence)
+        && !(i > 0 && isBackupTiming(all[i - 1]) && TIME_FOLLOWUP.test(sentence.trim())));
+    }
     return [...new Set(sentences.map((sentence) => {
       if (options.teamMode === "duo" && /스쿼드|(?:^|[^\d])[34]\s*(?:인|명)|[세네]\s*명|나머지 팀원들|다른 두 명|한 명은.{0,18}다른 한 명은|(?:엄호|견제)하면서\s*(?:동시에\s*)?소생|소생하면서\s*(?:엄호|견제)/u.test(sentence)) return "";
       if (options.teamMode === "squad" && (/듀오/u.test(sentence)
@@ -196,7 +210,7 @@ export function applySquadEvidencePolicy<T>(result: T, stats: Record<string, unk
   const data = result as Record<string, unknown>;
   const output: Record<string, unknown> = { ...data, squadGrade: grade };
   for (const field of ["summary", "strength", "weakness", "coaching", "overallOpinion"]) {
-    output[field] = clean(data[field]);
+    output[field] = clean(data[field], field);
   }
   // 칸 성격에 맞지 않는 문장을 뺀다. 약점 칸의 칭찬 재료, 강점 칸의 놀림 재료, 코칭 칸의 재료 사실·한마디와 점수만 되읽는 문장이다.
   // 재료는 사실 문장(범위 머리말·끝맺음 제외)이나 그 재료의 한마디가 문장에 들어 있으면 같은 재료로 본다.
@@ -386,7 +400,7 @@ export function applySquadEvidencePolicy<T>(result: T, stats: Record<string, unk
     // 실제 장면 하나, 맵 이야기(최대 둘), 팀원 관계 하나를 쓴다. 근거가 없는 고정 숙제는 붙이지 않는다.
     const { clip, stories } = review;
     const replay = clip && `${clip.fact}. ${clip.question}`;
-    const detail = [replay, ...(Array.isArray(stories) ? stories : []), contributions?.pair].filter(Boolean);
+    const detail = [replay, ...(Array.isArray(stories) ? stories.map(varyReportTail) : []), contributions?.pair].filter(Boolean);
     if (detail.length) output.coaching = detail.join(" ");
   }
   // 모델이나 캐시가 넘긴 수상자는 신뢰하지 않고 현재 팀 기록으로 매번 확정한다.

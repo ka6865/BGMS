@@ -257,6 +257,32 @@ it("같은 2인이라도 게임 모드에 맞는 복수 대사만 사용하고 �
   }
 });
 
+it("매운맛 약점의 백업 속도는 평균보다 30% 이상 느릴 때만 남긴다", () => {
+  const slow = "백업 속도가 전체 팀 평균보다 더 느려.";
+  const raw = { summary: "기록 확인.", strength: "", weakness: slow, coaching: "", overallOpinion: "" };
+  const run = (input: typeof raw, avgTradeLatency: number, coachingStyle: "spicy" | "mild" = "spicy", extra = {}) =>
+    applySquadEvidencePolicy(input, { avgTradeLatency, totalTradeKills: 6, ...extra }, null, {}, [], {
+      coachingStyle, teamMode: "squad", benchmarkStats: { avgTradeLatency: 10000, avgTradeableTradeRate: 20 },
+    });
+  expect(run(raw, 13000).weakness).toBe(slow);
+  const near = run(raw, 12999);
+  expect(near.weakness).toBe("");
+  expect(run(near, 12999)).toEqual(near);
+  // 백업 속도와 무관한 약점과 착한맛은 그대로 두고, 다른 약점이 있으면 그 기록으로 채운다.
+  expect(run({ ...raw, weakness: `${slow} 아군 기절이 많았어.` }, 12999).weakness).toBe("아군 기절이 많았어.");
+  for (const weakness of ["복수가 평균보다 느려.", "복수가 늦었어. 11.9초나 걸렸어.", slow + " 11.9초나 걸렸어."]) {
+    expect(run({ ...raw, weakness }, 11900).weakness).toBe("");
+  }
+  expect(run({ ...raw, weakness: slow + " 11.9초나 걸렸어. 30초 안에 적을 못 잡았어." }, 11900).weakness).toBe("30초 안에 적을 못 잡았어.");
+  const rate = { totalTradeableKnocks: 20, totalTradeableTradeKills: 1 };
+  const mixed = run({ ...raw, weakness: "백업 속도가 느려서 팀 복수 성공률 앞에선 의리 얘기 잠깐 접자." }, 11900, "spicy", rate);
+  expect(mixed.weakness).not.toContain("백업");
+  expect(mixed.weakness).toContain("복수 성공률 5%");
+  expect(run(mixed, 11900, "spicy", rate)).toEqual(mixed);
+  expect(run(raw, 12999, "mild").weakness).toBe(slow);
+  expect(run(raw, 12999, "spicy", { totalTradeableKnocks: 20, totalTradeableTradeKills: 1 }).weakness).toContain("복수 성공률 5%");
+});
+
 describe("매운맛 팀 조합 복기", () => {
   const profiles = [[37,34,0],[21,26,253],[24,26,310],[18,14,265]].map(([damage,kill,avg], i) => ({
     name: "Player" + i, shares: { damage, kill }, totalKills: 5,

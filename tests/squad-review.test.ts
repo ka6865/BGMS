@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildSquadReview, squadContributions, squadMapLabel } from "@/lib/pubg-analysis/squadReview";
+import { buildSquadReview, squadContributions, squadMapLabel, varyReportTail } from "@/lib/pubg-analysis/squadReview";
 import { applySquadEvidencePolicy } from "@/lib/pubg-analysis/squadAiEvidence";
 import { buildSquadAiCoachingPrompt } from "@/lib/pubg-analysis/squadAiCoachingPrompt";
 
@@ -26,8 +26,8 @@ describe("팀 장면과 경기별 기여", () => {
     // 생존 시간으로 첫 교전·퇴로를 묻는 고정 숙제와 우승/비우승 비교는 쓰지 않는다.
     expect(result.coaching).not.toMatch(/전멸|전원 사망|독립운동가|같은 경로|두 판을 골라|비우승|빠질 길/);
     // 수치는 시상식에 한 번만, 개인 칸에는 별명과 한마디만 둔다.
-    expect(result.memberFeedbacks[0].praise).toBe("포복 훈련 교관. 상대팀 바닥 체험은 네가 다 시켜 줬네.");
-    expect(result.memberFeedbacks[1].praise).toBe("어시스트 장부 관리인. 킬 자랑하는 팀원 있으면 어시스트부터 보여 줘.");
+    expect(result.memberFeedbacks[0].praise).toMatch(/^포복 훈련 교관\. [^\d]+$/);
+    expect(result.memberFeedbacks[1].praise).toMatch(/^어시스트 장부 관리인\. [^\d]+$/);
     expect(result.overallOpinion).not.toContain("시상식");
     expect(result).toMatchObject({ awards: [
       {name:"Alpha", title:"포복 훈련 교관", stat:"적 기절 12회 팀 최다"},
@@ -119,7 +119,7 @@ describe("팀 장면과 경기별 기여", () => {
     const review = buildSquadReview(games, squad, []);
     review.links.push({kind:"revive", from:"Delta", to:"Bravo", count:3, matches:4}, {kind:"revive", from:"Bravo", to:"Delta", count:2, matches:4});
     const { praise, pair, awards } = squadContributions(review);
-    expect(praise.get("Alpha")).toBe("포복 훈련 교관. 상대팀 바닥 체험은 네가 다 시켜 줬네.");
+    expect(praise.get("Alpha")).toMatch(/^포복 훈련 교관\. [^\d]+$/);
     expect(praise.get("Bravo")).toMatch(/^어시스트 장부 관리인\. /);
     expect(praise.get("Delta")).toMatch(/^전담 구급대원\. /);
     expect(praise.get("Charlie")).toBe("끝까지 살아남기. 팀원들아, 오래 사는 법은 얘한테 물어봐.");
@@ -128,6 +128,28 @@ describe("팀 장면과 경기별 기여", () => {
     expect(pair).not.toContain("서로");
     expect(awards.map(a => a.stat)).toEqual(["적 기절 24회 팀 최다", "어시스트 18회 팀 최다", "소생 12회 팀 최다", "평균 생존 25분 00초 팀 최장"]);
     expect(new Set(awards.map(a => a.name)).size).toBe(4);
+  });
+  it("네 명의 관계와 공동 1위 문구가 한 보고서에서 겹치지 않는다", () => {
+    const games = Array.from({length:4}, () => ({ fullResult:{ team:squad.map(n => member(n, {assists:1, DBNOs:0})) } }));
+    const strip = (line: string) => line.replace(/Alpha|Bravo|Charlie|Delta|\d+/g, "#");
+    for (const kind of ["revive", "trade", "smoke"] as const) {
+      const review = buildSquadReview(games, squad, []);
+      review.links = squad.map((from, i) => ({kind, from, to:squad[(i + 1) % 4], count:2, matches:4}));
+      const first = squadContributions(review);
+      const lines = squad.map(name => first.praise.get(name)!);
+      expect(new Set(lines.map(line => strip(line.split("관측")[1]))).size).toBe(4);
+      expect(new Set(lines.map(line => strip(line.split("관측")[0]))).size).toBe(first.awards.length || 1);
+      expect(lines.join()).not.toMatch(/[{}]/);
+      expect(squadContributions(review)).toEqual(first);
+    }
+  });
+  it("기록이 다르면 끝 문장이 달라지고 AI 캐시 키에 쓰는 원문은 바뀌지 않는다", () => {
+    for (const fixed of ["두 판 다 네가 한 거 맞지?", "같은 팀 맞냐?"]) {
+      const lines = Array.from({length:20}, (_, i) => varyReportTail(`최고 기록 ${i}. ${fixed}`));
+      expect(new Set(lines.map(line => line.replace(/^최고 기록 \d+\. /, ""))).size).toBe(4);
+      expect(lines.every((line, i) => line.startsWith(`최고 기록 ${i}. `))).toBe(true);
+    }
+    expect(varyReportTail("론도만 가면 사람이 바뀌네.")).toBe("론도만 가면 사람이 바뀌네.");
   });
   it("별도 특기가 있어도 공동 1위 기록을 남기고 미수상자를 조롱하지 않는다", () => {
     const games = Array.from({length:4}, () => ({fullResult:{team:[
