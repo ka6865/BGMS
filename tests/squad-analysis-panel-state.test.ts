@@ -552,14 +552,52 @@ describe("SquadAnalysisPanel controlled groupKey", () => {
     expect(screen.queryByText("협동 시너지 밸런스")).toBeNull();
   });
 
-  it("invalid deep-link key로 detail을 요청하지 않고 목록 준비 후 g1을 상위에 올린다", async () => {
+  // 만료된 조합과 듀오 분리 전 형식처럼 목록에 없는 키는 비슷한 팀으로 추측하지 않는다.
+  it.each(["missing", "Alpha, Bravo"])("지정한 조합 %s가 목록에 없으면 다른 팀을 열지 않고 직접 고르게 한다", async (key) => {
     const onGroupKeyChange = vi.fn();
-    renderPanel("missing", onGroupKeyChange);
+    const view = renderPanel(key, onGroupKeyChange);
 
-    await waitFor(() => expect(onGroupKeyChange).toHaveBeenCalledWith("g1"));
-    expect(onGroupKeyChange).toHaveBeenCalledTimes(1);
-    expect(detailRequests("missing")).toHaveLength(0);
+    expect(await screen.findByText("지정한 팀 조합을 목록에서 찾을 수 없습니다")).toBeVisible();
+    expect(onGroupKeyChange).not.toHaveBeenCalled();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(listRequests()).toHaveLength(1);
+
+    fireEvent.click(screen.getByRole("button", { name: "팀 선택 · 선택한 팀 없음" }));
+    fireEvent.click(screen.getByRole("button", { name: /Charlie, Delta/ }));
+    expect(onGroupKeyChange.mock.calls).toEqual([["g2"]]);
+    view.rerender(createElement(SquadAnalysisPanel, { nickname: "FixturePlayer", platform: "steam", groupKey: "g2", onGroupKeyChange }));
+    await waitFor(() => expect(detailRequests("g2")).toHaveLength(1));
+    expect(screen.queryByText("지정한 팀 조합을 목록에서 찾을 수 없습니다")).toBeNull();
+  });
+
+  it("채우기 후 팀원 닉네임이 바뀌어 키가 달라져도 같은 경기의 조합으로 잇는다", async () => {
+    const onGroupKeyChange = vi.fn();
+    let filled = false;
+    fetchMock.mockImplementation(async (input: RequestInfo | URL) => {
+      const url = new URL(String(input), "http://localhost");
+      if (url.pathname === "/api/pubg/match") { filled = true; return jsonResponse({}); }
+      if (url.searchParams.has("groupKey")) return jsonResponse(detail("g1"));
+      return jsonResponse({ groups: [groups[1], filled
+        ? { groupKey: "renamed", members: ["AlphaNew", "Bravo"], matchCount: 1, matchIds: ["a"] }
+        : { ...groups[0], matchCount: 0, pendingMatchIds: ["a"] }] });
+    });
+    renderPanel("g1", onGroupKeyChange);
+    fireEvent.click(await screen.findByText("상세 분석 1판 채우기"));
+    await waitFor(() => expect(onGroupKeyChange.mock.calls).toEqual([["renamed"]]));
+  });
+
+  it.each([
+    { matchCount: 20, recordedMatchCount: 21, pending: 1, label: "최신 20판 중 미분석 1판", older: true },
+    { matchCount: 11, recordedMatchCount: 55, pending: 9, label: "최신 20판 중 미분석 9판", older: false },
+    { matchCount: 3, recordedMatchCount: 5, pending: 2, label: "상세 분석 3판 · 미분석 2판", older: false },
+    { matchCount: 20, recordedMatchCount: 55, pending: 0, label: "14일 기록 55판 · 상세 분석 20판", older: false },
+  ])("기록 $recordedMatchCount판·분석 $matchCount판·미분석 $pending판의 범위와 오래된 경기 포함 여부를 알린다", async ({ matchCount, recordedMatchCount, pending, label, older }) => {
+    fetchMock.mockImplementation(async (input: RequestInfo | URL) => jsonResponse(String(input).includes("groupKey=")
+      ? detail("g1") : { groups: [{ ...groups[0], matchCount, recordedMatchCount, pendingMatchIds: Array.from({ length: pending }, (_, i) => `p${i}`) }] }));
+    renderPanel("g1");
+    expect(await screen.findByRole("button", { name: /팀 선택 · Alpha/ })).toHaveTextContent(label);
+    await screen.findByText("협동 시너지 밸런스");
+    expect(Boolean(screen.queryByText(/더 오래된 경기가 들어 있어/))).toBe(older);
   });
 
   it("groupKey가 없으면 첫 g1을 상위에 한 번만 올린다", async () => {

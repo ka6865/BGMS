@@ -1103,8 +1103,9 @@ export function useStatsPageController(
   }, [options.initialTab, setSectionTab]);
 
   useEffect(() => {
+    // 이전 유저 화면에서 고른 팀을 새 유저의 지정 조합으로 넘기지 않는다.
     setGroupKey(options.initialGroupKey);
-  }, [options.initialGroupKey]);
+  }, [options.initialGroupKey, options.initialNickname, options.initialPlatform]);
 
   useEffect(() => {
     const routePlatform = parseStatsPlatform(options.initialPlatform) ?? "steam";

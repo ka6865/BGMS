@@ -306,4 +306,12 @@ describe("조합별 최신 20경기", () => {
     expect(await get("Player_A", "steam", "Beta")).toMatchObject({ matchCount: 20 });
     expect(requested).toEqual([Array.from({ length: 20 }, (_, i) => `match-${200 + i}`)]);
   });
+
+  it("최신 1판이 미분석이면 오래된 경기로 20판을 채우고 미분석을 따로 알린다", async () => {
+    configure(Array.from({ length: 20 }, (_, i) => matchRow(i + 1, [friend("account.beta", "Beta")])),
+      Array.from({ length: 21 }, (_, i) => record(i, "account.beta", "Beta")));
+    const get = await loadSquadAnalysis();
+    expect((await get("Player_A", "steam")).groups).toEqual([expect.objectContaining({
+      matchCount: 20, recordedMatchCount: 21, pendingMatchIds: ["match-0"], matchIds: Array.from({ length: 20 }, (_, i) => `match-${i + 1}`) })]);
+  });
 });
