@@ -337,7 +337,7 @@ export function squadContributions({ members, links }: SquadReview) {
       && link.matches === matches && link.kind === (kind === "revive" ? "trade" : "revive"));
     const [revives, trades] = kind === "revive" ? [count, other?.count] : [other?.count, count];
     if (other) used.add(`${other.kind}:${from}:${to}`);
-    const line = other ? `${to} 소생 ${revives}회에 ${to} 눕힌 적 30초 안 처치도 ${trades}회. 살려 놓고 복수까지, ${to} 전담 해결사네.`
+    const line = other ? `${to} 소생 ${revives}회에 ${to} 눕힌 적 30초 안 처치도 ${trades}회. 소생도 복수도 ${to} 전담이네.`
       : freshLine(usedLines, RELATION_LINES[kind], from + to + kind).replaceAll("{to}", () => to).replaceAll("{n}", String(count));
     praise.set(from, [praise.get(from), `관측 ${matches}판 기준 ${line}`].filter(Boolean).join(" "));
   }
@@ -347,21 +347,34 @@ export function squadContributions({ members, links }: SquadReview) {
   return { praise, pair, awards: awards.map(({ name, title, stat }) => ({ name, title, stat })) };
 }
 
-// {a}는 적 기절 단독 1위, {b}는 소생 단독 1위, {game}은 4등 안에 든 개인 최고 기록 판이다.
+// {a}는 적 기절 단독 1위, {b}는 소생 단독 1위, {k}와 {r}은 두 사람의 횟수다. {game}과 {other}는 4등 안에 든 개인 최고 기록 판이다.
+// 마지막 말은 앞에 적은 횟수나 판을 받아야 한다. 어느 팀에나 붙는 농담은 쓰지 않는다.
 const SIGNATURES = {
   spicy: {
+    bothWon: [
+      "{a}의 {game}, {b}의 {other}. 치킨 맛집을 두 군데나 뚫어 놨네.",
+      "{a}의 {game}이냐, {b}의 {other}이냐. 둘 다 치킨이라 뭐부터 틀지 싸우겠다.",
+    ],
+    oneWon: [
+      "{a}의 {game}, {b}의 {other}. 한 편은 해피엔딩인데 한 편은 결말이 아깝다.",
+      "{a}의 {game} 옆에 {b}의 {other}. 치킨 쪽만 틀면 나머지 한 명이 리모컨 뺏겠다.",
+    ],
+    noneWon: [
+      "{a}의 {game}, {b}의 {other}. 둘 다 잘 싸웠는데 치킨만 쏙 빠졌네.",
+      "{a}의 {game}, {b}의 {other}. 예고편은 두 개나 찍었으니 본편은 치킨으로 가자.",
+    ],
+    scene: [
+      "{a}의 {game} 다음엔 {b}의 소생 {r}번을 이어 붙여. 앞은 액션, 뒤는 감동이네.",
+      "하이라이트는 {a}의 {game}, 숨은 명장면은 {b}의 소생 {r}번. 편집할 때 뒤쪽 자르면 서운해한다.",
+    ],
     pair: [
-      "제일 많이 눕힌 건 {a}, 제일 많이 일으킨 건 {b}. 병 주고 약 주는 걸 둘이 나눠 하네.",
-      "눕히기 1등 {a}, 일으키기 1등 {b}. 이 팀은 명함 안 파도 누가 뭐 하는지 알겠다.",
-      "적은 {a} 앞에서 제일 많이 눕고, 팀원은 {b} 옆에서 제일 많이 일어나네. 간판 두 개 달아도 되겠다.",
-      "눕히기 최다 {a}, 일으키기 최다 {b}. 둘이 같은 게임 하는 거 맞지?",
-      "상대한테 천장 구경 제일 많이 시킨 건 {a}, 팀원한테 하늘 다시 보여 준 건 {b}. 역할극 한 편 찍어도 되겠다.",
+      "{a} 앞에서 적이 {k}번 눕고, {b} 옆에서 팀원이 {r}번 일어났네. 바닥이 제일 바빴겠다.",
+      "{a}의 적 기절 {k}번, {b}의 소생 {r}번. 누운 쪽은 상대인데 바쁜 건 너희 둘이네.",
     ],
     solo: [
-      "제일 많이 눕힌 것도, 제일 많이 일으킨 것도 {a}. 팀 이름을 {a} 팬클럽으로 바꾸자.",
-      "눕히기 1등도 {a}, 일으키기 1등도 {a}. 이 드라마는 1인 2역이네.",
-      "제일 많이 눕히고 제일 많이 일으킨 사람이 둘 다 {a}. 몸이 두 개냐?.",
-      "눕힌 것도 일으킨 것도 {a} 기록이 제일 많아. 다음 판엔 {a}한테 앉을 틈 좀 주자.",
+      "적을 {k}번 눕힌 것도, 팀원을 {r}번 일으킨 것도 {a}. 이 드라마는 1인 2역이네.",
+      "{a} 적 기절 {k}번에 소생 {r}번. 둘 다 팀 최다면 몸이 두 개냐?",
+      "눕힌 적 {k}번, 일으킨 팀원 {r}번. 둘 다 {a} 이름이 맨 위야. 다음 판엔 앉을 틈 좀 주자.",
     ],
     game: [
       "이 조합 대표작은 {a}의 {game}. 속편은 언제 나오냐?",
@@ -374,11 +387,12 @@ const SIGNATURES = {
     ],
   },
   mild: {
-    pair: [
-      "적을 가장 많이 눕힌 {a} 님과 팀원을 가장 많이 일으킨 {b} 님, 각자 빛난 자리가 달라 더 든든한 조합입니다.",
-      "가장 많은 적을 눕힌 {a} 님, 가장 많이 손을 내민 {b} 님. 두 분의 기록이 나란히 빛납니다.",
-    ],
-    solo: ["적을 눕힌 기록도, 팀원을 일으킨 기록도 {a} 님이 가장 많습니다. 오늘은 {a} 님께 고맙다고 한마디 전해 주세요.", "가장 많이 눕히고 가장 많이 일으킨 분이 모두 {a} 님입니다. 다음 판에서는 {a} 님의 짐을 함께 나눠 보세요."],
+    bothWon: ["{a} 님의 {game}, {b} 님의 {other}. 두 번의 치킨에 두 분의 활약이 하나씩 남았습니다."],
+    oneWon: ["{a} 님의 {game}, {b} 님의 {other}. 한 판은 치킨이고 한 판은 아쉬웠지만, 두 분의 활약은 모두 빛났습니다."],
+    noneWon: ["{a} 님의 {game}, {b} 님의 {other}. 우승은 아니어도 두 분의 활약이 또렷하게 남은 경기입니다."],
+    scene: ["{a} 님의 {game}도, {b} 님의 소생 {r}번도 이 조합이 함께 기억할 순간입니다."],
+    pair: ["{a} 님은 적을 {k}번 눕히고, {b} 님은 팀원을 {r}번 일으켜 주셨습니다. 함께라서 더 든든한 기록입니다."],
+    solo: ["적을 {k}번 눕히고 팀원을 {r}번 일으킨 {a} 님, 두 기록 모두 팀 최다입니다. 오늘은 {a} 님께 고맙다고 한마디 전해 주세요."],
     game: [
       "{a} 님의 {game}, 이 조합이 오래 기억할 만한 경기입니다.",
       "이 조합의 대표 경기로 {a} 님의 {game}을 꼽고 싶습니다. 다음 대표작도 기대하겠습니다.",
@@ -405,18 +419,28 @@ export function squadSignature({ members, clip }: SquadReview, style: "spicy" | 
   // 공동 1위는 "가장 많이"라고 부르지 않는다. 상은 한 사람에 하나라 상 목록 대신 기록에서 직접 찾는다.
   const leader = (key: CountKey) => {
     const leaders = countLeaders(members, key);
-    return leaders.length === 1 ? leaders[0].name : undefined;
+    return leaders.length === 1 ? leaders[0] : undefined;
   };
   const a = leader("knocks"), b = leader("revives");
-  const fill = (lines: readonly string[], values: Record<string, string>) =>
-    pickVariant(lines, seed)!.replace(/\{(a|b|game)\}/gu, (_, key: string) => values[key]);
-  if (a && b) return a === b ? fill(SIGNATURES[style].solo, { a }) : fill(SIGNATURES[style].pair, { a, b });
-  const best = members.flatMap(({ name, highlight }) => {
+  const lines = SIGNATURES[style];
+  const fill = (variants: readonly string[], values: Record<string, string | number>) =>
+    pickVariant(variants, seed)!.replace(/\{(\w+)\}/gu, (_, key: string) => String(values[key]));
+  const games = members.flatMap(({ name, highlight }) => {
     const found = /최고 기록은 (.+? 판)에서 (\d+)킬/u.exec(highlight);
-    return found && /치킨|\b[2-4]등/u.test(found[1]) ? [{ a: name, game: found[1], kills: Number(found[2]) }] : [];
-  }).sort((x, y) => y.kills - x.kills)[0];
-  if (best) return fill(SIGNATURES[style].game, { a: best.a, game: best.game });
-  return a ? fill(SIGNATURES[style].lead, { a }) : null;
+    return found && /치킨|\b[2-4]등/u.test(found[1]) ? [{ name, game: found[1], kills: Number(found[2]) }] : [];
+  }).sort((x, y) => y.kills - x.kills);
+  if (a && b) {
+    const values = { a: a.name, b: b.name, k: a.knocks!, r: b.revives! };
+    if (a === b) return fill(lines.solo, values);
+    // 두 사람의 판이 서로 다르면 횟수 없이 장면만 쓴다. 이름이 같은 판은 같은 경기인지 알 수 없어 나란히 놓지 않는다.
+    const game = games.find(({ name }) => name === a.name)?.game, other = games.find(({ name }) => name === b.name)?.game;
+    if (!game) return fill(lines.pair, values);
+    if (!other || other === game) return fill(lines.scene, { ...values, game });
+    const wins = [game, other].filter(label => label.includes("치킨")).length;
+    return fill(wins === 2 ? lines.bothWon : wins ? lines.oneWon : lines.noneWon, { ...values, game, other });
+  }
+  if (games[0]) return fill(lines.game, { a: games[0].name, game: games[0].game });
+  return a ? fill(lines.lead, { a: a.name }) : null;
 }
 
 const MILD_RELATIONS = {

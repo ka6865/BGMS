@@ -205,10 +205,35 @@ describe("조합 고유 마무리와 문구 반복", () => {
     const solo = review(n => n === "Alpha" ? {DBNOs:4, revives:2} : {});
     for (const style of ["spicy", "mild"] as const) for (const seed of seeds) {
       expect(squadSignature(pair, style, seed)).toMatch(/Alpha.*Bravo/);
-      expect(squadSignature(solo, style, seed)).toMatch(/Alpha.*(?:일으키|일으킨).*Alpha|(?:일으키|일으킨).*Alpha/);
+      // 어느 팀에나 붙는 말이 아니라 두 사람의 실제 횟수를 담는다.
+      expect(squadSignature(pair, style, seed)).toMatch(/16번.*8번/);
+      expect(squadSignature(solo, style, seed)).toMatch(/16번.*8번/);
+      expect(squadSignature(solo, style, seed)).not.toContain("?.");
       expect(squadSignature(solo, style, seed)).not.toMatch(/Bravo|Charlie|Delta/);
       expect(squadSignature(pair, style, seed)).not.toMatch(/[{}]|undefined/);
     }
+  });
+  it("두 사람의 최고 판이 있으면 장면을 쓰고, 이름이 같은 판은 한 장면으로 묶지 않는다", () => {
+    const at = (alpha: number, bravo: number) => review((n, i) => n === "Alpha" ? {DBNOs:4, kills:i === alpha ? 5 : 1} : n === "Bravo" ? {revives:2, kills:i === bravo ? 4 : 1} : {}, [], [1, 3, 8, 9]);
+    for (const style of ["spicy", "mild"] as const) for (const seed of seeds) {
+      expect(squadSignature(at(0, 1), style, seed)).toMatch(/Alpha.*론도 치킨 판.*Bravo.*론도 3등 판/);
+      // 같은 두 사람이라도 두 판의 결과가 다르면 마지막 말이 달라진다.
+      expect(squadSignature(at(1, 0), style, seed)).not.toMatch(/두 번의 치킨|맛집|뭐부터|치킨만 쏙|본편은|우승은 아니어도/);
+      expect(squadSignature(at(0, 0), style, seed)).toMatch(/Alpha.*론도 치킨 판.*Bravo.*소생 8번/);
+      expect(squadSignature(at(2, 1), style, seed)).toMatch(/16번.*8번/);
+    }
+  });
+  it.each(["spicy", "mild"])("팀 지표가 없어도 조합 기록으로 총평을 쓰고, 그것도 없으면 기존 마무리를 쓴다: %s", (coachingStyle) => {
+    const run = (value: typeof source, data: ReturnType<typeof review>) => applySquadEvidencePolicy({...value, overallOpinion:value.overallOpinion || "총평"}, {}, null, undefined, [], {review:data, coachingStyle, teamMode:"duo"});
+    const base = review(() => ({}));
+    const pair = {...base, links:[], stories:[], members:base.members.slice(0, 2).map((m, i) => ({...m, highlight:"", knocks:i ? 4 : 7, revives:i ? 3 : 0}))};
+    const result = run(source, pair);
+    expect(result.overallOpinion).toMatch(/Alpha.*7번.*Bravo.*3번/);
+    expect(run(result, pair)).toEqual(result);
+    const none = {...pair, members:pair.members.map(m => ({...m, knocks:0, revives:0}))};
+    expect(run(source, none).overallOpinion).toBe("총평");
+    expect(run({...source, overallOpinion:"해당 평가는 행동 근거가 부족해 보류합니다."}, none).overallOpinion)
+      .toBe(coachingStyle === "spicy" ? "기록부는 여기까지야." : "다음 경기에서도 지금의 호흡을 이어가 보세요.");
   });
   it("공동 1위는 최다라고 부르지 않고, 4등 밖의 판은 대표작으로 치켜세우지 않는다", () => {
     const tie = (n: string) => n === "Alpha" || n === "Bravo" ? {DBNOs:4, revives:2} : {};
@@ -227,8 +252,10 @@ describe("조합 고유 마무리와 문구 반복", () => {
     const link = {from:"Alpha", to:"Bravo", count:2, matches:4};
     const joined = squadContributions({...base, links:[{...link, kind:"revive"}, {...link, kind:"trade", count:3}]}).praise.get("Alpha")!;
     expect(joined).toContain("Bravo 소생 2회에 Bravo 눕힌 적 30초 안 처치도 3회");
+    // 횟수만 알고 순서는 모른다.
+    expect(joined).not.toMatch(/살려 놓고|까지|다음|먼저/);
     expect(squadContributions({...base, links:[{...link, kind:"trade", count:3}, {...link, kind:"revive"}]}).praise.get("Alpha")).toBe(joined);
-    expect(squadContributions({...base, links:[{...link, kind:"revive"}, {...link, kind:"trade", matches:3}]}).praise.get("Alpha")).not.toContain("해결사");
+    expect(squadContributions({...base, links:[{...link, kind:"revive"}, {...link, kind:"trade", matches:3}]}).praise.get("Alpha")).not.toContain("전담이네");
   });
   it("별명 없는 팀원과 7킬 이상 기록에만 한마디를 붙이고 착한맛은 도운 기록 하나만 고른다", () => {
     const data = review((n, i) => n === "Alpha" ? {DBNOs:4, kills:i ? 1 : 9} : n === "Bravo" ? {assists:4, revives:2, kills:i ? 1 : 4} : n === "Charlie" ? {kills:i ? 1 : 3} : {});

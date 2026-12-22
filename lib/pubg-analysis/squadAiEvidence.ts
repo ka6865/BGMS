@@ -461,6 +461,10 @@ export function applySquadEvidencePolicy<T>(result: T, stats: Record<string, unk
   // 다른 칸에 이미 나온 사실은 총평에서 다시 말하지 않는다. 서버가 채운 약점도 같은 화면에 보이므로 포함한다.
   const statedElsewhere = ["summary", "strength", "weakness", "coaching"].map(field => typeof output[field] === "string" ? (output[field] as string).replace(/\s+/gu, "") : "").join("|");
   const opinionFacts = opinionCandidates.filter(item => !statedElsewhere.includes(factCore(item.fact))).slice(0, 2);
+  // 이 조합의 기록으로 만든 마무리를 먼저 쓰고, 근거가 없을 때만 일반 마무리로 돌아간다.
+  const closerSeed = lineSeed + roleProfiles.map(profile => profile.name).sort().join(",");
+  const signature = options.review && (coachingStyle === "spicy" || coachingStyle === "mild")
+    ? squadSignature(options.review, coachingStyle, closerSeed) : null;
   if (typeof output.overallOpinion === "string" && opinionCandidates.length > 0) {
     // 약점 칸이나 팀원 못한 점이 있으면 팀 재료가 칭찬뿐이어도 "트집 잡을 데가 없다"는 마무리를 쓰지 않는다.
     const visibleFault = [...(fixedFeedback?.values() ?? [])].some(item => item.fault)
@@ -468,7 +472,6 @@ export function applySquadEvidencePolicy<T>(result: T, stats: Record<string, unk
     // 팀 재료에는 놀림이 없고 팀원 못한 점만 있으면 "팀은 좋았고 개인 기록이 남았다"는 마무리를 쓴다.
     const teamFault = opinionCandidates.some(item => item.kind === "roast")
       || (typeof output.weakness === "string" && output.weakness.trim() !== "");
-    const closerSeed = lineSeed + roleProfiles.map(profile => profile.name).sort().join(",");
     const closer = coachingStyle === "spicy"
       ? visibleFault && !teamFault ? squadSpicyCloser([{ kind: "member_fault" as const }], closerSeed)
         : squadSpicyCloser(visibleFault ? [...opinionCandidates, { kind: "roast" as const }] : opinionCandidates, closerSeed)
@@ -489,9 +492,6 @@ export function applySquadEvidencePolicy<T>(result: T, stats: Record<string, unk
     const rescueAndTrade = coachingStyle === "spicy" && !visibleFault && !teamFault
       && opinionCandidates.some(item => item.id === "revive_high")
       && opinionCandidates.some(item => item.id === "trade_rate_high");
-    // 이 조합의 기록으로 만든 마무리를 먼저 쓰고, 근거가 없을 때만 일반 마무리로 돌아간다.
-    const signature = options.review && (coachingStyle === "spicy" || coachingStyle === "mild")
-      ? squadSignature(options.review, coachingStyle, closerSeed) : null;
     const closing = rescueAndTrade
       ? options.teamMode === "duo"
         ? "짝꿍 살리기랑 복수 둘 다 평균을 넘겼어. 둘이 우정 테스트 하러 와서 상대 혈압까지 테스트하냐?"
@@ -500,6 +500,8 @@ export function applySquadEvidencePolicy<T>(result: T, stats: Record<string, unk
     output.overallOpinion = opinionFacts.length
       ? `${squadOverallOpinion(opinionFacts, coachingStyle)} ${closing ?? ""}`.trim()
       : rescueAndTrade || signature ? closing : takeaway;
+  } else if (signature && typeof output.overallOpinion === "string") {
+    output.overallOpinion = signature;
   } else if (coachingStyle === "spicy" && typeof output.overallOpinion === "string") {
     output.overallOpinion = output.overallOpinion.trim() || "기록부는 여기까지야.";
   }
