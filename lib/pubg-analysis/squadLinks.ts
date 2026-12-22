@@ -30,9 +30,10 @@ type Result = {
   squadFocusFire?: SquadFocusFireObservation;
 };
 
-export function summarizeSquadLinks(matches: {matchId: string; fullResult: Result}[], names: string[]) {
+function collectSquadLinks(matches: {matchId: string; fullResult: Result}[], names: string[]) {
   const counts = new Map<string, {kind: Kind; from: string; to: string; count: number}>();
   const seen = new Set<string>();
+  let revivesComplete = true;
   const samples = {revive:0, trade:0, smoke:0, focus:0};
   for (const {matchId, fullResult} of matches) {
     const { squadObservation: team, squadFocusFire: fire } = fullResult;
@@ -51,6 +52,7 @@ export function summarizeSquadLinks(matches: {matchId: string; fullResult: Resul
     const focus = aggregateSquadFocusFire([{matchId, observation:fire}]).numerator !== null;
     if (focus) samples.focus++;
     const limits = { revive:team.revives, trade:team.tradeKills, smoke:team.smokeRescues, focus:focus ? fire?.numerator : null };
+    let revives = 0;
     for (const row of rows) {
       if (!Array.isArray(row) || row.length !== 4) continue;
       const [kind, a, b, count] = row;
@@ -60,14 +62,22 @@ export function summarizeSquadLinks(matches: {matchId: string; fullResult: Resul
       if (limit == null || count > limit) continue;
       const from = roster[a], to = roster[b];
       if (!from || !to) continue;
+      if (kind === "revive") revives += count;
       const key = JSON.stringify([kind, from, to]);
       const previous = counts.get(key);
       if (previous) previous.count += count;
       else counts.set(key, { kind, from, to, count });
     }
+    if (revives !== team.revives) revivesComplete = false;
   }
-  return [...counts.values()].map(link => ({...link, matches:samples[link.kind]}))
+  const links = [...counts.values()].map(link => ({...link, matches:samples[link.kind]}))
     .sort((a,b) => b.count - a.count);
+  return { links, revivesComplete: revivesComplete && samples.revive > 0 };
 }
+
+export const summarizeSquadLinks = (...args: Parameters<typeof collectSquadLinks>) => collectSquadLinks(...args).links;
+
+/** 관측한 판의 소생이 모두 누가 누구를 살렸는지까지 확인됐을 때만 true다. 이때만 기록이 없는 방향을 0회로 볼 수 있다. */
+export const hasCompleteReviveLinks = (...args: Parameters<typeof collectSquadLinks>) => collectSquadLinks(...args).revivesComplete;
 
 export type SquadRelations = ReturnType<typeof summarizeSquadLinks>;

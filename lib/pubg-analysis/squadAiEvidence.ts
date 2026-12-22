@@ -4,7 +4,7 @@ import { UNSUPPORTED_PLAY_INTENT, COACHING_JUDGMENT_WITHHELD, findDisallowedLati
 import { hasSquadFeedbackContent, isSquadWithheldCopy, SQUAD_SPICY_PASS_LINES, squadMetricWithheldCopy, squadWithheldCopy } from './squadAiPolicy';
 import { isSquadReviveRateEvaluable, isSquadTradeLatencyEvaluable } from './squadEvidenceSamples';
 import { SQUAD_INITIATIVE_MIN_ATTEMPTS, SQUAD_LOW_DAMAGE_MIN_MATCHES, hasLowSurvivedDamage, squadMemberFaultFeedback, type SquadMemberRecords } from './squadMemberRecords';
-import { pickVariant, replaceRetiredJabs, squadLineSeed, selectSquadMemberPunchlines, selectSquadPunchlines, squadMemberPraise, squadPunchlineJabVariants, squadSpicyCloser, squadOverallOpinion, toSpicySquadFact } from './squadPunchlines';
+import { pickVariant, replaceRetiredJabs, squadCloserSeed, squadLineSeed, selectSquadMemberPunchlines, selectSquadPunchlines, squadMemberPraise, squadPunchlineJabVariants, squadSpicyCloser, squadOverallOpinion, toSpicySquadFact } from './squadPunchlines';
 
 const BACKUP_SPEED_PATTERN = /백업|트레이드|복수.*(?:속도|시간)|trade.?latency|backup/i;
 
@@ -52,6 +52,9 @@ function isBackupTiming(sentence: string): boolean {
 }
 
 const ANALYZED_SCOPE = /(?:최근 \d+경기 중 )?상세 분석 가능한 \d+경기(?:\s*(?:기준|동안|에서|중))?(?:으로|에서)?,?\s*/u;
+const SCOPE_BEFORE_RECENT = new RegExp(`${ANALYZED_SCOPE.source}(?=최근 \\d+경기)`, "gu");
+// 자모로 풀어 "했어, 봤어, 거뒀네"처럼 ㅆ 받침 뒤의 종결 어미를 한 번에 본다.
+const FINITE_ENDING = new RegExp(`(?:\u11BB(?:${"어|다|네".normalize("NFD")})|${"낮아|높아|많아|적어|느려|빨라|니다|이야".normalize("NFD")})$`, "u");
 const WIN_COUNT = /우승(?:\s*기록)?(?:은|이|을)?\s*(?:\d+|한|두|세|네)\s*(?:회|번|차례)|(?:\d+|한|두|세|네)\s*(?:회|번|차례)(?:의)?\s*우승/u;
 
 /** 상세 분석 경기 수에 붙은 우승을 순위가 있는 전체 경기 기준으로 바로잡는다. 종결 표현이 아니라 문장 안의 범위로 판정한다. */
@@ -228,10 +231,14 @@ export function applySquadEvidencePolicy<T>(result: T, stats: Record<string, unk
   const backupSlow = teamPunchlines.some(item => item.id === "backup_slow");
   // 닉네임은 라틴 문자여도 허용한다. 그 밖의 영어 단어가 남은 문장은 화면에 내보내지 않는다.
   const memberNames = roleProfiles.map(profile => profile.name);
+  // 저장된 답변에는 라벨만 지워져 사실과 한마디가 마침표 없이 붙은 문장이 있다. 앞이 종결 어미일 때만 나눈다.
+  const jabOpenings = teamPunchlines.flatMap(item => squadPunchlineJabVariants(item.id)).map(jab => jab.split(/(?<=[.!?])\s+/u)[0]);
+  const splitBeforeJab = (text: string) => jabOpenings.reduce((value, jab) => value.split(` ${jab}`)
+    .reduce((left, right) => `${left}${FINITE_ENDING.test(left.slice(-3).normalize("NFD")) ? "." : ""} ${jab}${right}`), text);
   const clean = (text: unknown, field?: string): unknown => {
     if (typeof text !== "string") return text;
     // Split at sentence ends, not decimal points (e.g. 5.36 seconds).
-    let sentences = (coachingStyle === "spicy" ? replaceRetiredJabs(text) : text).split(/(?<=[.!?。])\s+|\n+/);
+    let sentences = splitBeforeJab(coachingStyle === "spicy" ? replaceRetiredJabs(text) : text).split(/(?<=[.!?。])\s+|\n+/);
     // 다른 약점과 한 문장에 섞여도 속도 판정을 먼저 거른다. 뒤에 딸린 시간만 남기지 않는다.
     if (field === "weakness" && coachingStyle === "spicy" && !backupSlow) {
       sentences = sentences.filter((sentence, i, all) => !isBackupTiming(sentence)
@@ -340,7 +347,7 @@ export function applySquadEvidencePolicy<T>(result: T, stats: Record<string, unk
   for (const field of ["summary", "strength", "overallOpinion"]) output[field] = fixNumericMyeonseo(splitFalseContrast(output[field]));
   // 순위·우승은 전체 최근 경기 기준이라 상세 분석 범위를 앞에 붙이면 기준 경기 수가 두 개가 된다. 뒤에 다른 범위가 오면 앞 범위를 뗀다.
   for (const field of ["summary", "strength", "weakness", "coaching", "overallOpinion"]) {
-    if (typeof output[field] === "string") output[field] = (output[field] as string).replace(/(?:최근 \d+경기 중 )?상세 분석 가능한 \d+경기 기준\s*(?=최근 \d+경기)/gu, "");
+    if (typeof output[field] === "string") output[field] = (output[field] as string).replace(SCOPE_BEFORE_RECENT, "");
   }
   // 착한맛에서 상세 분석 범위를 우승에 붙인 문장은 우승 기준 경기 수로 바로잡는다. 뒤에 이어진 팀 지표에는 원래 범위를 돌려준다.
   if (mildReview && scope) {
@@ -462,7 +469,7 @@ export function applySquadEvidencePolicy<T>(result: T, stats: Record<string, unk
   const statedElsewhere = ["summary", "strength", "weakness", "coaching"].map(field => typeof output[field] === "string" ? (output[field] as string).replace(/\s+/gu, "") : "").join("|");
   const opinionFacts = opinionCandidates.filter(item => !statedElsewhere.includes(factCore(item.fact))).slice(0, 2);
   // 이 조합의 기록으로 만든 마무리를 먼저 쓰고, 근거가 없을 때만 일반 마무리로 돌아간다.
-  const closerSeed = lineSeed + roleProfiles.map(profile => profile.name).sort().join(",");
+  const closerSeed = squadCloserSeed(options, roleProfiles.map(profile => profile.name));
   const signature = options.review && (coachingStyle === "spicy" || coachingStyle === "mild")
     ? squadSignature(options.review, coachingStyle, closerSeed) : null;
   if (typeof output.overallOpinion === "string" && opinionCandidates.length > 0) {

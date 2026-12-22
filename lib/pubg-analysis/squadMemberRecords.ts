@@ -286,8 +286,8 @@ function spicyFeedback(member: FaultMember, items: FaultItem[], seed: string, li
       advice: "다음엔 착륙 전에 옆집에 누가 내리는지 보고, 총부터 챙겨서 팀원이랑 붙자." });
   } else if (shortest && has("firstDeath")) {
     candidates.push({ stat: `${shortest.matches}판 중 ${shortest.count}판은 생존 시간이 팀에서 제일 짧았어`,
-      topic: "생존", title: "관전 모드 VIP", strong: shortest.matches >= 5 && shortest.count / shortest.matches >= 0.6,
-      jab: "이번엔 팀원들이 네 화면 좀 구경하게 해 줘.", advice: tip("firstDeath") });
+      topic: "생존", title: "최단 생존 챔피언", strong: shortest.matches >= 5 && shortest.count / shortest.matches >= 0.6,
+      jab: "이 부문 1위는 다음 판에 좀 양보하자.", advice: tip("firstDeath") });
   }
   if (repeat && repeat.measured >= 5 && repeat.empty >= 3 && repeat.empty / repeat.measured >= 0.4) {
     candidates.push({ stat: `${repeat.measured}판 중 ${repeat.empty}판은 0킬 0딜`,

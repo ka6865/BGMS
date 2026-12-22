@@ -6,7 +6,7 @@ import { isTrustedBenchmarkAggregate } from "./benchmarkLookup";
 import { aggregateSquadFocusFire } from "./squadFocusFire";
 import { SQUAD_ANALYSIS_MATCH_LIMIT } from "./squadAiContract";
 import { computeSquadGrade, computeSquadScores } from "./squadScore";
-import { loadSquadHistory, resolveSquadNames, recentTeamMatchIds, recordedSquadSummary, withPendingTeamMatches } from "./squadRecordedMatches";
+import { loadSquadHistory, resolveSquadNames, recentTeamMatchIds, recordedSquadSummary, recordedTeamMatches, withPendingTeamMatches } from "./squadRecordedMatches";
 import { createServiceRoleSupabase } from "@/lib/server/serviceRoleSupabase.server";
 import {
   extractSquadCauseScenes,
@@ -15,6 +15,8 @@ import {
 } from "@/lib/pubg-analysis/squadCauseScenes";
 import { hasSupportedCalculation, getValidFullResultForMatch, normalizePlatform } from "@/lib/pubg-analysis/cacheIdentity";
 import { buildSquadReview } from "./squadReview";
+import { hasCompleteReviveLinks } from "./squadLinks";
+import { squadDamageTrend } from "./squadRecap";
 import { normalizeName } from "@/lib/pubg-analysis/utils";
 import { buildSquadMemberRecords } from "@/lib/pubg-analysis/squadMemberRecords";
 import { evaluateMatchEligibility } from "@/lib/pubg-analysis/matchEligibility";
@@ -556,6 +558,11 @@ export async function getSquadAnalysisData(nickname: string, platform: string = 
     roleProfiles,
     causeScenes,
     review: buildSquadReview(causeSceneInputs, roleProfiles.map(profile => profile.name), causeScenes),
+    recapFacts: {
+      damageTrend: history ? squadDamageTrend(recordedTeamMatches(history, selectedGroup.teamMode, selectedGroup.members), nickname,
+        roleProfiles.map(profile => profile.name), causeSceneInputs.map(input => ({ matchId: input.matchId, team: input.fullResult.team }))) : [],
+      revivesComplete: hasCompleteReviveLinks(causeSceneInputs, roleProfiles.map(profile => profile.name)),
+    },
     benchmarkStats: teamBenchmark ?? {
       tier: null,
       avgIsolation: null,

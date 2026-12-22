@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect, useRef, useCallback } from "react";
 import type { SquadAward } from "@/lib/pubg-analysis/squadReview";
+import type { SquadRecap } from "@/lib/pubg-analysis/squadRecap";
 import { useRouter } from "next/navigation";
 import {
   Loader2,
@@ -21,6 +22,7 @@ import { trackEvent } from "@/lib/analytics";
 import { useAuth } from "@/components/AuthProvider";
 import { useAIStatus, aiManager } from "@/lib/ai-management";
 import { toast } from "sonner";
+import SquadRecapCard from "./SquadRecapCard";
 import SquadCauseScenes, { SquadCauseSceneCardData } from "./SquadCauseScenes";
 import { InlineIconLabel } from "@/components/common/InlineIconLabel";
 import { hasSquadFeedbackContent } from "@/lib/pubg-analysis/squadAiPolicy";
@@ -126,7 +128,10 @@ interface AiFeedback {
   overallOpinion?: string;
   awards?: SquadAward[];
   roasts?: SquadAward[];
+  recap?: SquadRecap;
 }
+
+type ShareTarget = "report" | "recap";
 
 interface TeamGroup {
   groupKey: string;
@@ -337,6 +342,8 @@ export default function SquadAnalysisPanel({
 
   // 공유 상태 및 Ref
   const resultCardRef = useRef<HTMLDivElement | null>(null);
+  const recapCardRef = useRef<HTMLDivElement | null>(null);
+  const [shareTarget, setShareTarget] = useState<ShareTarget>("report");
   const [shareBusy, setShareBusy] = useState<"share" | "copy" | "download" | "image" | null>(null);
   const [shareMessage, setShareMessage] = useState<string | null>(null);
 
@@ -660,12 +667,15 @@ export default function SquadAnalysisPanel({
     window.setTimeout(() => setShareMessage(null), 2500);
   };
 
-  const createShareImageBlob = async () => {
-    if (!resultCardRef.current) throw new Error("공유할 결과 카드가 없습니다.");
+  const createShareImageBlob = async (target: ShareTarget) => {
+    const card = (target === "recap" ? recapCardRef : resultCardRef).current;
+    if (!card) throw new Error("공유할 결과 카드가 없습니다.");
     const { toPng } = await import("html-to-image");
-    const dataUrl = await toPng(resultCardRef.current, {
+    const dataUrl = await toPng(card, {
       cacheBust: true,
-      pixelRatio: 2,
+      pixelRatio: target === "recap" ? 3 : 2,
+      // 가운데 정렬 여백이 이미지 안으로 밀려 들어가지 않게 한다.
+      style: { margin: "0" },
       backgroundColor: "#0c0a1f",
     });
     const response = await fetch(dataUrl);
@@ -674,6 +684,7 @@ export default function SquadAnalysisPanel({
 
   const handleCopyLink = async () => {
     try {
+      setShareTarget("report");
       setShareBusy("copy");
       await navigator.clipboard.writeText(buildShareUrl());
       trackEvent({ name: "share_clicked", params: { method: "link_copy", page: "squad" } });
@@ -689,6 +700,7 @@ export default function SquadAnalysisPanel({
   const handleShareLink = async () => {
     const shareUrl = buildShareUrl();
     try {
+      setShareTarget("report");
       setShareBusy("share");
       if (navigator.share) {
         await navigator.share({
@@ -711,18 +723,21 @@ export default function SquadAnalysisPanel({
     }
   };
 
-  const handleDownloadImage = async () => {
+  const imageFileName = (target: ShareTarget) => `bgms-${target === "recap" ? "squad-recap" : "ai-squad"}-${nickname}.png`;
+
+  const handleDownloadImage = async (target: ShareTarget) => {
     try {
+      setShareTarget(target);
       setShareBusy("download");
-      const blob = await createShareImageBlob();
+      const blob = await createShareImageBlob(target);
       const url = URL.createObjectURL(blob);
       const link = document.createElement("a");
       link.href = url;
-      link.download = `bgms-ai-squad-${nickname}.png`;
+      link.download = imageFileName(target);
       link.click();
       URL.revokeObjectURL(url);
       trackEvent({ name: "share_clicked", params: { method: "image_download", page: "squad" } });
-      setShareMessage("분석 리포트 이미지를 저장했어요.");
+      setShareMessage(target === "recap" ? "결산 카드를 저장했어요." : "분석 리포트 이미지를 저장했어요.");
       clearShareMessageLater();
     } catch (err) {
       console.error(err);
@@ -732,16 +747,17 @@ export default function SquadAnalysisPanel({
     }
   };
 
-  const handleShareImage = async () => {
+  const handleShareImage = async (target: ShareTarget) => {
     try {
+      setShareTarget(target);
       setShareBusy("image");
-      const blob = await createShareImageBlob();
-      const file = new File([blob], `bgms-ai-squad-${nickname}.png`, { type: "image/png" });
+      const blob = await createShareImageBlob(target);
+      const file = new File([blob], imageFileName(target), { type: "image/png" });
 
       if (navigator.share && navigator.canShare?.({ files: [file] })) {
         await navigator.share({
-          title: `BGMS AI ${teamLabel} 분석 리포트`,
-          text: `${nickname}님의 AI ${teamLabel} 전술 분석 결과`,
+          title: target === "recap" ? `BGMS ${teamLabel} 결산` : `BGMS AI ${teamLabel} 분석 리포트`,
+          text: target === "recap" ? `${nickname}님의 ${teamLabel} 결산 카드` : `${nickname}님의 AI ${teamLabel} 전술 분석 결과`,
           files: [file],
         });
         trackEvent({ name: "share_clicked", params: { method: "image_share", page: "squad" } });
@@ -1266,6 +1282,33 @@ export default function SquadAnalysisPanel({
           {/* AI Result View */}
           {aiFeedback && (
             <div className="space-y-4 pt-4 border-t border-purple-500/10 break-keep">
+              {aiFeedback.recap && (
+                <section aria-label={`${teamLabel} 결산 카드`} className="space-y-3">
+                  <SquadRecapCard recap={aiFeedback.recap} teamLabel={teamLabel} cardRef={recapCardRef} />
+                  <div className="mx-auto grid w-full max-w-[420px] grid-cols-2 gap-3">
+                    <button
+                      type="button"
+                      onClick={() => handleShareImage("recap")}
+                      disabled={shareBusy !== null}
+                      className="flex h-11 items-center justify-center gap-1.5 rounded-xl bg-purple-600 text-sm font-bold text-white hover:bg-purple-700 disabled:opacity-50"
+                    >
+                      <Share2 size={16} aria-hidden />
+                      {shareBusy === "image" && shareTarget === "recap" ? "생성 중..." : "카드 공유"}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleDownloadImage("recap")}
+                      disabled={shareBusy !== null}
+                      className="flex h-11 items-center justify-center gap-1.5 rounded-xl border border-zinc-600 text-sm font-bold text-zinc-100 hover:bg-zinc-800 disabled:opacity-50"
+                    >
+                      <Download size={16} aria-hidden />
+                      {shareBusy === "download" && shareTarget === "recap" ? "저장 중..." : "카드 저장"}
+                    </button>
+                  </div>
+                  <p role="status" className="min-h-5 text-center text-xs font-bold text-emerald-300">{shareTarget === "recap" ? shareMessage : null}</p>
+                </section>
+              )}
+
               {/* 캡처 타겟 박스 (resultCardRef) */}
               <div
                 ref={resultCardRef}
@@ -1417,7 +1460,7 @@ export default function SquadAnalysisPanel({
                     <div className="text-sm font-black text-zinc-200">분석결과 공유하기</div>
                     <div className="text-xs text-zinc-500 mt-1">{teamLabel} 보고서를 링크로 공유하거나, 이미지로 캡처하여 소장할 수 있습니다.</div>
                   </div>
-                  {shareMessage && (
+                  {shareMessage && shareTarget === "report" && (
                     <div className="text-xs font-bold text-emerald-400 animate-pulse">{shareMessage}</div>
                   )}
                 </div>
@@ -1440,20 +1483,20 @@ export default function SquadAnalysisPanel({
                     {shareBusy === "copy" ? "복사 중..." : "링크 복사"}
                   </button>
                   <button
-                    onClick={handleShareImage}
+                    onClick={() => handleShareImage("report")}
                     disabled={shareBusy !== null}
                     className="h-10 rounded-xl border border-rose-500/20 bg-rose-500/10 text-rose-300 hover:bg-rose-500/20 transition-all font-bold text-xs flex items-center justify-center gap-1.5 disabled:opacity-50 cursor-pointer"
                   >
                     <Camera size={14} />
-                    {shareBusy === "image" ? "생성 중..." : "이미지 공유"}
+                    {shareBusy === "image" && shareTarget === "report" ? "생성 중..." : "이미지 공유"}
                   </button>
                   <button
-                    onClick={handleDownloadImage}
+                    onClick={() => handleDownloadImage("report")}
                     disabled={shareBusy !== null}
                     className="h-10 rounded-xl border border-amber-500/20 bg-amber-500/10 text-amber-300 hover:bg-amber-500/20 transition-all font-bold text-xs flex items-center justify-center gap-1.5 disabled:opacity-50 cursor-pointer"
                   >
                     <Download size={14} />
-                    {shareBusy === "download" ? "저장 중..." : "이미지 저장"}
+                    {shareBusy === "download" && shareTarget === "report" ? "저장 중..." : "이미지 저장"}
                   </button>
                 </div>
               </div>

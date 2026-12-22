@@ -326,7 +326,7 @@ describe("매운맛 반복 부진과 불명예 시상식", () => {
     const run = (record: Partial<import("@/lib/pubg-analysis/squadMemberRecords").SquadMemberRecords>) =>
       applySquadEvidencePolicy(source, {}, null, undefined, [{name:"Alpha", records:{...profiles[0].records,...record}},profiles[1]],
         {review:buildSquadReview(rows,names,[]),coachingStyle:"spicy"});
-    expect(run({firstDeaths:{matches:10,count:6}}).roasts?.[0].title).toBe("관전 모드 VIP");
+    expect(run({firstDeaths:{matches:10,count:6}}).roasts?.[0].title).toBe("최단 생존 챔피언");
     expect(run({farFromTeam:{count:3,measured:5}}).roasts?.[0].title).toBe("전국 일주상");
     expect(run({initiative:{successes:3,attempts:12,matches:2}}).roasts).toBeUndefined();
     expect(run({initiative:{successes:3,attempts:12,matches:3}}).roasts?.[0].title).toBe("선빵 후근심상");

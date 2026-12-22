@@ -131,8 +131,8 @@ function localizeGenericWithheld(text: string, coachingStyle: string | undefined
  * 매운맛은 보류 문장을 넘김 문장으로 바꾼다. 문제가 없으면 입력을 그대로 돌려주므로 여러 번 적용해도 결과가 같다(멱등).
  */
 export function sanitizeSquadAbilityText(rawText: string, coachingStyle?: string, blameField = false): string {
-  // 프롬프트의 재료 라벨("→ 한마디:")을 모델이 그대로 옮기면 라벨만 지우고 문장은 남긴다.
-  const text = rawText.replace(PUNCHLINE_LABEL, " ").replace(/ {2,}/g, " ");
+  // 프롬프트의 재료 라벨("→ 한마디:")을 모델이 그대로 옮기면 라벨만 지우고 문장은 남긴다. 앞 문장이 끝맺지 않았으면 마침표로 나눈다.
+  const text = rawText.replace(PUNCHLINE_LABEL, (_, at: number) => /[가-힣\d%]$/u.test(rawText.slice(0, at)) ? ". " : " ").replace(/ {2,}/g, " ");
   const sentences = text.split(SENTENCE_SPLIT);
   const unsupported = (sentence: string) => isUnsupportedSquadSentence(sentence, blameField);
   if (!sentences.some(unsupported)) return localizeGenericWithheld(text, coachingStyle, text);

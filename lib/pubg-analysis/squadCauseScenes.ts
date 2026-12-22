@@ -50,6 +50,8 @@ export interface SquadCauseScene {
     affectedTeammates?: number;
     teamSize?: number;
     collapseWindowMs?: number;
+    collapseKnocks?: number;
+    collapseDeaths?: number;
     focusEventCount?: number;
     teamWipes?: number;
     isolationDangerThreshold?: number;
@@ -715,6 +717,9 @@ export function extractSquadCauseScenes(
             teamNames.includes(name)
           )
         );
+        // 같은 팀원이 기절한 뒤 구간 안에서 사망까지 기록되면 사망으로만 센다.
+        const collapseDeaths = new Set(collapseWindowEvents.filter(candidate => getCriticalEventOutcome(candidate) === "사망")
+          .map(candidate => normalizeName(getEventTargetName(candidate))).filter(name => teamNames.includes(name))).size;
         const hasRecoveryAfterCollapse = timeline.some(candidate =>
           candidate.ts > firstCriticalEvent.ts &&
           candidate.ts <= firstCriticalEvent.ts + 180000 &&
@@ -739,7 +744,9 @@ export function extractSquadCauseScenes(
               affectedTeammates: collapsedMembers.size,
               teamSize: teamNames.length,
               recoveryEvents: 0,
-              collapseWindowMs: 30000
+              collapseWindowMs: 30000,
+              collapseKnocks: collapsedMembers.size - collapseDeaths,
+              collapseDeaths
             },
             aiBrief: `${base.displayTime} 이후 팀 전원 치명 이벤트가 확인되어 구조 책임보다 교전 진입 조건을 봐야 하는 장면입니다.`
           });
