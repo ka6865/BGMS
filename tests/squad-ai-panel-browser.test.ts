@@ -231,9 +231,9 @@ const viewports = [{ width: 375, height: 667 }, { width: 390, height: 844 }, { w
       { tone: "good", hero: true, title: "오늘의 주인공", name: "LongNickname_100", stat: "분석 18판 중 한 경기 최다 킬 · 미라마 치킨 판 8킬" },
       { tone: "good", title: style === "mild" ? "믿음직한 화력" : "포복 훈련 교관", name: "LongNickname_100", stat: "적 기절 27회 팀 최다" },
       { tone: "good", title: style === "mild" ? "최고의 도우미" : "어시스트 공장장", name: "LongNickname_200", stat: "어시스트 18회 팀 최다" },
-      ...(style === "mild" ? [{ tone: "good" as const, trend: "up" as const, title: "인간 패치노트", name: "LongNickname_200", stat: "평균 피해량 직전 10판 207 → 최근 10판 278 (상세 분석 기준). 최근 기록이 올라갔습니다." }] : [
+      ...(style === "mild" ? [{ tone: "good" as const, trend: "up" as const, title: "요즘 폼", name: "LongNickname_200", stat: "평균 피해량 직전 10판 207 → 최근 10판 278 (상세 분석 기준). 최근 기록이 올라갔습니다." }] : [
         { tone: "team" as const, title: "소생 짝사랑", name: "LongNickname_300 → LongNickname_400", stat: "관측 18판에서 살려 준 횟수 7 대 1. 숫자만 보면 짝사랑이네." },
-        { tone: "roast" as const, trend: "down" as const, title: "인간 패치노트", name: "LongNickname_200", stat: "평균 피해량 직전 10판 339 → 최근 10판 227 (기본 전적 기준). 하향 패치 세게 맞았네. 이전 버전 파일 남아 있냐?" },
+        { tone: "roast" as const, trend: "down" as const, title: "요즘 폼", name: "LongNickname_200", stat: "평균 피해량 직전 10판 339 → 최근 10판 227 (기본 전적 기준). 지난번에 같이 하던 애 바꿔 줘. 닉네임은 너랑 같아." },
         { tone: "roast" as const, title: "팀 흑역사", name: "론도 10:07", stat: "30초 안에 전원이 쓰러졌어. 사망 3명, 기절 1명. 퇴근 시간은 칼같이 맞췄네." },
       ]),
     ];

@@ -49,11 +49,27 @@ export function squadDamageTrend(records: readonly Pick<RecordedMatch, "match_id
   });
 }
 
-const PATCH_LINES = {
-  up: ["상향 패치 들어갔네. 이 버전 그대로 가자.", "이번 버전은 평이 좋다. 롤백 금지.", "패치 한 번에 딴사람이 됐네.",
-    "버그 수정 목록에 네 이름 있었냐?", "이번 시즌 상향 수혜자 찾았다.", "업데이트 용량이 좀 컸나 보네.", "개발자가 네 닉네임 밀어주는 거 아니냐?", "신규 버전 체험단은 상대팀이 했네."],
-  down: ["하향 패치 세게 맞았네. 이전 버전 파일 남아 있냐?", "너프는 누가 신청했냐? 다음 패치 기다린다.", "이번 업데이트는 리뷰가 좀 매섭겠다.",
-    "점검 시간이 길어지네. 보상은 언제 주냐?", "업데이트하다가 와이파이 끊겼냐?", "이번 버전은 베타라고 해 두자.", "고객센터에 복구 신청부터 넣어라.", "핫픽스 급하다. 다음 판 전에 재부팅하고 와."],
+const TREND_LINES = {
+  up: [
+    "너 오탄 몇 발 필요해? 내 거 다 줄게.",
+    "야, 너 잘하니까 내가 못하는 게 티 나잖아.",
+    "이제 네가 한 대라 그러면 진짜 한 대겠네.",
+    "오늘 몇 시까지 해? 나 내일 연차 쓸까?",
+    "앞으로 네가 가자는 데로 내릴게.",
+    "너 감도 몇이냐? 친구가 물어보래.",
+    "잠깐만, 너한테 훈수 둔 거 좀 지우고 올게.",
+    "이렇게 할 줄 알면서 그동안 왜 그랬어?",
+  ],
+  down: [
+    "내가 잘해진 줄 알았는데 네 딜이 줄었네.",
+    "한 대 남았다는 게 네 탄창 얘기였어?",
+    "야, 마우스 밑에 비닐 뗐어?",
+    "다음 판엔 내가 운전할게. 너 총 좀 쏴.",
+    "너 그 총 환불할 거야? 왜 이렇게 아껴 써?",
+    "적 위치는 알겠어. 이제 걔를 맞혀 봐.",
+    "오늘은 총소리로 겁만 줄 거야?",
+    "지난번에 같이 하던 애 바꿔 줘. 닉네임은 너랑 같아.",
+  ],
 };
 const COLLAPSE_LINES = ["퇴근 시간은 칼같이 맞췄네.", "이 팀 합이 제일 잘 맞은 30초다.", "단체 사진 찍기 딱 좋은 자세였네.",
   "로비 가는 버스에 다 같이 탔네.", "한 명이 하품하니까 다 같이 누웠네.", "도미노도 이렇게는 안 넘어간다.", "취침 점호 한번 빠르네.", "단체 관람석은 이쪽입니다 하고 안내받았네."];
@@ -108,12 +124,12 @@ export function buildSquadRecap(data: {
     const title = spicy ? award.title : MILD_AWARD_TITLES.find(([prefix]) => award.stat.startsWith(prefix))?.[1];
     return title ? [{ ...award, title, tone: "good" }] : [];
   });
-  const patches = (recapFacts?.damageTrend ?? []).filter(item => spicy || item.recent > item.previous)
+  const trends = (recapFacts?.damageTrend ?? []).filter(item => spicy || item.recent > item.previous)
     .sort((a, b) => Math.abs(b.recent - b.previous) - Math.abs(a.recent - a.previous)).slice(0, 1)
     .map(({ name, previous, recent, basis }): SquadRecapRow => {
       const up = recent > previous;
-      const quip = spicy ? pickVariant(PATCH_LINES[up ? "up" : "down"], seed + name)! : "최근 기록이 올라갔습니다.";
-      return { tone: up ? "good" : "roast", trend: up ? "up" : "down", title: "인간 패치노트", name,
+      const quip = spicy ? pickVariant(TREND_LINES[up ? "up" : "down"], seed + name)! : "최근 기록이 올라갔습니다.";
+      return { tone: up ? "good" : "roast", trend: up ? "up" : "down", title: "요즘 폼", name,
         stat: `평균 피해량 직전 ${HALF}판 ${previous} → 최근 ${HALF}판 ${recent} (${basis === "recorded" ? "기본 전적" : "상세 분석"} 기준). ${quip}` };
     });
   const scene = spicy ? data.causeScenes?.find(({ type, confidence, metricSnapshot: m }) => type === "team_collapse" && confidence !== "low"
@@ -125,10 +141,10 @@ export function buildSquadRecap(data: {
   const hero = heroRow(review.members, data.matchCount);
   const relations = relationRows(review.links, recapFacts?.revivesComplete === true, spicy);
   // 메신저에서 한 장으로 읽히도록 여섯 줄을 넘기지 않는다. 상 하나까지 넣고 자리가 남을 때만 불명예상을, 그다음 나머지 상을 넣는다.
-  let room = MAX_ROWS - hero.length - relations.length - patches.length - collapse.length - Math.min(1, awards.length);
+  let room = MAX_ROWS - hero.length - relations.length - trends.length - collapse.length - Math.min(1, awards.length);
   const roasts = (spicy ? options.roasts ?? [] : []).slice(0, Math.min(1, room)).map((roast): SquadRecapRow => ({ ...roast, tone: "roast" }));
   room -= roasts.length;
-  const rows = [...hero, ...awards.slice(0, Math.min(3, 1 + room)), ...relations, ...patches, ...roasts, ...collapse];
+  const rows = [...hero, ...awards.slice(0, Math.min(3, 1 + room)), ...relations, ...trends, ...roasts, ...collapse];
   // 기록과 대조를 마친 AI 한줄평을 먼저 쓰고, 없을 때만 준비된 문구를 쓴다.
   const quote = options.teamLine ?? squadSignature(review, options.style, seed);
   if (!rows.length && !quote) return null;
