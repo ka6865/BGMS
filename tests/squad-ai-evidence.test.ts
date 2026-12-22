@@ -347,7 +347,7 @@ describe("착한맛 팀 기록 정리", () => {
     expect(run(source).weakness).toBe("");
     expect(run(source).coaching).not.toContain("부활");
     expect(run(source, { avgTradeLatency: 12999, totalTradeKills: 6 }).weakness).toBe("");
-    const slow = run(source, { avgTradeLatency: 13000, totalTradeKills: 6 });
+    const slow = run({ ...source, summary: "기록 확인." }, { avgTradeLatency: 13000, totalTradeKills: 6 });
     expect(slow.weakness).toContain("백업 속도 평균 13.0초");
     expect(slow.coaching).toBe("아군이 기절하면 쓰러뜨린 적의 위치부터 함께 확인해 보세요.");
     const noWin = run(source, {}, { matchesSummary: placements.map(() => ({ winPlace: 5 })) });
@@ -360,5 +360,32 @@ describe("착한맛 팀 기록 정리", () => {
     expect(result.summary).toBe("최근 13경기에서 우승 1회를 기록했습니다. 최근 13경기 중 상세 분석 가능한 10경기 기준 아군 기절은 경기당 2.9회입니다.");
     expect(result.strength).toBe("");
     expect(run(result)).toEqual(result);
+  });
+
+  it.each([
+    ["상세 분석 가능한 10경기 기준 우승 1회입니다.", "최근 13경기에서 우승 1회를 기록했습니다."],
+    ["상세 분석 가능한 10경기 기준 우승 1회를 거뒀습니다.", "최근 13경기에서 우승 1회를 기록했습니다."],
+    ["상세 분석 가능한 10경기에서 우승은 2회였습니다.", "최근 13경기에서 우승 1회를 기록했습니다."],
+    ["상세 분석 가능한 10경기 기준 1회 우승을 차지했습니다.", "최근 13경기에서 우승 1회를 기록했습니다."],
+    ["상세 분석 가능한 10경기 기준 한 번 우승했습니다.", "최근 13경기에서 우승 1회를 기록했습니다."],
+    ["상세 분석 가능한 10경기 기준 우승 1회를 거뒀고 아군 기절은 경기당 2.9회입니다.", "최근 13경기에서 우승 1회를 기록했습니다. 최근 13경기 중 상세 분석 가능한 10경기 기준 아군 기절은 경기당 2.9회입니다."],
+    ["상세 분석 가능한 10경기 기준 아군 기절은 경기당 2.9회이고 우승은 1회입니다.", "상세 분석 가능한 10경기 기준 아군 기절은 경기당 2.9회이고 최근 13경기에서 우승 1회입니다."],
+    ["상세 분석 가능한 10경기 기준 아군 기절은 경기당 2.9회이며 최근 13경기에서 우승 1회를 기록했습니다.", "상세 분석 가능한 10경기 기준 아군 기절은 경기당 2.9회이며 최근 13경기에서 우승 1회를 기록했습니다."],
+    ["상세 분석 가능한 10경기 기준 아군 기절은 경기당 2.9회입니다.", "상세 분석 가능한 10경기 기준 아군 기절은 경기당 2.9회입니다."],
+  ])("종결 표현과 위치가 달라도 우승 범위를 바로잡는다: %s", (summary, expected) => {
+    const result = run({ ...source, summary });
+    expect(result.summary).toBe(expected);
+    expect(run(result)).toEqual(result);
+  });
+
+  it("요약이 이미 말한 기록은 점검할 기록에서 되풀이하지 않고 행동은 남긴다", () => {
+    const stats = { avgTradeLatency: 14000, totalTradeKills: 6 };
+    const extra = { matchesSummary: [], analyzedMatchCount: undefined };
+    const result = run(source, stats, extra);
+    expect(result.summary).toContain("백업 속도 평균 14.0초");
+    expect(result.weakness).toBe("");
+    expect(result.coaching).toBe("아군이 기절하면 쓰러뜨린 적의 위치부터 함께 확인해 보세요.");
+    expect(run(result, stats, extra)).toEqual(result);
+    expect(run({ ...source, summary: "기록 확인." }, stats, extra).weakness).toContain("백업 속도 평균 14.0초");
   });
 });

@@ -50,6 +50,27 @@ function isBackupTiming(sentence: string): boolean {
     || /복수.{0,24}(?:느리|느려|느렸|느린|늦|걸렸|걸린|지연)|(?:느린|늦은)\s*복수/u.test(sentence));
 }
 
+const ANALYZED_SCOPE = /(?:최근 \d+경기 중 )?상세 분석 가능한 \d+경기(?:\s*(?:기준|동안|에서|중))?(?:으로|에서)?,?\s*/u;
+const WIN_COUNT = /우승(?:\s*기록)?(?:은|이|을)?\s*(?:\d+|한|두|세|네)\s*(?:회|번|차례)|(?:\d+|한|두|세|네)\s*(?:회|번|차례)(?:의)?\s*우승/u;
+
+/** 상세 분석 경기 수에 붙은 우승을 순위가 있는 전체 경기 기준으로 바로잡는다. 종결 표현이 아니라 문장 안의 범위로 판정한다. */
+function correctWinScope(text: string, scope: string, total: number, wins: number): string {
+  const count = `최근 ${total}경기에서 우승 ${wins}회`;
+  return text.split(/(?<=[.!?。！？])\s+/u).map(sentence => {
+    const win = WIN_COUNT.exec(sentence);
+    if (!win || !ANALYZED_SCOPE.test(sentence.slice(0, win.index))) return sentence;
+    const before = sentence.slice(0, win.index).replace(new RegExp(`${ANALYZED_SCOPE.source}$`, "u"), "");
+    // 이미 전체 경기 범위가 우승 바로 앞에 있으면 그대로 둔다.
+    if (/최근 \d+경기(?:\s*(?:에서|중|동안|기준))?\s*$/u.test(before)) return sentence;
+    const tail = sentence.slice(win.index + win[0].length).replace(/^을/u, "를");
+    if (before.trim()) return `${before}${count}${tail}`;
+    // 뒤에 다른 팀 지표가 이어지면 문장을 나누고 원래 범위를 돌려준다.
+    const next = /^[^\d,]{0,12}?(?:고|며|지만|는데|으나|면서),?\s+(?=.*\d)(.+)$/u.exec(tail);
+    if (next) return `${count}를 기록했습니다. ${/^최근 \d+경기|^상세 분석/u.test(next[1]) ? "" : scope}${next[1]}`;
+    return /^[^\d]{0,14}$/u.test(tail) ? `${count}를 기록했습니다.` : `${count}${tail}`;
+  }).join(" ");
+}
+
 function oneDecimal(value: number): string {
   return (Math.round(value * 10) / 10).toFixed(1);
 }
@@ -282,12 +303,9 @@ export function applySquadEvidencePolicy<T>(result: T, stats: Record<string, unk
   }
   // 착한맛에서 상세 분석 범위를 우승에 붙인 문장은 우승 기준 경기 수로 바로잡는다. 뒤에 이어진 팀 지표에는 원래 범위를 돌려준다.
   if (mildReview && scope) {
-    const placements = options.matchesSummary!;
-    const wins = `최근 ${placements.length}경기에서 우승 ${placements.filter(match => match.winPlace === 1).length}회를 기록했습니다.`;
+    const places = options.matchesSummary!.map(match => match.winPlace);
     for (const field of ["summary", "strength", "overallOpinion"]) {
-      if (typeof output[field] === "string") output[field] = (output[field] as string)
-        .replace(/(?:최근 \d+경기 중 )?상세 분석 가능한 \d+경기(?: 기준|에서)\s*우승\s*\d+\s*회를?\s*(?:기록|달성)(?:했습니다\.|(?:했고|했으며|하고|하며),?\s*)/gu,
-          match => match.endsWith(".") ? wins : `${wins} ${scope}`);
+      if (typeof output[field] === "string") output[field] = correctWinScope(output[field] as string, scope, places.length, places.filter(place => place === 1).length);
     }
   }
   // 앞 칸에 이미 나온 문장은 뒤 칸에서 뺀다(요약=강점, 약점=코칭 반복). 분석 범위 머리말 차이는 같은 문장으로 본다.
@@ -326,7 +344,9 @@ export function applySquadEvidencePolicy<T>(result: T, stats: Record<string, unk
       knocks_many: "첫 교전 전에 가까운 엄폐물과 팀원 위치를 함께 확인해 보세요.",
       backup_slow: "아군이 기절하면 쓰러뜨린 적의 위치부터 함께 확인해 보세요.",
     };
-    output.weakness = gap?.fact ?? "";
+    // 요약·강점이 이미 말한 기록은 되풀이하지 않고 행동만 남긴다.
+    const stated = `${output.summary ?? ""}${output.strength ?? ""}`.replace(/\s+/gu, "");
+    output.weakness = gap && !stated.includes(factCore(gap.fact)) ? gap.fact : "";
     output.coaching = gap ? advice[gap.id] ?? "" : "";
   }
   if (coachingStyle === "spicy" && gap && typeof output.weakness === "string") {
