@@ -312,6 +312,31 @@ export function squadContributions({ members, links }: SquadReview) {
   return { praise, pair, awards: awards.map(({ name, title, stat }) => ({ name, title, stat })) };
 }
 
+const MILD_RELATIONS = {
+  revive: "{to} 님을 {n}번 소생했습니다.",
+  trade: "{to} 님을 기절시킨 적을 30초 안에 {n}번 처치했습니다.",
+  smoke: "{to} 님이 기절한 뒤 근처 연막과 소생까지 이어진 장면이 {n}번 있었습니다.",
+} as const;
+const MILD_TAILS = ["팀을 챙긴 고마운 기록입니다.", "팀원에게 힘이 되는 기록입니다.", "팀워크가 보이는 기록입니다.", "다음 경기에서도 이어 가면 좋겠습니다."];
+
+/** 착한맛 개인 칭찬. 최고 경기와 팀원을 도운 기록(없으면 팀 최다 기록)만 쓰고, 근거가 없는 팀원은 넣지 않는다. */
+export function squadMildPraise({ members, links }: SquadReview): Map<string, string> {
+  const awards = pickAwards(members);
+  const usedTails = new Set<string>();
+  return new Map(members.flatMap(({ name, highlight, played }): Array<[string, string]> => {
+    // 반전(0킬 0딜) 문장은 놀림이라 최고 기록 문장만 쓴다.
+    const best = /^(이번 \d+판 최고 기록은 .+?)에서 (\d+킬|피해량 \d+)\./u.exec(highlight);
+    const link = links.find(({ from, kind, count }) => from === name && kind !== "focus" && count >= 2);
+    // 딜·킬 비중으로 주는 상은 칭찬 근거로 쓰지 않는다.
+    const award = awards.find(item => item.name === name && !item.stat.includes("%"));
+    const team = link && link.kind !== "focus"
+      ? `관측 ${link.matches}판에서 ${MILD_RELATIONS[link.kind].replace("{to}", () => link.to).replace("{n}", String(link.count))} ${freshLine(usedTails, MILD_TAILS, name + link.to + link.kind)}`
+      : award && `이번 ${played}판 기준 ${award.stat.replace(/(회|초) (팀|공동)/gu, "$1로 $2")}입니다.`;
+    const praise = [best && `${best[1]}의 ${best[2]}입니다.`, team].filter(Boolean).join(" ");
+    return praise ? [[name, praise]] : [];
+  }));
+}
+
 function relationTopic(links: SquadRelations, used: ReadonlySet<string>): string {
   for (const link of links) {
     const {kind, from, to, matches, count} = link;

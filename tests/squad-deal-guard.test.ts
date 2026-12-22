@@ -40,7 +40,7 @@ describe("팀원 절대 피해량 못한 점", () => {
   it("5경기 이상이고 같은 모드 평균의 절반 미만일 때만 못한 점과 조언을 쓴다", () => {
     const low = squadMemberFaultFeedback(members(records(Array.from({ length: 5 }, () => match(120)))), "mild");
     expect(low.get("B")).toEqual({
-      fault: "5분 이상 생존한 5경기의 경기당 피해량이 120로 같은 모드 평균 260의 절반에 못 미칩니다.",
+      fault: "5분 이상 생존한 5경기의 경기당 피해량은 120, 같은 모드 평균은 260입니다.",
       // 조언은 팀원 이름을 시드로 변형 중 하나를 고른다.
       advice: "다음 교전에서는 아군이 노리는 적이 보이는 자리인지 확인해 보세요.",
     });

@@ -161,19 +161,19 @@ const LOW_DAMAGE_SPICY_TAILS = [
 
 const FAULT_TEXT: Record<FaultKind, Record<SquadFaultTone, (a: number, b: number, seed: string, c?: number) => string>> = {
   far: {
-    mild: (measured, count) => `기절·사망 순간 가장 가까운 생존 팀원이 ${TEAMMATE_FAR_DISTANCE_M}m 밖에 있던 경기가 측정된 ${measured}경기 중 ${count}경기입니다.`,
+    mild: (measured, count) => `기절·사망 순간 가장 가까운 생존 팀원이 ${TEAMMATE_FAR_DISTANCE_M}m 밖에 있던 경기는 측정된 ${measured}경기 중 ${count}경기입니다.`,
     spicy: (measured, count) => `기절·사망 순간 가장 가까운 생존 팀원이 ${TEAMMATE_FAR_DISTANCE_M}m 밖에 있던 경기가 측정된 ${measured}경기 중 ${count}경기, 아군이랑 거리 유지는 낙제야. 같은 판에 아군이 있었는데 기록은 개인전이었네.`,
   },
   firstDeath: {
-    mild: (matches, count) => `생존 시간이 기록된 팀원 중 생존 시간이 가장 짧았던 경기가 비교한 ${matches}경기 중 ${count}경기로 팀 최다입니다.`,
+    mild: (matches, count) => `생존 시간이 기록된 팀원 중 생존 시간이 가장 짧았던 경기는 비교한 ${matches}경기 중 ${count}경기입니다.`,
     spicy: (matches, count, seed) => `생존 시간이 기록된 팀원 중 생존 시간이 가장 짧았던 경기가 비교한 ${matches}경기 중 ${count}경기로 팀 최다, ${pickVariant(FIRST_DEATH_SPICY_TAILS, seed)}`,
   },
   lowDamage: {
-    mild: (matches, avg, _seed, baseline) => `5분 이상 생존한 ${matches}경기의 경기당 피해량이 ${avg}로 같은 모드 평균 ${baseline}의 절반에 못 미칩니다.`,
+    mild: (matches, avg, _seed, baseline) => `5분 이상 생존한 ${matches}경기의 경기당 피해량은 ${avg}, 같은 모드 평균은 ${baseline}입니다.`,
     spicy: (matches, avg, seed, baseline) => `5분 이상 생존한 ${matches}경기의 경기당 피해량이 ${avg}, 같은 모드 평균 ${baseline}의 절반도 안 돼. ${pickVariant(LOW_DAMAGE_SPICY_TAILS, seed)}`,
   },
   initiative: {
-    mild: (attempts, successes) => `선제 타격 시도 ${attempts}회 중 ${successes}회만 성공했습니다.`,
+    mild: (attempts, successes) => `선제 타격은 ${attempts}회 시도해 ${successes}회 성공했습니다.`,
     spicy: (attempts, successes) => `선제 타격 ${attempts}회 시도에 ${successes}회 성공, 성공률이 절반도 안 돼서 합격점은 못 줘. 예고편은 잘 뽑았는데 본편 어디 갔어?`,
   },
 };
@@ -338,9 +338,12 @@ export function squadMemberFaultFeedback(members: ReadonlyArray<FaultMember>, to
     if (tone === "spicy" && review) {
       return [member.name, spicyFeedback(member, items, seed, review.members.find(m => m.name === member.name))];
     }
+    const advice = items.length ? pickVariant(ADVICE[items[0].kind][tone], tone === "spicy" ? seed + member.name : member.name)! : "";
+    // 착한맛은 못한 점으로 판정하지 않고, 기록 하나와 그에 맞는 행동 하나만 권한다.
+    if (review) return [member.name, { fault: "", advice: items.length ? `${items[0].text} ${advice}` : "" }];
     return [member.name, {
       fault: items.slice(0, MAX_FAULTS_PER_MEMBER).map(item => item.text).join(" "),
-      advice: items.length ? pickVariant(ADVICE[items[0].kind][tone], tone === "spicy" ? seed + member.name : member.name)! : "",
+      advice,
     }];
   }));
 }
