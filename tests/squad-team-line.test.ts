@@ -39,6 +39,7 @@ describe("AI 한줄평 기록 대조", () => {
     ["도움을 받은 쪽", "Bravo를 살리느라 다들 바쁘네."], ["두 사람을 묶은 기록", "Ace가 Bravo를 살리느라 바쁘네."],
     ["돈 농담", "치킨값은 다음 판에 받으러 와라."], ["세 문장", "치킨은 없네. 살리긴 잘해. 치킨은 다음에."],
     ["실제 응답: 두 근거와 한글 횟수", "치킨은 겨우 한 번 맛봤지만 소생은 부지런히 했네."], ["실제 응답: 횟수 언급", "소생 횟수랑 우승 횟수가 아주 볼만하네"],
+    ["실제 후보: 비하", "Bravo는 소생 셔틀이 따로 없네."], ["이름과 떨어진 라벨", "닉네임 값을 하는 Bravo가 팀원을 살리네."],
     ["두 근거", "치킨은 아직 배달 중인데 서로 살리는 손은 바쁘네."], ["한 판", "치킨은 아직인 한 판이었네. 배고프다."], ["여러 번", "서로 여러 번 살려 주는 팀이네."],
     ["소생에 섞은 적 기절", "서로 살리는 동안 상대가 줄줄이 눕네."], ["닉네임 없는 개인 기록", "상대가 줄줄이 눕는 팀이네. 무섭다."],
     ["짧은 문장", "치킨 없네."],
@@ -90,6 +91,25 @@ describe("AI 한줄평 보고서와 카드 연결", () => {
     expect([once.overallOpinion, once.teamLine, card(once)?.quote]).toEqual([line, line, line]);
     expect(run(once)).toEqual(once);
   });
+  it("착한맛 개인 소생·어시스트 후보도 통과하고 캐시를 다시 읽어도 같다", () => {
+    const helper = review([member("Ace", { assists: 12 }), member("Ace_King"), member("Bravo", { revives: 6 }), member("Charlie")]);
+    const mild = (raw: Record<string, unknown>): any => applySquadEvidencePolicy(
+      sanitizeSquadAbilityClaims({ summary: "", strength: "", weakness: "", coaching: "", overallOpinion: "", memberFeedbacks: [], ...raw }, "mild"),
+      {}, null, undefined, profiles as never, { teamMode: "squad", coachingStyle: "mild", matchesSummary: matches, review: helper });
+    for (const value of ["Bravo 님은 누운 팀원을 살리는 알람 시계 같네요.", "Ace 님의 어시스트는 든든한 우산 같습니다."]) {
+      const once = mild({ teamLines: [value] });
+      expect([once.teamLine, once.overallOpinion]).toEqual([value, value]);
+      expect(mild(once)).toEqual(once);
+    }
+  });
+  it("확인된 이름 앞의 닉네임 라벨만 떼고 이름 안의 글자는 남긴다", () => {
+    const once = run({ teamLines: ["닉네임 Ace_King 앞에선 상대가 줄줄이 눕네."] });
+    expect(once.teamLine).toBe("Ace_King 앞에선 상대가 줄줄이 눕네.");
+    expect(run(once)).toEqual(once);
+    const odd = review([member("닉네임Ace", { knocks: 14 }), member("Bravo"), member("Charlie")]);
+    const verify = (value: string) => verifySquadTeamLine(value, squadTeamLineMaterials([], odd, "spicy"), odd.members.map(m => m.name), "spicy");
+    for (const label of ["", "닉네임 "]) expect(verify(`${label}닉네임Ace 앞에선 상대가 줄줄이 눕네.`)).toBe("닉네임Ace 앞에선 상대가 줄줄이 눕네.");
+  });
   it("통과한 후보가 여럿이면 순서대로 정한 하나만 남기고 재검증해도 같다", () => {
     const pool = [line, "치킨은 아직 냄새만 맡고 다니네.", "Ace_King 앞에선 상대가 줄줄이 눕네."];
     const once = run({ teamLines: pool });
@@ -121,6 +141,7 @@ describe("AI 한줄평 보고서와 카드 연결", () => {
     // 후보마다 재료와 각도가 다르고 재료에는 숫자가 없다.
     for (const label of ["재료", "쓰는 방식"]) expect(new Set(assigned(prompt(10), label)).size).toBe(3);
     expect(assigned(prompt(10), "재료").join().replaceAll("Ace_King", "")).not.toMatch(/\d/u);
+    expect(assigned(prompt(10), "재료").join() + assigned(prompt(10), "꼭 넣을 말").join()).not.toContain("닉네임");
     // 착한맛 재료에는 무승 기록을 넘기지 않는다.
     expect(assigned(prompt(10, "mild"), "재료").join()).not.toContain("못 먹은");
   });

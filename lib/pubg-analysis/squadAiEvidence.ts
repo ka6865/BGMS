@@ -516,7 +516,8 @@ export function applySquadEvidencePolicy<T>(result: T, stats: Record<string, unk
   }
   // 모델 한줄평은 기록과 대조해 통과한 것만 총평으로 쓴다. 통과하지 못하면 위에서 만든 총평이 남는다.
   const lineStyle = coachingStyle === "spicy" || coachingStyle === "mild" ? coachingStyle : null;
-  const lineMaterials = lineStyle ? squadTeamLineMaterials(teamPunchlines, review, lineStyle) : [];
+  // review는 매운맛 전용이므로 프롬프트와 같은 원본 기록을 넘긴다.
+  const lineMaterials = lineStyle ? squadTeamLineMaterials(teamPunchlines, options.review, lineStyle) : [];
   const teamLine = lineStyle && selectSquadTeamLine(data, closerSeed, value => {
     const line = verifySquadTeamLine(value, lineMaterials, roleProfiles.map(profile => profile.name), lineStyle);
     return line && !["summary", "strength", "weakness", "coaching"].some(field => typeof output[field] === "string" && compact(output[field] as string).includes(compact(line))) ? line : null;

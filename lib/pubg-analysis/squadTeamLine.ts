@@ -37,10 +37,10 @@ export function squadTeamLineMaterials(punchlines: readonly SquadPunchline[], re
   const members = review?.members ?? [];
   for (const [key, topic, label] of [["knocks", "knock", "상대를 가장 많이 눕힌 사람"], ["assists", "assist", "어시스트가 가장 많은 사람"], ["revives", "revive", "팀원을 가장 많이 살린 사람"]] as const) {
     const leader = squadCountLeader(members, key);
-    if (leader) materials.push({ topic, name: leader.name, cue: `${leader.name} 닉네임의 팀원이 이 팀에서 ${label}이다`, conflict: LACKING });
+    if (leader) materials.push({ topic, name: leader.name, cue: `${leader.name}: 이 팀에서 ${label}이다`, conflict: LACKING });
   }
   const hero = squadHero(members);
-  if (hero) materials.push({ topic: "kill", name: hero.name, cue: `${hero.name} 닉네임의 팀원이 한 경기 킬 최고 기록의 주인이다`, conflict: LACKING });
+  if (hero) materials.push({ topic: "kill", name: hero.name, cue: `${hero.name}: 한 경기 킬 최고 기록의 주인이다`, conflict: LACKING });
   return materials;
 }
 
@@ -71,11 +71,11 @@ ${Array.from({ length: CANDIDATE_COUNT }, (_, index) => {
     const item = picked[index % picked.length];
     return `후보 ${index + 1}
 - 재료: ${item.cue}
-- 꼭 넣을 말: ${item.name ? `닉네임 "${item.name}", ` : ""}${TOPIC_WORDS[item.topic]}
+- 꼭 넣을 말: ${item.name ? `"${item.name}", ` : ""}${TOPIC_WORDS[item.topic]}
 - 쓰는 방식: ${angles[index]}`;
   }).join("\n")}
 규칙
-1. 후보 하나에는 배정된 재료 하나만 쓴다. 다른 재료를 섞거나 비교하지 않는다. 닉네임은 꼭 넣을 말에 있을 때만 쓴다.
+1. 후보 하나에는 배정된 재료 하나만 쓴다. 다른 재료를 섞거나 비교하지 않는다. 팀원 이름은 꼭 넣을 말에 있을 때만 그대로 쓰고, 이름 앞에 "닉네임"이라는 말을 붙이지 않는다.
 2. ${style === "spicy" ? "친한 친구를 놀리는 반말로 쓴다. 모든 문장을 ~네, ~냐, ~다, ~자처럼 끝낸다. 사람을 비하하지 않는다." : "따뜻한 존댓말로 쓴다. 모든 문장을 ~습니다, ~네요, ~세요처럼 끝낸다. 놀리지 않는다."}
 3. 한 문장이나 두 문장, 공백을 포함해 15자에서 50자로 쓴다. 닉네임을 뺀 글자는 한글과 마침표, 쉼표, 물음표, 느낌표만 쓴다.
 4. 수량을 쓰지 않는다. 숫자는 물론 "한 번, 한 판, 두 명, 여러 번, 횟수, 매번, 항상"도 쓰지 않는다. 수치는 카드에 이미 있다.
@@ -91,21 +91,23 @@ const UNSUPPORTED = [
   /일부러|욕심|겁|도망|숨어|숨었|포기|버리|버렸|방치|무시|소통|브리핑|오더|판단|운영|전략|작전|위치|거리|엄폐|자기장|차량|파밍|낙하|헬멧|탄약|저격|수류탄|때문|덕분|덕에|덕택|탓에|헌신|희생|노력/u,
   // 딜 비중은 개인을 평가하는 근거로 쓰지 않는다
   /딜|피해량|데미지|대미지|화력|캐리|비중/u,
-  /병신|새끼|멍청|바보|한심|쓰레기|노답|극혐|발컨|발로|트롤|민폐|짐짝|구멍|버스|무능|못하는\s*(?:팀|놈|애)|꺼져|닥쳐|죽어/u,
+  /병신|새끼|멍청|바보|한심|쓰레기|노답|극혐|발컨|발로|트롤|민폐|짐짝|구멍|버스|셔틀|노예|하인|심부름|따까리|시다바리|호구|무능|못하는\s*(?:팀|놈|애)|꺼져|닥쳐|죽어/u,
   // 돈 이야기에 빗댄 농담은 쓰지 않는다
   /영수증|보험|정산|청구|장부|더치페이|이자|지분|도장|치킨값|월급|배당/u,
   // 보고서 말투와 상투어
-  /기록했|기록하였|데이터|지표|수치|평균|분석|통계|측정|관측|효율|시너지|환상의|완벽|최고의|팀워크|찰떡|드림팀|화이팅|파이팅|앞으로가\s*기대|기대됩니다|인상적|돋보|발휘|트집|흠잡|나무랄/u,
+  /닉네임|기록했|기록하였|데이터|지표|수치|평균|분석|통계|측정|관측|효율|시너지|환상의|완벽|최고의|팀워크|찰떡|드림팀|화이팅|파이팅|앞으로가\s*기대|기대됩니다|인상적|돋보|발휘|트집|흠잡|나무랄/u,
 ];
 const POLITE = /(?:니다|니까|요|죠)$/u;
 
 /** 모델이 만든 한줄평을 기록과 대조한다. 하나라도 확인되지 않으면 null이고 호출한 쪽이 기존 문구를 쓴다. */
 export function verifySquadTeamLine(value: unknown, materials: readonly TeamLineMaterial[], names: readonly string[], style: Style): string | null {
   if (typeof value !== "string" || !materials.length) return null;
-  const line = value.trim();
   // 닉네임은 글자·숫자를 가리지 않으므로 자리표시로 바꾼 뒤 나머지 글자를 검사한다. 긴 이름부터 바꿔 짧은 이름이 끼어들지 않게 한다.
   const ordered = [...names].filter(Boolean).sort((a, b) => b.length - a.length);
-  const text = ordered.reduce((current, name, index) => current.split(name).join(String.fromCharCode(0xE000 + index)), line);
+  const masked = ordered.reduce((current, name, index) => current.split(name).join(String.fromCharCode(0xE000 + index)), value.trim());
+  // 모델이 옮겨 적은 "닉네임" 라벨은 확인된 이름 바로 앞에 있을 때만 뗀다. 이름 안의 글자는 자리표시로 가려져 바뀌지 않는다.
+  const text = masked.replace(/(?<![가-힣])닉네임\s+(?=[\uE000-\uF8FF])/gu, "");
+  const line = text.replace(/[\uE000-\uF8FF]/gu, mark => ordered[mark.charCodeAt(0) - 0xE000]);
   const plain = text.replace(/[\uE000-\uF8FF]/gu, "");
   if (plain.length < 10 || line.length > 90 || !/^[가-힣\s.,!?~…]+$/u.test(plain)) return null;
   if (UNSUPPORTED.some(pattern => pattern.test(plain)) || UNSUPPORTED_PLAY_INTENT.test(plain)
