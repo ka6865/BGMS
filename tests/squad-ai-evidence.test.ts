@@ -343,6 +343,19 @@ describe("착한맛 팀 기록 정리", () => {
     expect(members[1].advice).toMatch(/^5분 이상 생존한 6경기의 경기당 피해량은 136, 같은 모드 평균은 340입니다\. [^.]+보세요\.$/u);
   });
 
+  it.each([
+    ["피해량", (i: number) => ({ initiative: null, damage: { avg: [385, 257, 301, 412][i], matches: 12, baseline: 260 } }), /^5분 이상 생존한 12경기의 평균 피해량은 \d+입니다\. ([^.]+보세요\.)$/u],
+    ["선제 타격", (i: number) => ({ damage: null, initiative: { attempts: 50, successes: 32 + i * 6, matches: 12 } }), /^선제 타격 성공은 50회 중 \d+회입니다\. (먼저 맞힌 뒤에는 [^.]+보세요\.)$/u],
+  ] as const)("네 명 모두 %s 기록이어도 서로 다른 행동 하나씩 권한다", (_, records, pattern) => {
+    const four = ["Alpha", "Bravo", "Charlie", "Delta"].map((name, i) => ({ name, records: { firstDeaths: null, farFromTeam: null, ...records(i) } }));
+    const apply = (input: typeof source) => applySquadEvidencePolicy(input, {}, null, undefined, four, { coachingStyle: "mild", teamMode: "squad", review });
+    const result = apply({ ...source, memberFeedbacks: four.map(({ name }) => ({ name, praise: "", fault: "", advice: "" })) });
+    const actions = result.memberFeedbacks.map(item => pattern.exec(item.advice)?.[1]);
+    expect(actions.every(Boolean)).toBe(true);
+    expect(new Set(actions).size).toBe(4);
+    expect(apply(result)).toEqual(result);
+  });
+
   it("기준에 걸린 기록이 없으면 모델이 쓴 약점을 버리고, 있으면 그 기록과 행동 하나만 쓴다", () => {
     expect(run(source).weakness).toBe("");
     expect(run(source).coaching).not.toContain("부활");
@@ -387,5 +400,59 @@ describe("착한맛 팀 기록 정리", () => {
     expect(result.coaching).toBe("아군이 기절하면 쓰러뜨린 적의 위치부터 함께 확인해 보세요.");
     expect(run(result, stats, extra)).toEqual(result);
     expect(run({ ...source, summary: "기록 확인." }, stats, extra).weakness).toContain("백업 속도 평균 14.0초");
+  });
+});
+
+describe("매운맛 약점과 맵 이야기 중복", () => {
+  const story = "에란겔 6판 중 4판은 누군가 5분도 못 버텼어. 그중 최단 생존 기록은 3분 27초, 그 판 팀 킬 6, 최종 12등. 에란겔 뜨면 낙하산 펴기 전에 보험부터 들어.";
+  const review = { ...buildSquadReview([], [], []), stories: [story] };
+  const run = (input: { weakness: string; coaching?: string }, stats = {}) => applySquadEvidencePolicy({ summary: "기록 확인.", strength: "", coaching: "", overallOpinion: "", ...input },
+    stats, null, undefined, [], { coachingStyle: "spicy", teamMode: "squad", review, benchmarkStats: { avgTradeLatency: 10000 } });
+
+  it.each([
+    "에란겔 6판 중 4판은 누군가 5분도 못 버텼고 최단 생존 기록은 3분 27초였어. 낙하산 펴기 전에 보험부터 들어.",
+    "에란겔 6판 중 4판은 누군가 5분도 못 버텼어.",
+    "에란겔 6판 중 4판이 5분 미만이었어.",
+  ])("코칭의 서버 이야기를 되풀이한 약점은 뺀다: %s", (weakness) => {
+    const result = run({ weakness });
+    expect(result.weakness).toBe("");
+    expect(result.coaching).toBe(story);
+    expect(run(result)).toEqual(result);
+  });
+
+  it("겹친 문장만 빼고 남은 약점은 지킨다", () => {
+    const result = run({ weakness: "에란겔 6판 중 4판은 누군가 5분도 못 버텼어. 아군 기절은 경기당 3.1회였어." });
+    expect(result.weakness).toBe("아군 기절은 경기당 3.1회였어.");
+    expect(run(result)).toEqual(result);
+  });
+
+  it("뺀 자리는 기준에 걸린 다른 팀 기록으로 채운다", () => {
+    const stats = { avgTradeLatency: 14000, totalTradeKills: 6 };
+    const result = run({ weakness: "에란겔 6판 중 4판은 누군가 5분도 못 버텼어." }, stats);
+    expect(result.weakness).toContain("14.0초");
+    expect(result.coaching).toBe(story);
+    expect(run(result, stats)).toEqual(result);
+  });
+
+  it("요약을 채운 팀 기록은 약점에서 되풀이하지 않아 캐시를 다시 읽어도 농담만 남지 않는다", () => {
+    const stats = { totalTradeableKnocks: 19, totalTradeableTradeKills: 1 };
+    const apply = (input: { summary: string; weakness: string; coaching: string }) => applySquadEvidencePolicy({ strength: "", overallOpinion: "", ...input }, stats, null, undefined, [],
+      { coachingStyle: "spicy", teamMode: "squad", benchmarkStats: { avgTradeableTradeRate: 23.2 } });
+    const result = apply({ summary: "", weakness: "", coaching: "" });
+    expect(result.summary).toContain("복수 성공률 5.3%");
+    expect(result.weakness).toBe("");
+    expect(result.coaching).toContain("30초 안에");
+    expect(apply(result)).toEqual(result);
+    expect(apply({ summary: "기록 확인.", weakness: "", coaching: "" }).weakness).toContain("복수 성공률 5.3%");
+  });
+
+  it.each([
+    "미라마 6판 중 4판은 누군가 5분도 못 버텼어.",
+    "에란겔 6판 중 3판은 누군가 5분도 못 버텼어.",
+    "에란겔 6판 중 4판은 TOP10에도 들지 못했고 평균 순위는 17등이었어.",
+    "에란겔 6판 중 4판은 아군 기절이 먼저 나왔어.",
+    "에란겔에서는 초반 교전 뒤 순위가 낮았어.",
+  ])("맵·숫자·내용이 다른 약점은 남긴다: %s", (weakness) => {
+    expect(run({ weakness }).weakness).toBe(weakness);
   });
 });
