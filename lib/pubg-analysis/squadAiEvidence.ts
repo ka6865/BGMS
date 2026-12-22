@@ -43,6 +43,13 @@ const RESCUE_RATE_PATTERN = /(?:소생|부활|연막|구출|복구).{0,20}(?:성
 // 복수가 "늦었다"는 시간 판정. 백업 속도가 실제로 느린 재료(backup_slow)가 있을 때만 남긴다. 복수 성공률은 비율이라 시간 표현의 근거가 아니다.
 const LATE_TRADE_PATTERN = /(?:복수|백업).{0,20}(?:늦게|늦었|느리게|느렸)|덜\s*기다리게/u;
 
+const TIME_FOLLOWUP = /^(?:무려\s*)?\d+(?:\.\d+)?\s*초(?:나|가|씩|밖에|도)?\s*(?:걸|소요|늦|느|야|다|입니다)/u;
+
+function isBackupTiming(sentence: string): boolean {
+  return !isSquadWithheldCopy(sentence) && (BACKUP_SPEED_PATTERN.test(sentence)
+    || /복수.{0,24}(?:느리|느려|느렸|느린|늦|걸렸|걸린|지연)|(?:느린|늦은)\s*복수/u.test(sentence));
+}
+
 function oneDecimal(value: number): string {
   return (Math.round(value * 10) / 10).toFixed(1);
 }
@@ -156,10 +163,15 @@ export function applySquadEvidencePolicy<T>(result: T, stats: Record<string, unk
   const backupSlow = teamPunchlines.some(item => item.id === "backup_slow");
   // 닉네임은 라틴 문자여도 허용한다. 그 밖의 영어 단어가 남은 문장은 화면에 내보내지 않는다.
   const memberNames = roleProfiles.map(profile => profile.name);
-  const clean = (text: unknown): unknown => {
+  const clean = (text: unknown, field?: string): unknown => {
     if (typeof text !== "string") return text;
     // Split at sentence ends, not decimal points (e.g. 5.36 seconds).
-    const sentences = text.split(/(?<=[.!?。])\s+|\n+/);
+    let sentences = text.split(/(?<=[.!?。])\s+|\n+/);
+    // 다른 약점과 한 문장에 섞여도 속도 판정을 먼저 거른다. 뒤에 딸린 시간만 남기지 않는다.
+    if (field === "weakness" && coachingStyle === "spicy" && !backupSlow) {
+      sentences = sentences.filter((sentence, i, all) => !isBackupTiming(sentence)
+        && !(i > 0 && isBackupTiming(all[i - 1]) && TIME_FOLLOWUP.test(sentence.trim())));
+    }
     return [...new Set(sentences.map((sentence) => {
       if (options.teamMode === "duo" && /스쿼드|(?:^|[^\d])[34]\s*(?:인|명)|[세네]\s*명|나머지 팀원들|다른 두 명|한 명은.{0,18}다른 한 명은|(?:엄호|견제)하면서\s*(?:동시에\s*)?소생|소생하면서\s*(?:엄호|견제)/u.test(sentence)) return "";
       if (options.teamMode === "squad" && (/듀오/u.test(sentence)
@@ -198,7 +210,7 @@ export function applySquadEvidencePolicy<T>(result: T, stats: Record<string, unk
   const data = result as Record<string, unknown>;
   const output: Record<string, unknown> = { ...data, squadGrade: grade };
   for (const field of ["summary", "strength", "weakness", "coaching", "overallOpinion"]) {
-    output[field] = clean(data[field]);
+    output[field] = clean(data[field], field);
   }
   // 칸 성격에 맞지 않는 문장을 뺀다. 약점 칸의 칭찬 재료, 강점 칸의 놀림 재료, 코칭 칸의 재료 사실·한마디와 점수만 되읽는 문장이다.
   // 재료는 사실 문장(범위 머리말·끝맺음 제외)이나 그 재료의 한마디가 문장에 들어 있으면 같은 재료로 본다.
@@ -212,10 +224,7 @@ export function applySquadEvidencePolicy<T>(result: T, stats: Record<string, unk
   const CONTRAST = /지만|는데|반면|그러나|하지만/u;
   const misplaced: Record<string, (sentence: string) => boolean> = {
     strength: sentence => !CONTRAST.test(sentence) && citesPunchline(sentence, ["roast"]),
-    // 매운맛 약점의 백업 속도는 평균보다 뚜렷하게 느린 재료(backup_slow)가 있을 때만 남긴다. 작은 차이를 약점으로 단정하지 않는다.
-    weakness: sentence => (coachingStyle === "spicy" && !backupSlow && BACKUP_SPEED_PATTERN.test(sentence)
-        && !isSquadWithheldCopy(sentence) && !citesPunchline(sentence, ["roast"]))
-      || /연막\s*(?:구출|구조|소생|복구)[^.!?]{0,20}(?:\d+\s*(?:회|건|번)|없었|없습니다|못했|한\s*번도)/u.test(sentence)
+    weakness: sentence => /연막\s*(?:구출|구조|소생|복구)[^.!?]{0,20}(?:\d+\s*(?:회|건|번)|없었|없습니다|못했|한\s*번도)/u.test(sentence)
       || (!CONTRAST.test(sentence) && citesPunchline(sentence, ["hype"])),
     coaching: sentence => (!CONTRAST.test(sentence) && citesPunchline(sentence, ["roast", "hype"])) || /점수\S*\s*\d+(?:\.\d+)?\s*점/u.test(sentence),
   };

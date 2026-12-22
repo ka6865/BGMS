@@ -270,6 +270,15 @@ it("매운맛 약점의 백업 속도는 평균보다 30% 이상 느릴 때만 �
   expect(run(near, 12999)).toEqual(near);
   // 백업 속도와 무관한 약점과 착한맛은 그대로 두고, 다른 약점이 있으면 그 기록으로 채운다.
   expect(run({ ...raw, weakness: `${slow} 아군 기절이 많았어.` }, 12999).weakness).toBe("아군 기절이 많았어.");
+  for (const weakness of ["복수가 평균보다 느려.", "복수가 늦었어. 11.9초나 걸렸어.", slow + " 11.9초나 걸렸어."]) {
+    expect(run({ ...raw, weakness }, 11900).weakness).toBe("");
+  }
+  expect(run({ ...raw, weakness: slow + " 11.9초나 걸렸어. 30초 안에 적을 못 잡았어." }, 11900).weakness).toBe("30초 안에 적을 못 잡았어.");
+  const rate = { totalTradeableKnocks: 20, totalTradeableTradeKills: 1 };
+  const mixed = run({ ...raw, weakness: "백업 속도가 느려서 팀 복수 성공률 앞에선 의리 얘기 잠깐 접자." }, 11900, "spicy", rate);
+  expect(mixed.weakness).not.toContain("백업");
+  expect(mixed.weakness).toContain("복수 성공률 5%");
+  expect(run(mixed, 11900, "spicy", rate)).toEqual(mixed);
   expect(run(raw, 12999, "mild").weakness).toBe(slow);
   expect(run(raw, 12999, "spicy", { totalTradeableKnocks: 20, totalTradeableTradeKills: 1 }).weakness).toContain("복수 성공률 5%");
 });
