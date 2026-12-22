@@ -92,9 +92,13 @@ describe("useStatsPageController", () => {
     );
     await waitFor(() => expect(playerRequests(fetchMock)).toHaveLength(1));
 
+    act(() => controller.result.current.setGroupKey("A의 팀"));
+    expect(controller.result.current.groupKey).toBe("A의 팀");
     controller.rerender({ initialNickname: "B", initialPlatform: "steam" });
     await waitFor(() => expect(playerRequests(fetchMock)).toHaveLength(2));
     expect(first.signal?.aborted).toBe(true);
+    // A에서 고른 팀이 남으면 B 화면에 없는 조합이라는 안내가 잘못 뜬다.
+    expect(controller.result.current.groupKey).toBeUndefined();
 
     await act(async () => second.resolve());
     await waitFor(() => expect(controller.result.current.result?.nickname).toBe("B"));

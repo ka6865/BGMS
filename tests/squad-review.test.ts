@@ -203,9 +203,16 @@ describe("매운맛 반복 부진과 불명예 시상식", () => {
     applySquadEvidencePolicy(input, {}, null, undefined, profiles, {review:buildSquadReview(rows,names,[]),coachingStyle:style});
   it("반복과 강한 지적 경계, 180초, 누락과 0킬 0딜을 구분한다", () => {
     expect(report(games(3,3)).memberFeedbacks[0].fault).toBe("");
-    const short = report(games(4,0));
+    // 불명예상은 4판 이상이면서 60% 이상일 때만 준다. 경기 수가 늘어도 횟수만으로 주지 않는다.
+    for (const count of [4, 5]) {
+      expect(report(games(count,0)).memberFeedbacks[0].fault).toContain(`10판 중 ${count}판은 생존 3분 미만`);
+      expect(report(games(count,0))).not.toHaveProperty("roasts");
+      expect(report(games(0,count))).not.toHaveProperty("roasts");
+    }
+    expect(report(games(3,3).slice(0,5))).not.toHaveProperty("roasts");
+    const short = report(games(6,0));
     expect(short.roasts?.[0].title).toBe("낙하산 전문가");
-    const rows = games(0,4);
+    const rows = games(0,6);
     expect(report(rows).roasts?.[0].title).toBe("총기 상태 S급");
     rows[0].fullResult.team[0].damageDealt = NaN;
     expect(report(rows).roasts).toBeUndefined();

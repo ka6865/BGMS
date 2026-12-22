@@ -4,8 +4,9 @@ import { aggregateSquadObservations, SQUAD_OBSERVATION_VERSION } from './squadOb
 import { squadDamageBaseline, sumTeamBenchmarkRows, toTeamBenchmarkStats, type TeamBenchmarkRow } from "./teamBenchmark";
 import { isTrustedBenchmarkAggregate } from "./benchmarkLookup";
 import { aggregateSquadFocusFire } from "./squadFocusFire";
+import { SQUAD_ANALYSIS_MATCH_LIMIT } from "./squadAiContract";
 import { computeSquadGrade, computeSquadScores } from "./squadScore";
-import { loadSquadHistory, resolveSquadNames, recordedSquadSummary, withPendingTeamMatches } from "./squadRecordedMatches";
+import { loadSquadHistory, resolveSquadNames, recentTeamMatchIds, recordedSquadSummary, withPendingTeamMatches } from "./squadRecordedMatches";
 import { createServiceRoleSupabase } from "@/lib/server/serviceRoleSupabase.server";
 import {
   extractSquadCauseScenes,
@@ -24,7 +25,7 @@ import {
 import { isSupportedAnalysisCalculationVersion, MAP_NAMES, RESULT_VERSION, SUPPORTED_ANALYSIS_CALCULATION_VERSIONS } from "@/lib/pubg-analysis/constants";
 import { getMatchDetailRetention } from "@/lib/pubg-analysis/matchRetention";
 // Invalid/legacy rows are filtered after hydration. Fetch a bounded window
-// larger than the ten rows we ultimately expose so stale, custom, or
+// larger than the rows we ultimately expose so stale, custom, or
 // unmarked entries cannot crowd newer valid matches out of the population.
 const SQUAD_ANALYSIS_SOURCE_LIMIT = 100;
 
@@ -70,11 +71,14 @@ export async function getSquadAnalysisData(nickname: string, platform: string = 
   const supabase = createServiceRoleSupabase();
 
   const owner = await playerHistory(supabase, cachePlatform, lowerNickname, "recent");
-  const base = supabase
-    .from("processed_match_telemetry")
-    .select("match_id, player_id, platform, data, updated_at")
-    .eq("platform", cachePlatform);
-  const telemetry = (owner.aliases.length > 1 ? base.in("player_id", owner.aliases) : base.eq("player_id", lowerNickname))
+  const playerDetails = () => {
+    const base = supabase
+      .from("processed_match_telemetry")
+      .select("match_id, player_id, platform, data, updated_at")
+      .eq("platform", cachePlatform);
+    return owner.aliases.length > 1 ? base.in("player_id", owner.aliases) : base.eq("player_id", lowerNickname);
+  };
+  const telemetry = playerDetails()
     .order("updated_at", { ascending: false })
     .limit(SQUAD_ANALYSIS_SOURCE_LIMIT);
   const [{ data: matchData, error: dbError }, records] = await Promise.all([
@@ -86,7 +90,7 @@ export async function getSquadAnalysisData(nickname: string, platform: string = 
     throw new Error("Database error occurred.");
   }
 
-  const validMatchData = (matchData || [])
+  const validDetails = (rows: any[]) => rows
     .flatMap((m: any, sourceIndex: number) => {
       const historical = owner.at(m?.match_id);
       const fullResult = getValidFullResultForMatch(m, {
@@ -125,6 +129,7 @@ export async function getSquadAnalysisData(nickname: string, platform: string = 
         },
       }];
     }) as any[];
+  const validMatchData = validDetails(matchData || []);
 
   // 듀오와 스쿼드는 같은 팀원이어도 협동 조건이 달라 따로 묶는다.
   const teamModeOf = (m: any): "duo" | "squad" | null => {
@@ -136,9 +141,28 @@ export async function getSquadAnalysisData(nickname: string, platform: string = 
   // 상세 보관 기간이 지난 경기는 그룹 목록과 모든 집계에서 뺀다. 만료 경기로만 이뤄진 그룹은 목록에 나타나지 않는다.
   const eligibleMatches = validMatchData.filter((m) => teamModeOf(m) !== null && isSquadDetailAvailable(m));
 
-  const { details: squadMatches, history } = await resolveSquadNames(supabase, cachePlatform, lowerNickname, eligibleMatches, records);
+  let { details: squadMatches, history } = await resolveSquadNames(supabase, cachePlatform, lowerNickname, eligibleMatches, records);
 
-  if (validMatchData.length === 0 && groupKey) {
+  // 여러 조합을 많이 한 유저는 전체 최신 상한에 이 조합의 경기가 밀릴 수 있다. 상한에 닿았을 때만 조합의 최신 경기를 ID로 더 읽는다.
+  if (history && matchData?.length === SQUAD_ANALYSIS_SOURCE_LIMIT) {
+    const loaded = new Set(matchData.map(row => row.match_id));
+    const missing = [...new Set(recentTeamMatchIds(history, lowerNickname, groupKey))].filter(id => !loaded.has(id));
+    const extra: any[] = [];
+    for (let offset = 0; offset < missing.length; offset += SQUAD_ANALYSIS_SOURCE_LIMIT) {
+      const { data, error } = await playerDetails().in("match_id", missing.slice(offset, offset + SQUAD_ANALYSIS_SOURCE_LIMIT));
+      if (error) {
+        console.error("[SQUAD-DB-ERROR]", error);
+        throw new Error("Database error occurred.");
+      }
+      extra.push(...(data ?? []));
+    }
+    if (extra.length) {
+      const added = validDetails(extra).filter((m) => teamModeOf(m) !== null && isSquadDetailAvailable(m));
+      ({ details: squadMatches, history } = await resolveSquadNames(supabase, cachePlatform, lowerNickname, [...eligibleMatches, ...added], records));
+    }
+  }
+
+  if (validMatchData.length === 0 && squadMatches.length === 0 && groupKey) {
     return {
       message: "No match records found. Please search and analyze matches first.",
       groups: []
@@ -224,7 +248,7 @@ export async function getSquadAnalysisData(nickname: string, platform: string = 
     return value.teamMode === "duo" ? `듀오 · ${names}` : names;
   };
   const groups = Array.from(groupMap.entries()).map(([normalizedKey, value]) => {
-    const latestSelection = selectRecentMatches(selectCandidates(value.matches), { limit: 10 });
+    const latestSelection = selectRecentMatches(selectCandidates(value.matches), { limit: SQUAD_ANALYSIS_MATCH_LIMIT });
     const latestMatches = latestSelection.selected.map((candidate) => candidate.value);
     const supportedCandidates = latestSelection.selected.filter(candidate => !candidate.value.__calculationPending);
     const bestMatches = selectSquadAnalysisCandidates(supportedCandidates).map((candidate) => candidate.value);
@@ -512,7 +536,7 @@ export async function getSquadAnalysisData(nickname: string, platform: string = 
   return {
     groupKey,
     teamMode: selectedGroup.teamMode,
-    // `matchCount`는 팀 지표·역할·AI에 쓰는 경기 수다. 최근 10경기 중 상세 보관 기간(14일)이 남고 팀 관측이 있는 경기를 모두 쓴다.
+    // `matchCount`는 팀 지표·역할·AI에 쓰는 경기 수다. 같은 조합의 최신 20경기 중 상세 보관 기간(14일)이 남고 팀 관측이 있는 경기를 모두 쓴다.
     // 그보다 많은 최근 경기가 있으면 `latestMatchCount`로 구분한다.
     matchCount,
     latestMatchCount: targetMatches.length,

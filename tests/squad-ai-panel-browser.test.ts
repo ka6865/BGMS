@@ -33,7 +33,7 @@ const viewports = [{ width: 375, height: 667 }, { width: 390, height: 844 }, { w
       stdin: { contents: `import React from 'react';import {createRoot} from 'react-dom/client';
         import SquadAnalysisPanel from './components/stat/SquadAnalysisPanel';
         function Fixture() {
-          const [key, setKey] = React.useState('g1');
+          const [key, setKey] = React.useState(new URLSearchParams(location.search).get('key') ?? 'g1');
           return <SquadAnalysisPanel nickname="FixturePlayer" platform="steam" groupKey={key} onGroupKeyChange={setKey}/>;
         }
         createRoot(document.getElementById('root')).render(<Fixture/>);`,
@@ -87,7 +87,7 @@ const viewports = [{ width: 375, height: 667 }, { width: 390, height: 844 }, { w
             return json({ ...squadReady.details.g2, matchCount: ids.length, teamMode: "duo" });
           }
           return json({ groups: [
-            { groupKey: "g1", teamMode: "squad", members: ["Alpha"], matchCount: 3 },
+            { groupKey: "g1", teamMode: "squad", members: ["Alpha"], matchCount: 20, recordedMatchCount: 154, pendingMatchIds: ["x"] },
             { groupKey: "g2", teamMode: "duo", members: ["Alpha"], matchCount: ids.length, matchIds: ids, pendingMatchIds: ids.length ? [] : ["a", "b", "c"] },
             { groupKey: "g3", teamMode: "squad", members: ["LongNickname_100", "LongNickname_200", "LongNickname_300"], matchCount: 0, pendingMatchIds: ["other"] },
           ] });
@@ -103,6 +103,8 @@ const viewports = [{ width: 375, height: 667 }, { width: 390, height: 844 }, { w
       expect(await page.$eval(picker, b => b.getAttribute("aria-expanded"))).toBe("false");
       await page.click(picker);
       const list = '[aria-label="팀 목록"]';
+      expect(await page.$eval(list + ' button[value="g1"]', el => el.textContent)).toContain("14일 기록 154판 · 상세 분석 20판 · 최신 20판 중 미분석 1판");
+      expect(await page.evaluate(() => document.body.innerText)).toContain("최신 20경기 중 최대 4판씩");
       expect(await page.$eval(list, el => el.scrollWidth <= el.clientWidth)).toBe(true);
       if (process.env.SQUAD_PANEL_SCREENSHOT_DIR) {
         await page.screenshot({ path: join(process.env.SQUAD_PANEL_SCREENSHOT_DIR, `picker-${viewport.width}.png`) });
@@ -119,6 +121,41 @@ const viewports = [{ width: 375, height: 667 }, { width: 390, height: 844 }, { w
       expect(ids).toEqual(["a", "b", "c"]);
       expect(await page.evaluate(() => document.body.innerText.includes("3경기를 팀 분석에 반영했습니다."))).toBe(true);
       expect(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)).toBe(false);
+      expect(errors).toEqual([]);
+    } finally { await page.close(); }
+  }, 60_000);
+
+  it.each(viewports)("목록에 없는 공유 조합은 안내만 하고 직접 고르게 한다 $width", async (viewport) => {
+    const page = await browser.newPage();
+    const keys: string[] = [];
+    const errors: string[] = [];
+    try {
+      await page.setViewport(viewport);
+      await page.setRequestInterception(true);
+      page.on("pageerror", error => errors.push(String(error)));
+      page.on("request", async request => {
+        const url = new URL(request.url());
+        if (url.pathname !== "/api/pubg/squad-analyze") return request.continue();
+        const key = url.searchParams.get("groupKey");
+        if (key) keys.push(key);
+        return request.respond({ status: 200, contentType: "application/json", body: JSON.stringify(key
+          ? { ...squadReady.details.g1, teamMode: "squad" }
+          : { groups: [{ groupKey: "g1", teamMode: "squad", members: ["Alpha"], matchCount: 20, recordedMatchCount: 21, pendingMatchIds: ["x"] }] }) });
+      });
+      await page.goto(`${baseUrl}/?key=gone`);
+      await page.waitForFunction(() => document.body.innerText.includes("지정한 팀 조합을 목록에서 찾을 수 없습니다"), { timeout: 5000 });
+      expect(keys).toEqual([]);
+      const capture = async (name: string) => {
+        expect(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)).toBe(false);
+        if (process.env.SQUAD_PANEL_SCREENSHOT_DIR) await page.screenshot({ path: join(process.env.SQUAD_PANEL_SCREENSHOT_DIR, `${name}-${viewport.width}.png`) });
+      };
+      await capture("missing");
+      await page.click('button[aria-label="팀 선택 · 선택한 팀 없음"]');
+      await page.click('[aria-label="팀 목록"] button[value="g1"]');
+      await page.waitForFunction(() => document.body.innerText.includes("더 오래된 경기가 들어 있어"), { timeout: 5000 });
+      await page.waitForFunction(() => document.body.innerText.includes("협동 시너지 밸런스"), { timeout: 5000 });
+      expect(keys).toEqual(["g1"]);
+      await capture("older");
       expect(errors).toEqual([]);
     } finally { await page.close(); }
   }, 60_000);

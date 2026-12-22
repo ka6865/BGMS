@@ -32,6 +32,8 @@ import {
   SQUAD_AI_FACTS_ONLY_ERROR_CODE,
   SQUAD_AI_MIN_MATCH_COUNT,
   SQUAD_AI_TOO_FEW_MATCHES_ERROR_CODE,
+  SQUAD_ANALYSIS_MATCH_LIMIT,
+  SQUAD_LIST_MIN_RECORDED_MATCHES,
 } from "@/lib/pubg-analysis/squadAiContract";
 
 const Squad2DMap = dynamic(() => import("./Squad2DMap"), { ssr: false });
@@ -133,7 +135,12 @@ interface TeamGroup {
   matchCount: number;
   matchIds?: string[];
   pendingMatchIds?: string[];
+  recordedMatchCount?: number;
 }
+
+// 기록이 상한보다 많으면 미분석 수는 전체가 아니라 최신 경기만 센 값이다.
+const pendingScope = (group?: TeamGroup) =>
+  (group?.recordedMatchCount ?? 0) > SQUAD_ANALYSIS_MATCH_LIMIT ? `최신 ${SQUAD_ANALYSIS_MATCH_LIMIT}판 중 ` : "";
 
 function TeamPicker({ groups, selected, onSelect }: {
   groups: TeamGroup[];
@@ -164,8 +171,9 @@ function TeamPicker({ groups, selected, onSelect }: {
       <span className="min-w-0 flex-1">
         <span className="block [overflow-wrap:anywhere] text-sm font-semibold leading-5 text-zinc-50">{group.members.join(", ")}</span>
         <span className={`block text-xs leading-5 ${group.pendingMatchIds?.length ? "text-amber-200" : "text-zinc-300"}`}>
-          {group.matchCount > 0 ? `${group.matchCount}판 분석됨` : "상세 분석 필요"}
-          {group.pendingMatchIds?.length ? ` · ${group.pendingMatchIds.length}판 미분석` : ""}
+          {group.recordedMatchCount ? `14일 기록 ${group.recordedMatchCount}판 · ` : ""}
+          {group.matchCount > 0 ? `상세 분석 ${group.matchCount}판` : "상세 분석 필요"}
+          {group.pendingMatchIds?.length ? ` · ${pendingScope(group)}미분석 ${group.pendingMatchIds.length}판` : ""}
         </span>
       </span>
     </>
@@ -178,11 +186,11 @@ function TeamPicker({ groups, selected, onSelect }: {
           trigger.current?.focus();
         }
       }}>
-      <button type="button" ref={trigger} aria-label={`팀 선택 · ${selected?.members.join(", ") ?? "팀 목록"} · ${selected?.teamMode === "duo" ? "듀오" : "스쿼드"}`}
+      <button type="button" ref={trigger} aria-label={selected ? `팀 선택 · ${selected.members.join(", ")} · ${selected.teamMode === "duo" ? "듀오" : "스쿼드"}` : "팀 선택 · 선택한 팀 없음"}
         aria-expanded={open} aria-controls={listId} value={selected?.groupKey ?? ""}
         onClick={() => setOpen(!open)}
         className="flex min-h-14 w-full items-center gap-3 rounded-xl border border-zinc-600 bg-zinc-950 px-3 py-2 text-left hover:border-violet-400 focus-visible:ring-2 focus-visible:ring-violet-400">
-        {selected ? label(selected) : "팀 선택"}
+        {selected ? label(selected) : <span className="flex-1">팀 선택</span>}
         <ChevronDown aria-hidden className={`h-5 w-5 shrink-0 text-zinc-200 ${open ? "rotate-180" : ""}`} />
       </button>
       <div id={listId} hidden={!open} role="group" aria-label="팀 목록"
@@ -291,6 +299,8 @@ export default function SquadAnalysisPanel({
   const selectedGroup = groups.find(group => group.groupKey === groupKey);
   const teamLabel = (selectedGroup?.teamMode ?? analysisData?.teamMode) === "duo" ? "듀오" : "스쿼드";
   const pendingIds: string[] = selectedGroup?.pendingMatchIds ?? [];
+  // 최신 경기가 미분석이면 그 자리를 더 오래된 분석 경기로 채운다.
+  const usesOlderMatches = pendingIds.length > 0 && (selectedGroup?.matchCount ?? 0) + pendingIds.length > SQUAD_ANALYSIS_MATCH_LIMIT;
   const fillRequest = useRef<AbortController | null>(null);
   const [filling, setFilling] = useState(false);
   const [fillMessage, setFillMessage] = useState("");
@@ -386,9 +396,10 @@ export default function SquadAnalysisPanel({
   const hasDetails = Boolean(selectedGroup && selectedGroup.matchCount !== 0);
 
   useEffect(() => {
-    if (!firstGroupKey || selectedGroup) return;
+    // 지정한 조합이 목록에 없으면 다른 팀으로 바꾸지 않고 직접 고르게 한다.
+    if (!firstGroupKey || groupKey) return;
     onGroupKeyChange(firstGroupKey);
-  }, [firstGroupKey, selectedGroup, onGroupKeyChange]);
+  }, [firstGroupKey, groupKey, onGroupKeyChange]);
 
   // 2. Fetch detailed analysis when selected group changes
   const fetchSquadDetails = useCallback(async (refresh = false) => {
@@ -828,7 +839,7 @@ export default function SquadAnalysisPanel({
       <div className="rounded-xl border border-zinc-800 bg-zinc-900/50 p-8 text-center">
         <ShieldAlert className="mx-auto h-12 w-12 text-zinc-600 mb-2" />
         <p className="text-zinc-400">저장된 전적 중 분석할 수 있는 듀오·스쿼드 파티 게임 기록이 없습니다.</p>
-        <p className="text-zinc-500 text-sm mt-1">솔로 경기와 상세 보관 기간(14일)이 지난 경기는 제외됩니다. 최근 14일 안에 팀원과 함께한 듀오·스쿼드 경기를 추가로 검색해 주세요.</p>
+        <p className="text-zinc-500 text-sm mt-1">솔로 경기와 상세 보관 기간(14일)이 지난 경기는 제외됩니다. 최근 14일 안에 같은 조합으로 {SQUAD_LIST_MIN_RECORDED_MATCHES}판 이상 함께해야 목록에 표시됩니다.</p>
       </div>
     );
   }
@@ -843,12 +854,20 @@ export default function SquadAnalysisPanel({
         <TeamPicker groups={groups} selected={selectedGroup} onSelect={onGroupKeyChange} />
       </div>
 
+      {groupKey && !selectedGroup && (
+        <div role="status" className="break-keep rounded-xl border border-amber-400/30 bg-amber-400/5 p-4 text-sm text-amber-100">
+          <p className="font-bold">지정한 팀 조합을 목록에서 찾을 수 없습니다</p>
+          <p className="mt-1 text-xs leading-5 text-amber-100/80">최근 14일 기록이 {SQUAD_LIST_MIN_RECORDED_MATCHES}판 미만이거나 팀원 닉네임이 바뀌었을 수 있습니다. 위의 팀 선택에서 볼 팀을 골라 주세요.</p>
+        </div>
+      )}
+
       {(pendingIds.length > 0 || fillMessage) && (
         <section className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-sky-500/20 bg-sky-500/5 p-4 text-sm text-sky-100">
           <div className="min-w-0 flex-1 basis-56 break-keep">
             {pendingIds.length > 0 && <>
-              <h4 className="font-bold">이 {teamLabel} 조합에서 상세 분석이 필요한 경기 {pendingIds.length}판</h4>
-              <p className="mt-1 text-xs leading-5 text-sky-100/80">최근 14일 이 조합의 최신 10경기 중 최대 4판씩 채웁니다. AI 코칭은 팀 지표에 반영된 경기가 {SQUAD_AI_MIN_MATCH_COUNT}판 이상일 때 따로 요청할 수 있습니다.</p>
+              <h4 className="font-bold">이 {teamLabel} 조합의 {pendingScope(selectedGroup)}상세 분석이 필요한 경기 {pendingIds.length}판</h4>
+              <p className="mt-1 text-xs leading-5 text-sky-100/80">최근 14일 이 조합의 최신 {SQUAD_ANALYSIS_MATCH_LIMIT}경기 중 최대 4판씩 채웁니다. AI 코칭은 팀 지표에 반영된 경기가 {SQUAD_AI_MIN_MATCH_COUNT}판 이상일 때 따로 요청할 수 있습니다.</p>
+              {usesOlderMatches && <p className="mt-1 text-xs leading-5 text-amber-200">지금 분석에는 미분석 경기 대신 더 오래된 경기가 들어 있어 최신 {SQUAD_ANALYSIS_MATCH_LIMIT}판 결과와 다를 수 있습니다.</p>}
             </>}
             <p role="status" className="mt-1 text-xs">{fillMessage}</p>
           </div>

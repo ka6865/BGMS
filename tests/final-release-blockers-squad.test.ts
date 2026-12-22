@@ -62,12 +62,12 @@ describe("strict squad analysis population and scope",()=>{
   beforeEach(() => { vi.useFakeTimers({ toFake: ["Date"] }); vi.setSystemTime(new Date("2026-09-02T00:00:00Z")); });
   afterEach(() => { vi.useRealTimers(); });
   beforeEach(()=>{vi.resetModules();});
-  it("filters non-human/non-BR rows, selects latest ten, and analyzes every observed match within that ten", async () => {
+  it("filters non-human/non-BR rows, selects latest twenty, and analyzes every observed match within that twenty", async () => {
     const rowsByIndex = new Map(
       Array.from({ length: 12 }, (_, index) => [index + 1, canonicalRow(index + 1)] as const),
     );
     // Deliberately adversarial source order: the database query's arrival
-    // order must not become the latest-ten order.
+    // order must not become the latest-twenty order.
     const rows = [
       rowsByIndex.get(8),
       rowsByIndex.get(2),
@@ -87,12 +87,13 @@ describe("strict squad analysis population and scope",()=>{
         benchmark: { score: 0 },
         stats: { name: "Player_A", winPlace: 99, damageDealt: 1 },
       }),
-      canonicalRow(20, { gameMode: "squad-fpp", matchType: "official", benchmark: { score: 100 } }),
-      canonicalRow(21, { gameMode: "squad-fpp", matchType: "official", populationEvidenceVersion: undefined }),
-      canonicalRow(22, { gameMode: "squad-fpp", matchType: "tdm" }),
-      canonicalRow(23, { gameMode: "squad-fpp", matchType: "custom" }),
-      canonicalRow(24, { gameMode: "squad-fpp", isBotMatch: true }),
-      canonicalRow(25, { gameMode: "unknown", matchType: "official" }),
+      canonicalRow(30, { gameMode: "squad-fpp", matchType: "official", benchmark: { score: 100 } }),
+      ...Array.from({ length: 8 }, (_, index) => canonicalRow(index + 13)),
+      canonicalRow(31, { gameMode: "squad-fpp", matchType: "official", populationEvidenceVersion: undefined }),
+      canonicalRow(32, { gameMode: "squad-fpp", matchType: "tdm" }),
+      canonicalRow(33, { gameMode: "squad-fpp", matchType: "custom" }),
+      canonicalRow(34, { gameMode: "squad-fpp", isBotMatch: true }),
+      canonicalRow(35, { gameMode: "unknown", matchType: "official" }),
     ];
 
     const processed = queryChain({ data: rows, error: null });
@@ -101,18 +102,18 @@ describe("strict squad analysis population and scope",()=>{
     const result = await getSquadAnalysisData("Player_A", "steam", "Teammate_B");
     const analysis = result as any;
 
-    expect(analysis.matchesSummary).toHaveLength(10);
+    expect(analysis.matchesSummary).toHaveLength(20);
     expect(analysis.matchesSummary.map((match: any) => match.matchId)).toEqual(
-      Array.from({ length: 10 }, (_, index) => `match-${index + 1}`),
+      Array.from({ length: 20 }, (_, index) => `match-${index + 1}`),
     );
     expect(analysis.matchesSummary.find((match: any) => match.matchId === "match-5")?.winPlace).toBe(5);
     expect([...analysis.selectedMatchIds].sort()).toEqual(
-      Array.from({ length: 10 }, (_, index) => `match-${index + 1}`).sort(),
+      Array.from({ length: 20 }, (_, index) => `match-${index + 1}`).sort(),
     );
-    expect(analysis.selectedMatchIds).not.toContain("match-20");
-    expect(analysis.matchCount).toBe(10);
-    expect(analysis.bestMatchCount).toBe(10);
-    expect(analysis.latestMatchCount).toBe(10);
+    expect(analysis.selectedMatchIds).not.toContain("match-30");
+    expect(analysis.matchCount).toBe(20);
+    expect(analysis.bestMatchCount).toBe(20);
+    expect(analysis.latestMatchCount).toBe(20);
     expect(processed.limit).toHaveBeenCalledWith(100);
     expect(benchmarkChains).toHaveLength(0);
   });
@@ -203,18 +204,18 @@ describe("strict squad analysis population and scope",()=>{
     expect(result.stats.totalRevives).toBe(1);
   });
   it('reports old squad arithmetic as upgrade pending, not missing match history',async()=>{
-    configureSquadClient(queryChain({data:[canonicalRow(1,{calculationVersion:undefined})],error:null}));
+    configureSquadClient(queryChain({data:[1,2,3].map(i=>canonicalRow(i,{calculationVersion:undefined})),error:null}));
     const {getSquadAnalysisData}=await import('@/lib/pubg-analysis/squadAnalysis');
-    expect(await getSquadAnalysisData('Player_A','steam')).toMatchObject({groups: [{groupKey: 'Teammate_B', matchCount: 1, calculationPendingMatchCount: 1}]});
+    expect(await getSquadAnalysisData('Player_A','steam')).toMatchObject({groups: [{groupKey: 'Teammate_B', matchCount: 3, calculationPendingMatchCount: 3}]});
   });
   it('keeps pending squad history separate from a current duo result',async()=>{
-    configureSquadClient(queryChain({data:[canonicalRow(1,{calculationVersion:1}),canonicalRow(2,{gameMode:'duo'})],error:null}));
+    configureSquadClient(queryChain({data:[...[1,2,3].map(i=>canonicalRow(i,{calculationVersion:1})),...[4,5,6].map(i=>canonicalRow(i,{gameMode:'duo'}))],error:null}));
     const {getSquadAnalysisData}=await import('@/lib/pubg-analysis/squadAnalysis');
     const result: any = await getSquadAnalysisData('Player_A','steam');
     expect(result.groups).toHaveLength(2);
     expect(result.groups).toEqual(expect.arrayContaining([
-      expect.objectContaining({groupKey: 'Teammate_B', teamMode: 'squad', matchCount: 1, calculationPendingMatchCount: 1}),
-      expect.objectContaining({groupKey: '듀오 · Teammate_B', teamMode: 'duo', matchCount: 1, calculationPendingMatchCount: 0}),
+      expect.objectContaining({groupKey: 'Teammate_B', teamMode: 'squad', matchCount: 3, calculationPendingMatchCount: 3}),
+      expect.objectContaining({groupKey: '듀오 · Teammate_B', teamMode: 'duo', matchCount: 3, calculationPendingMatchCount: 0}),
     ]));
   });
   it('returns basic squad history while excluding old tactical values from the selected group', async () => {

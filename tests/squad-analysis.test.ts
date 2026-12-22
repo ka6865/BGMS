@@ -117,8 +117,10 @@ describe("PUBG Squad Synergy Analysis Tests", () => {
     }});
     const get = await loadSquadAnalysis();
     const list = await get("Player_A","steam");
-    expect(list.groups).toMatchObject([{groupKey:"Latest", matchCount:2, pendingMatchIds:history.slice(0,10).map(r=>r.match_id)},
-      {groupKey:"Old", matchCount:1}]);
+    expect(list.groups).toMatchObject([{groupKey:"Latest", matchCount:2, recordedMatchCount:504, pendingMatchIds:history.slice(0,20).map(r=>r.match_id)}]);
+    expect(list.groups).toHaveLength(1);
+    // 기록이 3판 미만인 조합은 목록에서만 빠지고 직접 열면 그대로 조회된다.
+    expect(await get("Player_A","steam","Old")).toMatchObject({matchCount:1});
     expect(JSON.stringify(list.groups)).not.toContain("account.");
     const detail = await get("Player_A","steam","Latest");
     expect(detail).toMatchObject({recordedSummary:{total:502,wins:502}, roleProfiles:expect.arrayContaining([
@@ -237,7 +239,9 @@ it("상세 0판에서도 같은 팀원과 한 듀오와 2인 스쿼드를 구별
   const row = { played_at, game_mode: "duo", teammates: [{ name: "Mate", account_id: "account.mate" }], match_id: "d" };
   const recorded = [row, row,
     { ...row, match_id: "hidden", game_mode: "squad", teammates: [...row.teammates, { name: "Renamed", account_id: "account.hidden" }] },
-    { ...row, game_mode: "squad-fpp", match_id: "s" },
+    { ...row, match_id: "d2" }, { ...row, match_id: "d3" },
+    { ...row, game_mode: "squad-fpp", match_id: "s" }, { ...row, game_mode: "squad", match_id: "s2" }, { ...row, game_mode: "squad", match_id: "s3" },
+    { ...row, match_id: "few-1", teammates: [{ name: "Few", account_id: "account.few" }] }, { ...row, match_id: "few-2", teammates: [{ name: "Few", account_id: "account.few" }] },
     { ...row, played_at: "2001-01-01", match_id: "old" }, { ...row, teammates: [], match_id: "empty" }];
   mockCreateClient.mockReturnValue({ from: (table: string) => {
     const query: any = {};
@@ -248,7 +252,66 @@ it("상세 0판에서도 같은 팀원과 한 듀오와 2인 스쿼드를 구별
   } });
   const get = await loadSquadAnalysis();
   expect((await get("Player_A", "steam")).groups).toMatchObject([
-    { groupKey: "듀오 · Mate", teamMode: "duo", matchCount: 0, pendingMatchIds: ["d"] },
-    { groupKey: "Mate", teamMode: "squad", matchCount: 0, pendingMatchIds: ["s"] },
+    { groupKey: "듀오 · Mate", teamMode: "duo", matchCount: 0, recordedMatchCount: 3, pendingMatchIds: ["d", "d2", "d3"] },
+    { groupKey: "Mate", teamMode: "squad", matchCount: 0, recordedMatchCount: 3, pendingMatchIds: ["s", "s2", "s3"] },
   ]);
+  expect((await get("Player_A", "steam")).groups).toHaveLength(2);
+});
+
+describe("조합별 최신 20경기", () => {
+  beforeEach(() => { vi.useFakeTimers({ toFake: ["Date"] }); vi.setSystemTime(new Date("2026-09-02T00:00:00Z")); });
+  afterEach(() => { vi.useRealTimers(); });
+  const friend = (id: string, name: string) => ({ name, playerId: id, damageDealt: 100 });
+  const record = (index: number, id: string, name: string) => ({ match_id: `match-${index}`, game_mode: "squad", win_place: 3,
+    played_at: new Date(Date.UTC(2026, 8, 1, 0, 0, 30 - index)).toISOString(), teammates: [{ name, account_id: id }] });
+  function configure(details: any[], records: any[]) {
+    const requested: string[][] = [];
+    mockCreateClient.mockReturnValue({ from(table: string) {
+      const q: any = {};
+      let ids: string[] | null = null, limit = Infinity;
+      for (const method of ["select", "eq", "order", "gte"]) q[method] = () => q;
+      q.in = (column: string, values: string[]) => { if (column === "match_id") { ids = values; requested.push(values); } return q; };
+      q.limit = (value: number) => { limit = value; return q; };
+      q.maybeSingle = () => ({ data: null });
+      q.then = (resolve: (value: unknown) => void) => resolve({ data: table === "processed_match_telemetry"
+        ? details.filter(row => !ids || ids.includes(row.match_id)).slice(0, limit) : table === "pubg_player_matches" ? records : [] });
+      return q;
+    } });
+    return requested;
+  }
+
+  it.each([[10, 10], [11, 11], [20, 20], [21, 20]])("분석된 %i경기 중 최신 %i경기를 쓴다", async (count, used) => {
+    const requested = configure(Array.from({ length: count }, (_, i) => matchRow(i, [friend("account.beta", "Beta")])),
+      Array.from({ length: count }, (_, i) => record(i, "account.beta", "Beta")));
+    const get = await loadSquadAnalysis();
+    const [group] = (await get("Player_A", "steam")).groups as any[];
+    expect(group).toMatchObject({ matchCount: used, recordedMatchCount: count });
+    expect(group.pendingMatchIds).toBeUndefined();
+    const detail: any = await get("Player_A", "steam", "Beta");
+    expect(detail.selectedMatchIds).toEqual(Array.from({ length: used }, (_, i) => `match-${i}`));
+    expect(detail.recordedSummary).toMatchObject({ total: count, analyzed: used });
+    // 상한에 닿지 않으면 추가 조회를 하지 않는다.
+    expect(requested).toEqual([]);
+  });
+
+  it("다른 조합이 전체 상한을 채워도 선택한 조합의 최신 경기를 ID로 읽는다", async () => {
+    const other = Array.from({ length: 100 }, (_, i) => matchRow(i, [friend("account.other", "Other")]));
+    const beta = Array.from({ length: 21 }, (_, i) => matchRow(200 + i, [friend("account.beta", "Beta")]));
+    const requested = configure([...other, ...beta], [
+      ...other.map((_, i) => record(i, "account.other", "Other")), ...beta.map((_, i) => record(200 + i, "account.beta", "Beta"))]);
+    const get = await loadSquadAnalysis();
+    const groups = (await get("Player_A", "steam")).groups as any[];
+    expect(groups.find(group => group.groupKey === "Beta")).toMatchObject({ matchCount: 20, recordedMatchCount: 21 });
+    requested.length = 0;
+    expect(await get("Player_A", "steam", "Beta")).toMatchObject({ matchCount: 20 });
+    expect(requested).toEqual([Array.from({ length: 20 }, (_, i) => `match-${200 + i}`)]);
+  });
+
+  it("최신 1판이 미분석이면 오래된 경기로 20판을 채우고 미분석을 따로 알린다", async () => {
+    configure(Array.from({ length: 20 }, (_, i) => matchRow(i + 1, [friend("account.beta", "Beta")])),
+      Array.from({ length: 21 }, (_, i) => record(i, "account.beta", "Beta")));
+    const get = await loadSquadAnalysis();
+    expect((await get("Player_A", "steam")).groups).toEqual([expect.objectContaining({
+      matchCount: 20, recordedMatchCount: 21, pendingMatchIds: ["match-0"], matchIds: Array.from({ length: 20 }, (_, i) => `match-${i + 1}`) })]);
+  });
 });
