@@ -31,7 +31,7 @@ describe("squad partial evidence prose", () => {
       weakness: "연막 구출 능력이 부족합니다.",
     }, { totalRevives: 3, totalSmokeRescues: 0, totalTeammateKnocks: null }, null, { survivalCare: null });
     expect(result.summary).toBe("아군 소생은 3회입니다.");
-    expect(result.strength).toContain("보류");
+    expect(result.strength).toBe("");
     expect(result.weakness).toContain("보류");
   });
   it("preserves observed zero and canonical grades", () => {
@@ -454,5 +454,61 @@ describe("매운맛 약점과 맵 이야기 중복", () => {
     "에란겔에서는 초반 교전 뒤 순위가 낮았어.",
   ])("맵·숫자·내용이 다른 약점은 남긴다: %s", (weakness) => {
     expect(run({ weakness }).weakness).toBe(weakness);
+  });
+});
+
+describe("강점·약점 분류와 작은 차이의 과찬", () => {
+  const stats = { totalTeammateKnocks: 79, totalRevives: 30, observedMatchCount: 17, avgTradeLatency: 11690, totalTradeKills: 12 };
+  const benchmarkStats = { avgReviveRate: 33.8, avgTradeLatency: 12200 };
+  const run = (input: { summary?: string; strength?: string; weakness?: string }, coachingStyle: string, extra = {}, scores?: Record<string, unknown>) =>
+    applySquadEvidencePolicy({ summary: "기록 확인.", strength: "", weakness: "", coaching: "", overallOpinion: "", ...input },
+      { ...stats, ...extra }, null, scores, [], { coachingStyle, teamMode: "squad", benchmarkStats });
+
+  it.each([
+    "상세 분석 가능한 17경기 기준 아군 기절 79회 중 30회 부활로 전체 팀 평균 부활 성공률 33.8% 대비 38%를 기록했어.",
+    "소생률은 38%였어.",
+    "구조 성공률이 전체 팀 평균보다 낮아.",
+    "아군 기절 79회 중 30회만 살렸어.",
+    "부활 성공률 38%를 기록했지만 아직 부족해.",
+  ])("소생 기록은 약점에 쓰지 않는다: %s", (sentence) => {
+    const result = run({ weakness: `${sentence} 평균 순위는 17등이었어.` }, "spicy");
+    expect(result.weakness).toBe("평균 순위는 17등이었어.");
+    expect(run(result, "spicy")).toEqual(result);
+    expect(run({ weakness: sentence }, "spicy").weakness).toBe("");
+  });
+
+  it.each([
+    "소생률은 38%였지만 복수 성공률은 5%로 낮아.",
+    "아군 기절은 경기당 4.6회였어.",
+    "선타 기회를 3번이나 못 살렸어.",
+  ])("다른 지표를 말하는 약점은 남긴다: %s", (weakness) => {
+    expect(run({ weakness }, "spicy").weakness).toBe(weakness);
+  });
+
+  it("뺀 소생 문장 자리는 기준에 걸린 다른 팀 기록으로 채운다", () => {
+    const slow = { avgTradeLatency: 17000 };
+    const result = run({ weakness: "소생률은 38%였어." }, "spicy", slow);
+    expect(result.weakness).toContain("17.0초");
+    expect(run(result, "spicy", slow)).toEqual(result);
+  });
+
+  it.each(["mild", "spicy"])("보류 문구만 남은 강점은 비우고 사실이 있으면 남긴다: %s", (style) => {
+    const withheld = style === "mild" ? "생존 케어 평가는 근거가 부족해 보류합니다." : "생존 케어 기록이 없어서 오늘은 봐준다.";
+    const result = run({ strength: withheld }, style);
+    expect(result.strength).toBe("");
+    expect(run(result, style)).toEqual(result);
+    expect(run({ strength: `전멸 기여는 3회입니다. ${withheld}` }, style, { totalTeamWipes: 3 }).strength).toContain("전멸 기여는 3회입니다.");
+  });
+
+  it("작은 백업 속도 차이를 우수함으로 단정하지 않고 측정값만 남긴다", () => {
+    const summary = "상세 분석 가능한 17경기 기준 우리 팀은 전체 팀 평균보다 0.51초 빠른 11.69초의 백업 속도를 보이며 우수한 협동력을 증명했습니다.";
+    const result = run({ summary }, "mild");
+    expect(result.summary).toBe("상세 분석 가능한 17경기 기준 백업 속도 평균은 11.69초, 전체 팀 평균은 12.20초입니다.");
+    expect(run(result, "mild")).toEqual(result);
+    // 평가 없는 사실, 기준을 넘는 차이, 매운맛은 그대로 둔다.
+    const plain = "백업 속도는 11.69초로 전체 팀 평균보다 0.51초 빠릅니다.";
+    expect(run({ summary: plain }, "mild").summary).toBe(plain);
+    expect(run({ summary }, "mild", { avgTradeLatency: 9000 }).summary).toBe(summary);
+    expect(run({ summary }, "spicy").summary).toBe(summary);
   });
 });

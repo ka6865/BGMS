@@ -21,28 +21,28 @@ describe("생존 케어 점수가 없을 때 소생 문장 처리", () => {
     expect(run(sentence).strength).toBe(sentence);
   });
 
-  it("측정값과 다른 퍼센트가 하나라도 있으면 보류한다", () => {
-    expect(run("부활 성공률 58.0%로 평균보다 높습니다.").strength).toBe("생존 케어 평가는 근거가 부족해 보류합니다.");
-    expect(run("부활 성공률 46.7%, 전체 팀 평균 40.0%입니다.").strength).toBe("생존 케어 평가는 근거가 부족해 보류합니다.");
+  it("측정값과 다른 퍼센트가 하나라도 있으면 보류하고 강점을 비운다", () => {
+    expect(run("부활 성공률 58.0%로 평균보다 높습니다.").strength).toBe("");
+    expect(run("부활 성공률 46.7%, 전체 팀 평균 40.0%입니다.").strength).toBe("");
   });
 
-  it("능력을 평가하는 말이 섞이면 측정값이 맞아도 보류한다", () => {
-    expect(run("부활 성공률 46.7%로 소생 능력이 우수합니다.").strength).toBe("생존 케어 평가는 근거가 부족해 보류합니다.");
-    expect(run("연막 구출 실력이 훌륭합니다.").strength).toBe("생존 케어 평가는 근거가 부족해 보류합니다.");
+  it("능력을 평가하는 말이 섞이면 측정값이 맞아도 보류하고 강점을 비운다", () => {
+    expect(run("부활 성공률 46.7%로 소생 능력이 우수합니다.").strength).toBe("");
+    expect(run("연막 구출 실력이 훌륭합니다.").strength).toBe("");
   });
 
-  it("숫자 없이 비율을 말하는 문장은 보류한다", () => {
-    expect(run("소생 비율이 높습니다.").strength).toBe("생존 케어 평가는 근거가 부족해 보류합니다.");
+  it("숫자 없이 비율을 말하는 문장은 보류하고 강점을 비운다", () => {
+    expect(run("소생 비율이 높습니다.").strength).toBe("");
   });
 
-  it("기절 표본이 기준(5회) 미만이면 맞는 숫자여도 보류한다", () => {
+  it("기절 표본이 기준(5회) 미만이면 맞는 숫자여도 보류하고 강점을 비운다", () => {
     const fewKnocks = { ...STATS, totalTeammateKnocks: 4, totalRevives: 2 };
-    expect(run("부활 성공률 50.0%입니다.", { benchmarkStats: BENCHMARK }, fewKnocks).strength).toBe("생존 케어 평가는 근거가 부족해 보류합니다.");
+    expect(run("부활 성공률 50.0%입니다.", { benchmarkStats: BENCHMARK }, fewKnocks).strength).toBe("");
   });
 
   it("전체 평균을 모르면 우리 팀 소생률만 인정한다", () => {
     expect(run("부활 성공률 46.7%입니다.", {}).strength).toBe("부활 성공률 46.7%입니다.");
-    expect(run("전체 팀 평균 34.1% 대비 부활 성공률 46.7%입니다.", {}).strength).toBe("생존 케어 평가는 근거가 부족해 보류합니다.");
+    expect(run("전체 팀 평균 34.1% 대비 부활 성공률 46.7%입니다.", {}).strength).toBe("");
   });
 
   it("연막 구출 횟수 문장은 그대로 둔다", () => {
@@ -78,8 +78,8 @@ describe("소생 점수가 있을 때 소생 문장 처리", () => {
     expect(withScore("소생 점수는 71점입니다.").strength).toBe("소생 점수는 71점입니다.");
   });
 
-  it("점수를 퍼센트로 잘못 쓴 문장은 보류한다", () => {
-    expect(withScore("소생률 71%를 기록했습니다.").strength).toBe("생존 케어 평가는 근거가 부족해 보류합니다.");
+  it("점수를 퍼센트로 잘못 쓴 문장은 보류하고 강점을 비운다", () => {
+    expect(withScore("소생률 71%를 기록했습니다.").strength).toBe("");
   });
 
   it("측정된 소생률 퍼센트는 허용한다", () => {

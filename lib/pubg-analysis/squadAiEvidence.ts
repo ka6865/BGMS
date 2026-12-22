@@ -1,7 +1,7 @@
 import { squadContributions, squadMildPraise, varyReportTail, type SquadAward, type SquadReview } from "./squadReview";
 import { MAP_NAMES } from './constants';
 import { UNSUPPORTED_PLAY_INTENT, COACHING_JUDGMENT_WITHHELD, findDisallowedLatinWords, requiresRescueOpportunityEvidence } from './aiCoachingQuality';
-import { isSquadWithheldCopy, SQUAD_SPICY_PASS_LINES, squadMetricWithheldCopy, squadWithheldCopy } from './squadAiPolicy';
+import { hasSquadFeedbackContent, isSquadWithheldCopy, SQUAD_SPICY_PASS_LINES, squadMetricWithheldCopy, squadWithheldCopy } from './squadAiPolicy';
 import { isSquadReviveRateEvaluable, isSquadTradeLatencyEvaluable } from './squadEvidenceSamples';
 import { SQUAD_INITIATIVE_MIN_ATTEMPTS, SQUAD_LOW_DAMAGE_MIN_MATCHES, hasLowSurvivedDamage, squadMemberFaultFeedback, type SquadMemberRecords } from './squadMemberRecords';
 import { pickVariant, squadLineSeed, selectSquadMemberPunchlines, selectSquadPunchlines, squadMemberPraise, squadPunchlineJabVariants, squadSpicyCloser, squadOverallOpinion, toSpicySquadFact } from './squadPunchlines';
@@ -71,6 +71,18 @@ function correctWinScope(text: string, scope: string, total: number, wins: numbe
     return /^[^\d]{0,14}$/u.test(tail) ? `${count}를 기록했습니다.` : `${count}${tail}`;
   }).join(" ");
 }
+
+const REVIVE_TOPIC = /소생|부활|구조(?!물)|(?:아군|팀원|짝꿍|기절|누운)[^.!?]{0,20}(?:살[려리린렸]|일으[키켜킨])/u;
+const MEASURED_CLAIM = /률|율|%|퍼센트|확률|\d+\s*(?:회|번|명)|낮|높|부족|못|없/u;
+const OTHER_TOPIC = /복수|백업|우승|치킨|순위|TOP|\d+등|경기당|피해량|딜|킬|교전|생존/u;
+
+/** 소생 기록만 말하는 문장인지 본다. 다른 지표를 말하는 절이 함께 있으면 약점에 남긴다. */
+function onlyRevives(sentence: string): boolean {
+  return !isSquadWithheldCopy(sentence) && REVIVE_TOPIC.test(sentence) && MEASURED_CLAIM.test(sentence)
+    && !sentence.split(/지만|는데|반면|그러나|이고|[았었했]고|으?며|,/u).some(clause => !REVIVE_TOPIC.test(clause) && OTHER_TOPIC.test(clause));
+}
+
+const TEAM_PRAISE = /우수|뛰어[난나]|훌륭|탁월|완벽|증명|입증|자랑|압도|돋보|빛나|놀라|대단|협동력|팀워크|호흡/u;
 
 /**
  * 코칭 칸에 나갈 맵 이야기를 약점 문장이 되풀이하는지 본다. 이야기 문장을 그대로 옮겼거나,
@@ -277,7 +289,8 @@ export function applySquadEvidencePolicy<T>(result: T, stats: Record<string, unk
   const CONTRAST = /지만|는데|반면|그러나|하지만/u;
   const misplaced: Record<string, (sentence: string) => boolean> = {
     strength: sentence => !CONTRAST.test(sentence) && citesPunchline(sentence, ["roast"]),
-    weakness: sentence => /연막\s*(?:구출|구조|소생|복구)[^.!?]{0,20}(?:\d+\s*(?:회|건|번)|없었|없습니다|못했|한\s*번도)/u.test(sentence)
+    // 소생률은 높을 때 칭찬으로만 쓴다. 낮아도 확킬이나 포기한 판단이 섞여 약점이 아니다.
+    weakness: sentence => onlyRevives(sentence) || /연막\s*(?:구출|구조|소생|복구)[^.!?]{0,20}(?:\d+\s*(?:회|건|번)|없었|없습니다|못했|한\s*번도)/u.test(sentence)
       || (!CONTRAST.test(sentence) && citesPunchline(sentence, ["hype"])),
     coaching: sentence => (!CONTRAST.test(sentence) && citesPunchline(sentence, ["roast", "hype"])) || /점수\S*\s*\d+(?:\.\d+)?\s*점/u.test(sentence),
   };
@@ -336,6 +349,18 @@ export function applySquadEvidencePolicy<T>(result: T, stats: Record<string, unk
       if (typeof output[field] === "string") output[field] = correctWinScope(output[field] as string, scope, places.length, places.filter(place => place === 1).length);
     }
   }
+  // 백업 속도 차이가 칭찬 기준(30%)보다 작으면 착한맛에서 우수함의 근거로 쓰지 않고 측정값만 남긴다. 다른 지표가 섞인 문장은 건드리지 않는다.
+  if (coachingStyle === "mild" && tradeLatencyEvaluable && !teamPunchlines.some(item => item.id === "backup_fast")) {
+    const average = Number(options.benchmarkStats?.avgTradeLatency);
+    const fact = `백업 속도 평균은 ${(Number(stats.avgTradeLatency) / 1000).toFixed(2)}초${average > 0 ? `, 전체 팀 평균은 ${(average / 1000).toFixed(2)}초` : ""}입니다.`;
+    for (const field of ["summary", "strength", "overallOpinion"]) {
+      if (typeof output[field] !== "string") continue;
+      output[field] = (output[field] as string).split(/(?<=[.!?。！？])\s+/u).map(sentence =>
+        BACKUP_SPEED_PATTERN.test(sentence) && TEAM_PRAISE.test(sentence) && !isSquadWithheldCopy(sentence)
+          && !REVIVE_TOPIC.test(sentence) && !OTHER_TOPIC.test(sentence.replace(/백업/gu, ""))
+          ? `${ANALYZED_SCOPE.exec(sentence)?.[0].trim().concat(" ") ?? scope}${fact}` : sentence).join(" ");
+    }
+  }
   // 앞 칸에 이미 나온 문장은 뒤 칸에서 뺀다(요약=강점, 약점=코칭 반복). 분석 범위 머리말 차이는 같은 문장으로 본다.
   const sentenceKey = (sentence: string) => sentence.replace(/^(?:최근 \d+경기 중 )?상세 분석 가능한 \d+경기 기준\s*/u, "").replace(/\s+/gu, "");
   const seenSentences = new Set<string>();
@@ -361,6 +386,8 @@ export function applySquadEvidencePolicy<T>(result: T, stats: Record<string, unk
       // 매운맛은 아래 마무리 한마디가 채우고, 재료가 없을 때만 짧은 마감 문장을 쓴다.
       : coachingStyle === "spicy" ? "" : "다음 경기에서도 지금의 호흡을 이어가 보세요.";
   }
+  // 보류 문구만 남은 강점은 보여 줄 내용이 없어 비운다. 총평의 반복 확인이 끝난 뒤에 비워야 같은 보류 문구가 총평에 남지 않는다.
+  if (typeof output.strength === "string" && !hasSquadFeedbackContent(output.strength)) output.strength = "";
   const scopedPunchlines = teamPunchlines.map(item => scope && !["wins", "bestRank"].includes(item.metric)
     ? { ...item, fact: `${scope}${item.fact}` } : item);
   // 구조율과 연막 구출은 선택기에서 칭찬 재료만 만든다. 딜 분배는 재료가 아니다.
