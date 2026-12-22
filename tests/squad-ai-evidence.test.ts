@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildSquadReview } from "@/lib/pubg-analysis/squadReview";
+import { buildSquadReview, varyReportTail } from "@/lib/pubg-analysis/squadReview";
 import { sanitizeAiCoachingLanguage } from "@/lib/pubg-analysis/aiCoachingQuality";
 import { applySquadEvidencePolicy } from "@/lib/pubg-analysis/squadAiEvidence";
 
@@ -250,7 +250,7 @@ it("같은 2인이라도 게임 모드에 맞는 복수 대사만 사용하고 �
     const run = (input: typeof raw) => applySquadEvidencePolicy(input, stats, null, {}, members, options);
     const result = run(raw);
     expect(result.weakness).toContain("14.0초");
-    expect(result.weakness).toMatch(teamMode === "duo" ? /둘이|짝꿍/ : /회의|이자/);
+    expect(result.weakness).toMatch(teamMode === "duo" ? /둘이|짝꿍/ : /회의|까먹/);
     if (teamMode === "duo") expect(result.coaching).toContain("짝꿍");
     expect(run(result)).toEqual(result);
     expect(run({ ...raw, summary: "듀오 기록입니다. 스쿼드 기록입니다. 4인 합류가 필요합니다." }).summary)
@@ -305,7 +305,7 @@ describe("매운맛 팀 조합 복기", () => {
     expect(members[2].praise).toContain("저울");
     expect(members.every(m => !m.fault)).toBe(true);
     expect(new Set(members.slice(1).map(m => m.advice.split(". ")[1])).size).toBe(3);
-    expect(result.overallOpinion).toContain("영수증");
+    expect(result.overallOpinion).toContain("나란히 눕혀");
     expect(run(result)).toEqual(result);
   });
   it("듀오에 4인 기준이나 동시 역할 분담을 넣지 않는다", () => {
@@ -332,8 +332,8 @@ describe("착한맛 팀 기록 정리", () => {
 
   it("개인 칭찬은 비중이 아니라 최고 경기와 팀원을 도운 기록으로 쓰고 근거가 없으면 비운다", () => {
     const [alpha, bravo, charlie] = run(source).memberFeedbacks;
-    expect(alpha.praise).toBe("이번 4판 최고 기록은 에란겔 3등 판의 5킬입니다.");
-    expect(bravo.praise).toMatch(/^관측 4판에서 Alpha 님을 2번 소생했습니다\. .+입니다\.$|이어 가면 좋겠습니다\.$/u);
+    expect(alpha.praise).toMatch(/에란겔 3등 판.*5킬.*입니다\.$/u);
+    expect(bravo.praise).toMatch(/^관측 4판에서 Alpha 님이 쓰러졌을 때 2번 다시 일으켜 주셨습니다\. .+입니다\.$/u);
     expect(charlie.praise).toBe("");
   });
 
@@ -403,6 +403,14 @@ describe("착한맛 팀 기록 정리", () => {
   });
 });
 
+it("캐시된 답변에 남은 예전 한마디를 지금 문구로 바꾸고 다시 읽어도 같다", () => {
+  const input = { summary: "최근 10경기에서 우승 2회를 기록했어. 치킨 회식 영수증은 확실하네.", strength: "", weakness: "", coaching: "", overallOpinion: "총평" };
+  const run = (value: typeof input, coachingStyle: string) => applySquadEvidencePolicy(value, {}, null, undefined, [], { coachingStyle, teamMode: "squad" });
+  const result = run(input, "spicy");
+  expect(result.summary).toBe("최근 10경기에서 우승 2회를 기록했어. 치킨 회식은 말로만 한 게 아니네.");
+  expect(run(result, "spicy")).toEqual(result);
+});
+
 describe("매운맛 약점과 맵 이야기 중복", () => {
   const story = "에란겔 6판 중 4판은 누군가 5분도 못 버텼어. 그중 최단 생존 기록은 3분 27초, 그 판 팀 킬 6, 최종 12등. 에란겔 뜨면 낙하산 펴기 전에 보험부터 들어.";
   const review = { ...buildSquadReview([], [], []), stories: [story] };
@@ -416,7 +424,7 @@ describe("매운맛 약점과 맵 이야기 중복", () => {
   ])("코칭의 서버 이야기를 되풀이한 약점은 뺀다: %s", (weakness) => {
     const result = run({ weakness });
     expect(result.weakness).toBe("");
-    expect(result.coaching).toBe(story);
+    expect(result.coaching).toBe(varyReportTail(story));
     expect(run(result)).toEqual(result);
   });
 
@@ -430,7 +438,7 @@ describe("매운맛 약점과 맵 이야기 중복", () => {
     const stats = { avgTradeLatency: 14000, totalTradeKills: 6 };
     const result = run({ weakness: "에란겔 6판 중 4판은 누군가 5분도 못 버텼어." }, stats);
     expect(result.weakness).toContain("14.0초");
-    expect(result.coaching).toBe(story);
+    expect(result.coaching).toBe(varyReportTail(story));
     expect(run(result, stats)).toEqual(result);
   });
 
