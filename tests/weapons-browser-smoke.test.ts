@@ -136,6 +136,10 @@ describe.skipIf(process.env.RUN_WEAPONS_BROWSER_SMOKE !== "true")("도감 실제
               { basis: "Muzzle,Lower", parts: ["Item_Attach_Weapon_Muzzle_Compensator_C", "Item_Attach_Weapon_Lower_Foregrip_C"], shots: 1600, hits: 224, players: 12 },
               { basis: "Muzzle,Lower", parts: ["Item_Attach_Weapon_Muzzle_Compensator_C", "Item_Attach_Weapon_Lower_HalfGrip_C"], shots: 1000, hits: 114, players: 10 },
               { basis: "Muzzle,Lower", parts: [null, null], shots: 1300, hits: 150, players: 11 },
+              ...([[2080, "DotSight_01", "ExtendedQuickDraw_Large"], [1040, "DotSight_01", "Extended_Large"], [520, "Holosight", "ExtendedQuickDraw_Large"]] as const).map(([shots, sight, magazine]) => ({
+                basis: "", shots, hits: 200, players: 10, parts: [`Upper_${sight}`, "Lower_ThumbGrip", `Magazine_${magazine}`, "Stock_AR_Composite", "Muzzle_AR_MuzzleBrake"].map(part => `Item_Attach_Weapon_${part}_C`),
+              })),
+              { basis: "", parts: ["Item_Attach_Weapon_Upper_Scope3x_C", "Item_Attach_Weapon_Muzzle_Compensator_Large_C"], shots: 1560, hits: 44, players: 10 },
             ] }],
           dailyWeaponTrend: [
             ...["ALL", "CROSSBOW"].map((category) => ({ scope: "category", weapon_name: category, weapon_category: category })),
@@ -305,7 +309,7 @@ describe.skipIf(process.env.RUN_WEAPONS_BROWSER_SMOKE !== "true")("도감 실제
       await page.waitForSelector(`${list} button`);
       await button(page, "파츠 조합", 'nav[aria-label="도감 분류"] button');
       const loadouts = 'section[aria-labelledby="weapon-loadout-title"]';
-      await page.waitForSelector(`${loadouts} table`);
+      await page.waitForSelector(`${loadouts} ol`);
       const views = '[aria-label="파츠 조합 보기"] button';
       expect(await page.$eval("#part-accuracy", el => el.hasAttribute("hidden"))).toBe(true);
       // 모바일과 데스크톱이 같은 보기 전환을 쓴다.
@@ -335,7 +339,7 @@ describe.skipIf(process.env.RUN_WEAPONS_BROWSER_SMOKE !== "true")("도감 실제
       expect(await page.$eval("#part-accuracy tbody td", el => el.textContent)).toBe("14.0%");
       await checkLayout(page);
       await button(page, "랭커 조합", views);
-      await page.waitForSelector(viewport.width < 640 ? `${loadouts} ol li` : '[aria-label="파츠 조합 표 스크롤"]', { visible: true });
+      await page.waitForSelector(`${loadouts} ol li`, { visible: true });
       await button(page, "파츠별 명중률", views);
       await page.waitForSelector("#part-accuracy table", { visible: true });
       await page.select(`${loadouts} label:nth-child(2) select`, "AUG");
@@ -352,7 +356,7 @@ describe.skipIf(process.env.RUN_WEAPONS_BROWSER_SMOKE !== "true")("도감 실제
       await page.waitForSelector(`${list} button`);
       await button(page, "파츠 조합", 'nav[aria-label="도감 분류"] button');
       const loadouts = 'section[aria-labelledby="weapon-loadout-title"]';
-      await page.waitForSelector(`${loadouts} table`);
+      await page.waitForSelector(`${loadouts} ol`);
       expect(await page.$eval("#part-burst", el => el.hasAttribute("hidden"))).toBe(true);
       await button(page, "첫 1초 피해", '[aria-label="파츠 조합 보기"] button');
       await page.waitForSelector("#part-burst table", { visible: true });
@@ -388,30 +392,30 @@ describe.skipIf(process.env.RUN_WEAPONS_BROWSER_SMOKE !== "true")("도감 실제
       expect(await page.$(loadouts)).toBeNull();
       await page.waitForSelector("#weapon-meta-compare-title");
       await button(page, "파츠 조합", 'nav[aria-label="도감 분류"] button');
-      await page.waitForSelector(`${loadouts} table`);
+      await page.waitForSelector(`${loadouts} ol`);
       expect(await page.$("#weapon-meta-compare-title")).toBeNull();
       expect(await page.$('[aria-label="경기 종류"]')).toBeNull();
-      expect(await page.$eval(loadouts, section => section.textContent)).toContain("60%");
       expect(await page.$eval(loadouts, section => section.textContent)).toContain("표본 10건");
-      expect(await page.$$eval(`${loadouts} thead th`, cells => cells.map(cell => cell.textContent)))
-        .toEqual(["순위", "총구", "손잡이", "탄창", "개머리판", "조준기", "사용 비율"]);
-      expect(await page.$$eval(`${loadouts} tbody tr`, rows => rows.map(row =>
-        Array.from(row.querySelectorAll("td"), cell => cell.querySelector(".sr-only")?.textContent ?? cell.textContent?.trim()),
-      ))).toEqual([
-        ["제동기", "엄지 그립", "대용량 퀵드로우 탄창", "전술 개머리판", "레드 도트 사이트", "6건 · 60%"],
-        ["보정기", "미장착", "미장착", "미장착", "3배율 스코프", "4건 · 40%"],
+      const combos = () => page.$$eval(`${loadouts} ol li`, items => items.map(item => item.textContent));
+      expect(await combos()).toEqual([
+        "1제동기 · 엄지 그립 · 전술 개머리판 · 도트·홀로그램70.0%",
+        "2보정기 · 손잡이 없음 · 개머리판 없음 · 3배율 스코프30.0%",
       ]);
+      await checkLayout(page);
       await page.$eval(loadouts, section => section.scrollIntoView({ block: "center", behavior: "instant" }));
       await (await page.$(loadouts))!.screenshot({ path: `tmp/weapons-browser-qa/ranker-loadouts-${viewport.width}.png` });
-      if (viewport.width < 640) {
-        expect(await page.$$eval(`${loadouts} ol li`, items => items.map(item => [item.querySelector("strong")?.textContent, item.querySelector("dl")?.textContent])))
-          .toEqual([["60%", "총구제동기손잡이엄지 그립탄창대용량 퀵드로우 탄창개머리판전술 개머리판조준기레드 도트 사이트"], ["40%", "총구보정기손잡이미장착탄창미장착개머리판미장착조준기3배율 스코프"]]);
-        expect(await page.$eval('[aria-label="파츠 조합 표 스크롤"]', el => el.getBoundingClientRect().height)).toBe(0);
-      }
+      await button(page, "나눠 보기", '[aria-label="탄창"] button');
+      await button(page, "나눠 보기", '[aria-label="도트·홀로그램"] button');
+      expect((await combos()).map(text => text?.slice(-5))).toEqual(["40.0%", "30.0%", "20.0%", "10.0%"]);
+      await checkLayout(page);
+      await (await page.$(loadouts))!.screenshot({ path: `tmp/weapons-browser-qa/ranker-loadouts-split-${viewport.width}.png` });
       expect(await page.$$eval(`${loadouts} label:nth-child(2) option`, options => options.map(option => option.textContent)))
         .toEqual(["M416", "AUG"]);
       await page.select(`${loadouts} label:nth-child(2) select`, "AUG");
       await page.waitForFunction(selector => document.querySelectorAll(`${selector} tbody .sr-only`).length === 5, {}, loadouts);
+      // 전체 조합 자료가 없는 무기는 기존 상위 조합 표를 쓴다.
+      expect(await page.$$eval(`${loadouts} thead th`, cells => cells.map(cell => cell.textContent)))
+        .toEqual(["순위", "총구", "손잡이", "탄창", "개머리판", "조준기", "사용 비율"]);
       await checkLayout(page);
       await page.select(`${loadouts} [aria-label="패치 선택"]`, "44.1");
       await page.waitForFunction(selector => document.querySelector(selector)?.textContent?.includes("집계된 파츠 조합이 아직 없습니다"), {}, loadouts);
