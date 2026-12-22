@@ -3,6 +3,7 @@ import { isPlayerMatchTeammateList, type PlayerMatchTeammate } from "@/lib/pubg/
 import { getPrivatePlayersList, matchesPrivatePlayer } from "@/lib/pubg/privatePlayers";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { getMatchDetailRetention, MATCH_DETAIL_RETENTION_DAYS } from "./matchRetention";
+import { SQUAD_ANALYSIS_MATCH_LIMIT, SQUAD_LIST_MIN_RECORDED_MATCHES } from "./squadAiContract";
 import { normalizeName } from "./utils";
 
 // 전적 기록(pubg_player_matches)은 상세 분석 여부와 상관없이 남는다. 이 조합으로 최근에 몇 판을 했는지 세는 데 쓴다.
@@ -131,15 +132,13 @@ export function recordedSquadSummary(rows: RecordedMatch[] | null, mode: "duo" |
 }
 
 // 상세 분석이 아직 없는 조합도 목록에만 노출한다. 점수·AI 입력은 상세 분석 검증을 통과한 경기로만 만든다.
-type TeamGroup = { groupKey: string; teamMode: "duo" | "squad"; members: string[]; matchCount: number; matchIds: string[]; pendingMatchIds?: string[] };
+type TeamGroup = { groupKey: string; teamMode: "duo" | "squad"; members: string[]; matchCount: number; matchIds: string[]; pendingMatchIds?: string[]; recordedMatchCount?: number };
 
-export function withPendingTeamMatches(data: RecordedMatch[] | null, playerId: string,
-  groups: TeamGroup[], processed: ReadonlySet<string>) {
-  if (!data) return groups;
-  const keyOf = (mode: string, members: string[]) => JSON.stringify([mode, members.map(normalizeName).sort()]);
-  const output = groups.map(group => ({ ...group }));
-  const byKey = new Map(output.map(group => [keyOf(group.teamMode, group.members), group]));
-  const pending = new Map<string, { teamMode: "duo" | "squad"; members: string[]; ids: Set<string> }>();
+const teamKey = (mode: string, members: string[]) => JSON.stringify([mode, members.map(normalizeName).sort()]);
+
+/** 전적 기록을 같은 조합끼리 묶는다. 경기 ID는 기록 순서(최신순)를 유지한다. */
+function recordedTeams(data: RecordedMatch[], playerId: string) {
+  const teams = new Map<string, { teamMode: "duo" | "squad"; members: string[]; ids: Set<string> }>();
   for (const row of data) {
     if (!teamModeFamily("duo").includes(row.game_mode) && !teamModeFamily("squad").includes(row.game_mode)) continue;
     const teamMode = teamModeFamily("duo").includes(row.game_mode) ? "duo" : "squad";
@@ -147,22 +146,44 @@ export function withPendingTeamMatches(data: RecordedMatch[] | null, playerId: s
     const names = new Set(members.map(normalizeName));
     if (!members.length || names.size !== row.teammates.length || names.has(playerId)
       || members.length > (teamMode === "duo" ? 1 : 3)) continue;
-    const key = keyOf(teamMode, members);
-    const entry = pending.get(key) ?? { teamMode, members, ids: new Set<string>() };
-    if (entry.ids.size < 10) entry.ids.add(row.match_id);
-    pending.set(key, entry);
+    const key = teamKey(teamMode, members);
+    const entry = teams.get(key) ?? { teamMode, members, ids: new Set<string>() };
+    entry.ids.add(row.match_id);
+    teams.set(key, entry);
   }
-  for (const [key, { teamMode, members, ids }] of pending) {
-    const pendingMatchIds = [...ids].filter(id => !processed.has(id));
+  return teams;
+}
+
+const groupKeyOf = (teamMode: "duo" | "squad", members: string[]) => (teamMode === "duo" ? "듀오 · " : "")
+  + [...members].sort((a, b) => normalizeName(a).localeCompare(normalizeName(b))).join(", ");
+
+/** 목록에 나올 조합(groupKey가 있으면 그 조합)의 최신 경기 ID. 상세 조회 상한에 밀린 경기를 따로 읽을 때 쓴다. */
+export function recentTeamMatchIds(data: RecordedMatch[], playerId: string, groupKey?: string | null): string[] {
+  return [...recordedTeams(data, playerId).values()]
+    .filter(({ teamMode, members, ids }) => groupKey
+      ? normalizeName(groupKeyOf(teamMode, members)) === normalizeName(groupKey)
+      : ids.size >= SQUAD_LIST_MIN_RECORDED_MATCHES)
+    .flatMap(({ ids }) => [...ids].slice(0, SQUAD_ANALYSIS_MATCH_LIMIT));
+}
+
+export function withPendingTeamMatches(data: RecordedMatch[] | null, playerId: string,
+  groups: TeamGroup[], processed: ReadonlySet<string>) {
+  // 전적 기록을 읽지 못하면 몇 판을 함께했는지 알 수 없으므로 목록에서 빼지 않는다.
+  if (!data) return groups;
+  const teams = recordedTeams(data, playerId);
+  const output: TeamGroup[] = groups.map(group => ({ ...group,
+    recordedMatchCount: new Set([...group.matchIds, ...(teams.get(teamKey(group.teamMode, group.members))?.ids ?? [])]).size }));
+  const byKey = new Map(output.map(group => [teamKey(group.teamMode, group.members), group]));
+  for (const [key, { teamMode, members, ids }] of teams) {
+    const pendingMatchIds = [...ids].slice(0, SQUAD_ANALYSIS_MATCH_LIMIT).filter(id => !processed.has(id));
     if (!pendingMatchIds.length) continue;
     const group = byKey.get(key);
     if (group) {
       group.pendingMatchIds = pendingMatchIds;
     } else {
       members.sort((a, b) => normalizeName(a).localeCompare(normalizeName(b)));
-      const groupKey = (teamMode === "duo" ? "듀오 · " : "") + members.join(", ");
-      output.push({ groupKey, teamMode, members, matchCount: 0, matchIds: [], pendingMatchIds });
+      output.push({ groupKey: groupKeyOf(teamMode, members), teamMode, members, matchCount: 0, matchIds: [], pendingMatchIds, recordedMatchCount: ids.size });
     }
   }
-  return output;
+  return output.filter(group => group.recordedMatchCount! >= SQUAD_LIST_MIN_RECORDED_MATCHES);
 }

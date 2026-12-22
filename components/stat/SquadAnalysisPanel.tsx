@@ -32,6 +32,8 @@ import {
   SQUAD_AI_FACTS_ONLY_ERROR_CODE,
   SQUAD_AI_MIN_MATCH_COUNT,
   SQUAD_AI_TOO_FEW_MATCHES_ERROR_CODE,
+  SQUAD_ANALYSIS_MATCH_LIMIT,
+  SQUAD_LIST_MIN_RECORDED_MATCHES,
 } from "@/lib/pubg-analysis/squadAiContract";
 
 const Squad2DMap = dynamic(() => import("./Squad2DMap"), { ssr: false });
@@ -133,6 +135,7 @@ interface TeamGroup {
   matchCount: number;
   matchIds?: string[];
   pendingMatchIds?: string[];
+  recordedMatchCount?: number;
 }
 
 function TeamPicker({ groups, selected, onSelect }: {
@@ -164,8 +167,9 @@ function TeamPicker({ groups, selected, onSelect }: {
       <span className="min-w-0 flex-1">
         <span className="block [overflow-wrap:anywhere] text-sm font-semibold leading-5 text-zinc-50">{group.members.join(", ")}</span>
         <span className={`block text-xs leading-5 ${group.pendingMatchIds?.length ? "text-amber-200" : "text-zinc-300"}`}>
-          {group.matchCount > 0 ? `${group.matchCount}판 분석됨` : "상세 분석 필요"}
-          {group.pendingMatchIds?.length ? ` · ${group.pendingMatchIds.length}판 미분석` : ""}
+          {group.recordedMatchCount ? `14일 기록 ${group.recordedMatchCount}판 · ` : ""}
+          {group.matchCount > 0 ? `상세 분석 ${group.matchCount}판` : "상세 분석 필요"}
+          {group.pendingMatchIds?.length ? ` · 미분석 ${group.pendingMatchIds.length}판` : ""}
         </span>
       </span>
     </>
@@ -828,7 +832,7 @@ export default function SquadAnalysisPanel({
       <div className="rounded-xl border border-zinc-800 bg-zinc-900/50 p-8 text-center">
         <ShieldAlert className="mx-auto h-12 w-12 text-zinc-600 mb-2" />
         <p className="text-zinc-400">저장된 전적 중 분석할 수 있는 듀오·스쿼드 파티 게임 기록이 없습니다.</p>
-        <p className="text-zinc-500 text-sm mt-1">솔로 경기와 상세 보관 기간(14일)이 지난 경기는 제외됩니다. 최근 14일 안에 팀원과 함께한 듀오·스쿼드 경기를 추가로 검색해 주세요.</p>
+        <p className="text-zinc-500 text-sm mt-1">솔로 경기와 상세 보관 기간(14일)이 지난 경기는 제외됩니다. 최근 14일 안에 같은 조합으로 {SQUAD_LIST_MIN_RECORDED_MATCHES}판 이상 함께해야 목록에 표시됩니다.</p>
       </div>
     );
   }
@@ -848,7 +852,7 @@ export default function SquadAnalysisPanel({
           <div className="min-w-0 flex-1 basis-56 break-keep">
             {pendingIds.length > 0 && <>
               <h4 className="font-bold">이 {teamLabel} 조합에서 상세 분석이 필요한 경기 {pendingIds.length}판</h4>
-              <p className="mt-1 text-xs leading-5 text-sky-100/80">최근 14일 이 조합의 최신 10경기 중 최대 4판씩 채웁니다. AI 코칭은 팀 지표에 반영된 경기가 {SQUAD_AI_MIN_MATCH_COUNT}판 이상일 때 따로 요청할 수 있습니다.</p>
+              <p className="mt-1 text-xs leading-5 text-sky-100/80">최근 14일 이 조합의 최신 {SQUAD_ANALYSIS_MATCH_LIMIT}경기 중 최대 4판씩 채웁니다. AI 코칭은 팀 지표에 반영된 경기가 {SQUAD_AI_MIN_MATCH_COUNT}판 이상일 때 따로 요청할 수 있습니다.</p>
             </>}
             <p role="status" className="mt-1 text-xs">{fillMessage}</p>
           </div>

@@ -281,7 +281,7 @@ function spicyFeedback(member: FaultMember, items: FaultItem[], seed: string, li
   const repeat = life?.repeats;
   if (repeat && life && life.played >= 5 && repeat.short >= 3 && repeat.short / life.played >= 0.4) {
     candidates.push({ stat: `${life.played}판 중 ${repeat.short}판은 생존 3분 미만`,
-      topic: "생존", title: "낙하산 전문가", strong: repeat.short >= 4,
+      topic: "생존", title: "낙하산 전문가", strong: repeat.short >= 4 && repeat.short / life.played >= 0.6,
       jab: "비행기에서 내리는 건 이제 충분히 연습했지?",
       advice: "다음엔 착륙 전에 옆집에 누가 내리는지 보고, 총부터 챙겨서 팀원이랑 붙자." });
   } else if (shortest && has("firstDeath")) {
@@ -291,7 +291,7 @@ function spicyFeedback(member: FaultMember, items: FaultItem[], seed: string, li
   }
   if (repeat && repeat.measured >= 5 && repeat.empty >= 3 && repeat.empty / repeat.measured >= 0.4) {
     candidates.push({ stat: `${repeat.measured}판 중 ${repeat.empty}판은 0킬 0딜`,
-      topic: "화력", title: "총기 상태 S급", strong: repeat.empty >= 4,
+      topic: "화력", title: "총기 상태 S급", strong: repeat.empty >= 4 && repeat.empty / repeat.measured >= 0.6,
       jab: "총 주웠으면 한 번쯤 적한테 맞혀 보자. 다음 판에 못 가져가잖아.",
       advice: "아군이 적을 찍으면 그쪽부터 조준해. 다음 판 첫 목표는 킬보다 한 발 맞히기야." });
   } else if (damage && has("lowDamage")) {
