@@ -1,14 +1,16 @@
-import { squadContributions, type SquadAward, type SquadReview } from "./squadReview";
+import { squadContributions, varyReportTail, type SquadAward, type SquadReview } from "./squadReview";
 import { UNSUPPORTED_PLAY_INTENT, COACHING_JUDGMENT_WITHHELD, findDisallowedLatinWords, requiresRescueOpportunityEvidence } from './aiCoachingQuality';
 import { isSquadWithheldCopy, SQUAD_SPICY_PASS_LINES, squadMetricWithheldCopy, squadWithheldCopy } from './squadAiPolicy';
 import { isSquadReviveRateEvaluable, isSquadTradeLatencyEvaluable } from './squadEvidenceSamples';
 import { SQUAD_INITIATIVE_MIN_ATTEMPTS, SQUAD_LOW_DAMAGE_MIN_MATCHES, hasLowSurvivedDamage, squadMemberFaultFeedback, type SquadMemberRecords } from './squadMemberRecords';
 import { pickVariant, squadLineSeed, selectSquadMemberPunchlines, selectSquadPunchlines, squadMemberPraise, squadPunchlineJabVariants, squadSpicyCloser, squadOverallOpinion, toSpicySquadFact } from './squadPunchlines';
 
+const BACKUP_SPEED_PATTERN = /백업|트레이드|복수.*(?:속도|시간)|trade.?latency|backup/i;
+
 // Keep absent observations out of coaching, including results read from cache.
 const metrics = [
   { key: "avgIsolation", label: "대열 유지", pattern: /고립|대열|이탈|isolation/i },
-  { key: "avgTradeLatency", label: "백업 속도", pattern: /백업|트레이드|복수.*(?:속도|시간)|trade.?latency|backup/i },
+  { key: "avgTradeLatency", label: "백업 속도", pattern: BACKUP_SPEED_PATTERN },
   { key: "totalSmokeRescues", label: "연막 구출", pattern: /연막|smoke/i },
   { key: "totalRevives", label: "아군 소생", pattern: /소생|부활|revive/i },
   { key: "avgCoverRate", label: "엄호·집중사격", pattern: /엄호|커버|집중\s*(?:사격|화력)|동시\s*교전|화력\s*(?:집중|지원)|(?:지원|협동|교차)\s*사격|사격\s*지원|크로스\s*파이어|cover|focus.?fire|crossfire|supporting.?fire/i },
@@ -210,7 +212,10 @@ export function applySquadEvidencePolicy<T>(result: T, stats: Record<string, unk
   const CONTRAST = /지만|는데|반면|그러나|하지만/u;
   const misplaced: Record<string, (sentence: string) => boolean> = {
     strength: sentence => !CONTRAST.test(sentence) && citesPunchline(sentence, ["roast"]),
-    weakness: sentence => /연막\s*(?:구출|구조|소생|복구)[^.!?]{0,20}(?:\d+\s*(?:회|건|번)|없었|없습니다|못했|한\s*번도)/u.test(sentence)
+    // 매운맛 약점의 백업 속도는 평균보다 뚜렷하게 느린 재료(backup_slow)가 있을 때만 남긴다. 작은 차이를 약점으로 단정하지 않는다.
+    weakness: sentence => (coachingStyle === "spicy" && !backupSlow && BACKUP_SPEED_PATTERN.test(sentence)
+        && !isSquadWithheldCopy(sentence) && !citesPunchline(sentence, ["roast"]))
+      || /연막\s*(?:구출|구조|소생|복구)[^.!?]{0,20}(?:\d+\s*(?:회|건|번)|없었|없습니다|못했|한\s*번도)/u.test(sentence)
       || (!CONTRAST.test(sentence) && citesPunchline(sentence, ["hype"])),
     coaching: sentence => (!CONTRAST.test(sentence) && citesPunchline(sentence, ["roast", "hype"])) || /점수\S*\s*\d+(?:\.\d+)?\s*점/u.test(sentence),
   };
@@ -386,7 +391,7 @@ export function applySquadEvidencePolicy<T>(result: T, stats: Record<string, unk
     // 실제 장면 하나, 맵 이야기(최대 둘), 팀원 관계 하나를 쓴다. 근거가 없는 고정 숙제는 붙이지 않는다.
     const { clip, stories } = review;
     const replay = clip && `${clip.fact}. ${clip.question}`;
-    const detail = [replay, ...(Array.isArray(stories) ? stories : []), contributions?.pair].filter(Boolean);
+    const detail = [replay, ...(Array.isArray(stories) ? stories.map(varyReportTail) : []), contributions?.pair].filter(Boolean);
     if (detail.length) output.coaching = detail.join(" ");
   }
   // 모델이나 캐시가 넘긴 수상자는 신뢰하지 않고 현재 팀 기록으로 매번 확정한다.

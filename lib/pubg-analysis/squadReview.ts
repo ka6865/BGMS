@@ -176,29 +176,65 @@ type ReviewMember = SquadReview["members"][number];
 export type SquadAward = { name: string; title: string; stat: string };
 type Award = SquadAward & { quip: string };
 
+// 한 보고서에서 이미 쓴 문구는 빼고 고른다. 같은 기록이면 항상 같은 문구가 나온다.
+function freshLine(used: Set<string>, lines: readonly string[], seed: string): string {
+  const line = pickVariant(lines.filter(value => !used.has(value)), seed) ?? pickVariant(lines, seed)!;
+  used.add(line);
+  return line;
+}
+
+// 맵 이야기와 개인 최고 기록은 AI 캐시 키에 들어간다. 원문은 그대로 두고 화면에 내보낼 때만 끝 문장을 바꾼다.
+const REPORT_TAILS: readonly (readonly string[])[] = [
+  ["두 판 다 네가 한 거 맞지?", "이 두 판, 같은 계정 맞지?", "두 판 사이에 손이 바뀌었냐?", "한 판은 주연, 한 판은 관객이었네."],
+  ["같은 팀 맞냐?", "팀이 둘인 줄 알았네.", "둘 중 어느 쪽이 본캐냐?", "두 판을 섞어 놓으면 우리도 다른 팀인 줄 알겠다."],
+];
+export function varyReportTail(text: string): string {
+  const tails = REPORT_TAILS.find(([fixed]) => text.endsWith(fixed));
+  return tails ? text.slice(0, -tails[0].length) + pickVariant(tails, text) : text;
+}
+
+// 공동 1위와 개인별 관계는 한 보고서에 최대 네 번 나온다. 겹치지 않게 네 개씩 둔다.
+const KNOCK_QUIPS = [
+  "상대팀 바닥 체험은 네가 다 시켜 줬네.", "상대팀 무릎은 네가 다 접어 놨네.",
+  "네 앞에만 서면 다들 낮은 포복이네.", "상대팀 바닥 청소 담당은 네가 뽑았네.",
+];
+const ASSIST_QUIPS = [
+  "킬 자랑하는 팀원 있으면 어시스트부터 보여 줘.", "남의 킬에 네 지분이 제일 많네.",
+  "밥상은 네가 차리고 숟가락은 팀원이 들었네.", "킬로그 뒤의 공범 명단엔 네 이름이 제일 많아.",
+];
+const SHARED_ASSIST_QUIPS = [
+  "킬 자랑할 때 네 이름도 같이 불러 달라 그래.", "팀원 킬에 네 도장도 찍혀 있네.",
+  "킬 정산할 땐 네 몫부터 떼 달라 그래.", "남의 킬에 숟가락 얹은 게 아니라 밥상을 같이 차렸네.",
+];
+const REVIVE_QUIPS = [
+  "팀원들아, 얘한테 구상 좀 챙겨 줘라. 너희 살리느라 바쁘잖아.", "이 팀 부활 버튼은 네가 들고 있네.",
+  "팀원들 일으켜 세우느라 허리 나가겠다.", "구급상자값은 팀원들한테 청구해.",
+];
+
 function pickAwards(members: ReviewMember[]): Award[] {
   if (members.length < 2) return [];
   const awards: Award[] = [];
   const tied: Award[] = [];
+  const used = new Set<string>();
   const give = (member: ReviewMember | undefined, title: string, stat: string, quip: string) => {
     if (member && !awards.some(a => a.name === member.name)) awards.push({ name: member.name, title, stat, quip });
   };
-  const countAward = (key: "knocks" | "assists" | "revives", label: string, title: string, quip: string) => {
+  const countAward = (key: "knocks" | "assists" | "revives", label: string, title: string, quips: readonly string[]) => {
     if (members.some(m => m[key] === null)) return;
     const values = members.map(m => m[key]!);
     const max = Math.max(...values);
     if (max < (key === "revives" ? 2 : 3) || values.reduce((a, b) => a + b, 0) < (key === "revives" ? 3 : 10)) return;
     const leaders = members.filter(m => m[key] === max);
-    if (leaders.length === 1) return give(leaders[0], title, `${label} ${max}회 팀 최다`, quip);
+    if (leaders.length === 1) return give(leaders[0], title, `${label} ${max}회 팀 최다`, freshLine(used, quips, leaders[0].name + key + max));
     for (const member of leaders) {
       const stat = `${label} ${max}회 공동 1위`;
-      tied.push({ name: member.name, title: key === "assists" ? "킬로그 공동 저작권자" : title, stat,
-        quip: key === "assists" ? `${stat}. 킬 자랑할 때 네 이름도 같이 불러 달라 그래.` : `${stat}. ${quip}` });
+      const quip = freshLine(used, key === "assists" ? SHARED_ASSIST_QUIPS : quips, member.name + key + max);
+      tied.push({ name: member.name, title: key === "assists" ? "킬로그 공동 저작권자" : title, stat, quip: `${stat}. ${quip}` });
     }
   };
-  countAward("knocks", "적 기절", "포복 훈련 교관", "상대팀 바닥 체험은 네가 다 시켜 줬네.");
-  countAward("assists", "어시스트", "어시스트 장부 관리인", "킬 자랑하는 팀원 있으면 어시스트부터 보여 줘.");
-  countAward("revives", "소생", "전담 구급대원", "팀원들아, 얘한테 구상 좀 챙겨 줘라. 너희 살리느라 바쁘잖아.");
+  countAward("knocks", "적 기절", "포복 훈련 교관", KNOCK_QUIPS);
+  countAward("assists", "어시스트", "어시스트 장부 관리인", ASSIST_QUIPS);
+  countAward("revives", "소생", "전담 구급대원", REVIVE_QUIPS);
   // 경기 수가 같아야 평균 생존 시간을 비교한다. 1분 넘게 차이 날 때만 상을 준다.
   if (members.every(m => m.played >= 5 && m.played === members[0].played && m.avgSurvival !== null)) {
     const survivor = members.find(m => members.every(other => other === m || m.avgSurvival! > other.avgSurvival! + 60));
@@ -223,35 +259,51 @@ function pickAwards(members: ReviewMember[]): Award[] {
   return awards;
 }
 
+// {to}는 상대 팀원, {n}은 횟수다. 닉네임 뒤에는 받침에 따라 달라지는 조사를 붙이지 않는다.
 const RELATION_LINES = {
   revive: [
-    (to: string, n: number) => `${to} 소생 ${n}회. 구급상자에 ${to} 전용 단골 도장 찍어 줘라.`,
-    (to: string, n: number) => `${to} ${n}번 일으켜 세웠네. 이쯤 되면 둘이 보험 하나로 묶어.`,
+    "{to} 소생 {n}회. 구급상자에 {to} 전용 단골 도장 찍어 줘라.",
+    "{to} {n}번 일으켜 세웠네. 이쯤 되면 둘이 보험 하나로 묶어.",
+    "{to} 소생 {n}회. 다음 치킨값은 {to} 앞으로 달아 두자.",
+    "{to} {n}번 살려 냈네. 생명의 은인 대접은 받고 다니냐?",
   ],
   trade: [
-    (to: string, n: number) => `${to} 눕힌 적을 30초 안에 잡은 게 ${n}회. 복수 대행업체 사장님 오셨다.`,
-    (to: string, n: number) => `${to} 건드린 놈은 ${n}번이나 바로 정산당했어. ${to}한텐 경호원이 붙어 있네.`,
+    "{to} 눕힌 적을 30초 안에 잡은 게 {n}회. 복수 대행업체 사장님 오셨다.",
+    "{to} 건드린 놈은 {n}번이나 바로 정산당했어. {to}한텐 경호원이 붙어 있네.",
+    "{to} 눕힌 적을 30초 안에 잡은 게 {n}회. 외상은 안 받는 집이네.",
+    "{to} 눕힌 적한테 30초 안에 {n}번 갚아 줬네. 이자 붙기 전에 끝냈어.",
   ],
   smoke: [
-    (to: string, n: number) => `${to} 기절 뒤 근처 연막에 소생까지 이어진 게 ${n}건. 연막 배달 기사 인정.`,
+    "{to} 기절 뒤 근처 연막에 소생까지 이어진 게 {n}건. 연막 배달 기사 인정.",
+    "{to} 기절 뒤 근처 연막에 소생까지 이어진 게 {n}건. 무대 효과까지 챙겨 줬네.",
+    "{to} 기절 뒤 근처 연막에 소생까지 이어진 게 {n}건. 흐린 날 전문 구조대네.",
+    "{to} 기절 뒤 근처 연막에 소생까지 이어진 게 {n}건. 커튼 치고 진료하는 집이네.",
   ],
 } as const;
+const FOCUS_TAILS = [
+  "상대 입장에선 누가 쏘나 봤더니 둘이네. 다음에도 핑 하나에 둘이 쏴.",
+  "상대는 1대1인 줄 알았을 텐데. 다음에도 둘이 같은 놈부터 보자.",
+  "이 정도면 합주지. 다음 판에 앙코르 가자.",
+  "한 명한테 영수증을 두 장 끊어 줬네. 다음에도 계산은 둘이 같이 하자.",
+];
 
 export function squadContributions({ members, links }: SquadReview) {
   const praise = new Map<string, string>();
   const awards = pickAwards(members);
   for (const award of awards) praise.set(award.name, `${award.title}. ${award.quip}`);
   for (const member of members) {
-    if (member.highlight) praise.set(member.name, [praise.get(member.name), member.highlight].filter(Boolean).join(" "));
+    if (member.highlight) praise.set(member.name, [praise.get(member.name), varyReportTail(member.highlight)].filter(Boolean).join(" "));
   }
   // 한 보고서에서 같은 관계를 두 번 말하지 않도록 개인별로 한 가지 관계만 강조하고, 쓴 관계는 팀 화제에서 뺀다.
   const highlighted = new Set<string>();
   const used = new Set<string>();
+  const usedLines = new Set<string>();
   for (const {from, to, kind, count, matches} of links) {
     if (kind === "focus" || count < 2 || highlighted.has(from)) continue;
     highlighted.add(from);
     used.add(`${kind}:${from}:${to}`);
-    const line = pickVariant(RELATION_LINES[kind].map(make => make(to, count)), from + to + kind)!;
+    const line = freshLine(usedLines, RELATION_LINES[kind], from + to + kind)
+      .replaceAll("{to}", () => to).replaceAll("{n}", String(count));
     praise.set(from, [praise.get(from), `관측 ${matches}판 기준 ${line}`].filter(Boolean).join(" "));
   }
   const knocks = awards.find(a => a.title === "포복 훈련 교관"), assists = awards.find(a => a.title === "어시스트 장부 관리인");
@@ -265,7 +317,7 @@ function relationTopic(links: SquadRelations, used: ReadonlySet<string>): string
     const {kind, from, to, matches, count} = link;
     if (count < 2) continue;
     if (kind === "focus") {
-      return `관측 ${matches}판에서 ${from}·${to} 둘이 5초 안에 같은 적을 때린 게 ${count}번. 상대 입장에선 누가 쏘나 봤더니 둘이네. 다음에도 핑 하나에 둘이 쏴.`;
+      return `관측 ${matches}판에서 ${from}·${to} 둘이 5초 안에 같은 적을 때린 게 ${count}번. ${pickVariant(FOCUS_TAILS, `${from}${to}${matches}:${count}`)}`;
     }
     if (kind === "revive" && !used.has(`revive:${from}:${to}`)) {
       const reverse = links.find(r => r.kind === kind && r.from === to && r.to === from && !used.has(`revive:${to}:${from}`));
