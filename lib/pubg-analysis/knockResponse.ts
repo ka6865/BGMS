@@ -42,6 +42,17 @@ export type KnockResponse = {
   firstKnocks: Array<[member: number, count: number, collapsed: number]>;
 };
 
+/** 저장된 경기에서 기절 후 대응을 읽는다. 계산 7 이하처럼 기록이 없거나 값이 맞지 않으면 null. */
+export function readKnockResponse(value: unknown): KnockResponseCounts | null {
+  if (!value || typeof value !== "object") return null;
+  const counts = { ...emptyCounts(), ...(value as Partial<KnockResponseCounts>) };
+  const valid = Object.keys(emptyCounts()).every((key) => {
+    const item = (value as Record<string, unknown>)[key];
+    return typeof item === "number" && Number.isFinite(item) && item >= 0;
+  });
+  return valid && counts.responded <= counts.assessable ? counts : null;
+}
+
 type Point = { x: number; y: number; z: number };
 type Status = "standing" | "down" | "dead";
 type Candidate = { readyAt: number | null; lostAt: number | null; vehicle: boolean };

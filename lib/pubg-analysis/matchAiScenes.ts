@@ -173,7 +173,7 @@ export interface MatchAiActionHint {
 
 const ACTION_TITLES = {
   "zone-knock": "원 안 진입 먼저", "zone-death": "새 원 이동 먼저", "isolated-bleed": "소생 거리 유지",
-  "team-bleed": "연막 후 소생", "third-party": "교전 뒤 주변 확인", rotating: "이동 경로 확인",
+  "team-bleed": "남은 인원 함께 대응", "third-party": "교전 뒤 주변 확인", rotating: "이동 경로 확인",
   ambushed: "다음 멈출 지점 정하기", isolated: "팀원 합류 후 교전", outfought: "한 명에게 사격 집중",
   "zone-damage": "교전 끊고 원 이동", "wasted-opening": "선제 교전 마무리", "shot-first-loss": "짧게 끊어 이동", "hot-landing": "무기 먼저 확보",
 } as const;
@@ -211,7 +211,7 @@ export function buildMatchAiActionHints(match: unknown, catalog = buildMatchAiSc
           add("isolated-bleed", death.timeMs, death.timeMs, `${at} 기절 뒤 소생을 못 받고 사망(가장 가까운 팀원 ${teammate}) → 교전 전에 소생 가능한 거리로 팀원과 붙는다`);
         } else if (lastFightTeamDowns(report, death.timeMs) >= 2) {
           // 팀원이 가까웠는데 못 살렸다면 같은 교전에서 함께 쓰러진 경우다.
-          add("team-bleed", death.timeMs, death.timeMs, `${at} 팀원${teammate ? ` ${teammate}` : ""} 옆에서 같은 교전에 함께 쓰러져 소생을 못 받음 → 한 명이 기절하면 남은 사람은 맞서기 전에 연막부터 깔고 살린다`);
+          add("team-bleed", death.timeMs, death.timeMs, `${at} 팀원${teammate ? ` ${teammate}` : ""} 옆에서 같은 교전에 함께 쓰러져 소생을 못 받음 → 한 명이 기절하면 남은 사람은 눕힌 적을 먼저 끊을지 살릴지 정하고 한쪽으로 함께 움직인다`);
         }
         break;
       case "thirdParty":

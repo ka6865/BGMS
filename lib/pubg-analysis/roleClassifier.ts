@@ -103,7 +103,7 @@ const ROLE_DEFINITIONS: Record<Exclude<RoleKey, "fieldCommander">, RoleDefinitio
   },
   shield: {
     label: "구조대 (Shield)", title: "전우의 수호신", metrics: ["rescueRate"], teamOnly: true,
-    description: "기절한 아군을 소생하거나 연막으로 구출하는 비율이 높습니다.",
+    description: "기절한 아군을 직접 살린 비율이 높습니다.",
   },
   avenger: {
     label: "복수자 (Avenger)", title: "복수의 추적자", metrics: ["tradeRate", "tradeSec"], teamOnly: true,
@@ -347,7 +347,7 @@ export function extractRoleMetrics(stats: any): Record<RoleMetricKey, number | n
     shortShare: distanceTotal >= MIN_DISTANCE_DAMAGE ? ratio(short, distanceTotal) : null,
     maxHitDist: finiteOrNull(stats?.totalMaxHitDist),
     rescueRate: teammateKnocks >= 3
-      ? ratio(Math.max(0, finiteOrNull(stats?.totalRevCount) ?? 0) + Math.max(0, finiteOrNull(stats?.totalSmokeRescues) ?? 0), teammateKnocks)
+      ? ratio(Math.max(0, finiteOrNull(stats?.totalRevCount) ?? 0), teammateKnocks)
       : null,
     tradeRate: teammateKnocks >= 3 ? ratio(Math.max(0, finiteOrNull(stats?.totalTradeKills) ?? 0), teammateKnocks) : null,
     tradeSec: finiteOrNull(stats?.avgBackupLatency),
@@ -566,8 +566,8 @@ const COUNT_EVIDENCE: Partial<Record<RoleMetricKey, (stats: any) => { events: nu
     return { events, opportunities, text: `복수 처치 ${events}회 / 아군 기절 ${opportunities}회` };
   },
   rescueRate: (s) => {
-    const events = count(s?.totalRevCount) + count(s?.totalSmokeRescues); const opportunities = count(s?.totalTeammateKnocks);
-    return { events, opportunities, text: `소생·연막 구출 ${events}회 / 아군 기절 ${opportunities}회` };
+    const events = count(s?.totalRevCount); const opportunities = count(s?.totalTeammateKnocks);
+    return { events, opportunities, text: `소생 ${events}회 / 아군 기절 ${opportunities}회` };
   },
   duelWin: (s) => {
     const events = count(s?.totalDuelWins); const opportunities = events + count(s?.totalDuelLosses);
@@ -672,7 +672,7 @@ export function countRoleEvidenceMatches(matches: any[]): Partial<Record<RoleMet
     mark("tradeRate", has(trade.tradeKills, trade.teammateKnocks), count(trade.tradeKills) > 0);
     // 지연 시간은 복수가 없으면 기록되지 않으므로 누락으로 보지 않고 관측된 경기만 센다.
     mark("tradeSec", true, has(trade.tradeLatencyMs));
-    mark("rescueRate", has(trade.revCount, trade.smokeRescues, trade.teammateKnocks), count(trade.revCount) + count(trade.smokeRescues) > 0);
+    mark("rescueRate", has(trade.revCount, trade.teammateKnocks), count(trade.revCount) > 0);
     mark("duelWin", has(duel.wins, duel.losses), count(duel.wins) > 0);
     // aggregate는 시도 수가 없으면 역전 승수로 분모를 보정한다. 그 경우 분모가 관측값이 아니므로 기록 불완전으로 둔다.
     mark("reversal", has(duel.reversals, duel.reversalAttempts), count(duel.reversals) > 0);

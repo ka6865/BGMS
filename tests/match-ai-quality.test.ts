@@ -291,7 +291,7 @@ describe("행동 후보", () => {
   it("팀원이 가까운 출혈 사망은 함께 쓰러진 교전으로, 2페이즈 원 밖은 후보에서 빼고, 후보 시각은 응답에 남긴다", () => {
     const near = { ...match, matchReport: { ...match.matchReport, death: { ...match.matchReport.death, type: "bledOut", nearestTeammateM: 13 },
       circles: [{ index: 2, phase: 2, timeMs: 460_000, status: "outside", outsideByM: 4335 }] } };
-    expect(actionTexts(near)).toEqual(["13:10 팀원 13m 옆에서 같은 교전에 함께 쓰러져 소생을 못 받음 → 한 명이 기절하면 남은 사람은 맞서기 전에 연막부터 깔고 살린다"]);
+    expect(actionTexts(near)).toEqual(["13:10 팀원 13m 옆에서 같은 교전에 함께 쓰러져 소생을 못 받음 → 한 명이 기절하면 남은 사람은 눕힌 적을 먼저 끊을지 살릴지 정하고 한쪽으로 함께 움직인다"]);
     const far = { ...near, matchReport: { ...near.matchReport, death: { ...near.matchReport.death, nearestTeammateM: 140 } } };
     expect(actionTexts(far)[0]).toBe("13:10 기절 뒤 소생을 못 받고 사망(가장 가까운 팀원 140m) → 교전 전에 소생 가능한 거리로 팀원과 붙는다");
     const hot = { ...match, matchReport: { ...match.matchReport, landing: { timeMs: 64_000, enemiesNear: 8, enemiesFar: 0, teamsNear: 2 } } };

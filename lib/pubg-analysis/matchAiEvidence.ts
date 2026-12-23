@@ -77,7 +77,7 @@ export function applyMatchAiEvidencePolicy(text: string, match: any): string {
   const metricBenchmarks: Array<[RegExp, keyof NormalizedBenchmark]> = [
     [/(?:(?:대응|반응)\s*(?:사격)?\s*속도|반격\s*소요\s*시간)/u, 'avgFirstReplyLatency'],
     [/백업\s*속도/u, 'avgTradeLatency'], [/고립/u, 'avgIsolationIndex'],
-    [/(?:피해량|딜량|화력)/u, 'avgDamage'], [/복수/u, 'avgTradeRate'],
+    [/(?:피해량|딜량|화력)/u, 'avgDamage'],
   ];
   // 투척 판단 치환 앞에 붙는 "...했" 사실 구절. 판단어가 남아 있으면 버려야 재적용 때 다시 치환되지 않는다.
   const factPrefix = (sentence: string): string => {
@@ -90,6 +90,8 @@ export function applyMatchAiEvidencePolicy(text: string, match: any): string {
     const sentences = value.split(/(?<=[.!?。！？])\s+|\n+/u);
     const rewritten: Array<string | null> = sentences.map(sentence => {
       if (UNSUPPORTED_PLAY_INTENT.test(sentence)) return null;
+      // 소생·복수·연막 구출은 비율로 평가하지 않고, 비교 자료도 주지 않는다.
+      if (/(?:소생|부활|복수|트레이드|구출)\s*(?:성공\s*)?률/u.test(sentence) || (comparison.test(sentence) && /소생|부활|복수|기절\s*후\s*대응/u.test(sentence))) return null;
       const place = finite(stats.winPlace);
       if (place !== null && place > 1 && !/다음\s*(?:판|경기)|교전\s*승리/u.test(sentence)
         && /(?:팀|스쿼드)(?:의|이|가)?\s*승리(?:에|를|했|하였)|(?:치킨을?\s*(?:먹었|뜯었|챙겼)|우승했|1등을?\s*(?:했|찍었))/u.test(sentence)) {

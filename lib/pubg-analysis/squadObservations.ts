@@ -229,3 +229,27 @@ export function aggregateSquadObservations(matches: Array<{matchId:string;observ
       responded: responseSum('responded'), revives: responseSum('revives'), trades: responseSum('trades'), both: responseSum('both'),
       impossible: responseSum('impossible') } : null };
 }
+
+// 먼저 기절한 기록은 점수에 넣지 않고 여러 판에서 반복될 때만 횟수로 보여준다.
+const FIRST_KNOCK_MIN_MATCHES = 5;
+const FIRST_KNOCK_MIN_COUNT = 5;
+const FIRST_KNOCK_MIN_COLLAPSED = 3;
+const FIRST_KNOCK_FAIR_RATIO = 1.3;
+
+/** 반복해서 먼저 기절한 팀원의 계정별 횟수. 기준에 못 미치면 비어 있다. */
+export function repeatedFirstKnocks(observations: ReadonlyArray<SquadObservation | null | undefined>): Map<string, { matchCount: number; count: number; collapsed: number }> {
+  const rows = observations.filter((row): row is SquadObservation => row?.status === 'observed' && Array.isArray(row.firstKnocks) && Array.isArray(row.teamAccountIds));
+  const totals = new Map<string, { matchCount: number; count: number; collapsed: number }>();
+  if (rows.length < FIRST_KNOCK_MIN_MATCHES) return totals;
+  let teamCount = 0;
+  for (const row of rows) for (const [member, count, collapsed] of row.firstKnocks!) {
+    const accountId = row.teamAccountIds[member];
+    if (!accountId || !finite(count) || !finite(collapsed)) continue;
+    const total = totals.get(accountId) ?? { matchCount: rows.length, count: 0, collapsed: 0 };
+    totals.set(accountId, { ...total, count: total.count + count, collapsed: total.collapsed + collapsed });
+    teamCount += count;
+  }
+  const fairShare = teamCount / rows[0].teamAccountIds.length;
+  return new Map([...totals].filter(([, total]) => total.count >= FIRST_KNOCK_MIN_COUNT
+    && total.collapsed >= FIRST_KNOCK_MIN_COLLAPSED && total.count >= fairShare * FIRST_KNOCK_FAIR_RATIO));
+}

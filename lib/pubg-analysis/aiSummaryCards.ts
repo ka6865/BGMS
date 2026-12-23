@@ -99,8 +99,8 @@ export const SUMMARY_TOPIC_DEFINITIONS: Readonly<Record<SummaryTopicId, {
   firepower: { topic: "화력", metricIds: ["damage_average", "kills_average"], defaultQuestion: "화력에 대한 두 코치의 평가는?" },
   initiative: { topic: "교전 주도권", metricIds: ["initiative_rate", "pressure_index", "reaction_latency", "counter_failure_rate"], defaultQuestion: "교전 주도권에 대한 두 코치의 평가는?" },
   duel: { topic: "1:1 결정력", metricIds: ["duel_win_rate", "solo_kill_share"], defaultQuestion: "1:1 결정력에 대한 두 코치의 평가는?" },
-  trade_backup: { topic: "복수 성공률 및 백업", metricIds: ["trade_success_rate", "backup_latency", "revive_rate"], defaultQuestion: "복수 성공률 및 백업에 대한 두 코치의 평가는?" },
-  utility: { topic: "유틸리티 활용", metricIds: ["utility_throws", "utility_smokes", "utility_lethal_throws", "smoke_rescue_attempts", "smoke_opportunity_rate"], defaultQuestion: "유틸리티 활용에 대한 두 코치의 평가는?" },
+  trade_backup: { topic: "기절 후 대응", metricIds: ["knock_response", "backup_latency"], defaultQuestion: "기절 후 대응에 대한 두 코치의 평가는?" },
+  utility: { topic: "유틸리티 활용", metricIds: ["utility_throws", "utility_smokes", "utility_lethal_throws"], defaultQuestion: "유틸리티 활용에 대한 두 코치의 평가는?" },
   positioning: { topic: "포지셔닝", metricIds: ["isolation_average"], defaultQuestion: "포지셔닝에 대한 두 코치의 평가는?" },
   survival: { topic: "생존 운영", metricIds: ["death_phase", "survival_time"], defaultQuestion: "생존 운영에 대한 두 코치의 평가는?" },
 };
@@ -124,21 +124,18 @@ const METRIC_DEFINITIONS: Readonly<Record<string, MetricDefinition>> = {
   counter_failure_rate: { topicId: "initiative", unit: "%" },
   duel_win_rate: { topicId: "duel", unit: "%" },
   solo_kill_share: { topicId: "duel", unit: "%" },
-  trade_success_rate: { topicId: "trade_backup", unit: "%" },
+  knock_response: { topicId: "trade_backup", unit: "%" },
   backup_latency: { topicId: "trade_backup", unit: "s" },
-  revive_rate: { topicId: "trade_backup", unit: "%" },
   utility_throws: { topicId: "utility", unit: "회" },
   utility_smokes: { topicId: "utility", unit: "회" },
   utility_lethal_throws: { topicId: "utility", unit: "회" },
-  smoke_rescue_attempts: { topicId: "utility", unit: "회" },
-  smoke_opportunity_rate: { topicId: "utility", unit: "%" },
   isolation_average: { topicId: "positioning", unit: "" },
   death_phase: { topicId: "survival", unit: "" },
   survival_time: { topicId: "survival", unit: "" },
 };
 
 /** 대표 지표를 보조하는 지표. 카드 근거에 함께 보이지만 주제 선택·승자·강도·칭호에는 쓰지 않는다. */
-export const AUXILIARY_METRIC_IDS: ReadonlySet<string> = new Set(["kills_average", "survival_time", "revive_rate"]);
+export const AUXILIARY_METRIC_IDS: ReadonlySet<string> = new Set(["kills_average", "survival_time", "knock_response"]);
 
 /**
  * 비교 평균과 견주지 않고 관측값만 보이는 지표. 솔로 킬 비중은 높이려면 혼자 싸우라는 말이 되기 쉬워 비교하지 않는다.
@@ -162,10 +159,7 @@ export const CALCULATION_5_COMPARISON_METRIC_IDS: ReadonlySet<string> = new Set(
   "counter_failure_rate",
   "duel_win_rate",
   "solo_kill_share",
-  "trade_success_rate",
   "backup_latency",
-  "revive_rate",
-  "smoke_opportunity_rate",
 ]);
 
 /** 위 지표의 비교 평균 키(ObservedBenchmark, 계산 5에서 의미가 바뀐 지표 전체). 프롬프트 비교 게이트에 쓴다. */
@@ -543,6 +537,8 @@ function topicIdForName(value: unknown): SummaryTopicId | null {
 function topicQuestion(topicId: SummaryTopicId, dataStatus: SummaryDataStatus): string {
   const definition = topicDefinitionForId(topicId);
   if (!definition) return "";
+  // 기절 후 대응은 비교하지 않고 백업 속도만 비교한다. 질문이 비교 대상과 어긋나지 않게 한다.
+  if (topicId === "trade_backup" && dataStatus === "comparable") return "팀원을 눕힌 적을 잡는 속도는 비슷한 조건 평균과 비교해 어떤가?";
   return dataStatus === "comparable" && topicId !== "utility"
     ? `${definition.topic}${COMPARISON_QUESTION_SUFFIX}`
     : definition.defaultQuestion;
@@ -810,8 +806,7 @@ const OPINION_METRICS: ReadonlyArray<[string, RegExp]> = [
   ["initiative_rate", /선제\s*(?:타격|공격|사격)|선공/u],
   ["pressure_index", /압박/u],
   ["backup_latency", /백업\s*(?:속도|시간)|복수까지|빠르게\s*대응/u],
-  ["trade_success_rate", /복수\s*성공/u],
-  ["revive_rate", /소생률|소생\s*성공/u],
+  ["knock_response", /기절\s*후\s*대응|복수\s*성공|(?:소생|부활|구출)\s*(?:성공\s*)?률|소생\s*성공/u],
   ["reaction_latency", /반격\s*(?:속도|시간|소요)/u],
   ["damage_average", /화력|피해량/u],
   ["duel_win_rate", /1:1\s*교전\s*승률/u],
@@ -859,8 +854,8 @@ function cardConclusionRuleId(text: string, card: Pick<SummaryCard, "topicId" | 
     }
   }
   if (card.topicId !== "utility") return null;
-  if (requiresRescueOpportunityEvidence(text)
-    && !card.evidence.some((row) => row.metricId === "smoke_opportunity_rate" && row.userValue !== null && row.status !== "unavailable")) return "conclusion:rescue_opportunity_missing";
+  // 연막 구출은 평가하지 않으므로 구출 능력을 말하는 문장은 근거가 없다.
+  if (requiresRescueOpportunityEvidence(text)) return "conclusion:rescue_opportunity_missing";
   // Counts establish use, not intent or an adequate frequency. Do not let
   // an old provider/template infer cover purpose or "few offensive throws"
   // from these observations, even when the referenced IDs are valid.
@@ -1154,7 +1149,6 @@ function weakKindOpinion(row: SummaryEvidence, intensity: SummaryIntensity | nul
     const scope = row.userMatchCount ? `관측한 ${row.userMatchCount}경기의 ` : "";
     return `${scope}1:1 평균 승률은 비교 평균보다 낮습니다. 경기마다 교전 횟수가 다를 수 있어 전체 전적도 함께 살펴보세요.`;
   }
-  if (row.metricId === "smoke_opportunity_rate") return "연막 구출률만으로는 구출 기회를 알 수 없습니다. 아군에게 접근할 수 있었던 상황부터 살펴보세요.";
   const comparison = buildSummaryCardComparisonText({ evidence: [row] });
   if (intensity === "weak") return `${comparison} 다음 경기에서도 같은 차이가 나는지 지켜보세요.`;
   if (intensity === "strong") return `${comparison} 차이가 커서 다음 경기에서 가장 먼저 살펴볼 지표입니다.`;
@@ -1167,7 +1161,7 @@ function cardCheck(topicId: SummaryTopicId): string {
     initiative: "다음 교전 전 상대 위치와 빠져나올 경로를 확인하고, 교전 후 첫 대응 시점을 돌아보세요.",
     duel: "다음 교전이 끝난 뒤 상대 위치를 확인한 시점과 사격을 시작한 시점을 돌아보세요.",
     trade_backup: "아군이 교전할 때 함께 대응할 수 있는지 확인하고, 교전 후 합류가 어려웠던 구간을 돌아보세요.",
-    utility: "아군이 기절했을 때 구출 접근이 가능했는지, 연막으로 가릴 수 있는 구간이 있었는지 확인하세요.",
+    utility: "다음 교전이 끝난 뒤 투척물을 던진 시점과 그 뒤의 교전 결과를 확인하세요.",
     positioning: "다음 교전 전에 팀원 위치와 함께 대응할 수 있는지 확인하세요.",
     survival: "다음 경기 종료 후 마지막 교전의 진입 시점과 빠져나올 경로를 돌아보세요.",
   };
@@ -1237,7 +1231,7 @@ export function buildSummaryCardFactText(card: SummaryCard): string {
     const holdReason = summaryComparisonHoldReason(row.metricId, row.unit, row.userMatchCount, row.denominator);
     if (holdReason) return [`${row.label}: ${row.userValue}${counts}. ${holdReason}`];
     if (row.status !== "comparable" || row.benchmarkValue === null) return [row.unavailableReason ? `${row.label}: ${row.userValue}${counts}. ${row.unavailableReason}` : `${row.label}: ${row.userValue}${counts}, 비교 자료 없음.`];
-    // 보조 지표는 수치만 나란히 보여 주고 높고 낮음을 말하지 않는다(소생률은 개인 합산과 경기별 평균의 산식도 다르다).
+    // 보조 지표는 수치만 나란히 보여 주고 높고 낮음을 말하지 않는다.
     if (AUXILIARY_METRIC_IDS.has(row.metricId)) return [`${row.label}: ${row.userValue}${counts}, 비교 평균 ${row.benchmarkValue}.`];
     const user = evidenceNumericValue(row, "user");
     const benchmark = evidenceNumericValue(row, "benchmark");
@@ -1268,9 +1262,7 @@ const METRIC_CHECKS: Readonly<Record<string, string>> = {
   reaction_latency: "다음 경기에서 기습당했을 때 반격 소요 시간을 돌아보세요.",
   counter_failure_rate: "다음 경기에서 기습당한 직후 3초 안에 반격하거나 엄폐할 수 있었는지 확인해 보세요.",
   duel_win_rate: "다음 1:1 교전이 끝난 뒤 먼저 피해를 준 쪽과 엄폐 위치를 돌아보세요.",
-  trade_success_rate: "아군이 기절했을 때 기절시킨 적을 견제할 수 있는 위치였는지 확인해 보세요.",
   backup_latency: "아군이 기절한 뒤 복수 처치까지 걸린 구간을 다음 경기 후 돌아보세요.",
-  smoke_opportunity_rate: "아군이 기절했을 때 연막으로 가릴 수 있는 구간이 있었는지 확인해 보세요.",
   isolation_average: "다음 교전 전에 팀원과 함께 대응할 수 있는 거리인지 확인해 보세요.",
   death_phase: "다음 경기 종료 후 마지막 교전의 위치와 자기장 단계를 돌아보세요.",
 };
@@ -1291,7 +1283,7 @@ const ACTION_TOPIC_PATTERNS: Readonly<Record<SummaryTopicId, RegExp>> = {
   firepower: /화력|딜량|피해량|교전각|사격각/u,
   initiative: /선제|주도권|반격|대응|압박|먼저\s*사격/u,
   duel: /1\s*[:：]\s*1|일대일|교전\s*승률/u,
-  trade_backup: /복수|백업|합류/u,
+  trade_backup: /복수|백업|합류|기절/u,
   utility: /투척|연막|수류탄|유틸/u,
   positioning: /(?:아군|팀원)(?:과|와)?(?:의)?\s*(?:위치|거리)|대열|고립|포지션|이동\s*경로/u,
   survival: /생존|자기장|사망\s*페이즈/u,
@@ -1345,8 +1337,8 @@ function serverWinner(card: SummaryCard): SummaryCard["winner"] {
 // 대표 강점 지표별 칭호. 측정한 지표의 이름에서만 나오며 성향·능력을 단정하지 않는다.
 const SUMMARY_METRIC_TITLES: Readonly<Record<string, string>> = {
   damage_average: "화력 우위", initiative_rate: "선제 타격", pressure_index: "압박 우위", reaction_latency: "빠른 반격",
-  counter_failure_rate: "빠른 대응", solo_kill_share: "교전 마무리", trade_success_rate: "복수 담당", backup_latency: "빠른 백업",
-  smoke_opportunity_rate: "연막 구출", death_phase: "후반 생존", duel_win_rate: "1:1 우위",
+  counter_failure_rate: "빠른 대응", solo_kill_share: "교전 마무리", backup_latency: "빠른 백업",
+  death_phase: "후반 생존", duel_win_rate: "1:1 우위",
 };
 
 const STRONG_PRAISE = /우수|훌륭|뛰어|탁월|안정적|확보|돋보|압도|완벽|잘\s/u;
@@ -1464,8 +1456,8 @@ const COUNTER_TOPIC_LINES: Readonly<Record<SummaryTopicId, CounterTopicLines>> =
     spicy: ["복수 기록에 대한 지적은 인정합니다. 드라마 평론은 그만하고 같은 적을 견제할 수 있었는지 보시죠.", "아쉬운 건 맞아요. 동료가 기절한 직후 같은 적이 보였는지부터 봅시다.", "복수 지적은 인정합니다. 다만 구출이 먼저였을 상황도 살펴보세요."],
   },
   utility: {
-    kind: ["연막 구출 기록은 칭찬할 만합니다.", "연막 구출 지표는 제 편이네요. 소생이 이어진 장면을 보시죠.", "연막 구출 기록이 돋보입니다. 다음 경기에서도 확인해 보세요."],
-    spicy: ["기록이 아쉬웠던 건 맞아요. 그래도 연막으로 가릴 수 있었는지부터 확인해야죠.", "지적은 인정해요. 하지만 소생하러 갈 수 있었는지도 봐야죠.", "아쉬운 건 맞아요. 연막을 던질 위치부터 함께 보시죠."],
+    kind: ["투척 기록은 칭찬할 만합니다.", "투척 기록은 제 편이네요. 던진 뒤 교전이 어떻게 이어졌는지 보시죠."],
+    spicy: ["지적은 인정해요. 던질 기회가 있었던 교전부터 함께 보시죠.", "아쉬운 건 맞아요. 투척물을 꺼낸 시점부터 확인해 보세요."],
   },
   positioning: {
     kind: ["이번 거리 기록은 좋습니다. 팀원 위치를 지도에서 함께 보시죠.", "대열 지표는 제 편이네요. 이동 경로도 확인해 보세요.", "팀 간격은 강점으로 볼 만합니다."],
@@ -1893,7 +1885,7 @@ const FILL_ORDER: readonly SummaryTopicId[] = ["positioning", "survival", "utili
 const TOPIC_REPRESENTATIVES: Partial<Record<SummaryTopicId, readonly string[]>> = {
   firepower: ["damage_average"],
   initiative: ["initiative_rate", "pressure_index"],
-  trade_backup: ["trade_success_rate", "backup_latency"],
+  trade_backup: ["backup_latency"],
   positioning: ["isolation_average"],
   survival: ["death_phase"],
   duel: ["duel_win_rate"],

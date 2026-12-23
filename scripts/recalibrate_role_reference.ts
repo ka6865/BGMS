@@ -2,9 +2,9 @@
  * 칭호 기준 분포(lib/pubg-analysis/roleReference.ts) 재산출 스크립트.
  *
  * - 운영 DB는 읽기만 한다(select). 쓰기·삭제·migration·Gemini 호출은 없다.
- * - 판정 경로는 전적 요약 라우트와 같다: 계산 5 듀오·스쿼드 경기 중 최근 10경기를 selectRecentMatches로 고르고,
+ * - 판정 경로는 전적 요약 라우트와 같다: 계산 5 이상 듀오·스쿼드 경기 중 최근 10경기를 selectRecentMatches로 고르고,
  *   selectBestMatches(5)로 점수 상위 5경기를 뽑은 뒤 aggregateMatches로 집계한다.
- *   라우트의 HTTP 요청 단위 후보(요청 matchIds) 대신 DB의 계산 5 행을 후보로 쓰므로 표본 정의는 근사다.
+ *   라우트의 HTTP 요청 단위 후보(요청 matchIds) 대신 DB의 계산 5 이상 행을 후보로 쓰므로 표본 정의는 근사다.
  * - 대용량 스캔은 created_at 12시간 창으로 나눠 읽는다(14일 한 번 스캔은 statement timeout 위험).
  * - 기본은 dry-run이다. 파일은 --cache, --json, --ts 로 명시한 경로에만 쓰고 저장소 파일은 건드리지 않는다.
  *   기준 표를 반영하는 일은 --ts 결과를 보고 사람이 roleReference.ts 생성 구간에 붙여 넣는다.
@@ -53,6 +53,7 @@ const PAGE_SIZE = 500;
 const TOP_N_MATCHES = 10;
 const MIN_RECORDS_PER_PLAYER = 3;
 const FETCH_CONCURRENCY = 8;
+const MIN_CALCULATION = 5;
 
 interface Options {
   envFile: string;
@@ -165,7 +166,7 @@ async function collectIndex(sb: SupabaseClient, days: number, windowHours: numbe
       .lt("created_at", new Date(to).toISOString())
       .order("created_at", { ascending: true })
       .range(rangeFrom, rangeTo) as unknown as PromiseLike<{ data: IndexRow[] | null; error: unknown }>, PAGE_SIZE);
-    rows.push(...windowRows.filter((row) => row.calc === "5" && /duo|squad/.test(String(row.mode ?? "").toLowerCase())));
+    rows.push(...windowRows.filter((row) => Number(row.calc) >= MIN_CALCULATION && /duo|squad/.test(String(row.mode ?? "").toLowerCase())));
   }
   return rows;
 }
@@ -241,7 +242,7 @@ async function collectPopulation(sb: SupabaseClient, days: number, windowHours: 
     .map(([key, rows]) => [key, rows
       .sort((a, b) => String(b.at ?? b.created_at).localeCompare(String(a.at ?? a.created_at)))
       .slice(0, TOP_N_MATCHES)] as const);
-  console.info(`계산 5 듀오·스쿼드 행 ${index.length}개, ${byPlayer.size}명 중 ${eligible.length}명(3경기 이상) 판정 대상`);
+  console.info(`계산 5 이상 듀오·스쿼드 행 ${index.length}개, ${byPlayer.size}명 중 ${eligible.length}명(3경기 이상) 판정 대상`);
 
   const cohort = await fetchAll<{ nickname: string; platform: string; last_rank: unknown }>((from, to) =>
     sb.from("pubg_benchmark_cohort").select("nickname, platform, last_rank").range(from, to));
@@ -463,7 +464,7 @@ async function main() {
   if (options.ts) {
     mkdirSync(dirname(options.ts), { recursive: true });
     writeFileSync(options.ts, renderTs(finalWeighted.metrics, finalWeighted.scores, [
-      `산출 ${new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Seoul" }).format(new Date())}(한국 시각), 표본 ${players.length}명, 계산 5 듀오·스쿼드, B' 가중 분위수`,
+      `산출 ${new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Seoul" }).format(new Date())}(한국 시각), 표본 ${players.length}명, 계산 5 이상 듀오·스쿼드, B' 가중 분위수`,
     ]));
     console.info(`기준 표(TS) 저장: ${options.ts}`);
   }

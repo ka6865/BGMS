@@ -2,6 +2,7 @@ import { isEarlyElimination } from "@/lib/pubg-analysis/benchmarkScore";
 import { normalizeMatchBadges } from "./matchBadges";
 import { buildBackupCoachingContext, type BackupCoachingContext } from "@/lib/pubg-analysis/backupCoaching";
 import { hasComparableBenchmarkMetric, type NormalizedBenchmark, type ObservedBenchmark } from "@/lib/pubg-analysis/benchmarkAdapter";
+import { readKnockResponse } from "@/lib/pubg-analysis/knockResponse";
 import { firstReplyLatencyMs, readFirstReplyEvidence, firstReplyFailureRate } from "@/lib/pubg-analysis/firstReply";
 import { buildMatchAiSceneContext, formatMatchAiSceneLine } from "@/lib/pubg-analysis/matchAiScenes";
 import { formatMatchAiPercentileSection, type MatchAiPercentile } from "@/lib/pubg-analysis/matchAiPercentiles";
@@ -68,12 +69,6 @@ export function buildMatchAiCoachingPrompt({ matchData, scenes = buildMatchAiSce
     const numeric = finiteNonNegative(value);
     return numeric === null ? "측정 불가" : String(Math.round(numeric));
   };
-  const boundedRate = (numerator: unknown, denominator: unknown): number | null => {
-    const safeNumerator = finiteNonNegative(numerator);
-    const safeDenominator = finiteNonNegative(denominator);
-    if (safeNumerator === null || safeDenominator === null || safeDenominator <= 0) return null;
-    return Math.round(Math.max(0, Math.min(100, (safeNumerator / safeDenominator) * 100)));
-  };
   const formatCount = (value: unknown): string => {
     const numeric = finiteNonNegative(value);
     return numeric === null ? "측정 불가" : String(numeric);
@@ -95,9 +90,7 @@ export function buildMatchAiCoachingPrompt({ matchData, scenes = buildMatchAiSce
   const ridingKills = stats?.ridingShotKills ?? matchData.ridingShotKills ?? 0;
   const ridingKnocks = stats?.ridingShotKnocks ?? matchData.ridingShotKnocks ?? 0;
   const hasVehicleCombat = leadKills > 0 || leadKnocks > 0 || ridingKills > 0 || ridingKnocks > 0;
-  const personalReviveRate = boundedRate(tradeStats.revCount, tradeStats.teammateKnocks);
-  const smokeOpportunityRate = boundedRate(tradeStats.smokeRescues, tradeStats.teammateKnocks);
-  const smokeAttemptSuccessRate = boundedRate(tradeStats.smokeRescues, tradeStats.smokeCount);
+  const knockResponse = readKnockResponse(tradeStats.knockResponse);
   const totalThrows = finiteNonNegative(combatPressure.utilityStats?.throwCount);
   const lethalThrowValue = finiteNonNegative(combatPressure.utilityStats?.lethalThrowCount);
   const fallbackFragCount = finiteNonNegative(matchData.itemUseSummary?.frags);
@@ -170,7 +163,6 @@ export function buildMatchAiCoachingPrompt({ matchData, scenes = buildMatchAiSce
 
 [전술 지표 (유저 vs 비슷한 성적 경기 평균: 같은 모드에서 이번 경기와 순위대가 비슷한 BGMS 기록의 평균이며 엘리트·상위권 평균이 아님)]
 - 1:1 교전 승률: ${formatPercent(matchData.duelStats?.duelWinRate)} (교전 ${formatCount(matchData.duelStats?.totalDuels)}회, 비슷한 성적 경기 평균: ${formatBenchmarkPercent("avgDuelWinRate")})
-- 복수(Trade) 성공률: ${formatPercent(tradeStats.tradeRate)} (비슷한 성적 경기 평균: ${formatBenchmarkPercent("avgTradeRate")})
 - 선제 타격 성공률: ${formatPercent(matchData.initiative_rate)} (선제 시도 ${formatCount(matchData.initiativeSampleCount)}회, 비슷한 성적 경기 평균: ${formatBenchmarkPercent("avgInitiativeRate")})
 - 반격 소요 시간: ${(() => {
   const firstReply = firstReplyLatencyMs(matchData);
@@ -183,7 +175,9 @@ export function buildMatchAiCoachingPrompt({ matchData, scenes = buildMatchAiSce
 - 백업(Trade) 속도: ${backupLatencyText} (비슷한 성적 경기 평균: ${formatBenchmarkNumber("avgTradeLatency", "s")})
 - 백업 결과 해석: 복수 처치까지의 시간이며, 소생·합류·복구에 걸린 시간은 측정하지 않음
 - 전술 지원: 아군 처치 지원 ${formatCount(tradeStats.suppCount)}회 / 아군 처치 ${formatCount(tradeStats.teammateKills)}회 중 지원 비율 ${formatPercent(tradeStats.suppRate)} (비교 자료 없음)
-- 위기 관리: 내 소생률 ${formatPercent(personalReviveRate)} (아군 기절 ${formatCount(tradeStats.teammateKnocks)}회 중 내 소생 ${formatCount(tradeStats.revCount)}회, 비슷한 성적 경기 평균: ${formatBenchmarkPercent("avgReviveRate")}) / 내 연막 구출률 ${formatPercent(smokeOpportunityRate)} (아군 기절 대비 성공, 비슷한 성적 경기 평균: ${formatBenchmarkPercent("avgSmokeRate")}) / 구출 연막 시도 성공률 ${formatPercent(smokeAttemptSuccessRate)} (시도 ${formatCount(tradeStats.smokeCount)}회, 성공 ${formatCount(tradeStats.smokeRescues)}회)
+- 기절 후 대응: ${knockResponse
+  ? `판단할 수 있던 아군 기절 ${knockResponse.assessable}회 중 ${knockResponse.responded}회 대응 (내가 살림 ${knockResponse.revives}회, 눕힌 적 처치 ${knockResponse.trades}회. 살릴 수 없던 상황 ${knockResponse.impossible}회와 다른 팀원이 해결한 ${knockResponse.resolvedByTeam}회는 제외, 비교 자료 없음)`
+  : `평가 기록 없음 (내가 살림 ${formatCount(tradeStats.revCount)}회, 눕힌 적 처치 ${formatCount(tradeStats.tradeKills)}회)`}
 - 공간 전술: 고립 지수 ${finiteNonNegative(isolationData?.isolationIndex) === null ? "데이터 부족" : formatNumber(isolationData.isolationIndex)} (비슷한 성적 경기 평균: ${formatBenchmarkNumber("avgIsolationIndex")}) / 가장 가까운 아군까지의 평균 거리: ${formatNumber(isolationData?.minDist, "m")} / 고도차 ${formatNumber(isolationData?.heightDiff, "m")} / 십자포화 노출: ${isCrossfireText}
 - 투척 기록: 총 투척 ${formatCount(totalThrows)}회 / 피해형 투척 ${formatCount(lethalThrows)}회 / 피해 적중 ${formatCount(utilityHits)}회 / 피해형 투척 적중률 ${formatPercent(utilityAccuracy)} / 피해형 투척당 평균 딜 ${formatNumber(avgDamagePerLethalThrow)}
 - 투척 기록 해석: ${utilityInterpretation}
@@ -231,11 +225,12 @@ export function buildMatchAiCoachingPrompt({ matchData, scenes = buildMatchAiSce
     "- [관측/추천 구분] 측정하지 않은 과거 행동(숨어 다님, 후방 대기, 아군 곁을 맴돎)을 만들지 마십시오. 다음 경기의 제안과 이번 경기의 관측 사실을 별도 문장으로 쓰십시오.",
     "- 이동 중 사망만으로 주변을 살피지 않았다거나 무작정 이동했다고 단정하지 마십시오. 투척 미적중은 낭비나 실력 부족으로 해석하지 말고 관측한 횟수만 설명하십시오.",
     "- [투척물 분석 규칙] 총 투척 수와 피해형 투척 수는 다릅니다. 예: 총 12회/피해형 4회/명중 1회라면 '총 투척 12회 중 피해형 4회, 명중 1회, 적중률 25%'입니다. 12회를 피해형 투척이라고 쓰지 마십시오. 측정 불가 적중 수를 0회로 바꾸지 마십시오.",
-    "  * '피해형 투척 적중률'은 수류탄/화염병/C4 등 피해형 투척물 기준입니다. 연막탄/M79 연막은 총 투척 수와 연막 구출 지표에서만 해석하십시오.",
-    "  * 피해형 투척이 0회이면 정확도 칭호를 만들거나 유틸리티 보조를 못했다고 말하지 말고, 연막 사용 또는 구출 기회 여부만 따로 설명하십시오.",
+    "  * '피해형 투척 적중률'은 수류탄/화염병/C4 등 피해형 투척물 기준입니다. 연막탄/M79 연막은 총 투척 수에서만 해석하십시오.",
+    "  * 피해형 투척이 0회이면 정확도 칭호를 만들거나 유틸리티 보조를 못했다고 말하지 말고, 연막 사용 횟수만 따로 설명하십시오.",
     "  * 피해형 투척 적중률이 30% 이상이면 '폭파 전문가', 킬까지 있다면 '투척물 마스터' 칭호를 고려하십시오.",
     "  * 피해형 투척당 평균 데미지는 피해량만 설명하며, 적 위치 파악 능력이나 정확한 의도를 입증하지 않습니다.",
     "  * 투척물 딜량이 0이면 정확도만으로 교전 보조 능력을 단정하지 마십시오.",
+    "- [기절 후 대응 해석] 아군을 살린 것과 아군을 눕힌 적을 잡은 것은 같은 가치입니다. 어느 쪽이 먼저였어야 한다고 말하지 마십시오. 대응하지 못한 횟수를 방치·실패·약점으로 지적하지 말고, 소생률·복수 성공률·연막 구출률 같은 비율을 만들지 마십시오. 살리다가 실패한 장면도 비난하지 마십시오.",
     "- [백업 해석 규칙] 백업 속도는 아군 기절 후 복수 처치까지의 시간입니다. 이를 소생·합류·복구에 걸린 시간으로 해석하거나 복구 시간 단축을 지시하지 마십시오. 전멸 기여와 소생 횟수만으로 같은 사건의 복구 성공을 단정하지 마십시오.",
     "- [첫 반격 해석] 이미 사격 중이던 교전과 발사 근거가 부족한 교전은 반응 시간·실패율 평가에서 제외합니다. 반격 소요 시간은 인지·반사신경을 직접 측정한 값이 아닙니다. 측정 불가 값을 0초나 느린 반응으로 바꾸지 마십시오.",
     "- [표본과 비교] 투척 1~2회나 대응 사격 관측이 적을 때는 전반적인 능력을 단정하지 마십시오. 평균만으로 상위 백분위를 주장하지 말고, 선제 타격 성공률을 첫 발 명중률로 해석하지 마십시오.",

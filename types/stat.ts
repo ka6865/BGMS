@@ -139,6 +139,8 @@ export interface MatchData {
     enemyTeamWipes?: number;
     tradeRate?: number;
     suppRate?: number;
+    /** 계산 8부터 있다. 읽을 때는 readKnockResponse를 쓴다. */
+    knockResponse?: unknown;
   };
   /** [V8.1] 공간 지능 지표 (고립 지수, 아군 거리 등) */
   isolationData?: {

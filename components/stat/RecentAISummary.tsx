@@ -95,6 +95,7 @@ interface DebateData {
     overallTier?: string;
     tierScope?: "solo" | "team";
     tierMatchCount?: number;
+    previousBasisMatchCount?: number;
     benchmarkScope?: BenchmarkScope;
     roleInfo?: {
       primaryRole: string;
@@ -150,14 +151,11 @@ interface DebateData {
     tactical?: {
 
       suppRate: string;
-      smokeRate: string;
-      reviveRate: string;
+      knockResponse?: { matchCount: number; assessable: number; responded: number; revives: number; trades: number; impossible: number } | null;
       baitCount: number;
       counts?: {
         knocks: number;
         smokes: number;
-        rescueSmokes?: number;
-        smokeRescues: number;
         revives: number;
         trades: number;
         supps: number;
@@ -306,7 +304,7 @@ export function normalizeRouteOwnedVisuals(value: unknown): RouteOwnedVisuals | 
   const reactionLatency = safeVisualDuration(source.reactionLatency);
   if (reactionLatency !== null) normalized.reactionLatency = reactionLatency;
   if (source.tierScope === "solo" || source.tierScope === "team") normalized.tierScope = source.tierScope;
-  ["latestMatchCount", "bestMatchCount", "calculationPendingCount", "tierMatchCount"].forEach((key) => {
+  ["latestMatchCount", "bestMatchCount", "calculationPendingCount", "tierMatchCount", "previousBasisMatchCount"].forEach((key) => {
     const count = finiteVisualNumber(source[key], 0, 100);
     if (count !== null) normalized[key] = Math.floor(count);
   });
@@ -501,17 +499,23 @@ export function normalizeRouteOwnedVisuals(value: unknown): RouteOwnedVisuals | 
   if (tactical && typeof tactical === "object" && !Array.isArray(tactical)) {
     const tacticalSource = tactical as Record<string, unknown>;
     const tacticalTarget: Record<string, unknown> = {};
-    ["suppRate", "smokeRate", "reviveRate", "tradeRate"].forEach((key) => {
+    ["suppRate"].forEach((key) => {
       const rate = safeVisualRate(tacticalSource[key]);
       if (rate !== null) tacticalTarget[key] = rate;
     });
+    const response = tacticalSource.knockResponse;
+    if (response && typeof response === "object") {
+      const entries = ["matchCount", "assessable", "responded", "revives", "trades", "impossible"]
+        .map((key) => [key, finiteVisualNumber((response as Record<string, unknown>)[key], 0)] as const);
+      if (entries.every(([, number]) => number !== null)) tacticalTarget.knockResponse = Object.fromEntries(entries);
+    }
     const baitCount = finiteVisualNumber(tacticalSource.baitCount, 0);
     if (baitCount !== null) tacticalTarget.baitCount = Math.floor(baitCount);
     const counts = tacticalSource.counts;
     if (counts && typeof counts === "object" && !Array.isArray(counts)) {
       const countsSource = counts as Record<string, unknown>;
       const countsTarget: Record<string, unknown> = {};
-      ["knocks", "smokes", "rescueSmokes", "smokeRescues", "revives", "trades", "supps", "enemyTeamWipes"].forEach((key) => {
+      ["knocks", "smokes", "revives", "trades", "supps", "enemyTeamWipes"].forEach((key) => {
         const number = finiteVisualNumber(countsSource[key], 0);
         if (number !== null) countsTarget[key] = Math.floor(number);
       });
@@ -1467,11 +1471,8 @@ export const RecentAISummary = ({
         ? "AI 해석을 표시할 수 없습니다."
         : null;
     const utilityDetails = evidence.filter((row) => ["utility_smokes", "utility_lethal_throws"].includes(row.metricId));
-    const rescueAttempts = evidence.find((row) => row.metricId === "smoke_rescue_attempts");
     const hasThrowTotal = evidence.some((row) => row.metricId === "utility_throws" && row.userValue !== null);
-    const hasSmokeRate = evidence.some((row) => row.metricId === "smoke_opportunity_rate" && row.userValue !== null);
-    const visibleEvidence = evidence.filter((row) => !(hasThrowTotal && ["utility_smokes", "utility_lethal_throws"].includes(row.metricId))
-      && !(hasSmokeRate && row.metricId === "smoke_rescue_attempts"));
+    const visibleEvidence = evidence.filter((row) => !(hasThrowTotal && ["utility_smokes", "utility_lethal_throws"].includes(row.metricId)));
     const renderEvidenceRow = (row: SummaryEvidence, rowIdx: number) => {
       const observationScope = row.userMatchCount === undefined
         ? `${card.context.userMatchCount}경기 · 지표별 확인 경기 수 미확인`
@@ -1495,12 +1496,6 @@ export const RecentAISummary = ({
                 gameMode: card.context.gameMode, matchType: card.context.matchType, tier: row.benchmarkTier ?? card.context.tier ?? undefined,
               })} · {observationScope} · 비교 표본 {row.sampleCount}건
             </p>
-            {row.metricId === "smoke_opportunity_rate" && row.denominator !== undefined && row.numerator !== undefined && (
-              <p className="mt-2 border-t border-white/5 pt-2 text-xs leading-5 text-gray-400">
-                아군 기절 {row.denominator}회 · 연막 구출 성공 {row.numerator}회
-                {rescueAttempts?.userValue !== null && rescueAttempts?.userValue !== undefined ? ` · 구출 연막 시도 ${rescueAttempts.userValue}` : ""}
-              </p>
-            )}
           </div>
         );
       }
@@ -1518,8 +1513,8 @@ export const RecentAISummary = ({
                 {utilityDetails.map((detail) => `${detail.label} ${detail.userValue ?? "측정 기록 없음"}`).join(" · ")}
               </p>
             )}
-            {row.metricId === "smoke_opportunity_rate" && row.denominator !== undefined && row.numerator !== undefined && (
-              <p className="mt-2 text-xs leading-5 text-gray-400">아군 기절 {row.denominator}회 · 연막 구출 성공 {row.numerator}회{rescueAttempts?.userValue ? ` · 구출 연막 시도 ${rescueAttempts.userValue}` : ""}</p>
+            {row.metricId === "knock_response" && row.denominator != null && row.numerator != null && (
+              <p className="mt-2 text-xs leading-5 text-gray-400">판단할 수 있던 아군 기절 {row.denominator}번 중 {row.numerator}번 대응</p>
             )}
           </div>
         );
@@ -1708,6 +1703,9 @@ export const RecentAISummary = ({
                 <div className="text-4xl md:text-5xl font-black text-transparent bg-clip-text bg-gradient-to-b from-white to-white/40 drop-shadow-[0_0_15px_rgba(255,255,255,0.3)]">
                   {debateData?.visuals?.overallTier || "N/A"}
                 </div>
+                {(debateData?.visuals?.previousBasisMatchCount ?? 0) > 0 && (
+                  <span className="mt-1 text-[11px] font-medium text-white/60">이전 기준 경기 {debateData?.visuals?.previousBasisMatchCount}개 포함</span>
+                )}
               </div>
             </div>
           </div>
@@ -2356,7 +2354,7 @@ export const RecentAISummary = ({
                 </div>
               )}
             </div>
-            <div className="text-[11px] text-gray-400 font-medium break-keep">아군 피격 시 커버 소요 시간</div>
+            <div className="text-[11px] text-gray-400 font-medium break-keep">아군이 기절한 뒤 눕힌 적을 잡기까지</div>
           </div>
 
           <div className="relative group p-6 bg-emerald-500/10 border border-emerald-500/20 rounded-[28px] text-center transition-all hover:bg-emerald-500/15">
@@ -2398,17 +2396,22 @@ export const RecentAISummary = ({
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-5">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
                 {(() => {
                   const tactical = debateData.visuals.tactical;
                   const counts = tactical.counts;
+                  const response = tactical.knockResponse;
                   return [
                     { label: "견제 사격 성공률", value: tactical.suppRate || "0%", tone: "text-orange-400", bar: "bg-orange-400",
+                      percent: /[0-9]/.test(tactical.suppRate || "0%") ? parseRate(tactical.suppRate || "0%") : null,
                       detail: counts ? `기절 ${counts.knocks}회 중 견제 지원 ${counts.supps}회` : null },
-                    { label: "연막 구출 성공률", value: tactical.smokeRate || "측정 불가", tone: "text-blue-400", bar: "bg-blue-400",
-                      detail: counts ? `구출 연막 ${counts.rescueSmokes ?? "측정 불가"}회 중 성공 ${counts.smokeRescues ?? "측정 불가"}회 · 전체 연막 ${counts.smokes ?? "측정 불가"}개` : null },
-                    { label: "부활 성공률", value: tactical.reviveRate || "0%", tone: "text-pink-400", bar: "bg-pink-400",
-                      detail: counts ? `기절 ${counts.knocks}회 중 부활 ${counts.revives}회` : null },
+                    { label: "기절 후 대응",
+                      value: response ? (response.assessable > 0 ? `${response.assessable}번 중 ${response.responded}번` : "대응할 기절 없음") : "기록 없음",
+                      tone: "text-pink-400", bar: "bg-pink-400",
+                      percent: response?.assessable ? (response.responded / response.assessable) * 100 : null,
+                      detail: response
+                        ? [`소생 ${response.revives}회`, `눕힌 적 처치 ${response.trades}회`, response.impossible > 0 && `살릴 수 없던 상황 ${response.impossible}회 제외`, response.matchCount < (latestMatchCount ?? 0) && `새 기준 ${response.matchCount}경기`].filter(Boolean).join(" · ")
+                        : "새 기준으로 분석한 경기부터 보여드려요" },
                   ];
                 })().map((item) => (
                   <div key={item.label} className="flex flex-col gap-1.5">
@@ -2417,10 +2420,10 @@ export const RecentAISummary = ({
                       <span className="text-2xl font-black text-white">{item.value}</span>
                     </div>
                     {item.detail && <span className="text-xs text-gray-400 font-medium break-keep">{item.detail}</span>}
-                    {/[0-9]/.test(item.value) && (
+                    {item.percent !== null && (
                       <div className="w-full h-1 bg-white/10 rounded-full mt-1 overflow-hidden">
                         {/* 0%도 측정된 값임을 보여주도록 최소 폭을 둔다 */}
-                        <div className={`h-full rounded-full ${item.bar}`} style={{ width: `${Math.max(parseRate(item.value), 2)}%` }} />
+                        <div className={`h-full rounded-full ${item.bar}`} style={{ width: `${Math.max(item.percent, 2)}%` }} />
                       </div>
                     )}
                   </div>
@@ -2434,7 +2437,7 @@ export const RecentAISummary = ({
                   <span className="text-xs text-gray-400 font-medium break-keep">교전 중 적 스쿼드 전멸 기여</span>
                 </div>
                 <div className="flex flex-col gap-1 p-4 rounded-2xl bg-white/5 border border-white/5">
-                  <span className="text-xs text-purple-400 font-black">전술 대응력 (복수)</span>
+                  <span className="text-xs text-purple-400 font-black">팀원을 쏜 적 받아치기</span>
                   <span className="text-2xl font-black text-white">{debateData.visuals.tactical.baitCount || 0}회</span>
                   <span className="text-xs text-gray-400 font-medium">{latestMatchCount}경기 합계</span>
                 </div>

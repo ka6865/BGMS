@@ -17,6 +17,8 @@ function rate(numerator: unknown, denominator: unknown): number | null {
 // 비율 지표는 내 관측 건수가 이보다 적으면 비교 평균과 견주지 않는다(단판의 소표본 보류와 같은 취지).
 export const MIN_USER_RATE_EVENTS = AI_SUMMARY_COMPARISON_POLICY.minRateEvents;
 
+const KNOCK_RESPONSE_NOTE = '살린 것과 눕힌 적을 잡은 것을 똑같이 세고, 살릴 수 없던 상황은 뺐습니다.';
+
 /** Assemble only observed user values and independently sampled benchmark values. */
 export function buildSummaryCardEvidence(stats: Record<string, unknown>, benchmark: ObservedBenchmark | null): SummaryEvidenceInput[] {
   const entries: SummaryEvidenceInput[] = [];
@@ -56,7 +58,7 @@ export function buildSummaryCardEvidence(stats: Record<string, unknown>, benchma
       sampleCount: comparison !== null && benchmarkKey ? benchmark?.metricSampleCounts?.[benchmarkKey] ?? null : null,
       ...(numerator !== undefined ? { numerator: numberOrNull(numerator) } : {}),
       ...(denominator !== undefined ? { denominator: denominatorValue } : {}),
-      ...(userValue === null ? { unavailableReason: denominator !== undefined && denominatorValue === 0 ? '해당 지표를 계산할 기회가 관측되지 않았습니다.' : '이 지표를 측정할 수 있는 기록이 없습니다.' } : comparison === null ? { unavailableReason: holdReason ? holdReason : insufficientTier ? `${insufficientTier}의 비교 표본이 ${MIN_COMPARISON_SAMPLE_COUNT}경기 미만이라 비교하지 않습니다.` : smallBenchmark ? `비교 표본이 ${MIN_COMPARISON_SAMPLE_COUNT}경기 미만이라 비교하지 않습니다.` : benchmarkKey === undefined ? '경기 수에 따라 늘어나는 합계라 비교 평균과 견주지 않습니다.' : '같은 조건의 비교 자료가 없습니다.' } : {}),
+      ...(userValue === null ? { unavailableReason: denominator !== undefined && denominatorValue === 0 ? '해당 지표를 계산할 기회가 관측되지 않았습니다.' : '이 지표를 측정할 수 있는 기록이 없습니다.' } : comparison === null ? { unavailableReason: holdReason && metricId !== 'knock_response' ? holdReason : insufficientTier ? `${insufficientTier}의 비교 표본이 ${MIN_COMPARISON_SAMPLE_COUNT}경기 미만이라 비교하지 않습니다.` : smallBenchmark ? `비교 표본이 ${MIN_COMPARISON_SAMPLE_COUNT}경기 미만이라 비교하지 않습니다.` : metricId === 'knock_response' ? KNOCK_RESPONSE_NOTE : benchmarkKey === undefined ? '경기 수에 따라 늘어나는 합계라 비교 평균과 견주지 않습니다.' : '같은 조건의 비교 자료가 없습니다.' } : {}),
     });
     const entry = entries[entries.length - 1];
     if (userMatchCount === 0) {
@@ -82,11 +84,9 @@ export function buildSummaryCardEvidence(stats: Record<string, unknown>, benchma
   add('reaction_latency', '반격 소요 시간', stats.avgMeasuredReactionLatency, 's', 'avgFirstReplyLatency');
   add('counter_failure_rate', '3초 내 대응 실패율', stats.counterFailureRate, '%', 'avgCounterFailureRate', stats.counterFailureMatches, stats.counterObservedMatches);
   add('backup_latency', '백업 속도', stats.avgBackupLatency, 's', 'avgTradeLatency');
-  add('trade_success_rate', '복수 성공률', rate(stats.totalTradeKills, stats.totalTeammateKnocks), '%', 'avgTradeRate', stats.totalTradeKills, stats.totalTeammateKnocks);
-  // 소생 수는 아군 기절과 같은 경기 집합에서 센다(요약 route는 둘 다 모든 경기에 기록이 있을 때만 합계를 넘긴다).
-  const revives = stats.totalObservedRevives !== undefined ? stats.totalObservedRevives : stats.totalRevCount;
-  add('revive_rate', '아군 기절 대비 내 소생률', rate(revives, stats.totalTeammateKnocks), '%', 'avgReviveRate', revives, stats.totalTeammateKnocks);
-  add('smoke_opportunity_rate', '아군 기절 대비 연막 구출률', rate(stats.totalSmokeRescues, stats.totalTeammateKnocks), '%', 'avgSmokeRate', stats.totalSmokeRescues, stats.totalTeammateKnocks);
+  // 살린 것과 눕힌 적을 잡은 것을 똑같이 센 기록이다. 우열을 내지 않아 비교 평균을 붙이지 않는다.
+  const response = stats.knockResponse as { assessable: number; responded: number } | null | undefined;
+  add('knock_response', '기절 후 대응', null, '%', undefined, response?.responded ?? null, response?.assessable ?? null);
   const contributions = stats.killContribFinal as Record<string, unknown> | undefined;
   const contributionValues = contributions ? [contributions.solo, contributions.cleanup, contributions.assist].map(numberOrNull) : null;
   const contributionTotal = contributionValues?.every((value): value is number => value !== null)
@@ -95,7 +95,6 @@ export function buildSummaryCardEvidence(stats: Record<string, unknown>, benchma
   add('utility_throws', '총 투척 횟수', stats.totalUtilityThrows, '회');
   add('utility_smokes', '연막 사용', stats.totalObservedSmokes, '회');
   add('utility_lethal_throws', '피해형 투척', stats.totalLethalThrows, '회');
-  add('smoke_rescue_attempts', '구출 연막 시도', stats.totalObservedRescueSmokes, '회');
   // 비교 수치만 보여 준다. 2.0 미만은 평균보다 높아도 양호한 대열로 해석하므로
   // AI_SUMMARY_HIGHER_IS_BETTER에 방향을 두지 않아 서버가 유리·불리를 판정하지 않는다.
   add('isolation_average', '평균 고립 지수', stats.avgIsolationStr, '', 'avgIsolationIndex');

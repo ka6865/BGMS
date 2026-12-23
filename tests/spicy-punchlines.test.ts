@@ -139,11 +139,11 @@ describe("spicy punchlines", () => {
   });
 
   it("요약 한마디는 못 미친 지표를 비꼬고, 모두 평균 이상이면 인정하며, 비교 불가면 붙이지 않는다", () => {
-    const ids = ["damage_average", "initiative_rate", "pressure_index", "counter_failure_rate", "reaction_latency", "duel_win_rate", "solo_kill_share", "death_phase", "isolation_average", "trade_success_rate", "backup_latency", "smoke_opportunity_rate"];
+    const ids = ["damage_average", "initiative_rate", "pressure_index", "counter_failure_rate", "reaction_latency", "duel_win_rate", "solo_kill_share", "death_phase", "isolation_average", "backup_latency"];
     for (const id of ids) {
       for (const intensity of ["weak", "mid", "strong"] as const) {
         const variants = new Set(Array.from({ length: 128 }, (_, i) => summaryCardSpicyJab([id], false, `ctx-${i}`, intensity)!));
-        expect(variants.size, `${id}:${intensity}`).toBeGreaterThanOrEqual(intensity === "weak" || id === "smoke_opportunity_rate" ? 3 : 6);
+        expect(variants.size, `${id}:${intensity}`).toBeGreaterThanOrEqual(intensity === "weak" ? 3 : 6);
         for (const jab of variants) {
           expect(jab).toBeTruthy();
           // 지표 이름의 "1:1"·"3초"만 허용하고 측정값 숫자는 쓰지 않는다.
@@ -151,10 +151,12 @@ describe("spicy punchlines", () => {
           expect(hasUnsupportedSummaryInference(jab) || hasUnsupportedSummaryAdvice(jab)).toBe(false);
           expect(findAiCoachingQualityFindings(jab, { blockingOnly: true })).toEqual([]);
           // 약한 차이에는 센 놀림을 쓰지 않는다.
-          if (intensity !== "strong" || id === "smoke_opportunity_rate") expect(jab).not.toMatch(SUMMARY_STRONG_JAB_PATTERN);
+          if (intensity !== "strong") expect(jab).not.toMatch(SUMMARY_STRONG_JAB_PATTERN);
         }
       }
     }
+    // 기절 후 대응은 사실만 보이므로 놀림 문장이 없다.
+    expect(summaryCardSpicyJab(["knock_response"], false, "ctx")).toBe(summaryCardSpicyJab(["unknown"], false, "ctx"));
     expect(summaryCardSpicyJab([], true, "ctx")).toMatch(/인정|머쓱/);
     expect(summaryCardSpicyJab([], false, "ctx")).toBeNull();
   });

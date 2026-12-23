@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { KnockResponseCollector } from '@/lib/pubg-analysis/knockResponse';
+import { readKnockResponse, KnockResponseCollector } from '@/lib/pubg-analysis/knockResponse';
 
 // 1m = 100 단위. 기본 위치에서 x만 옮긴다.
 const at = (accountId: string, meters = 0) => ({ accountId, location: { x: 100_000 + meters * 100, y: 100_000, z: 0 } });
@@ -107,5 +107,15 @@ describe('기절 후 대응 판정', () => {
     expect(run(wipe)!.firstKnocks).toEqual([[0, 1, 1]]);
     expect(run([[500, { ...knock('enemy2', null), attacker: at('a') }], ...wipe])!.firstKnocks).toEqual([]);
     expect(run([[1000, knock()], [15_000, revive()]])!.firstKnocks).toEqual([[0, 1, 0]]);
+  });
+});
+
+describe("readKnockResponse", () => {
+  const counts = { knocks: 3, credits: 1, responded: 1, revives: 1, trades: 0, both: 0, resolvedByTeam: 0, impossible: 1, alreadyResolved: 0, noResult: 1, unmeasured: 0, assessable: 2 };
+  it("온전한 기록만 읽고 없거나 틀린 값은 null로 둔다", () => {
+    expect(readKnockResponse(counts)).toEqual(counts);
+    for (const value of [undefined, null, 3, {}, { ...counts, revives: undefined }, { ...counts, trades: -1 }, { ...counts, responded: 5 }]) {
+      expect(readKnockResponse(value)).toBeNull();
+    }
   });
 });

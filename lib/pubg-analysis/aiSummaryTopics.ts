@@ -30,7 +30,6 @@ function readObservedNumber(value: unknown): number | null {
 export function selectSummaryDebateTopics(
   stats: Record<string, any> | null | undefined,
   bench: unknown,
-  options: { userTradeRate: number | null },
 ): string[] {
   if (!stats) return [...DEFAULT_SUMMARY_TOPICS];
 
@@ -63,9 +62,6 @@ export function selectSummaryDebateTopics(
     }
   }
 
-  const tradeRateGap = comparable("avgTradeRate") && options.userTradeRate !== null && eligible("trade_success_rate", "%", options.userTradeRate, b.avgTradeRate, stats.totalTeammateKnocks)
-    ? Math.abs(options.userTradeRate - b.avgTradeRate) / 100
-    : null;
   const userBackupLatency = parseFloat(String(stats.avgBackupLatency ?? ""));
   const backupContext = buildBackupCoachingContext({
     avgBackupLatency: stats.avgBackupLatency,
@@ -79,10 +75,7 @@ export function selectSummaryDebateTopics(
   const backupLatencyGap = isNaN(userBackupLatency) || backupContext.shouldAvoidSlowBackupBlame || !comparable("avgTradeLatency") || !eligible("backup_latency", "s", userBackupLatency, b.avgTradeLatency)
     ? null
     : Math.min(1.0, Math.abs(userBackupLatency - b.avgTradeLatency) / 20);
-  const tradeAndBackupGaps = [tradeRateGap, backupLatencyGap].filter((gap): gap is number => gap !== null);
-  if (tradeAndBackupGaps.length > 0) {
-    comparisonIssues.push({ topic: "복수 성공률 및 백업", gap: Math.max(...tradeAndBackupGaps) });
-  }
+  if (backupLatencyGap !== null) comparisonIssues.push({ topic: "기절 후 대응", gap: backupLatencyGap });
 
   // 고립 지수는 방향 없이 비교 평균과의 거리만 본다. 지수 상한(5)으로 나눠 비율 지표와 같은 0~1 척도로 맞춘다.
   const userIsolation = readObservedNumber(stats.rawMetricValues?.isolation_average) ?? readObservedNumber(stats.avgIsolationStr);

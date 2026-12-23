@@ -1,6 +1,6 @@
 import { playerHistory } from "@/lib/pubg/playerHistory.server";
 import { buildCalculationPendingMatch } from "./calculationAvailability";
-import { aggregateSquadObservations, SQUAD_OBSERVATION_VERSION } from './squadObservations';
+import { aggregateSquadObservations, repeatedFirstKnocks, SQUAD_OBSERVATION_VERSION } from './squadObservations';
 import { squadDamageBaseline, sumTeamBenchmarkRows, toTeamBenchmarkStats, type TeamBenchmarkRow } from "./teamBenchmark";
 import { isTrustedBenchmarkAggregate } from "./benchmarkLookup";
 import { aggregateSquadFocusFire } from "./squadFocusFire";
@@ -430,6 +430,13 @@ export async function getSquadAnalysisData(nickname: string, platform: string = 
     damageBaseline,
   });
 
+  const observationInputs = analysisMatches.map(squadObservationInput);
+  const firstKnocksByAccount = repeatedFirstKnocks(observationInputs.map(input => input.observation));
+  const firstKnocksByKey = new Map(analysisMatches.flatMap(match => (match.data?.fullResult?.team ?? []).flatMap((member: any) => {
+    const record = firstKnocksByAccount.get(member.accountId ?? member.playerId);
+    return record ? [[normalizeName(member.name), record] as const] : [];
+  })));
+
   const roleProfiles = squadMemberKeys.map(key => {
     const name = memberNameByKey.get(key) || key;
     const stats = playerAccumStats[key];
@@ -469,7 +476,8 @@ export async function getSquadAnalysisData(nickname: string, platform: string = 
       totalDamage: stats.damage,
       totalKills: stats.kills,
       shares,
-      records: memberRecords.get(key) ?? null
+      records: memberRecords.get(key) ?? null,
+      firstKnocks: firstKnocksByKey.get(key) ?? null
     };
   });
 

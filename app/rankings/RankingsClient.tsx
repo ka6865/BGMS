@@ -339,6 +339,8 @@ export default function RankingsClient({ updatedAt }: Props) {
           {tab === 'damage' && <p className="text-[11px] text-gray-600">지난주 단일 경기 최고 딜량 TOP 30 · 플레이어당 최고 기록만 표시</p>}
           {tab === 'kills' && <p className="text-[11px] text-gray-600">지난주 단일 경기 최고 킬 TOP 30 · 플레이어당 최고 기록만 표시</p>}
           {tab === 'tier' && <p className="text-[11px] text-gray-600">지난주 BGMS 전술 분석 점수 TOP 30 · 플레이어당 최고 점수 기준</p>}
+          {/* shortcut: 고정 안내, 지난주 랭킹이 새 기준 경기로만 채워지면(배포 2주 뒤) 지운다. */}
+          {tab === 'tier' && <p className="mt-1 text-[11px] text-gray-400">듀오·스쿼드 점수 기준이 바뀌는 중이라 이전 기준 경기와 새 기준 경기가 함께 있습니다.</p>}
         </div>
 
         <div className="mb-5 flex justify-center xl:hidden" aria-label="광고">

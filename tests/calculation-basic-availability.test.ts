@@ -85,8 +85,8 @@ describe('calculation rollout preserves official basic records', () => {
     const response = await GET(new Request('http://localhost/api/pubg/battle?nick1=one&nick2=two&platform1=steam&platform2=steam'));
     expect(response.status).toBe(200);
     const data = await response.json();
-    expect(data).toMatchObject({tier1: null, tier2: null, tacticalComparable: false, withheldCount: 8, score: {nick1: 1, nick2: 0, draw: 1}});
-    expect(data.comparisons.find((metric: any) => metric.key === 'trade_rate')).toMatchObject({v1: null, v2: null, comparable: false});
+    expect(data).toMatchObject({tier1: null, tier2: null, tacticalComparable: false, withheldCount: 6, score: {nick1: 1, nick2: 0, draw: 1}});
+    expect(data.comparisons.find((metric: any) => metric.key === 'knock_response_credits')).toMatchObject({v1: null, v2: null, comparable: false, recordOnly: true});
     expect(data.comparisons.find((metric: any) => metric.key === 'kills')).toMatchObject({v1: 3, v2: 1, comparable: true});
   });
 
@@ -104,12 +104,37 @@ describe('calculation rollout preserves official basic records', () => {
   it('한 명은 솔로, 한 명은 팀 위주면 티어 비교를 보류한다', async () => {
     const scored = (player: string, mode: string, score: number) => ({ ...row(player, ANALYSIS_CALCULATION_VERSION), game_mode: mode, score, tier: null });
     rows.push(
-      ...[90, 90, 90].map(score => scored('one', 'solo-fpp', score)), scored('one', 'squad', 40),
-      ...[40, 40, 40, 40].map(score => scored('two', 'squad', score)),
+      ...[90, 90, 90].map(score => scored('one', 'solo-fpp', score)), scored('one', 'squad', 40), scored('one', 'squad', 40),
+      ...[40, 40, 40, 40, 40].map(score => scored('two', 'squad', score)),
     );
     const { GET } = await import('@/app/api/pubg/battle/route');
     const data = await (await GET(new Request('http://localhost/api/pubg/battle?nick1=one&nick2=two&platform1=steam&platform2=steam'))).json();
     expect(data).toMatchObject({ tier1: null, tier2: null, tierScope1: 'solo', tierScope2: 'team', tierScopeMismatch: true });
+  });
+
+  it('기절 후 대응은 기록만 보이고 승패·보류 수에 넣지 않는다', async () => {
+    rows.push({ ...row('one', ANALYSIS_CALCULATION_VERSION), knock_response_credits: 3 }, { ...row('two', ANALYSIS_CALCULATION_VERSION), knock_response_credits: 1 });
+    const { GET } = await import('@/app/api/pubg/battle/route');
+    const data = await (await GET(new Request('http://localhost/api/pubg/battle?nick1=one&nick2=two&platform1=steam&platform2=steam'))).json();
+    expect(data.comparisons.find((metric: any) => metric.key === 'knock_response_credits')).toMatchObject({ v1: 3, v2: 1, winner: 'draw', recordOnly: true, comparable: false });
+    expect(data.comparisons.map((metric: any) => metric.key)).not.toEqual(expect.arrayContaining(['revive_rate']));
+    expect(data.score.nick1).toBe(0);
+  });
+
+  it('점수 기준이 바뀌기 전후 경기를 섞어 티어를 내지 않는다', async () => {
+    const scored = (player: string, calculation: number, count: number) => Array.from({ length: count }, () => ({ ...row(player, calculation), score: 50, tier: null }));
+    const { GET } = await import('@/app/api/pubg/battle/route');
+    const battle = async () => (await GET(new Request('http://localhost/api/pubg/battle?nick1=one&nick2=two&platform1=steam&platform2=steam'))).json();
+    const previous = ANALYSIS_CALCULATION_VERSION - 1;
+    rows.push(...scored('one', ANALYSIS_CALCULATION_VERSION, 5), ...scored('one', previous, 2), ...scored('two', ANALYSIS_CALCULATION_VERSION, 5));
+    expect(await battle()).toMatchObject({ tierBasis: 'current', tier1: 'B', tier2: 'B', tierMatchCount1: 5 });
+    // 한쪽만 새 기준 경기가 충분하면 둘 다 이전 기준으로 맞추고, 그것도 모자라면 보류한다.
+    rows.length = 0;
+    rows.push(...scored('one', ANALYSIS_CALCULATION_VERSION, 3), ...scored('one', previous, 5), ...scored('two', previous, 5));
+    expect(await battle()).toMatchObject({ tierBasis: 'previous', tierMatchCount1: 5, tierMatchCount2: 5 });
+    rows.length = 0;
+    rows.push(...scored('one', ANALYSIS_CALCULATION_VERSION, 5), ...scored('two', previous, 5));
+    expect(await battle()).toMatchObject({ tierBasis: null, tier1: null, tier2: null });
   });
 
   it.each([null, 903])('compares qualified reply %s instead of raw latency', async (qualified) => {

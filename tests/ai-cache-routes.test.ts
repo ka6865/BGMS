@@ -3487,9 +3487,8 @@ describe("AI cache route stabilization", () => {
     ]);
 
     expect(response.status).toBe(200);
-    expect(visuals.tactical.tradeRate).toBe("측정 불가");
     expect(visuals.tactical.suppRate).toBe(teammateKills === undefined ? "측정 불가" : "67%");
-    expect(visuals.tactical.reviveRate).toBe("측정 불가");
+    expect(visuals.tactical.knockResponse).toBeNull();
     expect(evidence.map((stat: any) => stat.label)).not.toContain("복수 성공률");
     expect(evidence.map((stat: any) => stat.label)).not.toContain("아군 기절 대비 연막 구출률");
   });
@@ -5743,8 +5742,8 @@ describe("AI cache route stabilization", () => {
     expect(visuals.crossfireExposureCount).toBe("측정 불가");
     expect(visuals.edgePlay).toBe("측정 불가");
     expect(visuals.fatalDelay).toBe("측정 불가");
-    expect(visuals.tactical.smokeRate).toBe("측정 불가");
-    expect(visuals.tactical.counts).toMatchObject({ smokes: null, rescueSmokes: null, smokeRescues: null });
+    expect(visuals.tactical.knockResponse).toBeNull();
+    expect(visuals.tactical.counts).toMatchObject({ smokes: null });
     expect(visuals.utility).toMatchObject({
       totalThrows: "측정 불가",
       lethalThrows: "측정 불가",

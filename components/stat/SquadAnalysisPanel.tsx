@@ -57,6 +57,8 @@ interface Teammate {
     assist: number | null;
     dbno: number | null;
   };
+  /** 여러 판에서 반복해서 먼저 기절했을 때만 있다. 점수에는 넣지 않는다. */
+  firstKnocks?: { matchCount: number; count: number; collapsed: number } | null;
 }
 
 interface MatchSummaryItem {
@@ -906,6 +908,11 @@ export default function SquadAnalysisPanel({
                   <p className="text-xs text-zinc-300 leading-relaxed min-h-[36px] font-medium">
                     {p.roleDesc}
                   </p>
+                  {p.firstKnocks && (
+                    <p className="text-xs leading-5 text-zinc-400 break-keep">
+                      {p.firstKnocks.matchCount}판에서 먼저 기절 {p.firstKnocks.count}번 · 그 뒤 팀이 모두 쓰러진 건 {p.firstKnocks.collapsed}번
+                    </p>
+                  )}
                   
                   {/* Share Graphs */}
                   <div className="space-y-1 text-xs">

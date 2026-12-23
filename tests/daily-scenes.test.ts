@@ -85,7 +85,7 @@ describe("daily scene candidates", () => {
     expect(scenes.find(({ kind }) => kind === "opening")?.mapSnapshot?.path).toEqual([{ x: 50, y: 60 }]);
     const recovery = scenes.find(({ kind }) => kind === "recovery")!;
     expect(recovery.mapSnapshot?.path).toEqual([{ x: 400, y: 600 }]);
-    expect(recovery.lesson).toBe("팀원이 쓰러졌다면, 다음 이동 전에 소생 가능 여부와 합류 상태를 확인해 보세요.");
+    expect(recovery.lesson).toBe("팀원이 쓰러졌다면, 살릴지 눕힌 적을 먼저 끊을지 남은 팀원과 정하고 함께 움직여 보세요.");
     expect(scenes.find(({ kind }) => kind === "finish")?.lesson).toBeUndefined();
   });
 
