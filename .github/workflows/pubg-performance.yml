@@ -18,8 +18,6 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # 배포된 사이트가 계산 8을 읽기 전까지 계산 7 코드로 저장한다. 교체 배포 때 이 ref를 지운다.
-          ref: 88ca7b47492050180be949300bba5e1edda24aad
           persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
