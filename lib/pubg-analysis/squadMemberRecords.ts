@@ -4,14 +4,14 @@ import { pickVariant } from "./squadPunchlines";
 import { timelineKnocks } from "./knockResponse";
 
 // 스쿼드 팀원 개인 기록. 저장된 상세 분석 결과에서 개인 단위로 셀 수 있는 값만 모은다. 순수 함수만 둔다.
-// 선제 타격과 기절·사망 시점 팀원 거리는 검색한 본인 시점에서만 측정되므로 본인에게만 붙인다.
+// 선제 타격과 기절·사망 시점 팀원 거리는 각자 자기 시점에서만 측정된다. 그 팀원 이름으로 저장된 분석이 있는 경기만 센다.
 
 export interface SquadMemberRecords {
   // 생존 시간이 기록된 팀원 중 생존 시간이 가장 짧았던 경기 수와 비교 가능했던 경기 수. 사망 순서가 아니다(리콜·복귀가 있을 수 있다). 측정할 수 없으면 null.
   firstDeaths: { count: number; matches: number } | null;
-  // 검색한 본인의 선제 타격 성공·시도. 팀원에게는 붙지 않는다.
+  // 본인 시점 분석이 있는 경기의 선제 타격 성공·시도와 경기 수.
   initiative: { successes: number; attempts: number; matches: number } | null;
-  // 검색한 본인이 쓰러지거나 사망한 순간 가장 가까운 생존 팀원이 멀리 있던 경기 수와 측정된 경기 수.
+  // 본인이 쓰러지거나 사망한 순간 가장 가까운 생존 팀원이 멀리 있던 경기 수와 측정된 경기 수.
   farFromTeam: { count: number; measured: number } | null;
   // 5분 이상 생존한 경기의 경기당 피해량과 같은 모드 비교 평균. 비교 평균이 없거나 해당 경기가 없으면 null.
   damage?: { avg: number; matches: number; baseline: number } | null;
@@ -19,17 +19,25 @@ export interface SquadMemberRecords {
   friendlyKnocks?: { count: number; matches: number };
 }
 
-export interface SquadRecordMatch {
-  team?: ReadonlyArray<{ name?: unknown; timeSurvived?: unknown; damageDealt?: unknown }> | null;
+/** 한 사람의 시점에서만 측정되는 값. */
+export interface SquadPersonalRecord {
   initiative_rate?: unknown;
   initiativeSampleCount?: unknown;
   deathContext?: unknown;
+}
+
+export interface SquadRecordMatch extends SquadPersonalRecord {
+  team?: ReadonlyArray<{ name?: unknown; timeSurvived?: unknown; damageDealt?: unknown }> | null;
   timeline?: unknown;
+  // 팀원 본인이 저장한 측정값(정규화한 이름 → 값). 위의 개인 값은 검색한 본인의 것이다.
+  mates?: ReadonlyMap<string, SquadPersonalRecord>;
 }
 
 // 개인 못한 점 후보의 고정 기준이다. 다른 사람의 성적과 상관없이 같은 기록은 같은 판정을 받는다.
 // 선제 타격은 성공이 시도의 절반에 못 미칠 때, 첫 사망은 비교한 경기의 40% 이상이면서 3경기 이상일 때만 후보가 된다.
 export const SQUAD_INITIATIVE_MIN_ATTEMPTS = 6;
+// 팀원마다 분석된 경기 수가 다르므로 한두 경기만으로 지적하지 않는다.
+export const SQUAD_INITIATIVE_MIN_MATCHES = 3;
 export const SQUAD_INITIATIVE_FAULT_RATE = 0.5;
 export const SQUAD_FIRST_DEATH_MIN_COUNT = 3;
 export const SQUAD_FIRST_DEATH_MIN_RATE = 0.4;
@@ -96,8 +104,8 @@ export function buildSquadMemberRecords(input: {
   const friendlyKnocks = new Map<string, number>();
   let timelineMatches = 0;
   let comparedMatches = 0;
-  let initiative = { successes: 0, attempts: 0, matches: 0 };
-  let far = { count: 0, measured: 0 };
+  const initiatives = new Map<string, { successes: number; attempts: number; matches: number }>();
+  const fars = new Map<string, { count: number; measured: number }>();
 
   for (const match of input.matches) {
     const team = Array.isArray(match.team) ? match.team : [];
@@ -122,18 +130,24 @@ export function buildSquadMemberRecords(input: {
       }
     }
 
-    const nearestM = measuredNearestM(match.deathContext);
-    if (nearestM !== null) far = { count: far.count + (nearestM >= TEAMMATE_FAR_DISTANCE_M ? 1 : 0), measured: far.measured + 1 };
+    for (const [key, personal] of [[input.selfKey, match] as const, ...(match.mates ?? [])]) {
+      const nearestM = measuredNearestM(personal.deathContext);
+      if (nearestM !== null) {
+        const far = fars.get(key) ?? { count: 0, measured: 0 };
+        fars.set(key, { count: far.count + (nearestM >= TEAMMATE_FAR_DISTANCE_M ? 1 : 0), measured: far.measured + 1 });
+      }
 
-    const attempts = match.initiativeSampleCount;
-    const rate = match.initiative_rate;
-    // 성공률이 없는 경기를 실패로 세지 않는다. 분자와 분모를 같은 경기 집합에서 센다.
-    if (finite(attempts) && attempts > 0 && finite(rate) && rate >= 0 && rate <= 100) {
-      initiative = {
-        successes: initiative.successes + Math.round((rate / 100) * attempts),
-        attempts: initiative.attempts + attempts,
-        matches: initiative.matches + 1,
-      };
+      const attempts = personal.initiativeSampleCount;
+      const rate = personal.initiative_rate;
+      // 성공률이 없는 경기를 실패로 세지 않는다. 분자와 분모를 같은 경기 집합에서 센다.
+      if (finite(attempts) && attempts > 0 && finite(rate) && rate >= 0 && rate <= 100) {
+        const initiative = initiatives.get(key) ?? { successes: 0, attempts: 0, matches: 0 };
+        initiatives.set(key, {
+          successes: initiative.successes + Math.round((rate / 100) * attempts),
+          attempts: initiative.attempts + attempts,
+          matches: initiative.matches + 1,
+        });
+      }
     }
   }
 
@@ -142,8 +156,8 @@ export function buildSquadMemberRecords(input: {
     const damage = survivedDamage.get(key);
     return [key, {
       firstDeaths: comparedMatches > 0 ? { count: firstDeathCounts.get(key) ?? 0, matches: comparedMatches } : null,
-      initiative: key === input.selfKey && initiative.attempts > 0 ? initiative : null,
-      farFromTeam: key === input.selfKey && far.measured > 0 ? far : null,
+      initiative: initiatives.get(key) ?? null,
+      farFromTeam: fars.get(key) ?? null,
       damage: baseline !== null && damage ? { avg: Math.round(damage.total / damage.matches), matches: damage.matches, baseline } : null,
       ...(friendlyKnocks.has(key) ? { friendlyKnocks: { count: friendlyKnocks.get(key)!, matches: timelineMatches } } : {}),
     }];
@@ -205,8 +219,8 @@ const FAULT_TEXT: Record<FaultKind, Record<SquadFaultTone, (a: number, b: number
     spicy: (matches, avg, seed, baseline) => `5분 이상 생존한 ${matches}경기의 경기당 피해량이 ${avg}, 같은 모드 평균 ${baseline}의 절반도 안 돼. ${pickVariant(LOW_DAMAGE_SPICY_TAILS, seed)}`,
   },
   initiative: {
-    mild: (attempts, successes) => `선제 타격은 ${attempts}회 시도해 ${successes}회 성공했습니다.`,
-    spicy: (attempts, successes) => `선제 타격 ${attempts}회 시도에 ${successes}회 성공, 성공률이 절반도 안 돼서 합격점은 못 줘. 예고편은 잘 뽑았는데 본편 어디 갔어?`,
+    mild: (attempts, successes, _seed, matches) => `선제 타격은 ${matches}경기에서 ${attempts}회 시도해 ${successes}회 성공했습니다.`,
+    spicy: (attempts, successes, _seed, matches) => `선제 타격 ${matches}경기에서 ${attempts}회 시도에 ${successes}회 성공, 성공률이 절반도 안 돼서 합격점은 못 줘. 예고편은 잘 뽑았는데 본편 어디 갔어?`,
   },
 };
 
@@ -283,9 +297,9 @@ function faultItems(members: ReadonlyArray<FaultMember>, tone: SquadFaultTone): 
 
   for (const member of members) {
     const initiative = member.records?.initiative;
-    if (initiative && initiative.attempts >= SQUAD_INITIATIVE_MIN_ATTEMPTS
+    if (initiative && initiative.matches >= SQUAD_INITIATIVE_MIN_MATCHES && initiative.attempts >= SQUAD_INITIATIVE_MIN_ATTEMPTS
       && initiative.successes / initiative.attempts < SQUAD_INITIATIVE_FAULT_RATE) {
-      add(member.name, "initiative", initiative.attempts, initiative.successes);
+      add(member.name, "initiative", initiative.attempts, initiative.successes, initiative.matches);
     }
   }
   return result;
@@ -334,7 +348,7 @@ function spicyFeedback(member: FaultMember, items: FaultItem[], seed: string, li
       topic: "화력", title: "자연인상", strong: !!long, jab: "그렇게 오래 살아서 누구한테 쏘려고 했냐?", advice: tip("lowDamage") });
   }
   if (initiative && has("initiative")) candidates.push({
-    stat: `먼저 맞힌 ${initiative.attempts}번 중 선제 타격 성공은 ${initiative.successes}번`,
+    stat: `${initiative.matches}판에서 먼저 맞힌 ${initiative.attempts}번 중 선제 타격 성공은 ${initiative.successes}번`,
     topic: "선타", title: "선빵 후근심상", strong: initiative.matches >= 3 && initiative.attempts >= 10 && initiative.successes / initiative.attempts <= 0.25,
     jab: "시작은 네가 다 해 놓고 하이라이트는 누가 찍냐?", advice: tip("initiative"),
   });

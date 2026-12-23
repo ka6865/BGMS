@@ -38,6 +38,19 @@ describe("buildSquadMemberRecords", () => {
     expect(build([{ team: [] }]).get("a")?.firstDeaths).toBeNull();
   });
 
+  it("팀원 본인이 저장한 값은 그 팀원에게만 붙이고 사람마다 경기 수를 따로 센다", () => {
+    const far = { atKnock: { nearestAliveTeammateM: 120, aliveTeammateCount: 2 }, atDeath: null };
+    const records = build([
+      { team: [], initiative_rate: 50, initiativeSampleCount: 4, mates: new Map([["b", { initiative_rate: 25, initiativeSampleCount: 8, deathContext: far }]]) },
+      { team: [], initiative_rate: 50, initiativeSampleCount: 2 },
+    ]);
+    expect(records.get("a")).toMatchObject({ initiative: { successes: 3, attempts: 6, matches: 2 }, farFromTeam: null });
+    expect(records.get("b")).toMatchObject({ initiative: { successes: 2, attempts: 8, matches: 1 }, farFromTeam: { count: 1, measured: 1 } });
+    expect(records.get("c")).toMatchObject({ initiative: null, farFromTeam: null });
+    // 시도가 많아도 한두 경기만 분석된 팀원은 지적하지 않는다.
+    expect(squadFaultCandidates([{ name: "B", records: { ...records.get("b")!, farFromTeam: null } }]).get("B")).toEqual([]);
+  });
+
   it("선제 타격은 본인에게만 붙이고 값이 없는 경기는 실패로 세지 않는다", () => {
     const records = build([
       { team: [], initiative_rate: 50, initiativeSampleCount: 4 },
@@ -85,7 +98,7 @@ describe("squadFaultCandidates", () => {
 
   it("선제 타격 성공이 시도의 절반 미만이고 시도가 6회 이상일 때만 후보가 된다", () => {
     const low = squadFaultCandidates([member("A", { firstDeaths: null, initiative: { successes: 2, attempts: 8, matches: 3 }, farFromTeam: null })]);
-    expect(low.get("A")).toEqual(["선제 타격은 8회 시도해 2회 성공했습니다."]);
+    expect(low.get("A")).toEqual(["선제 타격은 3경기에서 8회 시도해 2회 성공했습니다."]);
     const half = squadFaultCandidates([member("A", { firstDeaths: null, initiative: { successes: 4, attempts: 8, matches: 3 }, farFromTeam: null })]);
     expect(half.get("A")).toEqual([]);
     const few = squadFaultCandidates([member("A", { firstDeaths: null, initiative: { successes: 0, attempts: 5, matches: 3 }, farFromTeam: null })]);
@@ -160,7 +173,7 @@ describe("개인 기록을 담은 관측 블록", () => {
 
   it("개인 기록만 팀원 줄 아래에 적고, 못한 점 후보 문장은 모델에게 주지 않는다", () => {
     const block = buildSquadObservationBlock({ roleProfiles: profiles });
-    expect(block).toContain("  개인 기록: 생존 시간 팀 내 최단(생존 시간 측정 팀원 기준, 사망 순서 아님) 4/7경기 · 선제 타격 9회 중 2회 성공");
+    expect(block).toContain("  개인 기록: 생존 시간 팀 내 최단(생존 시간 측정 팀원 기준, 사망 순서 아님) 4/7경기 · 선제 타격 5경기에서 9회 중 2회 성공");
     expect(block).not.toContain("못한 점 후보");
   });
 
