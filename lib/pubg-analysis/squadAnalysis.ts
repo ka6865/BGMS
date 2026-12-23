@@ -6,6 +6,7 @@ import { isTrustedBenchmarkAggregate } from "./benchmarkLookup";
 import { aggregateSquadFocusFire } from "./squadFocusFire";
 import { SQUAD_ANALYSIS_MATCH_LIMIT } from "./squadAiContract";
 import { computeSquadPerformance } from "./squadScore";
+import { loadMatePersonalRecords, loadSharedTeamMatches } from "./squadSharedMatches";
 import { loadSquadHistory, resolveSquadNames, recentTeamMatchIds, recordedSquadSummary, recordedTeamMatches, withPendingTeamMatches } from "./squadRecordedMatches";
 import { createServiceRoleSupabase } from "@/lib/server/serviceRoleSupabase.server";
 import {
@@ -92,6 +93,15 @@ export async function getSquadAnalysisData(nickname: string, platform: string = 
     throw new Error("Database error occurred.");
   }
 
+  const eligibilityOf = (m: any, fullResult: Record<string, any>) => evaluateMatchEligibility({
+    ...fullResult,
+    ...m,
+    // Preserve storage-side metadata as separate evidence.  A canonical
+    // looking nested result must not hide a TDM/custom/AI marker on the
+    // row itself.
+    ...(m?.data && typeof m.data === "object" ? m.data : {}),
+    metadataEvidence: [m, m?.data, fullResult].filter(Boolean),
+  }, "ai");
   const validDetails = (rows: any[]) => rows
     .flatMap((m: any, sourceIndex: number) => {
       const historical = owner.at(m?.match_id);
@@ -108,15 +118,7 @@ export async function getSquadAnalysisData(nickname: string, platform: string = 
       const renamed = historical !== lowerNickname;
       if (renamed && !team.some(member => normalizeName(member.name) === historical &&
           (member.playerId || member.accountId) === owner.account)) return [];
-      const eligibility = evaluateMatchEligibility({
-        ...fullResult,
-        ...m,
-        // Preserve storage-side metadata as separate evidence.  A canonical
-        // looking nested result must not hide a TDM/custom/AI marker on the
-        // row itself.
-        ...(m?.data && typeof m.data === "object" ? m.data : {}),
-        metadataEvidence: [m, m?.data, fullResult].filter(Boolean),
-      }, "ai");
+      const eligibility = eligibilityOf(m, fullResult);
       if (!eligibility.eligible) return [];
       return [{
         ...m,
@@ -141,7 +143,7 @@ export async function getSquadAnalysisData(nickname: string, platform: string = 
     return null;
   };
   // 상세 보관 기간이 지난 경기는 그룹 목록과 모든 집계에서 뺀다. 만료 경기로만 이뤄진 그룹은 목록에 나타나지 않는다.
-  const eligibleMatches = validMatchData.filter((m) => teamModeOf(m) !== null && isSquadDetailAvailable(m));
+  let eligibleMatches = validMatchData.filter((m) => teamModeOf(m) !== null && isSquadDetailAvailable(m));
 
   let { details: squadMatches, history } = await resolveSquadNames(supabase, cachePlatform, lowerNickname, eligibleMatches, records);
 
@@ -160,7 +162,25 @@ export async function getSquadAnalysisData(nickname: string, platform: string = 
     }
     if (extra.length) {
       const added = validDetails(extra).filter((m) => teamModeOf(m) !== null && isSquadDetailAvailable(m));
-      ({ details: squadMatches, history } = await resolveSquadNames(supabase, cachePlatform, lowerNickname, [...eligibleMatches, ...added], records));
+      ({ details: squadMatches, history } = await resolveSquadNames(supabase, cachePlatform, lowerNickname, (eligibleMatches = [...eligibleMatches, ...added]), records));
+    }
+  }
+
+  // 검색한 사람의 분석이 없는 경기는 팀원이 저장한 같은 팀의 분석으로 채운다. 계정을 확인하지 못하면 채우지 않는다.
+  // 닉네임은 경기 당시 이름으로 저장되므로 이름을 바꾸기 전의 전적 기록(records)으로 찾는다.
+  const recordById = new Map((records ?? []).map(record => [record.match_id, record]));
+  if (owner.account && history) {
+    const own = new Set(squadMatches.map(match => match.match_id));
+    const shared = (await loadSharedTeamMatches(supabase, cachePlatform, owner.account,
+      [...new Set(recentTeamMatchIds(history, lowerNickname, groupKey))].flatMap(id => own.has(id) ? [] : recordById.get(id) ?? []))).flatMap(({ row, fullResult, teamResult }) => {
+      const eligibility = eligibilityOf(row, fullResult);
+      if (!eligibility.eligible) return [];
+      return [{ ...row, originalTeam: teamResult.team, __calculationPending: false, __eligibility: eligibility,
+        data: { fullResult: { ...teamResult, team: teamResult.team.map((member: any) =>
+          (member.accountId || member.playerId) === owner.account ? { ...member, name: nickname } : member) } } }];
+    }).filter((m: any) => teamModeOf(m) !== null && isSquadDetailAvailable(m));
+    if (shared.length) {
+      ({ details: squadMatches, history } = await resolveSquadNames(supabase, cachePlatform, lowerNickname, [...eligibleMatches, ...shared], records));
     }
   }
 
@@ -338,7 +358,11 @@ export async function getSquadAnalysisData(nickname: string, platform: string = 
     return null;
   };
 
-  const [teamBenchmark, damageBaseline] = await Promise.all([loadTeamBenchmark(), loadDamageBaseline()]);
+  const teamMatches = analysisMatches.map(match => ({ match_id: match.match_id as string,
+    teammates: (match.originalTeam as any[]).map(member => ({ name: String(member.name ?? ""), account_id: member.accountId || member.playerId }))
+      .filter(member => member.name && member.account_id && member.account_id !== owner.account) }));
+  const [teamBenchmark, damageBaseline, mateRecords] = await Promise.all([loadTeamBenchmark(), loadDamageBaseline(),
+    owner.account ? loadMatePersonalRecords(supabase, cachePlatform, teamMatches) : null]);
   const recordedSummary = recordedSquadSummary(history, selectedGroup.teamMode, selectedGroup.members,
     new Set(analysisMatches.map(match => match.match_id)));
 
@@ -424,6 +448,10 @@ export async function getSquadAnalysisData(nickname: string, platform: string = 
       initiativeSampleCount: match.data?.fullResult?.initiativeSampleCount,
       deathContext: match.data?.fullResult?.deathContext,
       timeline: match.data?.fullResult?.timeline,
+      mates: new Map((match.data?.fullResult?.team ?? []).flatMap((member: any) => {
+        const record = mateRecords?.get(match.match_id)?.get(member.accountId || member.playerId);
+        return record ? [[normalizeName(member.name), record] as const] : [];
+      })),
     })),
     memberKeys: squadMemberKeys,
     selfKey: normalizeName(nickname),
