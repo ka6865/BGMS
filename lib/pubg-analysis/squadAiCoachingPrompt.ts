@@ -1,5 +1,5 @@
 import { varyReportTail, type SquadReview } from "./squadReview";
-import { formatSquadPunchlineBlock, selectSquadMemberPunchlines, selectSquadPunchlines } from "./squadPunchlines";
+import { formatSquadPunchlineBlock, selectSquadMemberPunchlines, selectSquadPunchlines, squadHighShareFloor } from "./squadPunchlines";
 import { squadTeamLineMaterials, squadTeamLinePrompt } from "./squadTeamLine";
 import { buildSquadObservationBlock } from "./squadMemberDistribution";
 import { isSquadTradeLatencyEvaluable, SQUAD_MIN_TRADE_KILLS } from "./squadEvidenceSamples";
@@ -152,6 +152,8 @@ ${response ? `${response.matchCount < matchCount ? `- 이 기록이 남은 경�
     .filter((value): value is number => value !== null && value <= 100);
   const topDamageShare = observedDamageShares.length > 0 ? Math.max(...observedDamageShares) : null;
   const hasOneManDamageRisk = topDamageShare !== null && topDamageShare >= 50;
+  // 몫이 고르게 나뉜 팀에 캐리 예시를 주면 4인 31%도 혼자 떠안았다고 쓴다.
+  const hasDamageCarry = topDamageShare !== null && topDamageShare >= squadHighShareFloor(observedDamageShares.length);
   const topDamageShareText = formatPercent(topDamageShare);
   const topDamageGuidance = topDamageShare === null
     ? "It is unavailable; do NOT infer firepower concentration or a one-player carry pattern."
@@ -222,7 +224,7 @@ Write every Korean sentence in 반말, like a friend teasing the squad over a re
 15. [PUNCHLINE FACTS] are the only material for jokes, exaggeration, metaphors and nicknames. Copy every number from the facts exactly. Do NOT round, convert, subtract, average, or derive any new number, even one that looks obvious (for example, a difference between two figures). Name each share with its exact label (딜 비중 = damage, 킬 비중 = kill, 어시스트 비중 = assist, 녹다운 비중 = knockouts) and never swap or rename them.
 16. Give the report some bite. Use short, punchy sentences and PUBG community slang such as 킬로그, 캐리, 치킨. Use a slang word only where it fits the sentence; never use it as filler. Place each fact in the field it belongs to: positive (hype) facts in summary or strength; negative (roast) facts in weakness. For coaching, turn one measured team fact into one sharp replay question or next-fight call. Do not repeat the number, fact sentence or 한마디 in coaching. Ask who watches the push during a revive only if at least three teammates including the player are present. In duo ask where the pair could break line of sight. Never assume a play happened. A damage, kill, assist or knockout share is never a weakness. Never put a positive fact in weakness, and never fill a field just to avoid leaving it empty. summary is one line about the record. overallOpinion is a short closing remark to the whole team that joins two facts into one natural sentence, not a bare fact. Use a contrast (예: "~했지만 ~야") only between a hype fact and a roast fact; when both point the same way, connect them with "~했고". Never paste two finished sentences together with 와/과, never copy a sentence already written in summary or strength, and do not repeat the same fact in several fields.
 17. Style examples with placeholders (X, Y, N are measured values from the facts, never invented):
-    - hype: a damage share of X% becomes "화력의 X%를 혼자 떠안은 캐리" (over-the-top praise of the number only).
+    - hype: ${hasDamageCarry ? 'a damage share of X% becomes "화력의 X%를 혼자 떠안은 캐리" (over-the-top praise of the number only).' : 'a damage share of X% becomes "팀 딜의 X%를 맡았네". The top share is close to an even split, so do NOT write 혼자, 캐리 or 화력 엔진 about damage.'}
     - roast: N matches with 0 wins becomes "N경기 동안 우승 0회, 트로피 진열장이 아직 텅 비어 있네." (a sarcastic remark about the record only).
     Do NOT tease aim, brain, fingers, focus, judgment, mentality or any ability, and do NOT attribute intent or unrecorded actions.
 18. When a point has no measured fact or its metric is unavailable, output an empty string ("") for that field. The screen hides empty fields. Do NOT write a dry verdict such as "판단을 보류합니다", an in-character pass line, or any padding in weakness, coaching, fault or advice.

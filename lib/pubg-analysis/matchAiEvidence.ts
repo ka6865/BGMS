@@ -31,6 +31,10 @@ export function applyMatchAiActionPolicy(text: string, match: unknown, hints = b
   }
 }
 
+const OUTCOME = String.raw`(?:(?:피해|손실)(?:를|을)?\s*(?:크게\s*)?최소화(?:하는\s*데\s*(?:크게\s*)?(?:기여|성공))?|(?:전멸|붕괴)(?:을|를)\s*(?:막아\s*냈|막았|면했)|(?:전력|흐름)(?:을|를)\s*(?:\S+\s+)?(?:지켜\s*[냈낸]|보존|유지))`;
+const UNMEASURED_OUTCOME = new RegExp(`${OUTCOME}(?!하세요|하십시오|해\\s*보)|덕분에[^.!?]{0,25}(?:이어갈|버틸|살아남을)\\s*수\\s*있었`, 'u');
+const OUTCOME_TAIL = new RegExp(`(?:하여|해서|하며|해)\\s+[^,.!?]{0,20}${OUTCOME}(?:했|하였)?(습니다|네|어|잖아|지)`, 'u');
+
 /** Reconcile known factual failure patterns against the canonical match on fresh/cache reads.
  * This is a bounded evidence policy, not a general verifier of arbitrary natural language.
  */
@@ -90,6 +94,20 @@ export function applyMatchAiEvidencePolicy(text: string, match: any): string {
     const sentences = value.split(/(?<=[.!?。！？])\s+|\n+/u);
     const rewritten: Array<string | null> = sentences.map(sentence => {
       if (UNSUPPORTED_PLAY_INTENT.test(sentence)) return null;
+      // 침착함·경계·집중·판단력은 기록에 없다. 꾸밈말은 떼고, 소홀했다는 단정은 문장째 뺀다.
+      if (/(?:경계|주의|확인)(?:를|을)?\s*소홀|집중(?:을|력을)\s*(?:놓|잃|유지)|집중하지\s*못/u.test(sentence)
+        || (/판단력/u.test(sentence) && !/판단력[^.!?\n]{0,20}(?:않|없|어렵)/u.test(sentence))) return null;
+      sentence = sentence.replace(/(?:침착|냉정|노련)하게\s+/gu, '').replace(/(\d{1,2}:\d{2})에\s+\1\s+/gu, '$1 ');
+      // 하지 않았을 때와 비교해야 알 수 있는 결과(피해 최소화 등)는 측정하지 않는다. 앞의 사실은 남기고 그 구절만 뗀다.
+      if (['signatureSub', 'briefFeedback', 'finalVerdict'].includes(key) && UNMEASURED_OUTCOME.test(sentence)) {
+        sentence = sentence.replace(OUTCOME_TAIL, '했$1');
+        // 쉼표로 이어진 절에만 있으면 그 절만 뺀다.
+        const [head, ...rest] = sentence.split(/,\s+/u);
+        if (UNMEASURED_OUTCOME.test(sentence)) {
+          if (UNMEASURED_OUTCOME.test(head) || !rest.length || !/(?:습니다|네|어|잖아|지)$/u.test(head)) return null;
+          sentence = `${head}.`;
+        }
+      }
       // 소생·복수·연막 구출은 비율로 평가하지 않고, 비교 자료도 주지 않는다.
       if (/(?:소생|부활|복수|트레이드|구출)\s*(?:성공\s*)?률/u.test(sentence) || (comparison.test(sentence) && /소생|부활|복수|기절\s*후\s*대응/u.test(sentence))) return null;
       const place = finite(stats.winPlace);

@@ -380,3 +380,42 @@ describe("단일 경기 코칭 근거", () => {
     expect(applyMatchAiEvidencePolicy(result, source)).toBe(result);
   });
 });
+
+describe("기절 후 대응 문장", () => {
+  const event = (type: string, ts: number, extra: object) => ({ type, ts, x: 10, y: 10, isMe: true, ...extra });
+  const timeline = [
+    event("DOWNED", 100_000, { playerName: "Me" }),
+    event("REVIVE", 110_000, { attacker: "Mate", victim: "me", isSelfRevive: false }),
+    event("REVIVE", 200_000, { attacker: "Me", victim: "Mate", isSelfRevive: false }),
+    event("REVIVE", 300_000, { attacker: "Me", victim: "Me", isSelfRevive: true }),
+  ];
+  const feedback = (sentence: string) => JSON.parse(applyMatchAiEvidencePolicy(JSON.stringify({ briefFeedback: [sentence] }), { stats: { kills: 1 } })).briefFeedback[0];
+
+  it("내가 살린 것과 팀원이 나를 살린 것을 장면 이름으로 나눈다", () => {
+    expect(buildMatchAiSceneCatalog({ timeline }).map(scene => scene.label)).toEqual(["내 기절", "소생받음", "아군 소생", "자가 소생"]);
+  });
+
+  it("대응한 경기에만 인정하라는 지침을 넣는다", () => {
+    const prompt = (tradeStats: object) => buildMatchAiCoachingPrompt({ matchData: { ...match, mapName: "Erangel", gameMode: "squad", tradeStats } }).fullPrompt;
+    expect(prompt({ revCount: 1, tradeKills: 2 })).toContain("아군을 살림 1회, 아군을 눕힌 적 처치 2회");
+    expect(prompt({ revCount: 0, tradeKills: 0 })).not.toContain("[기절 후 대응 인정]");
+  });
+
+  it("재지 않은 결과와 태도는 빼고 사실은 남긴다", () => {
+    expect(feedback("1:49 교전은 맞교환으로 대응하여 아군 피해를 최소화하는 데 기여했습니다.")).toBe("1:49 교전은 맞교환으로 대응했습니다.");
+    expect(feedback("28:48 교전에서 적을 처치하며 교전 흐름을 지켜냈습니다.")).toBe("28:48 교전에서 적을 처치했습니다.");
+    expect(feedback("12:07에 아군 소생을 성공시켰어, 팀원을 복구한 덕분에 경기를 길게 이어갈 수 있었잖아.")).toBe("12:07에 아군 소생을 성공시켰어.");
+    expect(feedback("아군을 직접 소생시켰습니다. 아군의 전력을 안정적으로 지켜낸 든든한 플레이였습니다.")).toBe("아군을 직접 소생시켰습니다.");
+    expect(feedback("29:16 교전에서 사망했잖아. 마지막까지 집중을 놓치지 말았어야지.")).toBe("29:16 교전에서 사망했잖아.");
+    expect(feedback("공식 피해량은 300입니다. 다음에는 판단력을 더해보면 좋겠습니다.")).toBe("공식 피해량은 300입니다.");
+    expect(feedback("12:18에 침착하게 아군을 살렸습니다.")).toBe("12:18에 아군을 살렸습니다.");
+    expect(feedback("28:58에 28:58 최근 1분간 2팀이 얽힌 교전에서 사망했잖아.")).toBe("28:58 최근 1분간 2팀이 얽힌 교전에서 사망했잖아.");
+    expect(feedback("15:18에 사망했어. 주변 경계를 소홀히 하면 그대로 눕게 되잖아.")).toBe("15:18에 사망했어.");
+  });
+
+  it("장면 ID와 함께 쓴 틀린 시각은 장면 시각으로 바로잡는다", () => {
+    const text = applyMatchAiClockPolicy(JSON.stringify({ briefFeedback: [
+      "1:10 경과 시점에 REVIVE-200000 장면에서 아군을 소생시켰습니다.", "3:20 시점에 아군을 살렸습니다."] }), { timeline });
+    expect(JSON.parse(text).briefFeedback).toEqual(["3:20 장면에서 아군을 소생시켰습니다.", "3:20에 아군을 살렸습니다."]);
+  });
+});

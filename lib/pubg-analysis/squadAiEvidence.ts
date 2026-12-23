@@ -5,7 +5,7 @@ import { hasSquadFeedbackContent, isSquadWithheldCopy, SQUAD_SPICY_PASS_LINES, s
 import { selectSquadTeamLine, squadTeamLineMaterials, verifySquadTeamLine } from './squadTeamLine';
 import { isSquadTradeLatencyEvaluable } from './squadEvidenceSamples';
 import { SQUAD_INITIATIVE_MIN_ATTEMPTS, SQUAD_LOW_DAMAGE_MIN_MATCHES, hasLowSurvivedDamage, squadMemberFaultFeedback, type SquadMemberRecords } from './squadMemberRecords';
-import { pickVariant, replaceRetiredJabs, squadCloserSeed, squadLineSeed, selectSquadMemberPunchlines, selectSquadPunchlines, squadMemberPraise, squadPunchlineJabVariants, squadSpicyCloser, squadOverallOpinion, toSpicySquadFact } from './squadPunchlines';
+import { pickVariant, replaceRetiredJabs, squadCloserSeed, squadLineSeed, selectSquadMemberPunchlines, selectSquadPunchlines, squadMemberPraise, squadHighShareFloor, squadPunchlineJabVariants, squadSpicyCloser, squadOverallOpinion, toSpicySquadFact } from './squadPunchlines';
 
 const BACKUP_SPEED_PATTERN = /백업|트레이드|복수.*(?:속도|시간)|trade.?latency|backup/i;
 
@@ -305,13 +305,18 @@ export function applySquadEvidencePolicy<T>(result: T, stats: Record<string, unk
   };
   const carryOfLowDamage = (sentence: string) => sentence.split(/지만|는데|반면|그러나|하지만|,/u)
     .some(clause => DAMAGE_CARRY.test(clause) && lowDamageNames.some(name => namedIn(clause, name)));
+  // 균등 몫과 큰 차이가 없는 딜 비중(4인 31%)을 혼자 떠안았다고 부르는 문장도 뺀다.
+  const carryOfEvenShare = (sentence: string) => roleProfiles.length > 0 && sentence.split(/지만|는데|반면|그러나|하지만|,/u).some(clause => {
+    const share = /(\d+(?:\.\d+)?)\s*%/u.exec(clause);
+    return share !== null && DAMAGE_CARRY.test(clause) && Number(share[1]) < squadHighShareFloor(roleProfiles.length);
+  });
   for (const field of ["summary", "strength", "weakness", "coaching"]) {
     if (typeof output[field] !== "string") continue;
     const sentences = (output[field] as string).split(/(?<=[.!?。！？])\s+/u).map(sentence => sentence.trim()).filter(Boolean);
     // 보류 문구는 대신 쓸 팀 재료가 있을 때만 뺀다. 재료가 없으면 근거 없는 판단을 막은 흔적으로 남긴다.
     output[field] = sentences.filter((sentence) => !(teamPunchlines.length > 0 && genericWithheld.has(sentence))
       && !misplaced[field]?.(sentence)
-      && !NICKNAME_FRAGMENT.test(sentence) && !carryOfLowDamage(sentence)).join(" ");
+      && !NICKNAME_FRAGMENT.test(sentence) && !carryOfLowDamage(sentence) && !carryOfEvenShare(sentence)).join(" ");
   }
   // 요약이 모두 빠지면 첫 팀 재료로 채운다. 순위·우승 밖의 재료는 상세 분석 범위를 붙인다. 다시 읽을 때는 요약이 차 있어 결과가 같다.
   const scope = options.analyzedMatchCount && (options.matchesSummary?.length ?? 0) > options.analyzedMatchCount

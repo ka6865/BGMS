@@ -63,6 +63,7 @@ const MIN_TEAM_KILLS_FOR_SHARE = 5;
 // 개인 비중 기준: 최소 40%, 또는 균등 비중(100 / 인원)의 1.4배 중 큰 값을 높은 비중으로 본다.
 const SHARE_HIGH_FLOOR = 40;
 const SHARE_HIGH_FAIR_RATIO = 1.4;
+export const squadHighShareFloor = (memberCount: number) => Math.max(SHARE_HIGH_FLOOR, (100 / memberCount) * SHARE_HIGH_FAIR_RATIO);
 // 개인 딜 비중이 20% 미만이거나 균등 비중의 절반 미만이면 칭찬 재료를 만들지 않는다. 비중은 다른 팀원 몫에 따라 낮아지므로 놀림 재료도 아니다.
 const DAMAGE_LOW_CEILING = 20;
 const DAMAGE_LOW_FAIR_RATIO = 0.5;
@@ -259,7 +260,7 @@ export function selectSquadMemberPunchlines(input: Pick<SquadPunchlineInput, "ro
   const teamKills = members.reduce((sum, { profile }) => sum + (finiteNonNegative(profile.totalKills) ?? 0), 0);
   const killSharesMeasurable = teamKills >= MIN_TEAM_KILLS_FOR_SHARE;
   const fairShare = 100 / members.length;
-  const highFloor = Math.max(SHARE_HIGH_FLOOR, fairShare * SHARE_HIGH_FAIR_RATIO);
+  const highFloor = squadHighShareFloor(members.length);
   const lowCeiling = Math.min(DAMAGE_LOW_CEILING, fairShare * DAMAGE_LOW_FAIR_RATIO);
 
   return members.flatMap(({ profile, name }): SquadMemberPunchline[] => {

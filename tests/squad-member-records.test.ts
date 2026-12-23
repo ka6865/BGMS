@@ -331,14 +331,17 @@ describe("매운맛 개인 칭찬", () => {
       expect(low.strength).toContain("팀 킬 합이 15회");
       expect(enough.strength).toContain("캐리");
       // 다른 팀원의 캐리, 이름이 더 긴 팀원, 킬 몫 별명은 남긴다.
-      const others: any = applySquadEvidencePolicy({ ...result, strength: "A가 먼저 쓰러졌지만 B가 팀을 캐리했어. A2은 팀 딜 12%를 혼자 떠안은 캐리야. A는 팀 킬 40%를 책임진 킬 캐리야." }, stats, "B", undefined, profiles(133), { coachingStyle });
+      const others: any = applySquadEvidencePolicy({ ...result, strength: "A가 먼저 쓰러졌지만 B가 팀을 캐리했어. A2은 팀 딜 42%를 혼자 떠안은 캐리야. A는 팀 킬 40%를 책임진 킬 캐리야." }, stats, "B", undefined, profiles(133), { coachingStyle });
       expect(others.strength).toContain("B가 팀을 캐리했어");
-      expect(others.strength).toContain("A2은 팀 딜 12%를 혼자 떠안은 캐리야");
+      expect(others.strength).toContain("A2은 팀 딜 42%를 혼자 떠안은 캐리야");
       expect(others.strength).toContain("킬 캐리야");
       // 다른 팀원이 별명의 주어이면 남기고, 소수점 비중도 문장 안으로 본다.
-      const subject: any = applySquadEvidencePolicy({ ...result, strength: "A 대신 B가 팀 딜 20%를 혼자 떠안은 캐리야. A는 팀 딜 54.5%를 혼자 떠안은 캐리야." }, stats, "B", undefined, profiles(133), { coachingStyle });
+      const subject: any = applySquadEvidencePolicy({ ...result, strength: "A 대신 B가 팀 딜 45%를 혼자 떠안은 캐리야. A는 팀 딜 54.5%를 혼자 떠안은 캐리야." }, stats, "B", undefined, profiles(133), { coachingStyle });
       expect(subject.strength).toContain("A 대신 B가");
       expect(subject.strength).not.toContain("54.5%");
+      // 균등 몫과 비슷한 비중은 이름과 상관없이 캐리로 부르지 않는다.
+      const even: any = applySquadEvidencePolicy({ ...result, strength: "화력의 31%를 혼자 떠안은 캐리가 있어. 팀 킬 합이 15회야." }, stats, "B", undefined, profiles(300), { coachingStyle });
+      expect(even.strength).toBe("팀 킬 합이 15회야.");
       expect(enough.memberFeedbacks[0].praise).toMatch(/^팀 딜 54%와 킬 40%, (?!.*기록했)/u);
     }
     // 비중 값 없이 불러도 평가어를 다시 붙이지 않는다.

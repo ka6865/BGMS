@@ -43,8 +43,14 @@ function toScene(event: unknown): MatchAiScene | null {
 function eligibleScenes(timeline: unknown): MatchAiScene[] {
   if (!Array.isArray(timeline)) return [];
   const seen = new Set<string>();
+  // 소생 장면에는 내가 살린 것과 팀원이 나를 살린 것이 섞여 있다. 내 기절 기록의 이름으로 둘을 나눈다.
+  const nameOf = (value: unknown) => String(value ?? "").trim().toLowerCase();
+  const myName = nameOf(timeline.find((event) => event?.type === "DOWNED" && event?.isMe)?.playerName);
   return timeline.flatMap((event) => {
     const scene = toScene(event);
+    if (scene?.event.type === "REVIVE") {
+      scene.label = scene.event.isSelfRevive ? "자가 소생" : myName && nameOf(scene.event.victim) === myName ? "소생받음" : "아군 소생";
+    }
     // 같은 종류·같은 시각이 겹치면 첫 장면만 쓴다. 서버와 화면이 같은 장면을 고르게 하기 위함이다.
     if (!scene || seen.has(scene.id)) return [];
     seen.add(scene.id);
@@ -292,6 +298,8 @@ const CLOCK_TOKEN = /(?:약\s*)?(\d{1,3}:[0-5]\d)(?:\s*(?:초|분))?(?:쯤|경)?
 const DISTANCE_TOKEN = /(?:약\s*)?(?<![\d.])(\d{1,4}(?:\.\d+)?)\s*(?:m|미터)(?![A-Za-z])(?:\s*(?:정도|쯤))?(?:에서|의|까지|나)?\s*/gu;
 // 장면 ID는 sceneId 필드에만 쓴다. 문장에 섞인 ID는 괄호째 지운다. "교전(KNOCK-1)은" → "교전은".
 const SCENE_ID_TOKEN = new RegExp(`\\s*\\(?\\b(?:${Object.keys(SCENE_LABELS).join("|")})-\\d+\\b\\)?`, "gu");
+const CLOCK_WITH_SCENE_ID = /\d{1,2}:\d{2}\s*(?:경과\s*)?(?:시점|시각)?(?:에|의)?\s*\(?(?:[A-Z]+_)*[A-Z]+-(\d+)\)?\s*/gu;
+const CLOCK_MOMENT = /(\d{1,2}:\d{2})\s*(?:경과\s*)?(?:시점|시각)(에서는|에는|에|의)/gu;
 // 측정하지 않는 마음가짐·판단을 단정하는 표현. 이 표현이 든 쉼표 구간만 지운다.
 const JUDGMENT_TOKEN = /방심|집중력|멘탈|안일|판단 (?:미스|실수|착오)/u;
 
@@ -328,7 +336,10 @@ export function applyMatchAiClockPolicy(text: string, match: unknown, context?: 
   const { clocks: allowed, distances } = context ?? buildMatchAiSceneContext(match);
   const scrub = (value: unknown): unknown => (typeof value === "string"
     ? dropJudgmentClauses(tidyDamageWording(value)
+      // 시각 뒤에 장면 ID를 붙여 쓰면 시각을 ID 기준으로 맞춘다. 틀린 시각만 지우면 "경과 시점에 장면에서"처럼 조사만 남는다.
+      .replace(CLOCK_WITH_SCENE_ID, (_token, ms: string) => `${formatMatchClock(Number(ms))} `)
       .replace(SCENE_ID_TOKEN, "")
+      .replace(CLOCK_MOMENT, (_token, clock: string, particle: string) => `${clock}${particle === "에서는" ? "에는" : particle}`)
       .replace(KOREAN_CLOCK_TOKEN, (_token, minutes: string, seconds: string) => `${Number(minutes)}:${seconds.padStart(2, "0")}`)
       .replace(CLOCK_TOKEN, (token, clock: string) => (allowed.has(clock) ? token : ""))
       .replace(DISTANCE_TOKEN, (token, meters: string) => (distances.has(Math.round(Number(meters))) ? token : ""))
