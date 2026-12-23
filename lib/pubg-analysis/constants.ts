@@ -17,7 +17,9 @@ export const ANALYSIS_CALCULATION_VERSION = 7; // 고립 지수를 가장 가까
 // 4→5는 일부 비교 지표의 의미가 바뀐다. 해당 지표는 계산 5 이상끼리만 비교한다(benchmarkLookup.ts CALCULATION_5_REDEFINED_METRICS).
 // 5→6은 고립 지수·최소 아군 거리의 의미가 바뀐다. 해당 지표는 계산 6끼리만 비교한다(benchmarkLookup.ts CALCULATION_6_REDEFINED_METRICS).
 // 6→7은 고립 지수의 의미가 다시 바뀐다(아군 평균→최근접 거리, 상한 10→5). 고립 지수는 계산 7끼리만 비교한다(CALCULATION_7_REDEFINED_METRICS).
-export const SUPPORTED_ANALYSIS_CALCULATION_VERSIONS = [2, 3, 4, 5, 6, ANALYSIS_CALCULATION_VERSION] as const;
+// 계산 8(기절 후 대응)은 먼저 읽기만 허용한다. 교체 배포를 이 버전으로 되돌려도 그 사이 저장된 경기를 계속 읽기 위해서다.
+export const LATEST_SUPPORTED_CALCULATION_VERSION = 8;
+export const SUPPORTED_ANALYSIS_CALCULATION_VERSIONS = [2, 3, 4, 5, 6, 7, LATEST_SUPPORTED_CALCULATION_VERSION] as const;
 // 계산 5에서 의미가 바뀐 교전·전멸·소생 지표를 같은 정의로 비교할 수 있는 최소 계산 버전.
 export const COMBAT_ATTRIBUTION_CALCULATION_VERSION = 5;
 // 계산 6에서 의미가 바뀐 위치 지표(고립 지수·최소 아군 거리)를 같은 정의로 비교할 수 있는 최소 계산 버전.

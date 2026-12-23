@@ -1,4 +1,4 @@
-import { ANALYSIS_CALCULATION_VERSION } from '../lib/pubg-analysis/constants';
+import { LATEST_SUPPORTED_CALCULATION_VERSION, ANALYSIS_CALCULATION_VERSION } from '../lib/pubg-analysis/constants';
 import { describe, expect, it, vi } from "vitest";
 import {
   buildProcessedTelemetryUpsert,
@@ -230,7 +230,7 @@ describe("PUBG benchmark and tier stabilization", () => {
       tier: "A",
     })).resolves.toBeNull();
     // 지원 계산 버전(2·3·4·5·6·7)마다 같은 티어 계열을 한 번씩 조회한다.
-    expect(query.limit).toHaveBeenCalledTimes(6);
+    expect(query.limit).toHaveBeenCalledTimes(7);
   });
 
   it("canonical tier family rejects malformed prefixes instead of coercing them to a base tier", () => {
@@ -370,7 +370,7 @@ describe("PUBG benchmark and tier stabilization", () => {
     })).resolves.toMatchObject({ filter_version: 8, population_evidence_version: 1 });
   });
 
-  it.each([undefined,null,1,ANALYSIS_CALCULATION_VERSION + 1,String(ANALYSIS_CALCULATION_VERSION)])('does not compare mismatched arithmetic %s even if a DB filter is ignored',async calculation_version=>{
+  it.each([undefined,null,1,LATEST_SUPPORTED_CALCULATION_VERSION + 1,String(ANALYSIS_CALCULATION_VERSION)])('does not compare mismatched arithmetic %s even if a DB filter is ignored',async calculation_version=>{
     const row={filter_version:8,population_evidence_version:1,calculation_version,tier:'A',match_count:10,avg_damage:300};
     const query:any={select:vi.fn().mockReturnThis(),eq:vi.fn().mockReturnThis(),in:vi.fn().mockReturnThis(),
       maybeSingle:vi.fn().mockResolvedValue({data:row,error:null}),limit:vi.fn().mockResolvedValue({data:[row],error:null})};

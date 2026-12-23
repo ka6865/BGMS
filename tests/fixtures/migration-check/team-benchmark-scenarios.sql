@@ -18,6 +18,9 @@ select match_id, 'steam', player_id, jsonb_build_object('fullResult', jsonb_buil
   'squadObservation', jsonb_build_object('version', 1, 'scope', 'squad', 'status', status, 'teamAccountIds', team,
     'knocks', knocks, 'revives', revives, 'tradeKills', trades, 'tradeLatencyTotalMs', latency, 'smokeRescues', smokes, 'eligibleKnocks', tradeable_knocks, 'eligibleTradeKills', tradeable_trades)))
 from team_fixture;
+-- 계산 8 관측이 있는 경기만 기절 후 대응 집계에 들어간다.
+update public.processed_match_telemetry
+set data=jsonb_set(data,'{fullResult,squadObservation,knockResponse}','{"assessable":3,"credits":2.5}'::jsonb) where match_id='tb-1';
 -- Older duplicate observation must lose to the latest row for the same match and team.
 update public.processed_match_telemetry
 set data=jsonb_set(data,'{fullResult,squadObservation,knocks}','90'::jsonb), updated_at=now()-interval '1 day'
@@ -47,6 +50,10 @@ begin
   if squad.tradeable_sample_team_matches <> 1 or squad.tradeable_knocks <> 3 or squad.tradeable_trade_kills <> 1
     or legacy.tradeable_sample_team_matches <> 0 or legacy.tradeable_knocks <> 0 then
     raise exception 'FAIL: tradeable knock benchmark %', row_to_json(squad);
+  end if;
+  if squad.response_sample_team_matches <> 1 or squad.response_assessable_knocks <> 3 or squad.response_credits <> 2.5
+    or duo.response_sample_team_matches <> 0 or duo.response_credits <> 0 then
+    raise exception 'FAIL: knock response benchmark %', row_to_json(squad);
   end if;
   if duo.sample_team_matches <> 1 or duo.knocks <> 3 or duo.revives <> 1 then raise exception 'FAIL: duo team benchmark %', row_to_json(duo); end if;
   if legacy.sample_team_matches <> 1 or legacy.knocks <> 5 then raise exception 'FAIL: calculation version separation %', row_to_json(legacy); end if;

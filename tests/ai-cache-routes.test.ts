@@ -4,7 +4,7 @@ import { APICallError } from "ai";
 import { POST as aiAnalyzePOST } from "../app/api/pubg/ai-analyze/route";
 import { POST as aiSummaryPOST } from "../app/api/pubg/ai-summary/route";
 import { POST as aiSquadPOST } from "../app/api/pubg/ai-squad/route";
-import { ANALYSIS_CALCULATION_VERSION, AI_SQUAD_CACHE_VERSION, AI_MATCH_PROMPT_VERSION, AI_SUMMARY_CACHE_VERSION, GEMINI_MODELS_TO_TRY, POPULATION_EVIDENCE_VERSION, RESULT_VERSION } from "../lib/pubg-analysis/constants";
+import { LATEST_SUPPORTED_CALCULATION_VERSION, ANALYSIS_CALCULATION_VERSION, AI_SQUAD_CACHE_VERSION, AI_MATCH_PROMPT_VERSION, AI_SUMMARY_CACHE_VERSION, GEMINI_MODELS_TO_TRY, POPULATION_EVIDENCE_VERSION, RESULT_VERSION } from "../lib/pubg-analysis/constants";
 import { buildMatchAiActionHints } from "../lib/pubg-analysis/matchAiScenes";
 import { fetchTierBenchmarkStats } from "../lib/pubg-analysis/benchmarkLookup";
 import { SQUAD_SPICY_PASS_LINES } from "../lib/pubg-analysis/squadAiPolicy";
@@ -661,7 +661,7 @@ describe("AI cache route stabilization", () => {
     expect(mockGenerateContentStream).not.toHaveBeenCalled();
   });
 
-  it.each([undefined,1,ANALYSIS_CALCULATION_VERSION + 1])('ai-analyze rejects stale calculation %s before reading prose or calling Gemini',async calculationVersion=>{
+  it.each([undefined,1,LATEST_SUPPORTED_CALCULATION_VERSION + 1])('ai-analyze rejects stale calculation %s before reading prose or calling Gemini',async calculationVersion=>{
     const cache=createQueryChain({data:{ai_result:{text:'legacy'}},error:null});
     const telemetry=createQueryChain({data:createCanonicalAnalyzeRow('calc-old',{calculationVersion}),error:null});
     mockWithAuthGuard.mockResolvedValue({user:{id:'user-1'},supabaseAdmin:createSupabaseMock({match_ai_coaching_cache:cache,processed_match_telemetry:telemetry})});
@@ -2812,8 +2812,8 @@ describe("AI cache route stabilization", () => {
     expect(secondResponse.status).toBe(200);
     expect(mockGenerateContentStream).toHaveBeenCalledTimes(2);
     expect(summaryCache.upsert).toHaveBeenCalledTimes(2);
-    // 요청마다 지원 계산 버전(2·3·4·5·6·7) 수만큼 비교 표본을 조회한다.
-    expect(tierBenchmarks.maybeSingle).toHaveBeenCalledTimes(12);
+    // 요청마다 지원 계산 버전(2~8) 수만큼 비교 표본을 조회한다.
+    expect(tierBenchmarks.maybeSingle).toHaveBeenCalledTimes(14);
   });
 
   it("ai-summary 이전 형식(v1) 캐시 응답은 읽을 때 근거 없는 판단 문구를 정리한다", async () => {

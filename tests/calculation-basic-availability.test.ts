@@ -1,4 +1,4 @@
-import { ANALYSIS_CALCULATION_VERSION } from '../lib/pubg-analysis/constants';
+import { ANALYSIS_CALCULATION_VERSION, LATEST_SUPPORTED_CALCULATION_VERSION } from '../lib/pubg-analysis/constants';
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 import { buildCalculationPendingMatch } from '@/lib/pubg-analysis/calculationAvailability';
 
@@ -73,9 +73,9 @@ describe('calculation rollout preserves official basic records', () => {
     expect((await getWeeklyTopKills()).data[0]).toMatchObject({value: 3, secondary: 400, tier: undefined});
     expect((await getTopTierRanking()).data).toEqual([]);
     expect(rankingCalls).toEqual(expect.arrayContaining([
-      expect.objectContaining({ p_tab: 'damage', p_calculation: ANALYSIS_CALCULATION_VERSION }),
-      expect.objectContaining({ p_tab: 'kills', p_calculation: ANALYSIS_CALCULATION_VERSION }),
-      expect.objectContaining({ p_tab: 'tier', p_calculation: ANALYSIS_CALCULATION_VERSION }),
+      expect.objectContaining({ p_tab: 'damage', p_calculation: LATEST_SUPPORTED_CALCULATION_VERSION }),
+      expect.objectContaining({ p_tab: 'kills', p_calculation: LATEST_SUPPORTED_CALCULATION_VERSION }),
+      expect.objectContaining({ p_tab: 'tier', p_calculation: LATEST_SUPPORTED_CALCULATION_VERSION }),
     ]));
   });
 

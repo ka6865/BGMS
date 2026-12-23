@@ -5,7 +5,7 @@ import { CALCULATION_5_FULL_SWITCH_MIN_MATCHES, CALCULATION_5_REDEFINED_METRICS,
 import { adaptObservedBenchmark } from '../lib/pubg-analysis/benchmarkAdapter';
 
 describe('기존 계산 보존과 신규 계산 공존', () => {
-  it.each([2, 3, 4, 5, 6, 7])('계산 %s를 그대로 조회하며 신규 writer 기준은 7이다', calculationVersion => {
+  it.each([2, 3, 4, 5, 6, 7, 8])('계산 %s를 그대로 조회하며 신규 writer 기준은 7이다', calculationVersion => {
     const fullResult = { matchId: 'match', player_id: 'player', platform: 'steam', v: 73,
       calculationVersion, populationEvidenceVersion: 1, stats: { name: 'Player' },
       benchmark: { score: 77, impactScore: calculationVersion === 2 ? 88 : 84 } };
@@ -18,7 +18,7 @@ describe('기존 계산 보존과 신규 계산 공존', () => {
     expect(ANALYSIS_CALCULATION_VERSION).toBe(7);
   });
 
-  it.each([undefined, null, 1, 8, '2', '3', '4', '5', '6', '7'])('미지원 계산 %s는 조회 근거로 허용하지 않는다', calculationVersion => {
+  it.each([undefined, null, 1, 9, '2', '3', '4', '5', '6', '7', '8'])('미지원 계산 %s는 조회 근거로 허용하지 않는다', calculationVersion => {
     expect(hasSupportedCalculation({ calculationVersion })).toBe(false);
   });
 

@@ -7,7 +7,7 @@ import type { PersistMatchAnalysisResult } from "@/lib/pubg-analysis/persistMatc
 import { noteDatabaseAvailable } from "@/lib/pubg/databaseCircuitBreaker";
 import { buildTelemetryCacheKey, buildTelemetryPlayerKey } from "@/lib/pubg-analysis/telemetryCacheKey.server";
 import {
-  ANALYSIS_CALCULATION_VERSION,
+  ANALYSIS_CALCULATION_VERSION, LATEST_SUPPORTED_CALCULATION_VERSION,
   POPULATION_EVIDENCE_VERSION,
   RESULT_VERSION,
   TELEMETRY_VERSION,
@@ -936,7 +936,7 @@ describe("PUBG match persistence behavior", () => {
     expect(mockPersistMatchAnalysis).toHaveBeenCalledTimes(1);
   });
 
-  it.each([undefined,1,ANALYSIS_CALCULATION_VERSION + 1])('serves only official basic records for outdated arithmetic %s without upstream work',async calculationVersion=>{
+  it.each([undefined,1,LATEST_SUPPORTED_CALCULATION_VERSION + 1])('serves only official basic records for outdated arithmetic %s without upstream work',async calculationVersion=>{
     mockProcessedTelemetryMaybeSingle.mockResolvedValueOnce({data:{match_id:MATCH_ID,player_id:NICKNAME.toLowerCase(),platform:'steam',data:{fullResult:{...analysisResult,v:RESULT_VERSION,calculationVersion,populationEvidenceVersion:POPULATION_EVIDENCE_VERSION,matchId:MATCH_ID,player_id:NICKNAME.toLowerCase(),platform:'steam'}}},error:null});
     const response=await GET(createMatchRequest());
     expect(response.status).toBe(200);

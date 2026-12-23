@@ -1,5 +1,5 @@
 'use server';
-import { ANALYSIS_CALCULATION_VERSION, RESULT_VERSION } from "@/lib/pubg-analysis/constants";
+import { LATEST_SUPPORTED_CALCULATION_VERSION, RESULT_VERSION } from "@/lib/pubg-analysis/constants";
 
 import { getPrivatePlayersList, matchesPrivatePlayer } from "@/lib/pubg/privatePlayers";
 import { createClient } from '@supabase/supabase-js';
@@ -108,7 +108,7 @@ function getModes(filter: GameModeFilter, perspective: PerspectiveFilter): strin
 async function readRanking(tab: 'damage' | 'kills' | 'tier', mode: GameModeFilter, perspective: PerspectiveFilter, matchType: MatchTypeFilter): Promise<RankingQueryResult> {
   const params = {
     p_tab: tab, p_modes: getModes(mode, perspective), p_match_type: matchType,
-    p_calculation: ANALYSIS_CALCULATION_VERSION, p_filter: BENCHMARK_FILTER_VERSION,
+    p_calculation: LATEST_SUPPORTED_CALCULATION_VERSION, p_filter: BENCHMARK_FILTER_VERSION,
     p_population: BENCHMARK_POPULATION_EVIDENCE_VERSION, p_result: RESULT_VERSION,
   };
   try {
