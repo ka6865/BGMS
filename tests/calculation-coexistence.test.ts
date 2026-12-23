@@ -5,7 +5,7 @@ import { CALCULATION_5_FULL_SWITCH_MIN_MATCHES, CALCULATION_5_REDEFINED_METRICS,
 import { adaptObservedBenchmark } from '../lib/pubg-analysis/benchmarkAdapter';
 
 describe('기존 계산 보존과 신규 계산 공존', () => {
-  it.each([2, 3, 4, 5, 6, 7, 8])('계산 %s를 그대로 조회하며 신규 writer 기준은 7이다', calculationVersion => {
+  it.each([2, 3, 4, 5, 6, 7, 8])('계산 %s를 그대로 조회하며 신규 writer 기준은 8이다', calculationVersion => {
     const fullResult = { matchId: 'match', player_id: 'player', platform: 'steam', v: 73,
       calculationVersion, populationEvidenceVersion: 1, stats: { name: 'Player' },
       benchmark: { score: 77, impactScore: calculationVersion === 2 ? 88 : 84 } };
@@ -14,8 +14,8 @@ describe('기존 계산 보존과 신규 계산 공존', () => {
     expect(getValidFullResultForMatch(row, { matchId: 'match', playerId: 'player', platform: 'steam',
       minResultVersion: 73, requireSupportedCalculation: true, requirePopulationEvidence: true })).toEqual(fullResult);
     expect(row).toEqual(snapshot);
-    expect(hasCurrentCalculation(fullResult)).toBe(calculationVersion === 7);
-    expect(ANALYSIS_CALCULATION_VERSION).toBe(7);
+    expect(hasCurrentCalculation(fullResult)).toBe(calculationVersion === 8);
+    expect(ANALYSIS_CALCULATION_VERSION).toBe(8);
   });
 
   it.each([undefined, null, 1, 9, '2', '3', '4', '5', '6', '7', '8'])('미지원 계산 %s는 조회 근거로 허용하지 않는다', calculationVersion => {
@@ -88,9 +88,9 @@ describe('기존 계산 보존과 신규 계산 공존', () => {
 
     it(`칸의 현재 계산 표본이 ${CALCULATION_5_FULL_SWITCH_MIN_MATCHES}경기 이상이면 모든 지표를 현재 계산으로만 비교한다`, async () => {
       const stats = await fetchTierBenchmarkStats(benchmarkDb([
-        row(6, 900, 400, 3), row(7, CALCULATION_5_FULL_SWITCH_MIN_MATCHES, 500, 1)]), scope);
+        row(7, 900, 400, 3), row(8, CALCULATION_5_FULL_SWITCH_MIN_MATCHES, 500, 1)]), scope);
       expect(stats).toMatchObject({ match_count: CALCULATION_5_FULL_SWITCH_MIN_MATCHES, avg_damage: 500, avg_team_wipes: 1,
-        calculation_version: 7 });
+        calculation_version: 8 });
     });
 
     it('계산 5 지표는 계산 6 배포 뒤에도 계산 5·6 표본을 함께 쓴다', async () => {

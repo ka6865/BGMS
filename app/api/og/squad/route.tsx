@@ -4,7 +4,7 @@
 import { ImageResponse } from "next/og";
 import { NextRequest } from "next/server";
 import { getSquadAnalysisData } from "@/lib/pubg-analysis/squadAnalysis";
-import { SQUAD_GRADE_MIN_AXES } from "@/lib/pubg-analysis/squadScore";
+import { LEGACY_SQUAD_GRADE_MIN_AXES, SQUAD_SCORE_VERSION, squadScoreAxes, type SquadScoreKey } from "@/lib/pubg-analysis/squadScore";
 import { blockPrivatePlayer } from "@/lib/pubg/privatePlayerGuard";
 
 export const runtime = "nodejs";
@@ -20,8 +20,14 @@ async function loadOgFont(url: string) {
   return response.arrayBuffer();
 }
 
-const SCORE_KEYS = ["survivalCare", "backupSpeed", "smokeRescue", "damageBalance", "placement"] as const;
-type ScoreKey = (typeof SCORE_KEYS)[number];
+const SCORE_STYLES: Record<SquadScoreKey, { english: string; color: string }> = {
+  knockResponse: { english: "Knock Response", color: "#34d399" },
+  survivalCare: { english: "Revive Rate", color: "#34d399" },
+  backupSpeed: { english: "Backup Speed", color: "#f43f5e" },
+  smokeRescue: { english: "Smoke Rescue", color: "#818cf8" },
+  damageBalance: { english: "Damage Balance", color: "#fbbf24" },
+  placement: { english: "Placement", color: "#c084fc" },
+};
 
 function finiteScore(value: unknown): number | null {
   return typeof value === "number" && Number.isFinite(value) && value >= 0 && value <= 100 ? value : null;
@@ -37,18 +43,12 @@ export async function GET(request: NextRequest) {
   let matchCount = 0;
   let recordedTotal = 0;
   let measuredAxes = 0;
-  let totalAxes: number = SCORE_KEYS.length;
+  let axes = squadScoreAxes(SQUAD_SCORE_VERSION);
   let membersCount = 4;
   let tradeLatencyMs: number | null = null;
   let revives: number | null = null;
   let knocks: number | null = null;
-  let scores: Record<ScoreKey, number | null> = {
-    survivalCare: null,
-    backupSpeed: null,
-    smokeRescue: null,
-    damageBalance: null,
-    placement: null,
-  };
+  let scores: Partial<Record<SquadScoreKey, number | null>> = {};
   let hasData = false;
 
   // 실시간 스쿼드 분석 데이터 조회 (Self-Fetch 우회 로컬 쿼리 실행)
@@ -61,13 +61,15 @@ export async function GET(request: NextRequest) {
         // 등급은 서버가 측정된 항목으로 계산한 값만 쓴다. 항목이 모자라면 준비 중 상태로 둔다.
         const candidateGrade = typeof data.squadGrade === "string" ? data.squadGrade.trim() : "";
         const basis = data.gradeBasis;
-        if (/^[SABCD][+-]?$/.test(candidateGrade) && basis && basis.measuredAxes >= SQUAD_GRADE_MIN_AXES) {
+        // 새 산식은 기절 후 대응과 순위 2개가 있어야 등급이 나온다(computeSquadGrade).
+        const minAxes = data.scoreVersion === SQUAD_SCORE_VERSION ? 2 : LEGACY_SQUAD_GRADE_MIN_AXES;
+        if (/^[SABCD][+-]?$/.test(candidateGrade) && basis && basis.measuredAxes >= minAxes) {
           squadGrade = candidateGrade;
           measuredAxes = basis.measuredAxes;
-          totalAxes = basis.totalAxes;
+          axes = squadScoreAxes(data.scoreVersion);
           matchCount = data.matchCount || 0;
           recordedTotal = data.recordedSummary?.total ?? 0;
-          scores = Object.fromEntries(SCORE_KEYS.map((key) => [key, finiteScore(data.scores?.[key])])) as Record<ScoreKey, number | null>;
+          scores = Object.fromEntries(axes.map(({ key }) => [key, finiteScore(data.scores?.[key])]));
           tradeLatencyMs = typeof data.stats?.avgTradeLatency === "number" ? data.stats.avgTradeLatency : null;
           revives = typeof data.stats?.totalRevives === "number" ? data.stats.totalRevives : null;
           knocks = typeof data.stats?.totalTeammateKnocks === "number" ? data.stats.totalTeammateKnocks : null;
@@ -264,7 +266,7 @@ export async function GET(request: NextRequest) {
                   <span style={{ fontSize: "12px", color: "#6b7280", fontWeight: "800", letterSpacing: "2px" }}>COOPERATIVE GRADE</span>
                   <span style={{ fontSize: "20px", color: "#e4e4e7", fontWeight: "800" }}>협동 시너지 분석 등급</span>
                   <span style={{ fontSize: "13px", color: "#a1a1aa", fontWeight: "500", maxWidth: "280px", lineHeight: "1.4" }}>
-                    소생·백업·연막·딜 균형·순위 성과를 고정 기준 점수로 평가한 협동 등급입니다. 측정 {measuredAxes}/{totalAxes} 항목 기준이며 다른 팀과의 순위가 아닙니다.
+                    {axes.map(({ label }) => label).join("·")} 항목을 고정 기준 점수로 평가한 협동 등급입니다. 측정 {measuredAxes}/{axes.length} 항목 기준이며 다른 팀과의 순위가 아닙니다.
                   </span>
                 </div>
               </div>
@@ -286,20 +288,16 @@ export async function GET(request: NextRequest) {
             }}
           />
 
-          {/* 오른쪽 컬럼: 5대 협동 지표 점수 시각화 */}
+          {/* 오른쪽 컬럼: 협동 지표 점수 시각화 */}
           <div style={{ display: "flex", flexDirection: "column", gap: "16px", minWidth: "420px" }}>
             <div style={{ display: "flex", fontSize: "12px", color: "#6b7280", fontWeight: "800", letterSpacing: "3px", marginBottom: "4px" }}>
               TACTICAL COOPERATION SCORES
             </div>
 
-            {/* 5가지 지표 그래프 목록 */}
-            {[
-              { label: "소생률 (Revive Rate)", score: scores.survivalCare, color: "#34d399", bg: "rgba(52, 211, 153, 0.15)" },
-              { label: "백업 속도 (Backup Speed)", score: scores.backupSpeed, color: "#f43f5e", bg: "rgba(244, 63, 148, 0.15)" },
-              { label: "연막 구출 (Smoke Rescue)", score: scores.smokeRescue, color: "#818cf8", bg: "rgba(99, 102, 241, 0.15)" },
-              { label: "딜 균형 (Damage Balance)", score: scores.damageBalance, color: "#fbbf24", bg: "rgba(251, 191, 36, 0.15)" },
-              { label: "순위 성과 (Placement)", score: scores.placement, color: "#c084fc", bg: "rgba(192, 132, 252, 0.15)" },
-            ].map((metric) => (
+            {/* 지표 그래프 목록 */}
+            {axes.map(({ key, label }) => ({
+              label: `${label} (${SCORE_STYLES[key].english})`, score: scores[key] ?? null, color: SCORE_STYLES[key].color,
+            })).map((metric) => (
               <div
                 key={metric.label}
                 style={{

@@ -26,7 +26,7 @@ import SquadRecapCard from "./SquadRecapCard";
 import SquadCauseScenes, { SquadCauseSceneCardData } from "./SquadCauseScenes";
 import { InlineIconLabel } from "@/components/common/InlineIconLabel";
 import { hasSquadFeedbackContent } from "@/lib/pubg-analysis/squadAiPolicy";
-import { SQUAD_GRADE_MIN_AXES, SQUAD_SCORE_AXES, type SquadScoreKey } from "@/lib/pubg-analysis/squadScore";
+import { squadScoreAxes, type SquadScoreKey } from "@/lib/pubg-analysis/squadScore";
 import type { StatsPlatform } from "@/types/stats-page";
 
 import { createSquadRequestCache, type SquadRequestCache } from "@/lib/stats/squadRequestCache";
@@ -66,6 +66,7 @@ interface MatchSummaryItem {
   createdAt: string;
 }
 
+// 축이 5개(이전 기준)일 때 위에서 시계 방향 순서. 축이 3개면 위·오른쪽 아래·왼쪽 아래만 쓴다.
 const RADAR_LABEL_CLASSES = [
   "absolute top-0 whitespace-nowrap text-[11px] text-zinc-300 font-semibold",
   "absolute right-0 top-1/3 whitespace-nowrap text-[11px] text-zinc-300 font-semibold text-right",
@@ -93,6 +94,7 @@ interface SquadAnalysisData {
     totalTradeKills?: number | null;
   };
   scores: Record<SquadScoreKey, number | null>;
+  scoreVersion?: number;
   squadGrade: string | null;
   gradeBasis?: { measuredAxes: number; totalAxes: number; score: number | null };
   // 같은 팀원 조합의 최근 전적 기록. 상세 분석이 없는 판도 세므로 분석된 판보다 많을 수 있다.
@@ -801,18 +803,20 @@ export default function SquadAnalysisPanel({
     }, 80);
   };
 
+  const scoreAxes = squadScoreAxes(analysisData?.scoreVersion);
+  const radarLabelClasses = scoreAxes.length === 3 ? [0, 2, 3].map((index) => RADAR_LABEL_CLASSES[index]) : RADAR_LABEL_CLASSES;
   // 레이더 꼭짓점 좌표. 측정되지 않은 축은 점을 찍지 않고, 측정된 축이 3개 이상일 때만 다각형을 그린다.
   const radarVertex = (index: number, score: number) => {
-    const angle = (index * 72 - 90) * (Math.PI / 180);
+    const angle = ((index * 360) / scoreAxes.length - 90) * (Math.PI / 180);
     const radius = 80 * (score / 100);
     return { x: 100 + radius * Math.cos(angle), y: 100 + radius * Math.sin(angle) };
   };
   const getRadarPoints = (scores: SquadAnalysisData["scores"]) => {
-    const vertices = SQUAD_SCORE_AXES.flatMap(({ key }, index) => {
+    const vertices = scoreAxes.flatMap(({ key }, index) => {
       const score = scores[key];
       return isFinitePercentMetric(score) ? [radarVertex(index, score)] : [];
     });
-    if (vertices.length < SQUAD_GRADE_MIN_AXES) return null;
+    if (vertices.length < 3) return null;
     return vertices.map(({ x, y }) => `${x.toFixed(1)},${y.toFixed(1)}`).join(" ");
   };
   const scoreLabel = (score: number | null, fallback = "측정 불가") => isFinitePercentMetric(score) ? String(score) : fallback;
@@ -959,8 +963,8 @@ export default function SquadAnalysisPanel({
                 {/* Radial Grid lines (20, 40, 60, 80, 100%) */}
                 {[0.2, 0.4, 0.6, 0.8, 1.0].map((scale, index) => {
                   const r = 80 * scale;
-                  const pts = Array.from({ length: 5 }).map((_, i) => {
-                    const angle = (i * 72 - 90) * (Math.PI / 180);
+                  const pts = scoreAxes.map((_, i) => {
+                    const angle = ((i * 360) / scoreAxes.length - 90) * (Math.PI / 180);
                     return `${(100 + r * Math.cos(angle)).toFixed(1)},${(100 + r * Math.sin(angle)).toFixed(1)}`;
                   }).join(" ");
                   return (
@@ -975,8 +979,8 @@ export default function SquadAnalysisPanel({
                 })}
 
                 {/* Central axes */}
-                {Array.from({ length: 5 }).map((_, i) => {
-                  const angle = (i * 72 - 90) * (Math.PI / 180);
+                {scoreAxes.map((_, i) => {
+                  const angle = ((i * 360) / scoreAxes.length - 90) * (Math.PI / 180);
                   const x = 100 + 80 * Math.cos(angle);
                   const y = 100 + 80 * Math.sin(angle);
                   return (
@@ -1007,7 +1011,7 @@ export default function SquadAnalysisPanel({
                 )}
 
                 {/* Data Points */}
-                {radarPoints !== null && SQUAD_SCORE_AXES.map(({ key }, i) => {
+                {radarPoints !== null && scoreAxes.map(({ key }, i) => {
                   const score = analysisData.scores[key];
                   if (!isFinitePercentMetric(score)) return null;
                   const { x, y } = radarVertex(i, score);
@@ -1026,8 +1030,8 @@ export default function SquadAnalysisPanel({
               </svg>
  
               {/* Dynamic Axis Labels */}
-              {SQUAD_SCORE_AXES.map(({ key, label }, i) => (
-                <div key={key} className={RADAR_LABEL_CLASSES[i]}>{label} ({scoreLabel(analysisData.scores[key], "미측정")})</div>
+              {scoreAxes.map(({ key, label }, i) => (
+                <div key={key} className={radarLabelClasses[i]}>{label} ({scoreLabel(analysisData.scores[key], "미측정")})</div>
               ))}
             </div>
  

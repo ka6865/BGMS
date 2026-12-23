@@ -73,6 +73,7 @@ export interface PersistedFinalResult extends JsonObject {
     suppRate?: number | null;
     coverRate?: number | null;
     coverRateSampleCount?: number;
+    knockResponse?: { credits?: number } | null;
   };
   killContribution?: JsonObject & {
     solo?: number;
@@ -588,6 +589,7 @@ export function buildBenchmarkRow(
       })(),
       teammateKnocks,
     ),
+    knock_response_credits: nullableNonNegativeDecimal(finalResult.tradeStats?.knockResponse?.credits),
     solo_kill_rate: nullableRatioPercent(soloKills, totalKillContribution),
     reversal_rate: nullableNonNegativePercent(finalResult.duelStats?.reversalRate),
     duel_win_rate: nullableNonNegativePercent(finalResult.duelStats?.duelWinRate),

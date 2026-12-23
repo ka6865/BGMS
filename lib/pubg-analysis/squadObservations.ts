@@ -214,9 +214,18 @@ export function aggregateSquadObservations(matches: Array<{matchId:string;observ
   const trades=sum('tradeKills'),latency=sum('tradeLatencyTotalMs');
   // 이전 분석 결과에는 잡을 수 있었던 기절 값이 없어, 값이 있는 경기만 따로 합친다.
   const eligibleRows = valid ? values.filter(row=>count(row!.eligibleKnocks)) : [];
+  // [계산 8] 기절 후 대응도 값이 있는 경기만 합친다.
+  const responses = valid ? values.flatMap(row => {
+    const r = row!.knockResponse;
+    return r && count(r.assessable) && finite(r.credits) && r.credits >= 0 && r.credits <= r.assessable * 1.5 ? [r] : [];
+  }) : [];
+  const responseSum = (key: keyof KnockResponseCounts) => responses.reduce((n, r) => n + (r[key] ?? 0), 0);
   const eligibleSum = (key:'eligibleKnocks'|'eligibleTradeKills') => eligibleRows.length ? eligibleRows.reduce((n,row)=>n+row![key]!,0) : null;
   return { scope:'squad' as const,version:SQUAD_OBSERVATION_VERSION,status:valid?'observed' as const:'missing' as const,
     matchCount:values.length,knocks:sum('knocks'),revives:sum('revives'),smokeRescues:sum('smokeRescues'),tradeKills:trades,
     avgTradeLatency:trades!==null&&trades>0&&latency!==null?latency/trades:null,
-    eligibleMatchCount:eligibleRows.length,eligibleKnocks:eligibleSum('eligibleKnocks'),eligibleTradeKills:eligibleSum('eligibleTradeKills') };
+    eligibleMatchCount:eligibleRows.length,eligibleKnocks:eligibleSum('eligibleKnocks'),eligibleTradeKills:eligibleSum('eligibleTradeKills'),
+    knockResponse: responses.length ? { matchCount: responses.length, credits: responseSum('credits'), assessable: responseSum('assessable'),
+      responded: responseSum('responded'), revives: responseSum('revives'), trades: responseSum('trades'), both: responseSum('both'),
+      impossible: responseSum('impossible') } : null };
 }

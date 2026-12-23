@@ -388,10 +388,7 @@ describe('티어 산정 및 조기 탈락 폴백 엔진 검증', () => {
       initiativeRate: 50,
       counterLatencyMs: 500,
       pressureIndex: 2,
-      smokeRate: 50,
       suppCount: 2,
-      reviveRate: 50,
-      tradeRate: 50,
       teamWipes: 1,
       reversalRate: 50,
       deathPhase: 5,
@@ -515,10 +512,8 @@ describe('티어 산정 및 조기 탈락 폴백 엔진 검증', () => {
       initiativeRate: 90,
       counterLatencyMs: 150,
       pressureIndex: 4.8,
-      smokeRate: 95,
       suppCount: 8,
-      reviveRate: 95,
-      tradeRate: 95,
+      knockResponse: { credits: 4, revives: 2, trades: 2 },
       teamWipes: 3,
       reversalRate: 90,
       deathPhase: 8,
@@ -540,10 +535,8 @@ describe('티어 산정 및 조기 탈락 폴백 엔진 검증', () => {
       initiativeRate: 75,
       counterLatencyMs: 300,
       pressureIndex: 4.2,
-      smokeRate: 80,
       suppCount: 5,
-      reviveRate: 80,
-      tradeRate: 80,
+      knockResponse: { credits: 3.5, revives: 2, trades: 2 },
       teamWipes: 2,
       reversalRate: 70,
       deathPhase: 7,
@@ -566,10 +559,7 @@ describe('티어 산정 및 조기 탈락 폴백 엔진 검증', () => {
       initiativeRate: 92,
       counterLatencyMs: -1,
       pressureIndex: 7.19,
-      smokeRate: 0,
       suppCount: 0,
-      reviveRate: 100,
-      tradeRate: 100,
       teamWipes: 8,
       reversalRate: -1,
       deathPhase: 0,
@@ -582,11 +572,8 @@ describe('티어 산정 및 조기 탈락 폴백 엔진 검증', () => {
       kills: 12,
       damageDealt: 1250,
       teamDamageShare: 84,
-      safeRevivesWithoutSmoke: 1,
       teamMode: "duo" as const,
-      tradeKills: 2,
-      revives: 1,
-      smokeRescues: 0,
+      knockResponse: { credits: 2, revives: 1, trades: 1 },
     };
 
     const result = getBenchmarkTier(miramarCarryInput, false);
@@ -601,7 +588,7 @@ describe('티어 산정 및 조기 탈락 폴백 엔진 검증', () => {
     expect(result.impactReasons).toEqual(expect.arrayContaining([
       "10킬 이상 화력 캐리",
       "1000딜 이상 압도적 화력",
-      "연막 없이 안전 소생",
+      "기절 후 대응 여러 번 성공",
     ]));
     expect(result.impactReasons).not.toContain("1등 보너스");
   });
@@ -613,10 +600,7 @@ describe('티어 산정 및 조기 탈락 폴백 엔진 검증', () => {
       initiativeRate: 35,
       counterLatencyMs: -1,
       pressureIndex: 1.2,
-      smokeRate: -1,
       suppCount: 0,
-      reviveRate: -1,
-      tradeRate: -1,
       teamWipes: 0,
       reversalRate: -1,
       deathPhase: 0,
@@ -630,9 +614,6 @@ describe('티어 산정 및 조기 탈락 폴백 엔진 검증', () => {
       damageDealt: 180,
       teamDamageShare: 20,
       teamMode: "squad" as const,
-      tradeKills: 0,
-      revives: 0,
-      smokeRescues: 0,
     }, false);
 
     expect(result.impactReasons).not.toContain("승리 기여 근거 2개");
@@ -643,7 +624,7 @@ describe('티어 산정 및 조기 탈락 폴백 엔진 검증', () => {
   it.each([undefined, null, -1, Number.NaN, Number.POSITIVE_INFINITY])('미측정 고립 지수 %s는 승리 기여 근거로 세지 않는다', (isolationIndex) => {
     const input = {
       rankPct: 0.05, survivalTime: 1700, initiativeRate: 35, counterLatencyMs: -1,
-      pressureIndex: 1.2, smokeRate: -1, suppCount: 0, reviveRate: -1, tradeRate: -1,
+      pressureIndex: 1.2, suppCount: 0,
       teamWipes: 0, reversalRate: -1, deathPhase: 9, suppRate: -1,
       survivalRankPct: 1 / 25, myKnockCount: 0, myDeathCount: 1, winPlace: 1,
       kills: 1, damageDealt: 180, teamDamageShare: 20, teamMode: 'squad' as const,
@@ -667,10 +648,7 @@ describe('티어 산정 및 조기 탈락 폴백 엔진 검증', () => {
       initiativeRate: 50,
       counterLatencyMs: -1,
       pressureIndex: 3,
-      smokeRate: -1,
       suppCount: 0,
-      reviveRate: -1,
-      tradeRate: -1,
       teamWipes: 0,
       reversalRate: -1,
       deathPhase: 0,
@@ -683,9 +661,6 @@ describe('티어 산정 및 조기 탈락 폴백 엔진 검증', () => {
       kills: 3,
       damageDealt: 450,
       teamDamageShare: 35,
-      tradeKills: 0,
-      revives: 0,
-      smokeRescues: 0,
     };
 
     const duo = getBenchmarkTier({ ...base, teamMode: "duo" as const }, false);
@@ -702,10 +677,7 @@ describe('티어 산정 및 조기 탈락 폴백 엔진 검증', () => {
       initiativeRate: 40,
       counterLatencyMs: -1,
       pressureIndex: 2,
-      smokeRate: -1,
       suppCount: 0,
-      reviveRate: -1,
-      tradeRate: -1,
       teamWipes: 3,
       reversalRate: -1,
       deathPhase: 0,
@@ -719,9 +691,6 @@ describe('티어 산정 및 조기 탈락 폴백 엔진 검증', () => {
       damageDealt: 180,
       teamDamageShare: 18,
       teamMode: "squad" as const,
-      tradeKills: 0,
-      revives: 0,
-      smokeRescues: 0,
     }, false);
 
     expect(result.impactBonus).toBeLessThanOrEqual(5);
@@ -736,10 +705,7 @@ describe('티어 산정 및 조기 탈락 폴백 엔진 검증', () => {
       initiativeRate: 40,
       counterLatencyMs: -1,
       pressureIndex: 2,
-      smokeRate: 0,
       suppCount: 0,
-      reviveRate: 100,
-      tradeRate: 100,
       teamWipes: 1,
       reversalRate: -1,
       deathPhase: 0,
@@ -753,13 +719,11 @@ describe('티어 산정 및 조기 탈락 폴백 엔진 검증', () => {
       damageDealt: 220,
       teamDamageShare: 18,
       teamMode: "squad" as const,
-      tradeKills: 1,
-      revives: 1,
-      smokeRescues: 0,
+      knockResponse: { credits: 2, revives: 1, trades: 1 },
     }, false);
 
     expect(result.contributionTypes).toEqual(expect.arrayContaining(["RECOVERY", "SUPPORT"]));
-    expect(result.impactReasons).toEqual(expect.arrayContaining(["소생 성공", "트레이드 성공"]));
+    expect(result.impactReasons).toEqual(expect.arrayContaining(["기절 후 대응 여러 번 성공"]));
   });
 
   it('솔로 고킬 치킨은 팀 지표 없이 화력형 캐리로 인정한다', () => {
@@ -769,10 +733,7 @@ describe('티어 산정 및 조기 탈락 폴백 엔진 검증', () => {
       initiativeRate: 70,
       counterLatencyMs: -1,
       pressureIndex: 4,
-      smokeRate: -1,
       suppCount: 0,
-      reviveRate: -1,
-      tradeRate: -1,
       teamWipes: 0,
       reversalRate: -1,
       deathPhase: 0,
@@ -797,10 +758,7 @@ describe('티어 산정 및 조기 탈락 폴백 엔진 검증', () => {
       initiativeRate: 70,
       counterLatencyMs: -1,
       pressureIndex: 4,
-      smokeRate: -1,
       suppCount: 0,
-      reviveRate: -1,
-      tradeRate: -1,
       teamWipes: 4,
       reversalRate: -1,
       deathPhase: 0,
@@ -814,8 +772,7 @@ describe('티어 산정 및 조기 탈락 폴백 엔진 검증', () => {
       damageDealt: 1000,
       teamDamageShare: 50,
       teamMode: "squad" as const,
-      tradeKills: 1,
-      revives: 1,
+      knockResponse: { credits: 2, revives: 1, trades: 1 },
     };
     const safe = getBenchmarkTier(highImpactInput, false);
     const risky = getBenchmarkTier({
@@ -847,10 +804,7 @@ describe('티어 산정 및 조기 탈락 폴백 엔진 검증', () => {
       initiativeRate: -1,
       counterLatencyMs: -1,
       pressureIndex: 1.0,
-      smokeRate: -1,
       suppCount: 0,
-      reviveRate: -1,
-      tradeRate: -1,
       teamWipes: 0,
       reversalRate: -1,
       deathPhase: 2,
@@ -869,10 +823,7 @@ describe('티어 산정 및 조기 탈락 폴백 엔진 검증', () => {
       initiativeRate: -1,
       counterLatencyMs: -1,
       pressureIndex: 1.0,
-      smokeRate: -1,
       suppCount: 0,
-      reviveRate: -1,
-      tradeRate: -1,
       teamWipes: 0,
       reversalRate: -1,
       deathPhase: 4,

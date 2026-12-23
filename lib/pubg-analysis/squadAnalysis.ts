@@ -5,7 +5,7 @@ import { squadDamageBaseline, sumTeamBenchmarkRows, toTeamBenchmarkStats, type T
 import { isTrustedBenchmarkAggregate } from "./benchmarkLookup";
 import { aggregateSquadFocusFire } from "./squadFocusFire";
 import { SQUAD_ANALYSIS_MATCH_LIMIT } from "./squadAiContract";
-import { computeSquadGrade, computeSquadScores } from "./squadScore";
+import { computeSquadGrade, computeSquadScores, squadScoreVersion } from "./squadScore";
 import { loadSquadHistory, resolveSquadNames, recentTeamMatchIds, recordedSquadSummary, recordedTeamMatches, withPendingTeamMatches } from "./squadRecordedMatches";
 import { createServiceRoleSupabase } from "@/lib/server/serviceRoleSupabase.server";
 import {
@@ -485,6 +485,7 @@ export async function getSquadAnalysisData(nickname: string, platform: string = 
     totalTradeableKnocks: squadObservation.eligibleKnocks,
     totalTradeableTradeKills: squadObservation.eligibleTradeKills,
     totalTradeKills: squadObservation.tradeKills,
+    knockResponse: squadObservation.knockResponse,
   };
   const scores = computeSquadScores({
     stats: teamStats,
@@ -496,8 +497,10 @@ export async function getSquadAnalysisData(nickname: string, platform: string = 
       ? recordedSummary.matches.map(match => match.winPlace)
       : targetMatches.map(match => (match.data as any)?.fullResult?.stats?.winPlace)),
     matchCount,
+    knockResponse: squadObservation.knockResponse,
   });
-  const gradeResult = computeSquadGrade(scores);
+  const scoreVersion = squadScoreVersion(squadObservation.knockResponse);
+  const gradeResult = computeSquadGrade(scores, scoreVersion);
 
   const matchesSummary = targetMatches.map(m => {
     const fullResult = (m.data as any)?.fullResult || {};
@@ -553,6 +556,7 @@ export async function getSquadAnalysisData(nickname: string, platform: string = 
     squadObservation,
     stats: teamStats,
     scores,
+    scoreVersion,
     squadGrade: gradeResult.grade,
     gradeBasis: { measuredAxes: gradeResult.measuredAxes, totalAxes: gradeResult.totalAxes, score: gradeResult.score },
     roleProfiles,

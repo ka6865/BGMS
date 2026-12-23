@@ -443,8 +443,6 @@ export class AnalysisEngine {
     }
 
     const rescueSummary = summarizeRescueEpisodes(this.state);
-    // [계산 5] 내 연막 후보 없이 완료한 소생 = 내 소생 - (같은 사건에 내 연막도 붙은 내 소생)
-    const safeRevivesWithoutSmoke = Math.max(0, this.state.myReviveCount - rescueSummary.reviveWithOwnSmokeCount);
 
     const avgTradeLat = this.state.tradeLatencies.length > 0 ? this.state.tradeLatencies.reduce((a, b) => a + b, 0) / this.state.tradeLatencies.length : null;
     const duelWinRate = (pData.duelWins + pData.duelLosses) > 0 ? (pData.duelWins / (pData.duelWins + pData.duelLosses)) * 100 : null;
@@ -660,11 +658,7 @@ export class AnalysisEngine {
         initiativeRate: initiativeRate ?? -1,
         counterLatencyMs: avgReactLat ?? -1,
         pressureIndex: pressureIndex ?? -1,
-        // [V68.0] 기회가 발생하지 않은 항목은 -1을 넘겨서 100% 만점 처리하도록 함.
-        smokeRate: this.state.totalTeammateKnocks > 0 ? (this.state.totalSmokeRescues / this.state.totalTeammateKnocks) * 100 : -1,
         suppCount: this.state.totalSuppCount,
-        reviveRate: this.state.totalTeammateKnocks > 0 ? (this.state.myReviveCount / this.state.totalTeammateKnocks) * 100 : -1,
-        tradeRate: this.state.totalTeammateKnocks > 0 ? (Math.min(this.state.totalTeammateKnocks, this.state.totalTradeKills) / this.state.totalTeammateKnocks) * 100 : -1,
         teamWipes: this.state.wipedTeamsByUserParticipation.size,
         reversalRate: reversalRate ?? -1,
         deathPhase: deathPhase ?? -1,
@@ -683,13 +677,10 @@ export class AnalysisEngine {
         kills: myStats.kills ?? 0,
         damageDealt: processedDamageDealt,
         teamDamageShare: teamDamageShare ?? -1,
-        safeRevivesWithoutSmoke,
         teamMode: (this.state.gameMode || "").includes("solo")
           ? "solo"
           : (this.state.gameMode || "").includes("duo") ? "duo" : "squad",
-        tradeKills: this.state.totalTradeKills,
-        revives: this.state.myReviveCount,
-        smokeRescues: this.state.totalSmokeRescues
+        knockResponse: response?.me ?? null
       }, (this.state.gameMode || "").includes("solo")),
       isValidBenchmark: (myStats.timeSurvived || 0) >= 300,
       timeline: this.state.timeline.sort((a, b) => a.ts - b.ts),

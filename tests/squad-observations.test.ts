@@ -89,6 +89,13 @@ describe('tradeable knock aggregation',()=>{
     expect(result).toMatchObject({status:'observed',matchCount:2,knocks:12,eligibleMatchCount:1,eligibleKnocks:4,eligibleTradeKills:1});
     expect(aggregateSquadObservations([{matchId:'m2',observation:base}])).toMatchObject({eligibleMatchCount:0,eligibleKnocks:null});
   });
+  it('sums knock responses only over matches that recorded them',()=>{
+    const response={knocks:6,credits:3.5,responded:3,revives:2,trades:2,both:1,resolvedByTeam:0,impossible:2,alreadyResolved:0,noResult:1,unmeasured:0,assessable:4};
+    const rows=[{matchId:'m1',observation:{...base,knockResponse:response}},{matchId:'m2',observation:{...base,knockResponse:response}},{matchId:'m3',observation:base}];
+    expect(aggregateSquadObservations(rows).knockResponse).toEqual({matchCount:2,credits:7,assessable:8,responded:6,revives:4,trades:4,both:2,impossible:4});
+    expect(aggregateSquadObservations([rows[2]]).knockResponse).toBeNull();
+    expect(aggregateSquadObservations([{matchId:'m1',observation:{...base,knockResponse:{...response,credits:9}}}]).knockResponse).toBeNull();
+  });
   it('rejects tradeable counts that exceed their parents',()=>{
     expect(aggregateSquadObservations([{matchId:'m1',observation:{...base,eligibleKnocks:7,eligibleTradeKills:0}}]).status).toBe('missing');
     expect(aggregateSquadObservations([{matchId:'m1',observation:{...base,eligibleKnocks:4,eligibleTradeKills:3}}]).status).toBe('missing');
