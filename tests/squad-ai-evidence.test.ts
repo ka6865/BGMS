@@ -45,6 +45,14 @@ describe("squad partial evidence prose", () => {
 });
 
 describe("스쿼드 서버 응답 품질", () => {
+  it.each(["mild", "spicy"] as const)("평균보다 느린 백업 속도를 강점으로 쓰지 않는다: %s", (coachingStyle) => {
+    const strength = "아군 기절 후 백업 속도는 12.67초로 전체 팀 평균 12.20초보다 0.47초 느리지만 빠른 복구가 돋보여.";
+    const run = (avgTradeLatency: number) => applySquadEvidencePolicy({ summary: "요약", strength, weakness: "", coaching: "", overallOpinion: "", memberFeedbacks: [] },
+      { totalTradeKills: 11, avgTradeLatency }, null, undefined, [], { coachingStyle, benchmarkStats: { avgTradeLatency: 12200 } }).strength;
+    expect(run(12670)).toBe("");
+    expect(run(11000)).not.toBe("");
+  });
+
   const source = { summary: "요약", strength: "", weakness: "", coaching: "", overallOpinion: "요약", memberFeedbacks: [] };
   const performance = { enemyDowns: 12, teamDowns: 25 };
 

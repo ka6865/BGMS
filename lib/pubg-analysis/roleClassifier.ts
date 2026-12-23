@@ -510,11 +510,13 @@ export function classifyRole(stats: any, _bench: any, overallTier: string, optio
     .map((key) => `${METRIC_LABELS[key]} ${formatTopShare(metricPercentiles[key]!)}`);
 
   // 약점: 판정 가능한 지표 중 하위 20% 이하인 가장 낮은 것. 솔로에서는 팀 지표를 보지 않는다.
+  // 아군이 기절한 뒤 살릴지 싸울지는 상황에 달려 있어 구조율·복수 처치율이 낮은 것은 약점으로 말하지 않는다.
   const weakest = (Object.entries(metricPercentiles) as Array<[RoleMetricKey, number | null]>)
-    .filter((entry): entry is [RoleMetricKey, number] => entry[1] !== null && !(isSoloMode && TEAM_ONLY_METRICS.has(entry[0])))
+    .filter((entry): entry is [RoleMetricKey, number] => entry[1] !== null && !(isSoloMode && TEAM_ONLY_METRICS.has(entry[0]))
+      && entry[0] !== "rescueRate" && entry[0] !== "tradeRate")
     .sort((a, b) => a[1] - b[1])[0];
   const weakness = weakest && weakest[1] <= WEAKNESS_MAX_PERCENTILE
-    ? `${METRIC_LABELS[weakest[0]]}이(가) 다른 플레이어 대비 하위 ${Math.max(1, Math.round(weakest[1]))}%입니다.`
+    ? `${METRIC_LABELS[weakest[0]]} 기록이 다른 플레이어 대비 하위 ${Math.max(1, Math.round(weakest[1]))}%입니다.`
     : null;
 
   const mLen = Math.max(1, finiteOrNull(stats?.mLen) ?? 1);

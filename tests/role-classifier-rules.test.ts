@@ -269,8 +269,14 @@ describe("role selection", () => {
 describe("weakness and badges", () => {
   it("reports the weakest metric only when it is in the bottom 20%", () => {
     expect(classify({ ...STRONG_POINT_MAN, avgDuelWinRate: 30, totalDuelWins: 3, totalDuelLosses: 7 }).weakness)
-      .toBe("1:1 승률이(가) 다른 플레이어 대비 하위 3%입니다.");
+      .toBe("1:1 승률 기록이 다른 플레이어 대비 하위 3%입니다.");
     expect(classify({ ...STRONG_POINT_MAN, ...MEDIAN_EXECUTOR }).weakness).toBeNull();
+  });
+
+  it("does not call a low revive or revenge rate a weakness", () => {
+    const result = classify({ ...STRONG_POINT_MAN, ...MEDIAN_EXECUTOR, totalTeammateKnocks: 12, totalRevCount: 0, totalTradeKills: 0 });
+    expect(result.scores.shield).toBeLessThan(20);
+    expect(result.weakness).toBeNull();
   });
 
   it("adds vehicle and signature weapon badges without replacing the role title", () => {

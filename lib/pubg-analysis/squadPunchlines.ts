@@ -141,9 +141,11 @@ function teamCandidates(input: SquadPunchlineInput): Candidate[] {
   if (assessable !== null && responded !== null && assessable >= MIN_RESPONSE_KNOCKS && responded <= assessable) {
     const rate = responded / assessable;
     if (rate >= RESPONSE_HIGH[input.teamMode ?? "squad"]) {
+      const recorded = finiteNonNegative(response.matchCount), observed = finiteNonNegative(stats.observedMatchCount);
       candidates.push({
         id: "knock_response_high", kind: "hype", metric: "knockResponse",
-        fact: `손쓸 수 있었던 아군 기절 ${assessable}번 중 ${responded}번을 살리거나 되갚는 데 성공했습니다.`,
+        // 이전 계산 경기에는 이 기록이 없다. 일부 경기만 셌으면 몇 경기인지 밝힌다.
+        fact: `${recorded && observed && recorded < observed ? `기록이 남은 ${recorded}경기에서 ` : ""}손쓸 수 있었던 아군 기절 ${assessable}번 중 ${responded}번을 살리거나 되갚는 데 성공했습니다.`,
         weight: rate,
       });
     }

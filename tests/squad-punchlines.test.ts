@@ -79,6 +79,9 @@ describe("squad punchline team facts", () => {
       teamMode, stats: { ...teamInput().stats, knockResponse: { responded, assessable } },
     })).find((item) => item.metric === "knockResponse");
     expect(response(11, 12)).toMatchObject({ id: "knock_response_high", kind: "hype", fact: "손쓸 수 있었던 아군 기절 12번 중 11번을 살리거나 되갚는 데 성공했습니다." });
+    // 이전 계산 경기가 섞여 일부 경기만 셌으면 경기 수를 밝힌다.
+    expect(selectSquadPunchlines(teamInput({ stats: { ...teamInput().stats, observedMatchCount: 20, knockResponse: { responded: 15, assessable: 16, matchCount: 11 } } }))
+      .find((item) => item.metric === "knockResponse")?.fact).toMatch(/^기록이 남은 11경기에서 손쓸 수 있었던 아군 기절 16번 중 15번/);
     // 듀오는 대응이 쉬워 기준이 더 높다.
     expect(response(13, 15)).toBeDefined();
     expect(response(13, 15, "duo")).toBeUndefined();

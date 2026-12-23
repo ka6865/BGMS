@@ -141,7 +141,7 @@ ${performance ? `- 팀 성적: ${performance.grade} 등급, ${performance.score}
 (A score is points from fixed cut-offs, not a percentage and not a ranking against other teams. Write it as "N점", never as "N%". Never call it 실력.)
 
 [기절 후 대응 (팀 성적에는 들어가지 않는 참고 기록)]
-${response ? `- 손쓸 수 있었던 아군 기절 ${response.assessable}번 중 ${response.responded}번 대응 (살림 ${response.revives}번, 눕힌 적을 잡음 ${response.trades}번, 둘 다 한 기절 ${response.both}번은 양쪽에 포함)
+${response ? `${response.matchCount < matchCount ? `- 이 기록이 남은 경기: ${matchCount}경기 중 ${response.matchCount}경기. 횟수를 말할 때 이 경기 수를 쓴다\n` : ""}- 손쓸 수 있었던 아군 기절 ${response.assessable}번 중 ${response.responded}번 대응 (살림 ${response.revives}번, 눕힌 적을 잡음 ${response.trades}번, 둘 다 한 기절 ${response.both}번은 양쪽에 포함)
 - 이미 확킬됐거나 손쓸 수 없어 판정에서 뺀 기절 ${response.impossible}번` : "- 기록 없음. 평가하지 않음"}
 (Reviving the teammate and killing the enemy who knocked them down are equally good. Never say the team should have revived instead of fighting, and never blame a knock that got no response.)
     `.trim();

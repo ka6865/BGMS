@@ -272,8 +272,13 @@ export function applySquadEvidencePolicy<T>(result: T, stats: Record<string, unk
     && (compact(sentence).includes(factCore(item.fact)) || jabSentences(item.id).some(jab => compact(sentence).includes(jab))));
   // 대조가 든 문장("우승 1회를 기록했지만 나머지 두 경기에서는 …")은 뒤 절이 칸에 맞는 내용일 수 있어 남긴다.
   const CONTRAST = /지만|는데|반면|그러나|하지만/u;
+  // 전체 팀 평균보다 느린 백업은 강점이 아니다("0.47초 느리지만 빠른 복구가 돋보여"). 다른 지표가 섞인 문장은 건드리지 않는다.
+  const slowerBackup = tradeLatencyEvaluable && Number(options.benchmarkStats?.avgTradeLatency) > 0
+    && Number(stats.avgTradeLatency) > Number(options.benchmarkStats?.avgTradeLatency);
+  const onlyBackup = (sentence: string) => BACKUP_SPEED_PATTERN.test(sentence) && !isSquadWithheldCopy(sentence)
+    && !REVIVE_TOPIC.test(sentence) && !OTHER_TOPIC.test(sentence.replace(/백업/gu, ""));
   const misplaced: Record<string, (sentence: string) => boolean> = {
-    strength: sentence => !CONTRAST.test(sentence) && citesPunchline(sentence, ["roast"]),
+    strength: sentence => (slowerBackup && onlyBackup(sentence)) || (!CONTRAST.test(sentence) && citesPunchline(sentence, ["roast"])),
     // 소생률은 높을 때 칭찬으로만 쓴다. 낮아도 확킬이나 포기한 판단이 섞여 약점이 아니다.
     weakness: sentence => onlyRevives(sentence) || /연막\s*(?:구출|구조|소생|복구)[^.!?]{0,20}(?:\d+\s*(?:회|건|번)|없었|없습니다|못했|한\s*번도)/u.test(sentence)
       || (!CONTRAST.test(sentence) && citesPunchline(sentence, ["hype"])),
@@ -341,8 +346,7 @@ export function applySquadEvidencePolicy<T>(result: T, stats: Record<string, unk
     for (const field of ["summary", "strength", "overallOpinion"]) {
       if (typeof output[field] !== "string") continue;
       output[field] = (output[field] as string).split(/(?<=[.!?。！？])\s+/u).map(sentence =>
-        BACKUP_SPEED_PATTERN.test(sentence) && TEAM_PRAISE.test(sentence) && !isSquadWithheldCopy(sentence)
-          && !REVIVE_TOPIC.test(sentence) && !OTHER_TOPIC.test(sentence.replace(/백업/gu, ""))
+        onlyBackup(sentence) && TEAM_PRAISE.test(sentence)
           ? `${ANALYZED_SCOPE.exec(sentence)?.[0].trim().concat(" ") ?? scope}${fact}` : sentence).join(" ");
     }
   }
