@@ -331,14 +331,17 @@ describe("매운맛 개인 칭찬", () => {
       expect(low.strength).toContain("팀 킬 합이 15회");
       expect(enough.strength).toContain("캐리");
       // 다른 팀원의 캐리, 이름이 더 긴 팀원, 킬 몫 별명은 남긴다.
-      const others: any = applySquadEvidencePolicy({ ...result, strength: "A가 먼저 쓰러졌지만 B가 팀을 캐리했어. A2은 팀 딜 12%를 혼자 떠안은 캐리야. A는 팀 킬 40%를 책임진 킬 캐리야." }, stats, "B", undefined, profiles(133), { coachingStyle });
+      const others: any = applySquadEvidencePolicy({ ...result, strength: "A가 먼저 쓰러졌지만 B가 팀을 캐리했어. A2은 팀 딜 42%를 혼자 떠안은 캐리야. A는 팀 킬 40%를 책임진 킬 캐리야." }, stats, "B", undefined, profiles(133), { coachingStyle });
       expect(others.strength).toContain("B가 팀을 캐리했어");
-      expect(others.strength).toContain("A2은 팀 딜 12%를 혼자 떠안은 캐리야");
+      expect(others.strength).toContain("A2은 팀 딜 42%를 혼자 떠안은 캐리야");
       expect(others.strength).toContain("킬 캐리야");
       // 다른 팀원이 별명의 주어이면 남기고, 소수점 비중도 문장 안으로 본다.
-      const subject: any = applySquadEvidencePolicy({ ...result, strength: "A 대신 B가 팀 딜 20%를 혼자 떠안은 캐리야. A는 팀 딜 54.5%를 혼자 떠안은 캐리야." }, stats, "B", undefined, profiles(133), { coachingStyle });
+      const subject: any = applySquadEvidencePolicy({ ...result, strength: "A 대신 B가 팀 딜 45%를 혼자 떠안은 캐리야. A는 팀 딜 54.5%를 혼자 떠안은 캐리야." }, stats, "B", undefined, profiles(133), { coachingStyle });
       expect(subject.strength).toContain("A 대신 B가");
       expect(subject.strength).not.toContain("54.5%");
+      // 균등 몫과 비슷한 비중은 이름과 상관없이 캐리로 부르지 않는다.
+      const even: any = applySquadEvidencePolicy({ ...result, strength: "화력의 31%를 혼자 떠안은 캐리가 있어. 팀 킬 합이 15회야." }, stats, "B", undefined, profiles(300), { coachingStyle });
+      expect(even.strength).toBe("팀 킬 합이 15회야.");
       expect(enough.memberFeedbacks[0].praise).toMatch(/^팀 딜 54%와 킬 40%, (?!.*기록했)/u);
     }
     // 비중 값 없이 불러도 평가어를 다시 붙이지 않는다.
@@ -349,9 +352,32 @@ describe("매운맛 개인 칭찬", () => {
 
 describe("펀치라인 라벨 정리", () => {
   it("모델이 옮겨 적은 → 한마디: 라벨은 지우고 문장은 남긴다", () => {
-    const input = { summary: "구조 성공률 46.3%로 평균보다 높습니다. → 한마디: 일으켜 세우는 손만큼은 평균을 가볍게 넘겼네.", strength: "", weakness: "", coaching: "", overallOpinion: "총평", memberFeedbacks: [] };
+    const input = { summary: "교전에서 적을 눕힌 횟수가 46번으로 우리 팀이 누운 20번보다 많습니다. → 한마디: 일으켜 세우는 손만큼은 평균을 가볍게 넘겼네.", strength: "", weakness: "", coaching: "", overallOpinion: "총평", memberFeedbacks: [] };
     const result = sanitizeSquadAbilityClaims(input);
-    expect(result.summary).toBe("구조 성공률 46.3%로 평균보다 높습니다. 일으켜 세우는 손만큼은 평균을 가볍게 넘겼네.");
+    expect(result.summary).toBe("교전에서 적을 눕힌 횟수가 46번으로 우리 팀이 누운 20번보다 많습니다. 일으켜 세우는 손만큼은 평균을 가볍게 넘겼네.");
     expect(sanitizeSquadAbilityClaims(result)).toEqual(result);
+  });
+});
+
+describe("피아식별 농담", () => {
+  const timeline = [
+    { type: "TEAM_KNOCK", ts: 1000, attacker: "A", playerName: "B" },
+    { type: "DOWNED", ts: 2000, attacker: "b", playerName: "A", isMe: true },
+    { type: "TEAM_KNOCK", ts: 3000, attacker: "Enemy", playerName: "C" },
+    { type: "TEAM_KNOCK", ts: 4000, attacker: "C", playerName: "C" },
+  ];
+  it("같은 팀원을 눕힌 사람에게만 횟수를 남기고 조언에 한 번 붙인다", () => {
+    const records = build([{ team: team(300, 900, 1200), timeline }, { team: team(300, 900, 1200), timeline: [] }]);
+    expect(records.get("a")?.friendlyKnocks).toEqual({ count: 1, matches: 2 });
+    expect(records.get("b")?.friendlyKnocks).toEqual({ count: 1, matches: 2 });
+    expect(records.get("c")).not.toHaveProperty("friendlyKnocks");
+    const roleProfiles = ["A", "B", "C"].map(name => ({ name, records: records.get(name.toLowerCase())! }));
+    const result = { summary: "요약", strength: "", weakness: "", coaching: "", overallOpinion: "총평", memberFeedbacks: ["A", "B", "C"].map(name => ({ name, praise: "", fault: "", advice: "" })) };
+    for (const coachingStyle of ["spicy", "mild"] as const) {
+      const once: any = applySquadEvidencePolicy(result, {}, null, undefined, roleProfiles, { coachingStyle });
+      expect(once.memberFeedbacks[0].advice).toMatch(/^관측 2판에서 우리 팀원을 눕힌 게 1번.*(?:닉네임|우리 편|피아식별)/u);
+      expect(once.memberFeedbacks[2].advice).not.toContain("눕힌");
+      expect(applySquadEvidencePolicy(once, {}, null, undefined, roleProfiles, { coachingStyle })).toEqual(once);
+    }
   });
 });

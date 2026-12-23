@@ -21,6 +21,8 @@ interface Comparison {
   v1: number | null;
   v2: number | null;
   winner: "nick1" | "nick2" | "draw";
+  /** 우열을 내지 않고 기록만 보여주는 항목. */
+  recordOnly?: boolean;
 }
 
 interface BattleResult {
@@ -35,6 +37,7 @@ interface BattleResult {
   tierMatchCount1?: number;
   tierMatchCount2?: number;
   tierScopeMismatch?: boolean;
+  tierBasis?: "current" | "previous" | null;
   matchCount1: number;
   matchCount2: number;
   availableMatchCount1: number;
@@ -730,6 +733,8 @@ function BattleContent() {
 
               {result.tierScopeMismatch && <p className="px-4 pb-4 text-center text-xs leading-relaxed text-sky-200">한 명은 솔로, 다른 한 명은 팀 경기 위주라 점수 배점이 달라 등급 비교는 보류합니다.</p>}
               {result.tacticalComparable === false && <p className="px-4 pb-4 text-center text-xs leading-relaxed text-sky-200">재계산이 필요한 경기가 포함되어 킬·피해량으로 비교합니다. 전술 지표와 등급은 보류합니다.</p>}
+              {result.tacticalComparable && !result.tierScopeMismatch && result.tierBasis === null && <p className="px-4 pb-4 text-center text-xs leading-relaxed text-sky-200">점수 기준이 바뀌어, 같은 기준으로 분석한 경기가 양쪽 모두 5경기 이상일 때 등급을 비교합니다.</p>}
+              {result.tierBasis === "previous" && <p className="px-4 pb-4 text-center text-xs leading-relaxed text-sky-200">등급은 양쪽 모두 이전 기준으로 분석한 경기로 비교했습니다.</p>}
               {/* 항목별 비교 */}
               <div className="flex flex-col gap-3 px-2 pb-2">
                 {result.comparisons.map((c) => {
@@ -744,13 +749,13 @@ function BattleContent() {
                                  "border-white/10 bg-white/5"
                       }`}
                     >
-                      <div className={`flex-1 text-right font-black text-lg md:text-2xl tracking-tighter ${c.v1 === null ? "text-sky-200" : n1Wins ? "text-indigo-400" : "text-white/30"}`}>
-                        {typeof c.v1 === "number" ? c.v1.toFixed(1) : "보류"}<span className="text-[10px] md:text-xs ml-0.5 opacity-60">{c.v1 !== null ? c.unit : ""}</span>
+                      <div className={`flex-1 text-right font-black text-lg md:text-2xl tracking-tighter ${c.v1 === null ? "text-sky-200" : n1Wins ? "text-indigo-400" : c.recordOnly ? "text-white/80" : "text-white/30"}`}>
+                        {typeof c.v1 === "number" ? c.v1.toFixed(1) : c.recordOnly ? "기록 없음" : "보류"}<span className="text-[10px] md:text-xs ml-0.5 opacity-60">{c.v1 !== null ? c.unit : ""}</span>
                       </div>
 
                       <div className="w-20 md:w-32 text-center shrink-0">
                         <div className="text-[9px] md:text-[10px] text-gray-400 font-black uppercase tracking-widest mb-1">{c.label}</div>
-                        <div className="flex items-center justify-center gap-1 md:gap-2 mt-1">
+                        {c.recordOnly ? <div className="mt-1 text-[10px] font-bold text-gray-400">기록만 표시</div> : <div className="flex items-center justify-center gap-1 md:gap-2 mt-1">
                           <div className={`w-1.5 h-1.5 md:w-2.5 md:h-2.5 rounded-full transition-all ${n1Wins ? "bg-indigo-400 shadow-[0_0_10px_rgba(99,102,241,1)] scale-110" : "bg-white/10"}`} />
                           <div className={`text-[10px] md:text-xs font-black transition-colors ${
                             n1Wins ? "text-indigo-400" :
@@ -760,11 +765,11 @@ function BattleContent() {
                             {n1Wins ? "◀" : n2Wins ? "▶" : "—"}
                           </div>
                           <div className={`w-1.5 h-1.5 md:w-2.5 md:h-2.5 rounded-full transition-all ${n2Wins ? "bg-rose-400 shadow-[0_0_10px_rgba(244,63,94,1)] scale-110" : "bg-white/10"}`} />
-                        </div>
+                        </div>}
                       </div>
 
-                      <div className={`flex-1 text-left font-black text-lg md:text-2xl tracking-tighter ${c.v2 === null ? "text-sky-200" : n2Wins ? "text-rose-400" : "text-white/30"}`}>
-                        {typeof c.v2 === "number" ? c.v2.toFixed(1) : "보류"}<span className="text-[10px] md:text-xs ml-0.5 opacity-60">{c.v2 !== null ? c.unit : ""}</span>
+                      <div className={`flex-1 text-left font-black text-lg md:text-2xl tracking-tighter ${c.v2 === null ? "text-sky-200" : n2Wins ? "text-rose-400" : c.recordOnly ? "text-white/80" : "text-white/30"}`}>
+                        {typeof c.v2 === "number" ? c.v2.toFixed(1) : c.recordOnly ? "기록 없음" : "보류"}<span className="text-[10px] md:text-xs ml-0.5 opacity-60">{c.v2 !== null ? c.unit : ""}</span>
                       </div>
                     </div>
                   );

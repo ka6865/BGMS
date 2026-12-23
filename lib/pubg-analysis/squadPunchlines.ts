@@ -28,8 +28,7 @@ export interface SquadPunchlineMember {
 export interface SquadPunchlineInput {
   teamMode?: "duo" | "squad";
   stats?: Record<string, unknown> | null;
-  scores?: Record<string, unknown> | null;
-  squadGrade?: string | null;
+  performance?: { enemyDowns?: unknown; teamDowns?: unknown } | null;
   benchmarkStats?: Record<string, unknown> | null;
   matchesSummary?: ReadonlyArray<{ winPlace?: unknown; matchId?: unknown }> | null;
   roleProfiles?: ReadonlyArray<SquadPunchlineMember> | null;
@@ -44,14 +43,16 @@ const MIN_TRADE_KILLS = SQUAD_MIN_TRADE_KILLS;
 const MIN_KNOCKS = SQUAD_MIN_KNOCKS;
 // 전체 팀 평균 대비 30% 이상 차이가 나야 놀리거나 띄운다. 작은 차이는 재료가 아니다.
 const RATIO_THRESHOLD = 1.3;
-// 구조 성공률 차이는 최소 5%p 이상일 때만 쓴다.
-const MIN_REVIVE_RATE_GAP = 5;
 // 연막 구출 비율은 전체 팀 평균(약 7%)이 낮아 차이 3%p 이상, 성공 2회 이상일 때만 띄운다.
 const MIN_SMOKE_RATE_GAP = 3;
 const SMOKE_RESCUE_HYPE_MIN = 2;
-// 복수 성공률은 잡을 수 있었던 기절(적 플레이어가 100m 안에서 눕힘)이 10회 이상일 때만, 차이 5%p 이상이면 쓴다.
-const MIN_TRADEABLE_KNOCKS = 10;
-const MIN_TRADE_RATE_GAP = 5;
+// 교전 손익은 양쪽 기절이 10번 이상일 때만 말한다. 2026-12 예행 계산에서 65%는 A 등급, 45%는 C 등급 근처였다.
+const MIN_FIGHT_DOWNS = 10;
+const FIGHT_SHARE_HIGH = 0.65;
+const FIGHT_SHARE_LOW = 0.45;
+// 기절 후 대응 칭찬 기준은 모드별 상위 10% 안팎이다(계산 8 재계산 표본 676경기). 듀오는 한 명만 대응하면 돼 전체적으로 높다.
+const MIN_RESPONSE_KNOCKS = 8;
+const RESPONSE_HIGH = { squad: 0.85, duo: 0.9 } as const;
 // 경기당 기절 수는 관측 경기가 3경기 이상일 때만 평균과 비교한다.
 const MIN_KNOCK_MATCHES = 3;
 // 우승 0회 놀림은 최근 5경기 이상일 때만 쓴다. 최고 순위 띄움은 3위 이내일 때만 쓴다.
@@ -62,6 +63,7 @@ const MIN_TEAM_KILLS_FOR_SHARE = 5;
 // 개인 비중 기준: 최소 40%, 또는 균등 비중(100 / 인원)의 1.4배 중 큰 값을 높은 비중으로 본다.
 const SHARE_HIGH_FLOOR = 40;
 const SHARE_HIGH_FAIR_RATIO = 1.4;
+export const squadHighShareFloor = (memberCount: number) => Math.max(SHARE_HIGH_FLOOR, (100 / memberCount) * SHARE_HIGH_FAIR_RATIO);
 // 개인 딜 비중이 20% 미만이거나 균등 비중의 절반 미만이면 칭찬 재료를 만들지 않는다. 비중은 다른 팀원 몫에 따라 낮아지므로 놀림 재료도 아니다.
 const DAMAGE_LOW_CEILING = 20;
 const DAMAGE_LOW_FAIR_RATIO = 0.5;
@@ -78,10 +80,6 @@ function finiteNonNegative(value: unknown): number | null {
 
 function formatSeconds(ms: number): string {
   return `${(ms / 1000).toFixed(1)}초`;
-}
-
-function formatRate(value: number): string {
-  return `${Math.round(value * 10) / 10}%`;
 }
 
 function shareOf(value: unknown): number | null {
@@ -122,21 +120,34 @@ function teamCandidates(input: SquadPunchlineInput): Candidate[] {
     }
   }
 
-  // 구조 성공률: 아군 소생 수를 아군 기절 수로 나눠 전체 팀 평균 구조율과 비교한다.
-  // 높을 때만 띄운다. 안 살린 기절에는 확킬·살릴 수 없는 위치·일부러 포기한 판단이 섞여 낮다고 놀리지 않는다.
   const knocks = finiteNonNegative(stats.totalTeammateKnocks);
-  const revives = finiteNonNegative(stats.totalRevives);
-  const benchmarkReviveRate = finiteNonNegative(benchmark.avgReviveRate);
-  if (knocks !== null && knocks >= MIN_KNOCKS && revives !== null && revives <= knocks
-    && benchmarkReviveRate !== null && benchmarkReviveRate > 0) {
-    const rate = (revives / knocks) * 100;
-    const gap = rate - benchmarkReviveRate;
-    const text = `아군 기절 ${knocks}회 중 ${revives}회를 살려 구조 성공률 ${formatRate(rate)}, 전체 팀 평균 ${formatRate(benchmarkReviveRate)}`;
-    if (rate >= benchmarkReviveRate * RATIO_THRESHOLD && gap >= MIN_REVIVE_RATE_GAP) {
+
+  // 교전 손익: 눕힌 적과 누운 아군의 비율. 팀 등급에 쓰는 값과 같은 기록이다. 봇은 세지 않는다.
+  const enemyDowns = finiteNonNegative(input.performance?.enemyDowns);
+  const teamDowns = finiteNonNegative(input.performance?.teamDowns);
+  if (enemyDowns !== null && teamDowns !== null && enemyDowns + teamDowns >= MIN_FIGHT_DOWNS) {
+    const share = enemyDowns / (enemyDowns + teamDowns);
+    const text = `교전에서 적을 눕힌 횟수가 ${enemyDowns}번으로 우리 팀이 누운 ${teamDowns}번보다`;
+    if (share >= FIGHT_SHARE_HIGH) {
+      candidates.push({ id: "fight_balance_high", kind: "hype", metric: "fightBalance", fact: `${text} 많습니다.`, weight: Math.min(1, (share - 0.5) * 4) });
+    } else if (share <= FIGHT_SHARE_LOW) {
+      candidates.push({ id: "fight_balance_low", kind: "roast", metric: "fightBalance", fact: `${text} 적습니다.`, weight: Math.min(1, (0.5 - share) * 4) });
+    }
+  }
+
+  // 기절 후 대응: 살리는 것과 눕힌 적을 잡는 것을 같은 값으로 센다. 높을 때만 띄운다. 손쓸 수 없던 기절은 판정에서 이미 빠졌다.
+  const response = (stats.knockResponse ?? {}) as Record<string, unknown>;
+  const assessable = finiteNonNegative(response.assessable);
+  const responded = finiteNonNegative(response.responded);
+  if (assessable !== null && responded !== null && assessable >= MIN_RESPONSE_KNOCKS && responded <= assessable) {
+    const rate = responded / assessable;
+    if (rate >= RESPONSE_HIGH[input.teamMode ?? "squad"]) {
+      const recorded = finiteNonNegative(response.matchCount), observed = finiteNonNegative(stats.observedMatchCount);
       candidates.push({
-        id: "revive_high", kind: "hype", metric: "reviveRate",
-        fact: `${text}로 평균보다 높습니다.`,
-        weight: Math.min(1, gap / benchmarkReviveRate),
+        id: "knock_response_high", kind: "hype", metric: "knockResponse",
+        // 이전 계산 경기에는 이 기록이 없다. 일부 경기만 셌으면 몇 경기인지 밝힌다.
+        fact: `${recorded && observed && recorded < observed ? `기록이 남은 ${recorded}경기에서 ` : ""}손쓸 수 있었던 아군 기절 ${assessable}번 중 ${responded}번을 살리거나 되갚는 데 성공했습니다.`,
+        weight: rate,
       });
     }
   }
@@ -155,31 +166,6 @@ function teamCandidates(input: SquadPunchlineInput): Candidate[] {
         id: "smoke_rescue_high", kind: "hype", metric: "smokeRescueRate",
         fact: `아군 기절 ${knocks}회 중 연막 구출 ${smokeRescues}회로 전체 팀 평균보다 높습니다.`,
         weight: Math.min(1, gap / benchmarkSmokeRate),
-      });
-    }
-  }
-
-  // 복수 성공률: 잡을 수 있었던 기절 중 30초 안에 팀원이 그 적을 잡은 비율. 원거리·자기장 기절은 분모에서 뺐다.
-  // 근거 후처리가 백업 속도 표본이 모자란 문장의 "백업"을 지우므로 문장에는 "복수 성공률"만 쓴다.
-  const tradeableKnocks = finiteNonNegative(stats.totalTradeableKnocks);
-  const tradeableTrades = finiteNonNegative(stats.totalTradeableTradeKills);
-  const benchmarkTradeRate = finiteNonNegative(benchmark.avgTradeableTradeRate);
-  if (tradeableKnocks !== null && tradeableKnocks >= MIN_TRADEABLE_KNOCKS && tradeableTrades !== null
-    && tradeableTrades <= tradeableKnocks && benchmarkTradeRate !== null && benchmarkTradeRate > 0) {
-    const rate = (tradeableTrades / tradeableKnocks) * 100;
-    const gap = rate - benchmarkTradeRate;
-    const text = `100m 안에서 적에게 누운 아군 기절 ${tradeableKnocks}회 중 ${tradeableTrades}회를 30초 안에 갚아 복수 성공률 ${formatRate(rate)}, 전체 팀 평균 ${formatRate(benchmarkTradeRate)}`;
-    if (rate * RATIO_THRESHOLD <= benchmarkTradeRate && -gap >= MIN_TRADE_RATE_GAP) {
-      candidates.push({
-        id: "trade_rate_low", kind: "roast", metric: "tradeableTradeRate",
-        fact: `${text}로 평균보다 낮습니다.`,
-        weight: Math.min(1, -gap / benchmarkTradeRate),
-      });
-    } else if (rate >= benchmarkTradeRate * RATIO_THRESHOLD && gap >= MIN_TRADE_RATE_GAP) {
-      candidates.push({
-        id: "trade_rate_high", kind: "hype", metric: "tradeableTradeRate",
-        fact: `${text}로 평균보다 높습니다.`,
-        weight: Math.min(1, gap / benchmarkTradeRate),
       });
     }
   }
@@ -274,7 +260,7 @@ export function selectSquadMemberPunchlines(input: Pick<SquadPunchlineInput, "ro
   const teamKills = members.reduce((sum, { profile }) => sum + (finiteNonNegative(profile.totalKills) ?? 0), 0);
   const killSharesMeasurable = teamKills >= MIN_TEAM_KILLS_FOR_SHARE;
   const fairShare = 100 / members.length;
-  const highFloor = Math.max(SHARE_HIGH_FLOOR, fairShare * SHARE_HIGH_FAIR_RATIO);
+  const highFloor = squadHighShareFloor(members.length);
   const lowCeiling = Math.min(DAMAGE_LOW_CEILING, fairShare * DAMAGE_LOW_FAIR_RATIO);
 
   return members.flatMap(({ profile, name }): SquadMemberPunchline[] => {
@@ -315,11 +301,11 @@ export function selectSquadMemberPunchlines(input: Pick<SquadPunchlineInput, "ro
 const SQUAD_PUNCHLINE_JABS: Readonly<Record<string, readonly string[]>> = {
   backup_slow: ["아군 기절 뒤 복수까지, 이 정도면 기록부도 기다리다 지치겠어."],
   backup_fast: ["백업만큼은 배달 앱보다 빨랐네."],
-  trade_rate_low: ["가까운 거리 기절 기록에 비해 복수 기록은 한참 모자라네."],
-  trade_rate_high: ["아군 기절 뒤 30초 안에 갚은 기록은 평균을 넘겼네."],
+  fight_balance_high: ["상대 팀이 이 스쿼드 만나면 한숨부터 쉬겠네."],
+  fight_balance_low: ["교전 계산서가 아직은 상대 편이네."],
+  knock_response_high: ["누운 팀원을 그냥 두고 가는 법이 드문 스쿼드네."],
   knocks_many: ["바닥이랑 이렇게 친한 스쿼드는 오랜만이야. 눕는 것도 재능이면 재능이지."],
   knocks_few: ["좀처럼 안 눕는 스쿼드네. 바닥이 서운해하겠어."],
-  revive_high: ["일으켜 세우는 손만큼은 평균을 가볍게 넘겼네."],
   smoke_rescue_high: ["연막 구출 기록이 또렷하게 남았네. 연막 장인 인정."],
   wins_zero: ["우승 트로피 진열장은 아직 텅 비어 있어."],
   wins_some: ["치킨 먹은 기록은 부정할 수가 없네."],
@@ -351,10 +337,10 @@ const TEAM_JABS: Record<string, { duo: string[]; squad: string[]; strong?: strin
     squad: ["복수 처치까지 팀 회의 한 번 열겠는데?", "갚긴 갚았어. 근데 갚을 때쯤엔 다들 까먹었겠다."],
     strong: ["복수 처치까지 몇 부작이냐? 결말은 봐서 다행이야.", "복수 기다리다 원한부터 식겠다."],
   },
-  trade_rate_low: {
-    duo: ["둘이서 복수극 찍기엔 결말이 좀 싱겁다.", "짝꿍 복수 성공률은 응원 소리로도 안 가려지네."],
-    squad: ["팀 복수 성공률 앞에선 의리 얘기 잠깐 접자.", "복수 성공률에 사이다가 좀 모자라네."],
-    strong: ["이 성공률로 복수극 찍으면 관객이 먼저 복수하겠다.", "복수 성공률 보니까 내 속이 다 막히네."],
+  fight_balance_low: {
+    duo: ["둘이 싸우러 간 건지 누우러 간 건지 헷갈리네.", "상대 듀오 하이라이트에 둘이 자주 나오겠다."],
+    squad: ["상대 팀 킬로그에 우리 이름이 더 잘 보이네.", "이러면 상대 팀이 우리 만나길 기다리겠다."],
+    strong: ["상대 팀이 단골 손님이라고 쿠폰 찍어 주겠다.", "이 정도면 상대 팀 하이라이트에 고정 출연이네."],
   },
   knocks_many: {
     duo: ["둘이 바닥이랑 친해질 필요까진 없잖아.", "듀오 기절 기록이 꽤 묵직한데?"],
@@ -366,9 +352,9 @@ const TEAM_JABS: Record<string, { duo: string[]; squad: string[]; strong?: strin
     squad: ["치킨 회식은 일단 다음 판으로 미루자.", "팀 회식 메뉴에서 치킨은 잠시 빼자."],
   },
   backup_fast: { duo: ["짝꿍 복수는 특급 배송이네.", "둘이 찍는 복수극에 뜸 들이는 장면은 짧네."], squad: ["이 팀 복수는 당일 배송도 느리겠다.", "복수 처치 속도는 인정이야."] },
-  trade_rate_high: { duo: ["짝꿍 복수 기록은 속이 시원하네.", "이 듀오 복수극은 결말 맛집이네."], squad: ["복수 성공률은 팀 자랑으로 써도 되겠어.", "이 팀 복수극은 사이다네."] },
+  fight_balance_high: { duo: ["상대 듀오가 둘을 만나면 한숨부터 쉬겠네.", "둘이서 남의 바닥 청소를 도맡았네."], squad: ["상대 팀이 우리 발소리만 들어도 싫어하겠다.", "교전 끝나면 바닥에 있는 건 주로 상대네."] },
+  knock_response_high: { duo: ["짝꿍 눕히면 둘 중 하나는 꼭 돌려받네.", "짝꿍 누운 자리에 그냥 지나가는 법이 드물네."], squad: ["이 팀 한 명 눕히면 뒷감당이 피곤하겠다.", "누가 눕기만 하면 다들 바빠지는 팀이네."] },
   knocks_few: { duo: ["둘이 바닥이랑 거리 두기 잘했네.", "이 듀오 기절 기록은 깔끔하네."], squad: ["바닥이 이 팀을 좀 서운해하겠어.", "팀 기절 기록은 잔소리할 맛이 안 나네."] },
-  revive_high: { duo: ["둘이서 응급실까지 운영하냐?", "짝꿍 일으키는 기록은 인정할게."], squad: ["이 팀은 응급실 간판 달아도 되겠네.", "소생 기록만 보면 의료진이 따로 없네."] },
   smoke_rescue_high: { duo: ["짝꿍 구출 연막은 박수 쳐 줄게.", "이 듀오 연막 구출 기록은 인정."], squad: ["팀 연막 구출 기록은 내 잔소리까지 가렸네.", "연막 구출 기록은 팀 자랑감이야."] },
   wins_some: { duo: ["둘이 치킨 맛은 봤네. 인정.", "둘이 닭다리 하나씩은 확실히 챙겼네."], squad: ["치킨 회식은 말로만 한 게 아니네.", "이 팀 치킨 기록엔 토 달 수가 없네."] },
   best_rank_top: { duo: ["둘이서 시상대까지는 올라갔네.", "듀오 최고 순위는 자랑해도 되겠어."], squad: ["최고 순위는 팀 사진 찍을 만하네.", "이 팀 최고 순위에는 박수 칠게."] },
@@ -386,7 +372,6 @@ export function squadCloserSeed(input: Parameters<typeof squadLineSeed>[0], name
 // 저장된 AI 답변에는 예전 한마디가 남아 있다. 캐시를 다시 만들지 않고 읽을 때 지금 문구로 바꾼다.
 const RETIRED_JABS: Readonly<Record<string, string>> = {
   "갚긴 갚았어. 근데 복수에 이자가 붙겠네.": TEAM_JABS.backup_slow.squad[1],
-  "짝꿍 복수 성공률은 포장해 줄 수가 없네.": TEAM_JABS.trade_rate_low.duo[1],
   "팀 기절 기록은 단체 할인도 없어.": TEAM_JABS.knocks_many.squad[1],
   "이 듀오 치킨값은 실적으로 냈네.": TEAM_JABS.wins_some.duo[1],
   "치킨 회식 영수증은 확실하네.": TEAM_JABS.wins_some.squad[0],

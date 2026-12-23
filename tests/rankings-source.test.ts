@@ -1,4 +1,4 @@
-import { ANALYSIS_CALCULATION_VERSION } from '../lib/pubg-analysis/constants';
+import { LATEST_SUPPORTED_CALCULATION_VERSION } from '../lib/pubg-analysis/constants';
 import {beforeEach,describe,it,expect,vi} from 'vitest';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -46,7 +46,7 @@ describe('랭킹 데이터 원장',()=>{
  });
  it('계산 버전을 전달하되 비공개 판단은 DB의 현재 설정으로 수행한다',async()=>{
   await getTopTierRanking();
-  expect(m.rpc).toHaveBeenCalledWith('get_pubg_rankings_cached',expect.objectContaining({p_tab:'tier',p_calculation:ANALYSIS_CALCULATION_VERSION,p_result:73}));
+  expect(m.rpc).toHaveBeenCalledWith('get_pubg_rankings_cached',expect.objectContaining({p_tab:'tier',p_calculation:LATEST_SUPPORTED_CALCULATION_VERSION,p_result:73}));
   expect(m.rpc.mock.calls[0][1]).not.toHaveProperty('p_excluded');
   expect(m.abort.mock.calls[0][0]).toBeInstanceOf(AbortSignal);
  });

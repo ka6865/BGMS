@@ -23,7 +23,7 @@ import { fetchMatchBandBenchmarkStats } from "../lib/pubg-analysis/benchmarkLook
 import { aggregateMatches, isCompetitiveMatch, normalizedMatchMode } from "../lib/pubg-analysis/matchAggregate";
 import { isAiSummaryEligibleMatch } from "../lib/pubg-analysis/matchEligibility";
 import { selectBestMatches, selectRecentMatches } from "../lib/pubg-analysis/recentMatchSelection";
-import { recentSummaryPattern, buildSummaryCardEvidenceForMatches, calculateBoundedRate, groupSummaryMatchesByMode, hasCompatiblePopulationEvidence, hasCurrentResultVersion, matchBenchmarkBand, summaryBenchContext } from "../lib/pubg-analysis/summaryCardInputs";
+import { recentSummaryPattern, buildSummaryCardEvidenceForMatches, groupSummaryMatchesByMode, hasCompatiblePopulationEvidence, hasCurrentResultVersion, matchBenchmarkBand, summaryBenchContext } from "../lib/pubg-analysis/summaryCardInputs";
 
 dotenv.config({ path: path.resolve(process.cwd(), ".env.local") });
 dotenv.config();
@@ -75,9 +75,7 @@ async function main() {
     const benchmark = contextMatches.length > 0 ? adaptObservedBenchmark(raw) : null;
     const stats = aggregateMatches(cardMatches);
     const evidence = buildSummaryCardEvidenceForMatches(cardMatches, benchmark, stats);
-    const legacyTopics = selectSummaryDebateTopics(stats, withoutRedefined(benchmark, cardMatches), {
-      userTradeRate: calculateBoundedRate(stats.totalTradeKills, stats.totalTeammateKnocks),
-    });
+    const legacyTopics = selectSummaryDebateTopics(stats, withoutRedefined(benchmark, cardMatches));
     const recentPattern = contextMatches.length ? recentSummaryPattern(selected.map(({ value }) => value).filter(inContext)) : undefined;
     const evidenceTopics = selectSummaryCardTopics(evidence, cardMatches.length, recentPattern);
     const context = { contextId: "replay", gameMode, matchType, tier: raw?.tier ?? null, userMatchCount: cardMatches.length, benchmarkSampleCount: benchmark?.sampleCount ?? null, filterVersion: 8, populationVersion: 1 };

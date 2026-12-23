@@ -1,4 +1,5 @@
 import type { SquadLinks } from "./squadLinks";
+import type { KnockResponse, KnockResponseCounts } from "./knockResponse";
 /** Team observations, independent of the player requesting the analysis. */
 export const SQUAD_OBSERVATION_VERSION = 1;
 export type SquadObservation = {
@@ -16,6 +17,9 @@ export type SquadObservation = {
   // 잡을 수 있었던 기절: 적 플레이어가 100m 안에서 눕힌 기절과, 그 적을 30초 안에 팀원이 잡은 수. 이전 분석 결과에는 없다.
   eligibleKnocks?: number | null;
   eligibleTradeKills?: number | null;
+  // [계산 8] 기절 후 대응. 이전 분석 결과에는 없다.
+  knockResponse?: KnockResponseCounts;
+  firstKnocks?: KnockResponse["firstKnocks"];
 };
 // 공격자와 쓰러진 아군의 거리가 이 안이어야 백업으로 잡을 수 있었던 기절로 본다(cm).
 const TRADE_ELIGIBLE_MAX_DISTANCE_CM = 10_000;
@@ -210,9 +214,42 @@ export function aggregateSquadObservations(matches: Array<{matchId:string;observ
   const trades=sum('tradeKills'),latency=sum('tradeLatencyTotalMs');
   // 이전 분석 결과에는 잡을 수 있었던 기절 값이 없어, 값이 있는 경기만 따로 합친다.
   const eligibleRows = valid ? values.filter(row=>count(row!.eligibleKnocks)) : [];
+  // [계산 8] 기절 후 대응도 값이 있는 경기만 합친다.
+  const responses = valid ? values.flatMap(row => {
+    const r = row!.knockResponse;
+    return r && count(r.assessable) && finite(r.credits) && r.credits >= 0 && r.credits <= r.assessable * 1.5 ? [r] : [];
+  }) : [];
+  const responseSum = (key: keyof KnockResponseCounts) => responses.reduce((n, r) => n + (r[key] ?? 0), 0);
   const eligibleSum = (key:'eligibleKnocks'|'eligibleTradeKills') => eligibleRows.length ? eligibleRows.reduce((n,row)=>n+row![key]!,0) : null;
   return { scope:'squad' as const,version:SQUAD_OBSERVATION_VERSION,status:valid?'observed' as const:'missing' as const,
     matchCount:values.length,knocks:sum('knocks'),revives:sum('revives'),smokeRescues:sum('smokeRescues'),tradeKills:trades,
     avgTradeLatency:trades!==null&&trades>0&&latency!==null?latency/trades:null,
-    eligibleMatchCount:eligibleRows.length,eligibleKnocks:eligibleSum('eligibleKnocks'),eligibleTradeKills:eligibleSum('eligibleTradeKills') };
+    eligibleMatchCount:eligibleRows.length,eligibleKnocks:eligibleSum('eligibleKnocks'),eligibleTradeKills:eligibleSum('eligibleTradeKills'),
+    knockResponse: responses.length ? { matchCount: responses.length, credits: responseSum('credits'), assessable: responseSum('assessable'),
+      responded: responseSum('responded'), revives: responseSum('revives'), trades: responseSum('trades'), both: responseSum('both'),
+      impossible: responseSum('impossible') } : null };
+}
+
+// 먼저 기절한 기록은 점수에 넣지 않고 여러 판에서 반복될 때만 횟수로 보여준다.
+const FIRST_KNOCK_MIN_MATCHES = 5;
+const FIRST_KNOCK_MIN_COUNT = 5;
+const FIRST_KNOCK_MIN_COLLAPSED = 3;
+const FIRST_KNOCK_FAIR_RATIO = 1.3;
+
+/** 반복해서 먼저 기절한 팀원의 계정별 횟수. 기준에 못 미치면 비어 있다. */
+export function repeatedFirstKnocks(observations: ReadonlyArray<SquadObservation | null | undefined>): Map<string, { matchCount: number; count: number; collapsed: number }> {
+  const rows = observations.filter((row): row is SquadObservation => row?.status === 'observed' && Array.isArray(row.firstKnocks) && Array.isArray(row.teamAccountIds));
+  const totals = new Map<string, { matchCount: number; count: number; collapsed: number }>();
+  if (rows.length < FIRST_KNOCK_MIN_MATCHES) return totals;
+  let teamCount = 0;
+  for (const row of rows) for (const [member, count, collapsed] of row.firstKnocks!) {
+    const accountId = row.teamAccountIds[member];
+    if (!accountId || !finite(count) || !finite(collapsed)) continue;
+    const total = totals.get(accountId) ?? { matchCount: rows.length, count: 0, collapsed: 0 };
+    totals.set(accountId, { ...total, count: total.count + count, collapsed: total.collapsed + collapsed });
+    teamCount += count;
+  }
+  const fairShare = teamCount / rows[0].teamAccountIds.length;
+  return new Map([...totals].filter(([, total]) => total.count >= FIRST_KNOCK_MIN_COUNT
+    && total.collapsed >= FIRST_KNOCK_MIN_COLLAPSED && total.count >= fairShare * FIRST_KNOCK_FAIR_RATIO));
 }

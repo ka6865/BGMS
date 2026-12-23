@@ -3,6 +3,8 @@
 import { ISOLATION_MIN_DISTANCE_M, type MatchFight, type MatchReport } from "./matchReport";
 import { DEATH_TYPE_LABELS, describeDeath, FIGHT_OUTCOME_LABELS, formatMatchClock } from "./matchReportView";
 import { WEAPON_NAMES } from "./constants";
+import { timelineKnocks, timelineOwner } from "./knockResponse";
+import { normalizeName } from "./utils";
 import type { TimelineEvent } from "./types";
 
 const SCENE_LABELS: Partial<Record<TimelineEvent["type"], string>> = {
@@ -43,8 +45,17 @@ function toScene(event: unknown): MatchAiScene | null {
 function eligibleScenes(timeline: unknown): MatchAiScene[] {
   if (!Array.isArray(timeline)) return [];
   const seen = new Set<string>();
+  // 소생 장면에는 내가 살린 것과 팀원이 나를 살린 것이 섞여 있다. 내 이름으로 둘을 나누고, 내가 눕힌 팀원을 살린 것은 대응과 구분한다.
+  const myName = timelineOwner(timeline), knocks = timelineKnocks(timeline);
+  const downedByMe = (victim: string, ts: number) => !!myName && knocks.filter((knock) => knock.victim === victim && knock.ts <= ts).at(-1)?.attacker === myName;
   return timeline.flatMap((event) => {
     const scene = toScene(event);
+    if (scene?.event.type === "REVIVE") {
+      const victim = normalizeName(scene.event.victim ?? "");
+      scene.label = scene.event.isSelfRevive ? "자가 소생" : myName && victim === myName ? "소생받음"
+        : downedByMe(victim, scene.event.ts) ? "내가 눕힌 팀원 소생" : "아군 소생";
+    }
+    if (scene?.event.type === "TEAM_KNOCK" && downedByMe(normalizeName(scene.event.playerName ?? scene.event.victim ?? ""), scene.event.ts)) scene.label = "내가 팀원을 눕힘";
     // 같은 종류·같은 시각이 겹치면 첫 장면만 쓴다. 서버와 화면이 같은 장면을 고르게 하기 위함이다.
     if (!scene || seen.has(scene.id)) return [];
     seen.add(scene.id);
@@ -173,7 +184,7 @@ export interface MatchAiActionHint {
 
 const ACTION_TITLES = {
   "zone-knock": "원 안 진입 먼저", "zone-death": "새 원 이동 먼저", "isolated-bleed": "소생 거리 유지",
-  "team-bleed": "연막 후 소생", "third-party": "교전 뒤 주변 확인", rotating: "이동 경로 확인",
+  "team-bleed": "남은 인원 함께 대응", "third-party": "교전 뒤 주변 확인", rotating: "이동 경로 확인",
   ambushed: "다음 멈출 지점 정하기", isolated: "팀원 합류 후 교전", outfought: "한 명에게 사격 집중",
   "zone-damage": "교전 끊고 원 이동", "wasted-opening": "선제 교전 마무리", "shot-first-loss": "짧게 끊어 이동", "hot-landing": "무기 먼저 확보",
 } as const;
@@ -211,7 +222,7 @@ export function buildMatchAiActionHints(match: unknown, catalog = buildMatchAiSc
           add("isolated-bleed", death.timeMs, death.timeMs, `${at} 기절 뒤 소생을 못 받고 사망(가장 가까운 팀원 ${teammate}) → 교전 전에 소생 가능한 거리로 팀원과 붙는다`);
         } else if (lastFightTeamDowns(report, death.timeMs) >= 2) {
           // 팀원이 가까웠는데 못 살렸다면 같은 교전에서 함께 쓰러진 경우다.
-          add("team-bleed", death.timeMs, death.timeMs, `${at} 팀원${teammate ? ` ${teammate}` : ""} 옆에서 같은 교전에 함께 쓰러져 소생을 못 받음 → 한 명이 기절하면 남은 사람은 맞서기 전에 연막부터 깔고 살린다`);
+          add("team-bleed", death.timeMs, death.timeMs, `${at} 팀원${teammate ? ` ${teammate}` : ""} 옆에서 같은 교전에 함께 쓰러져 소생을 못 받음 → 한 명이 기절하면 남은 사람은 눕힌 적을 먼저 끊을지 살릴지 정하고 한쪽으로 함께 움직인다`);
         }
         break;
       case "thirdParty":
@@ -292,6 +303,8 @@ const CLOCK_TOKEN = /(?:약\s*)?(\d{1,3}:[0-5]\d)(?:\s*(?:초|분))?(?:쯤|경)?
 const DISTANCE_TOKEN = /(?:약\s*)?(?<![\d.])(\d{1,4}(?:\.\d+)?)\s*(?:m|미터)(?![A-Za-z])(?:\s*(?:정도|쯤))?(?:에서|의|까지|나)?\s*/gu;
 // 장면 ID는 sceneId 필드에만 쓴다. 문장에 섞인 ID는 괄호째 지운다. "교전(KNOCK-1)은" → "교전은".
 const SCENE_ID_TOKEN = new RegExp(`\\s*\\(?\\b(?:${Object.keys(SCENE_LABELS).join("|")})-\\d+\\b\\)?`, "gu");
+const CLOCK_WITH_SCENE_ID = /\d{1,2}:\d{2}\s*(?:경과\s*)?(?:시점|시각)?(?:에|의)?\s*\(?(?:[A-Z]+_)*[A-Z]+-(\d+)\)?\s*/gu;
+const CLOCK_MOMENT = /(\d{1,2}:\d{2})\s*(?:경과\s*)?(?:시점|시각)(에서는|에는|에|의)/gu;
 // 측정하지 않는 마음가짐·판단을 단정하는 표현. 이 표현이 든 쉼표 구간만 지운다.
 const JUDGMENT_TOKEN = /방심|집중력|멘탈|안일|판단 (?:미스|실수|착오)/u;
 
@@ -328,7 +341,10 @@ export function applyMatchAiClockPolicy(text: string, match: unknown, context?: 
   const { clocks: allowed, distances } = context ?? buildMatchAiSceneContext(match);
   const scrub = (value: unknown): unknown => (typeof value === "string"
     ? dropJudgmentClauses(tidyDamageWording(value)
+      // 시각 뒤에 장면 ID를 붙여 쓰면 시각을 ID 기준으로 맞춘다. 틀린 시각만 지우면 "경과 시점에 장면에서"처럼 조사만 남는다.
+      .replace(CLOCK_WITH_SCENE_ID, (_token, ms: string) => `${formatMatchClock(Number(ms))} `)
       .replace(SCENE_ID_TOKEN, "")
+      .replace(CLOCK_MOMENT, (_token, clock: string, particle: string) => `${clock}${particle === "에서는" ? "에는" : particle}`)
       .replace(KOREAN_CLOCK_TOKEN, (_token, minutes: string, seconds: string) => `${Number(minutes)}:${seconds.padStart(2, "0")}`)
       .replace(CLOCK_TOKEN, (token, clock: string) => (allowed.has(clock) ? token : ""))
       .replace(DISTANCE_TOKEN, (token, meters: string) => (distances.has(Math.round(Number(meters))) ? token : ""))

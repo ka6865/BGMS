@@ -2,7 +2,7 @@ import { playerHistory } from "@/lib/pubg/playerHistory.server";
 import { after, NextResponse } from "next/server";
 import { APICallError, streamText, Output } from "ai";
 import { createGoogle } from "@ai-sdk/google";
-import { AI_SUMMARY_CACHE_VERSION, GEMINI_MODELS_TO_TRY, MAP_NAMES, POPULATION_EVIDENCE_VERSION, RESULT_VERSION } from "@/lib/pubg-analysis/constants";
+import { AI_SUMMARY_CACHE_VERSION, ANALYSIS_CALCULATION_VERSION, GEMINI_MODELS_TO_TRY, MAP_NAMES, POPULATION_EVIDENCE_VERSION, RESULT_VERSION } from "@/lib/pubg-analysis/constants";
 import { estimateUserTier } from "@/lib/pubg-analysis/benchmarkScore";
 import { dominantTierScope, tierScopeOfMode, type TierScope } from "@/lib/pubg-analysis/tierAveraging";
 import { classifyRole, countRoleEvidenceMatches } from "@/lib/pubg-analysis/roleClassifier";
@@ -1169,8 +1169,9 @@ export async function POST(request: Request) {
       "- [INTELLIGENT ANALYSIS] 비교 평균보다 높은 성과는 두 코치 모두 인정하십시오. 매운맛 의견도 억지로 단점을 만들지 말고, 확인되는 보완점이 있으면 다음 행동을 제안하십시오.",
       "- [ZERO HALLUCINATION] 숫자를 인용할 때는 제공된 지표·수치·분모를 그대로 사용하고 추정하지 마십시오. 코치 의견은 숫자 나열보다 그 의미를 설명하고, 상세 수치는 근거 행에서 보여주십시오.",
       "- [READABLE COACHING] kindOpinion/spicyOpinion/reason/evaluation은 각각 짧고 완결된 한국어 1~2문장으로 작성하세요. 코치는 관측된 특징과 다음 행동을 말하며, 근거 표를 읽어 주듯 반복하지 마세요. '모드·매치 유형·티어 기준 BGMS 표본 평균', '[모드 duo · 매치 유형 competitive · 티어 B]', '해당 지표 n=36', 'player-match', ID 및 내부 메타데이터를 의견에 출력하지 마세요. 상세 조건·표본 수는 서버 근거 영역에서 제공합니다. 평균과 값이 같으면 부족하다고 단정하지 마세요.",
-      "- [UTILITY LOGIC] 연막 사용, 피해형 투척, 구출 연막 시도, 아군 기절 대비 연막 구출률은 서로 다른 기록입니다. 연막 사용만으로 생존·엄폐 목적이나 구출 성공을 단정하지 마세요. 피해형과 비피해형의 차이가 작으면 '대부분', '공격형 시도는 적다' 같은 판단을 하지 마세요. 종류별 횟수로 관측된 구성을 설명하고, 구출 성공이 없더라도 구출 시도까지 없었다고 말하지 마세요. 피해형이 아닌 투척을 적중 실패로 계산하지 마세요.",
-      `- [BENCHMARK COMPARISON GUARD] debateIssues의 userStats/benchmarkStats에는 실제로 제공된 ${benchmarkPromptProvenance}가 존재하는 지표만 대조하십시오. 비교 표본이 없거나 개별 지표가 NULL이면 해당 benchmarkStats 행과 비교 문장을 생략하고 값을 추정하지 마십시오. 'Benchmark N/A'나 'N/A'를 출력하는 것을 엄격히 금지합니다. 연막 지표는 분모가 같은 '아군 기절 대비 연막 구출률'과 '${benchmarkPromptProvenance} 기회 대비 평균 연막 구출률'만 1:1 대칭으로 구성하고, '연막 구출률'·'내 연막 구출 성공률'·'내 구출 연막 성공률'처럼 시도 횟수 분모인 라벨은 벤치마크와 비교하지 마십시오. 그 밖에는 1:1 승률, 반격 소요 시간, 백업 속도 등 실제 평균이 명시된 지표만 대조하십시오.`,
+      "- [UTILITY LOGIC] 연막 사용과 피해형 투척은 서로 다른 기록입니다. 연막 사용만으로 생존·엄폐 목적이나 구출 여부를 단정하지 마세요. 피해형과 비피해형의 차이가 작으면 '대부분', '공격형 시도는 적다' 같은 판단을 하지 마세요. 종류별 횟수로 관측된 구성을 설명하세요. 피해형이 아닌 투척을 적중 실패로 계산하지 마세요.",
+      `- [BENCHMARK COMPARISON GUARD] debateIssues의 userStats/benchmarkStats에는 실제로 제공된 ${benchmarkPromptProvenance}가 존재하는 지표만 대조하십시오. 비교 표본이 없거나 개별 지표가 NULL이면 해당 benchmarkStats 행과 비교 문장을 생략하고 값을 추정하지 마십시오. 'Benchmark N/A'나 'N/A'를 출력하는 것을 엄격히 금지합니다. 1:1 승률, 반격 소요 시간, 백업 속도 등 실제 평균이 명시된 지표만 대조하십시오.`,
+      "- [기절 후 대응] 아군을 살린 것과 아군을 눕힌 적을 잡은 것은 같은 가치입니다. 어느 쪽이 먼저였어야 한다고 말하지 말고, 대응하지 못한 횟수를 방치·실패·약점으로 지적하지 마십시오. 소생률·복수 성공률·연막 구출률 같은 비율은 만들지 마십시오.",
       "- [BACKUP OUTCOME LOGIC] 백업 속도는 아군 기절 후 복수 처치까지의 시간입니다. 시간 단독으로 '느린 백업'을 단정하지 말고, 소생·합류·복구에 걸린 시간으로 해석하거나 복구 시간 단축을 지시하지 마십시오.",
       "- [MATCH IMPACT LOGIC] 매치 임팩트가 '하드캐리' 또는 '레전드'인 경기는 단일 경기 하이라이트 성과로 인정하십시오. 낮은 세부 지표를 지적하더라도 판 전체를 실패로 단정하지 말고, 강한 성과와 보완점을 분리하십시오.",
       "- [WIN CONTRIBUTION LOGIC] 1등 자체는 생존 결과입니다. '1등 보너스'라고 표현하지 말고, 화력 캐리/복구 기여/결정적 마무리/승리 기여 근거처럼 행동 기반 근거만 사용하십시오.",
@@ -1178,7 +1179,7 @@ export async function POST(request: Request) {
       "- [TEAM INTENT GUARD] 높은 딜량 비중은 관측된 피해량 분포로만 설명하고 교전 선제성이나 팀원의 행동으로 해석하지 마십시오. 데이터에 명시된 미끼/방치/소생 실패 근거가 없으면 '팀원을 방패', '팀원을 들러리', '팀원을 방치', '혼자 다 해먹', '미끼' 같은 의도 단정 표현을 쓰지 마십시오.",
       "- [TEAM DISMISSAL GUARD] 팀원을 낮춰 부르는 표현은 금지입니다. '팀 지원 지표가 바닥', '나머지 팀원들의 화력 지원이 전무', '팀 전체가 휘청', '존재감이 희미' 대신 '팀 지원 지표 보완', '화력 분담 보완', '교전 기여를 더 선명하게 만들 필요'라고 표현하십시오.",
       "- [OUTPUT SELF CHECK] JSON을 작성한 뒤 signatureSub/finalVerdict/debateIssues/actionItems에 '혼자서 모든 것을 해결', '팀원들의 지원이 부족하다는 방증', '혼자 다 해먹', '팀 민폐', '오만' 같은 표현이 있으면 응답하기 전에 해당 의도 단정을 삭제하고 이 응답에 제공된 주제·지표의 관측 사실로만 다시 쓰십시오. 화력 자료가 없으면 화력이나 교전 주도 평가를 새로 만들지 마십시오.",
-      "- [DATA COMPARISON] 수치 대조는 서버 근거 표에서 보여줍니다. 의견에는 숫자 쌍이나 슬래시 비교를 쓰지 마십시오. 비교를 해석할 때는 실제로 제공된 단일 지표 이름과 관계를 명시하십시오. 실제 값이 그 관계를 뒷받침할 때만 '평균 화력은 비교 평균보다 높습니다.', '복수 성공률은 비교 평균보다 낮습니다.', '백업 속도는 비교 평균보다 빠릅니다.', '복수 성공률은 비교 평균과 같습니다.'처럼 한 문장으로 쓰십시오. 나머지 문장은 유지하거나 바꿀 행동을 설명하고 같은 비교를 반복하지 마십시오. 비교 표본이 없으면 유저 기록을 바탕으로 코칭만 제시하십시오.",
+      "- [DATA COMPARISON] 수치 대조는 서버 근거 표에서 보여줍니다. 의견에는 숫자 쌍이나 슬래시 비교를 쓰지 마십시오. 비교를 해석할 때는 실제로 제공된 단일 지표 이름과 관계를 명시하십시오. 실제 값이 그 관계를 뒷받침할 때만 '평균 화력은 비교 평균보다 높습니다.', '백업 속도는 비교 평균보다 빠릅니다.', '선제 타격 성공률은 비교 평균과 같습니다.'처럼 한 문장으로 쓰십시오. 나머지 문장은 유지하거나 바꿀 행동을 설명하고 같은 비교를 반복하지 마십시오. 비교 표본이 없으면 유저 기록을 바탕으로 코칭만 제시하십시오.",
       "- debateIssues는 반드시 3개를 작성하고, 각 issue의 userStats/benchmarkStats는 항목명(label)과 값의 단위(%, 회, m 등)가 완벽히 대칭되어야 합니다.",
       "반드시 아래 구조의 JSON 객체로만 응답하세요.",
       "{",
@@ -1210,9 +1211,7 @@ export async function POST(request: Request) {
     }
 
     function selectDebateTopics(stats: any, bench: any): string[] {
-      return selectSummaryDebateTopics(stats, bench, {
-        userTradeRate: stats ? calculateBoundedRate(stats.totalTradeKills, stats.totalTeammateKnocks) : null,
-      });
+      return selectSummaryDebateTopics(stats, bench);
     }
 
     let userPrompt = `- 분석 대상: 최근 유효 ${masteryStats.mLen}경기 (랭크 매치: ${masteryStats.rankedCount}판 포함)\n`;
@@ -1245,8 +1244,6 @@ export async function POST(request: Request) {
     }
 
     if (goldenTimeAvg) {
-      const smokeRescueRate = formatBoundedRate(summaryStats.totalSmokeRescues, summaryStats.totalSmokeCount);
-      const smokeOpportunityRate = formatBoundedRate(summaryStats.totalSmokeRescues, summaryStats.totalTeammateKnocks);
       userPrompt += `\n### [전술 지표 분석]\n`;
       userPrompt += `- 교전 타이밍(GoldenTime): ${getGoldenTimePattern(summaryStats.goldenTimeAvg)}\n`;
       userPrompt += `- 평균 백업 속도(Trade): ${summaryStats.avgBackupLatency} (아군 기절 시 적 제압 시간)\n`;
@@ -1260,7 +1257,6 @@ export async function POST(request: Request) {
       }).promptLine}\n`;
       userPrompt += `- 반격 소요 시간: ${summaryStats.avgMeasuredReactionLatency} (피격 전 사격을 구분한 교전의 첫 피격부터 해당 상대에게 첫 명중까지), 3초 내 대응 실패: ${summaryStats.counterObservedMatches > 0 ? `${summaryStats.counterFailureMatches}/${summaryStats.counterObservedMatches}경기` : "측정 불가"}\n`;
       userPrompt += `- 유틸리티 활용: 총 투척 ${formatObservedCount(summaryStats.totalUtilityThrows)} (내 연막 ${summaryStats.totalSmokes}회 사용)\n`;
-      userPrompt += `- 개인 전술 구출: 내 구출 연막 성공률 ${smokeRescueRate} (구출 연막 시도 ${summaryStats.totalSmokeCount}회, 성공 ${summaryStats.totalSmokeRescues}회), 아군 기절 대비 연막 구출률 ${smokeOpportunityRate}\n`;
     }
 
     let trendsData = null;
@@ -1314,6 +1310,7 @@ export async function POST(request: Request) {
     let finalTierBreakdown: any = null; // overall best-match breakdown for the tier card
     let mainTierScope: TierScope | null = null;
     let mainTierMatchCount = 0;
+    let previousBasisMatchCount = 0;
     const overallGroupScores: any[] = [];
 
     const modeGroups = Object.entries(groups).filter(([, matches]) => matches.length > 0);
@@ -1355,6 +1352,7 @@ export async function POST(request: Request) {
           tactical: normalizeObservedBenchmarkScore(breakdown?.tactical),
           survival: normalizeObservedBenchmarkScore(breakdown?.survival),
           score: normalizeBenchmarkScore(matchData?.benchmark?.score),
+          previousBasis: Number(matchData?.calculationVersion) < ANALYSIS_CALCULATION_VERSION,
         };
       });
 
@@ -1410,20 +1408,23 @@ export async function POST(request: Request) {
       userPrompt += `- 유저 티어: ${userTier}\n`;
       userPrompt += `- 비교 표본 출처: ${benchmarkProvenance}\n`;
       if (groupPriorCount > 0) {
-        userPrompt += `- [계산 기록] 이전 계산 경기 ${groupPriorCount}판 포함: 계산 5에서 의미가 바뀐 지표(선제 타격, 압박, 1:1 승률, 복수·백업, 반격, 연막 구출, 솔로 킬 비중)는 비교 평균을 붙이지 않았습니다. 해당 지표는 개인 값만 설명하고 비교하지 마세요.\n`;
+        userPrompt += `- [계산 기록] 이전 계산 경기 ${groupPriorCount}판 포함: 계산 5에서 의미가 바뀐 지표(선제 타격, 압박, 1:1 승률, 복수·백업, 반격, 솔로 킬 비중)는 비교 평균을 붙이지 않았습니다. 해당 지표는 개인 값만 설명하고 비교하지 마세요.\n`;
       }
       userPrompt += `- 평균 화력: ${gStats.avgDamage}${bench?.avgDamage !== undefined ? ` (${metricBenchmarkProvenance("avgDamage")}: 평균 화력 ${bench.avgDamage})` : ""}, 평균 ${gStats.avgKills}킬\n`;
       userPrompt += `- [선제 공격] 선제 타격 성공률: ${formatObservedPercent(gStats.userInitiativeRate)}${bench?.avgInitiativeRate !== undefined && enoughRateSample(gStats.totalInitiativeAttempts) ? ` (${metricBenchmarkProvenance("avgInitiativeRate")}: 선제 타격 성공률 ${bench.avgInitiativeRate}%)` : ""}\n`;
       userPrompt += `- [교전 결정력] 1:1 교전 승률: ${formatObservedPercent(gStats.avgDuelWinRate)}${bench?.avgDuelWinRate !== undefined && enoughRateSample(gStats.totalDuelWins + gStats.totalDuelLosses) ? ` (${metricBenchmarkProvenance("avgDuelWinRate")}: 1:1 교전 승률 ${bench.avgDuelWinRate}%)` : ""}, 승리: ${gStats.totalDuelWins}회, 패배: ${gStats.totalDuelLosses}회, 역전승: ${gStats.totalReversalWins}회\n`;
       userPrompt += `- [교전 압박] 평균 압박 지수: ${formatObservedMetric(gStats.avgPressureIndex)}${bench?.avgPressureIndex !== undefined ? ` (${metricBenchmarkProvenance("avgPressureIndex")}: 압박 지수 ${bench.avgPressureIndex})` : ""}, 최대 교전 거리: ${formatObservedMetric(gStats.totalMaxHitDist, "m")}\n`;
       if (mode !== 'solo') {
-        const smokeRescueSuccessRate = formatBoundedRate(gStats.totalSmokeRescues, gStats.totalSmokeCount);
-        const smokeRescueOpportunityRate = formatBoundedRate(gStats.totalSmokeRescues, gStats.totalTeammateKnocks);
-        const tradeRate = formatBoundedRate(gStats.totalTradeKills, gStats.totalTeammateKnocks);
         const suppRate = formatBoundedRate(gStats.totalObservedSupportKills, gStats.totalObservedTeammateKills);
         userPrompt += `- [팀 내 영향력(딜량/킬 비중)] 적 팀 전멸 기여: ${gStats.totalTeamWipes}회, 화력 집중(점사): ${formatObservedCount(gStats.totalFocusFireCount)}\n`;
-        userPrompt += `- [개인 팀플레이 기여] 아군 기절 ${gStats.totalTeammateKnocks}회 → 내가 한 소생: ${gStats.totalRevCount}회, 내가 만든 복수(Trade): ${gStats.totalTradeKills}회 (복수 성공률: ${tradeRate}${bench?.avgTradeRate !== undefined && enoughRateSample(gStats.totalTeammateKnocks) ? ` vs ${metricBenchmarkProvenance("avgTradeRate")}: 복수 성공률 ${bench.avgTradeRate}%` : ""})\n`;
-        userPrompt += `- [개인 전술 기여] 아군 처치 지원 비율: ${suppRate}, 미끼: ${gStats.totalBaitCount}회, 내 연막 구출 시도/성공: ${gStats.totalSmokeCount}/${gStats.totalSmokeRescues}회, 내 연막 구출 성공률: ${smokeRescueSuccessRate}, 아군 기절 대비 연막 구출률: ${smokeRescueOpportunityRate}${bench?.avgSmokeRate !== undefined && enoughRateSample(gStats.totalTeammateKnocks) ? ` (${metricBenchmarkProvenance("avgSmokeRate")}: 기회 대비 평균 연막 구출률 ${bench.avgSmokeRate}%)` : ""}, 내 총 연막 사용: ${gStats.totalSmokes}회\n`;
+        const response = gStats.knockResponse;
+        userPrompt += response
+          ? `- [기절 후 대응] 판단할 수 있던 아군 기절 ${response.assessable}회 중 ${response.responded}회 대응 (내가 살림 ${response.revives}회, 눕힌 적 처치 ${response.trades}회, 살릴 수 없던 상황 ${response.impossible}회 제외, 기록이 있는 ${response.matchCount}경기 기준, 비교 자료 없음)
+`
+          : `- [기절 후 대응] 평가 기록 없음 (내가 살림 ${gStats.totalRevCount}회, 눕힌 적 처치 ${gStats.totalTradeKills}회)
+`;
+        userPrompt += `- [개인 전술 기여] 아군 처치 지원 비율: ${suppRate}, 미끼: ${gStats.totalBaitCount}회, 내 총 연막 사용: ${gStats.totalSmokes}회
+`;
       }
       const counterFailureStr = gStats.counterObservedMatches > 0
         ? `3초 내 대응 실패 ${gStats.counterFailureMatches}/${gStats.counterObservedMatches}경기(${gStats.counterFailureRate}%)${bench?.avgCounterFailureRate !== undefined && enoughRateSample(gStats.counterObservedMatches) ? ` (${metricBenchmarkProvenance("avgCounterFailureRate")}: 3초 내 대응 실패율 ${bench.avgCounterFailureRate}%)` : ""}`
@@ -1443,13 +1444,12 @@ export async function POST(request: Request) {
         totalTeammateKnocks: gStats.totalTeammateKnocks,
         benchmarkTradeLatency: bench?.avgTradeLatency,
       });
-      const smokeOpportunityRate = formatBoundedRate(gStats.totalSmokeRescues, gStats.totalTeammateKnocks);
       const utilityDamageAverage = gStats.avgUtilityEfficiency === null
         ? "측정 불가"
         : String(gStats.avgUtilityEfficiency);
       const utilityLine = `- [유틸리티] 총 투척 ${formatObservedCount(gStats.totalUtilityThrows)}, 피해형 투척 ${formatObservedCount(gStats.totalLethalThrows)}, 피해 적중 ${formatObservedCount(gStats.totalUtilityHits)}, 피해형 투척 딜량 ${utilityDamageAverage} (평균), 연막 ${gStats.totalSmokes}회`;
       userPrompt += `- [반격 기록] 반격 소요 시간: ${reactionStr}, 반격 성공률: ${formatBoundedRate(gStats.totalReversalWins, gStats.totalReversalAttempts)}\n- [백업 속도] 아군 백업 속도: ${backupStr}\n- [백업 결과 해석] ${backupContext.promptLine}\n- [생존 환경] 고립 지수(운영/교전/사망): ${gStats.avgIsolationStr}/${gStats.avgCombatIsolationStr}/${gStats.avgDeathIsolationStr}, 양각 노출 상황: ${formatObservedCount(gStats.totalCrossfireExposureCount)}\n- [거리 관리] 팀원과의 평균 거리: ${gStats.avgMinDistStr}, 평균 고도차: ${gStats.avgHeightDiffStr}, 경기당 평균 거리별 데미지(근/중/원): ${gStats.avgDistanceDamage.short}/${gStats.avgDistanceDamage.mid}/${gStats.avgDistanceDamage.long}\n- [킬 분류] 솔로 킬: ${gStats.killContribFinal.solo}회, 클린업 킬: ${gStats.killContribFinal.cleanup}회 (솔로 비중: ${formatObservedPercent(gStats.soloKillRate)}${bench?.avgSoloKillRate !== undefined ? ` vs ${metricBenchmarkProvenance("avgSoloKillRate")}: 솔로 킬 비중 ${bench.avgSoloKillRate}%` : ""})\n${utilityLine}\n- [운영 패턴] 평균 사망 페이즈: ${formatObservedMetric(gStats.avgDeathPhase)}${bench?.avgDeathPhase !== undefined ? ` (${metricBenchmarkProvenance("avgDeathPhase")}: 사망 페이즈 ${bench.avgDeathPhase})` : ""}, 자기장 누적 피해: ${formatObservedMetric(gStats.avgBluezoneWaste, " HP")}, 엣지(Edge) 플레이: ${formatObservedCount(gStats.totalEdgePlay)}, 진입 지연: ${formatObservedCount(gStats.totalFatalDelay)}\n\n`;
-      userPrompt = userPrompt.replace(utilityLine, `- [유틸리티] 총 투척 ${formatObservedCount(gStats.totalUtilityThrows)} (연막 ${gStats.totalSmokes}회, 피해형 ${formatObservedCount(gStats.totalLethalThrows)}, 피해 적중 ${formatObservedCount(gStats.totalUtilityHits)}), 아군 기절 대비 연막 구출률: ${smokeOpportunityRate}${bench?.avgSmokeRate !== undefined && enoughRateSample(gStats.totalTeammateKnocks) ? ` (${metricBenchmarkProvenance("avgSmokeRate")}: 기회 대비 평균 연막 구출률 ${bench.avgSmokeRate}%)` : ""}`);
+      userPrompt = userPrompt.replace(utilityLine, `- [유틸리티] 총 투척 ${formatObservedCount(gStats.totalUtilityThrows)} (연막 ${gStats.totalSmokes}회, 피해형 ${formatObservedCount(gStats.totalLethalThrows)}, 피해 적중 ${formatObservedCount(gStats.totalUtilityHits)})`);
     }
 
     timing.stage("benchmark", benchmarkMs);
@@ -1461,6 +1461,8 @@ export async function POST(request: Request) {
     mainTierScope = dominantTierScope(overallGroupScores.map((s) => s.tierScope));
     const scopedGroupScores = overallGroupScores.filter((s) => s.tierScope === mainTierScope);
     mainTierMatchCount = scopedGroupScores.length;
+    // 팀 배점은 계산 8에서 바뀌었다. 섞인 경기 수를 화면에 밝힌다. 솔로 배점은 그대로다.
+    previousBasisMatchCount = mainTierScope === "team" ? scopedGroupScores.filter((s) => s.previousBasis).length : 0;
     if (scopedGroupScores.length > 0) {
       // 한 경기라도 축 기록이 없으면 그 축은 평균하지 않고 측정 불가(null)로 둔다.
       const averageAxis = (values: Array<number | null>) => values.some((value) => value === null)
@@ -1537,8 +1539,6 @@ export async function POST(request: Request) {
     };
     const canonicalStats = useIdCards ? cardStats : mainModeStats;
     const canonicalBench = withoutRedefinedMetricBenchmark(useIdCards ? cardBenchmark : legacyBench, useIdCards ? cardMatches : mainModeMatches);
-    const mainTradeRate = calculateBoundedRate(canonicalStats.totalTradeKills, canonicalStats.totalTeammateKnocks);
-    const mainSmokeOpportunityRate = calculateBoundedRate(canonicalStats.totalSmokeRescues, canonicalStats.totalTeammateKnocks);
     addCanonicalEvidence("damage_average", "평균 화력", canonicalStats.avgDamage, "동일 티어 평균 화력", canonicalBench?.avgDamage);
     if (typeof canonicalStats.userInitiativeRate === "number" && Number.isFinite(canonicalStats.userInitiativeRate)) {
       addCanonicalEvidence("initiative_rate", "선제 타격 성공률", `${canonicalStats.userInitiativeRate}%`, "동일 티어 평균 선제 타격 성공률", canonicalBench?.avgInitiativeRate === undefined ? undefined : `${canonicalBench.avgInitiativeRate}%`);
@@ -1548,12 +1548,6 @@ export async function POST(request: Request) {
     }
     if (typeof canonicalStats.avgPressureIndex === "number" && Number.isFinite(canonicalStats.avgPressureIndex)) {
       addCanonicalEvidence("pressure_index", "평균 압박 지수", canonicalStats.avgPressureIndex, "동일 티어 평균 압박 지수", canonicalBench?.avgPressureIndex);
-    }
-    if (mainTradeRate !== null) {
-      addCanonicalEvidence("trade_success_rate", "복수 성공률", `${mainTradeRate}%`, "동일 티어 평균 복수 성공률", canonicalBench?.avgTradeRate === undefined ? undefined : `${canonicalBench.avgTradeRate}%`);
-    }
-    if (mainSmokeOpportunityRate !== null) {
-      addCanonicalEvidence("smoke_opportunity_rate", "아군 기절 대비 연막 구출률", `${mainSmokeOpportunityRate}%`, "동일 티어 기회 대비 평균 연막 구출률", canonicalBench?.avgSmokeRate === undefined ? undefined : `${canonicalBench.avgSmokeRate}%`);
     }
     if (canonicalStats.avgMeasuredReactionLatency !== "측정 불가") {
       addCanonicalEvidence("reaction_latency", "반격 소요 시간", canonicalStats.avgMeasuredReactionLatency, "동일 티어 평균 반격 소요 시간", canonicalBench?.avgFirstReplyLatency === undefined ? undefined : `${canonicalBench.avgFirstReplyLatency}s`);
@@ -1677,7 +1671,7 @@ export async function POST(request: Request) {
     // 역할의 반응 분포는 구 지표 기준이다. 신규 사격 근거 분포가 준비되기 전에는 이 항목을 보류한다.
     // 우승 배지는 선택된 전체 경기(masteryStats) 기준이라 따로 넘긴다. 판정 지표에는 쓰이지 않는다.
     const roleStatsWithDistribution = { ...summaryStats, avgReactionLatency: "측정 불가", modeDistribution: { main: mainModeName }, totalWins: masteryStats.totalWins };
-    // 기준 분포는 계산 5 경기로 산출했다(ROLE_REFERENCE_VERSION 2). 선제 타격은 더 이상 보류하지 않는다.
+    // 기준 분포는 계산 5 이상 경기로 산출했다(ROLE_REFERENCE_VERSION 3). 선제 타격은 더 이상 보류하지 않는다.
     const roleInfo = classifyRole(roleStatsWithDistribution, mainBench, mainUserTier, {
       pendingReferenceMetrics: ["reactionSec"],
       // 칭호 판정과 같은 점수 상위 경기에서 횟수형 근거가 있었던 경기 수와 기록 완전성
@@ -1775,7 +1769,7 @@ export async function POST(request: Request) {
       calculationPendingCount: calculationPendingIds.size,
       latestMatchTime, latestMatchCount: selectedMatches.length, bestMatchCount: bestMatches.length,
       counterLatency: avgBackupLatency, reactionLatency: avgMeasuredReactionLatency,
-      reactionTier: reactionTier(avgMeasuredReactionLatency), backupTier: backupContextForVisuals.tier, overallTier: mainUserTier, tierScope: mainTierScope, tierMatchCount: mainTierMatchCount, roleInfo,
+      reactionTier: reactionTier(avgMeasuredReactionLatency), backupTier: backupContextForVisuals.tier, overallTier: mainUserTier, tierScope: mainTierScope, tierMatchCount: mainTierMatchCount, previousBasisMatchCount, roleInfo,
       ...(visualBench && mainBenchContext ? {
         benchmarkScope: {
           gameMode: mainBenchContext.gameMode,
@@ -1807,14 +1801,10 @@ export async function POST(request: Request) {
       modeDistribution: { ranked: rankedCount, normal: normalCount, main: rankedCount >= normalCount ? "경쟁전" : "일반전" },
       tactical: {
         suppRate: formatBoundedRate(masteryStats.totalObservedSupportKills, masteryStats.totalObservedTeammateKills),
-        tradeRate: formatBoundedRate(totalTradeKills, totalTeammateKnocks),
-        smokeRate: formatBoundedRate(masteryStats.totalObservedSmokeRescues, masteryStats.totalObservedRescueSmokes),
-        reviveRate: formatBoundedRate(totalRevCount, totalTeammateKnocks),
+        knockResponse: masteryStats.knockResponse,
         counts: {
           knocks: totalTeammateKnocks,
           smokes: masteryStats.totalObservedSmokes,
-          rescueSmokes: masteryStats.totalObservedRescueSmokes,
-          smokeRescues: masteryStats.totalObservedSmokeRescues,
           revives: totalRevCount,
           trades: totalTradeKills,
           supps: totalSuppCount,

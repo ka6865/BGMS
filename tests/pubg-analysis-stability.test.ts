@@ -1,4 +1,4 @@
-import { ANALYSIS_CALCULATION_VERSION } from '../lib/pubg-analysis/constants';
+import { LATEST_SUPPORTED_CALCULATION_VERSION, ANALYSIS_CALCULATION_VERSION } from '../lib/pubg-analysis/constants';
 import { describe, expect, it, vi } from "vitest";
 import {
   buildProcessedTelemetryUpsert,
@@ -230,7 +230,7 @@ describe("PUBG benchmark and tier stabilization", () => {
       tier: "A",
     })).resolves.toBeNull();
     // 지원 계산 버전(2·3·4·5·6·7)마다 같은 티어 계열을 한 번씩 조회한다.
-    expect(query.limit).toHaveBeenCalledTimes(6);
+    expect(query.limit).toHaveBeenCalledTimes(7);
   });
 
   it("canonical tier family rejects malformed prefixes instead of coercing them to a base tier", () => {
@@ -370,7 +370,7 @@ describe("PUBG benchmark and tier stabilization", () => {
     })).resolves.toMatchObject({ filter_version: 8, population_evidence_version: 1 });
   });
 
-  it.each([undefined,null,1,ANALYSIS_CALCULATION_VERSION + 1,String(ANALYSIS_CALCULATION_VERSION)])('does not compare mismatched arithmetic %s even if a DB filter is ignored',async calculation_version=>{
+  it.each([undefined,null,1,LATEST_SUPPORTED_CALCULATION_VERSION + 1,String(ANALYSIS_CALCULATION_VERSION)])('does not compare mismatched arithmetic %s even if a DB filter is ignored',async calculation_version=>{
     const row={filter_version:8,population_evidence_version:1,calculation_version,tier:'A',match_count:10,avg_damage:300};
     const query:any={select:vi.fn().mockReturnThis(),eq:vi.fn().mockReturnThis(),in:vi.fn().mockReturnThis(),
       maybeSingle:vi.fn().mockResolvedValue({data:row,error:null}),limit:vi.fn().mockResolvedValue({data:[row],error:null})};
@@ -669,17 +669,8 @@ describe("PUBG derived value semantics", () => {
     weaponMatchCount: {}
   };
 
-  it("구조대 역할 점수는 연막 시도보다 실제 연막 구출 성공을 더 크게 본다", () => {
-    const failedAttempts = classifyRole({
-      ...baseRoleStats,
-      totalTeammateKnocks: 3,
-      totalSmokeCount: 3,
-      totalSmokeRescues: 0,
-      totalRevCount: 0,
-      totalTradeKills: 0
-    }, {}, "B");
-
-    const successfulRescues = classifyRole({
+  it("구조대 역할 점수는 연막 구출 판정이 아니라 직접 살린 횟수로 매긴다", () => {
+    const smokeOnly = classifyRole({
       ...baseRoleStats,
       totalTeammateKnocks: 3,
       totalSmokeCount: 3,
@@ -688,8 +679,17 @@ describe("PUBG derived value semantics", () => {
       totalTradeKills: 0
     }, {}, "B");
 
-    expect(failedAttempts.scores.shield).not.toBeNull();
-    expect(failedAttempts.scores.shield!).toBeLessThan(15);
-    expect(successfulRescues.scores.shield!).toBeGreaterThan(failedAttempts.scores.shield! + 35);
+    const revived = classifyRole({
+      ...baseRoleStats,
+      totalTeammateKnocks: 3,
+      totalSmokeCount: 3,
+      totalSmokeRescues: 0,
+      totalRevCount: 3,
+      totalTradeKills: 0
+    }, {}, "B");
+
+    expect(smokeOnly.scores.shield).not.toBeNull();
+    expect(smokeOnly.scores.shield!).toBeLessThan(15);
+    expect(revived.scores.shield!).toBeGreaterThan(smokeOnly.scores.shield! + 35);
   });
 });

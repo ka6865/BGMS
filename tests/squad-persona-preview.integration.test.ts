@@ -82,7 +82,6 @@ describeReal("실제 Gemini 스쿼드 페르소나 미리보기", () => {
       squadGrade: "B",
       matchCount: 7,
       stats: { avgIsolation: null, avgTradeLatency: 9000, totalTradeKills: 12, totalTeammateKnocks: 41, totalRevives: 19, totalSmokeRescues: 3, avgCoverRate: null, totalTeamWipes: null },
-      scores: { survivalCare: 77, backupSpeed: 60, smokeRescue: 30, damageBalance: 60, placement: 70 },
       benchmarkStats: { avgTradeLatency: 10400, avgReviveRate: 34.1, avgSmokeRate: 3.6, avgIsolation: null, avgTeamWipes: null, sampleCount: 900, scope: "team_population", teamMode: "squad", tier: null },
       roleProfiles: ROLE_PROFILES,
       teamMode: "squad",

@@ -33,6 +33,17 @@
 6. 고립: 사망 순간 가장 가까운 생존 팀원(최근 30초 위치)이 100m 초과
 7. 정면 교전 패배: 위에 해당하지 않음
 
+## 버전 5 추가 항목 (2026-12-24)
+
+모두 선택 필드라 버전 4 이하 결과도 그대로 읽는다. 최근 팀 성적(`lib/pubg-analysis/squadScore.ts`)이 쓰는 값은 `fightTotals`이고, 없으면 `fights`의 기절 수를 더한다. `downs`는 먼저 쓰러진 쪽 표시에만 쓰고, 나머지는 저장만 한다.
+
+| 필드 | 기준 |
+| --- | --- |
+| `fights[].downs` | 교전에서 쓰러진 선수를 순서대로 기록. 시각, 쓰러진 쪽, 봇 여부, 결말(소생·사망·기록 없음). 같은 선수는 한 번만 적고 결말은 마지막 쓰러짐을 따른다 |
+| `fights[].standing` | 교전 시작 때 서 있던 인원. 상대는 처음 맞붙은 팀이고 명단에 없으면 `null` |
+| `fights[].thirdPartyMs` | 두 번째 적 팀과 처음 싸운 시각. 한 팀과만 싸웠으면 `null` |
+| `fightTotals` | 목록에서 잘린 교전까지 더한 기절 수. 봇만 상대한 교전과 봇 기절은 뺀다 |
+
 ## 버전 4 추가 항목 (2026-11-09)
 
 `MATCH_REPORT_VERSION` 4부터 `teams[].players[].knocks`(참가자 통계 `DBNOs`)와 `longestDown`이 있다. `longestDown`은 그 선수가 기절(`LogPlayerMakeGroggy.distance`)이나 킬(`LogPlayerKillV2`의 `killerDamageInfo.distance`)을 만든 가장 먼 거리와 참가자 통계 `longestKill` 중 큰 값을 m로 반올림한 것이다. 자기 자신을 기절·처치한 기록은 뺀다. 분석 결과 버전은 올리지 않았으므로 배포 이후 새로 분석하는 경기부터 채워진다.

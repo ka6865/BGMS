@@ -291,7 +291,7 @@ describe("행동 후보", () => {
   it("팀원이 가까운 출혈 사망은 함께 쓰러진 교전으로, 2페이즈 원 밖은 후보에서 빼고, 후보 시각은 응답에 남긴다", () => {
     const near = { ...match, matchReport: { ...match.matchReport, death: { ...match.matchReport.death, type: "bledOut", nearestTeammateM: 13 },
       circles: [{ index: 2, phase: 2, timeMs: 460_000, status: "outside", outsideByM: 4335 }] } };
-    expect(actionTexts(near)).toEqual(["13:10 팀원 13m 옆에서 같은 교전에 함께 쓰러져 소생을 못 받음 → 한 명이 기절하면 남은 사람은 맞서기 전에 연막부터 깔고 살린다"]);
+    expect(actionTexts(near)).toEqual(["13:10 팀원 13m 옆에서 같은 교전에 함께 쓰러져 소생을 못 받음 → 한 명이 기절하면 남은 사람은 눕힌 적을 먼저 끊을지 살릴지 정하고 한쪽으로 함께 움직인다"]);
     const far = { ...near, matchReport: { ...near.matchReport, death: { ...near.matchReport.death, nearestTeammateM: 140 } } };
     expect(actionTexts(far)[0]).toBe("13:10 기절 뒤 소생을 못 받고 사망(가장 가까운 팀원 140m) → 교전 전에 소생 가능한 거리로 팀원과 붙는다");
     const hot = { ...match, matchReport: { ...match.matchReport, landing: { timeMs: 64_000, enemiesNear: 8, enemiesFar: 0, teamsNear: 2 } } };
@@ -378,5 +378,46 @@ describe("단일 경기 코칭 근거", () => {
     expect(result).toContain("13:10에 차량 이동 중 사망했어.");
     expect(result).toContain("피해 적중 1회");
     expect(applyMatchAiEvidencePolicy(result, source)).toBe(result);
+  });
+});
+
+describe("기절 후 대응 문장", () => {
+  const event = (type: string, ts: number, extra: object) => ({ type, ts, x: 10, y: 10, isMe: true, ...extra });
+  const timeline = [
+    event("DOWNED", 100_000, { playerName: "Me" }),
+    event("REVIVE", 110_000, { attacker: "Mate", victim: "me", isSelfRevive: false }),
+    event("REVIVE", 200_000, { attacker: "Me", victim: "Mate", isSelfRevive: false }),
+    event("REVIVE", 300_000, { attacker: "Me", victim: "Me", isSelfRevive: true }),
+  ];
+  const feedback = (sentence: string) => JSON.parse(applyMatchAiEvidencePolicy(JSON.stringify({ briefFeedback: [sentence] }), { stats: { kills: 1 } })).briefFeedback[0];
+
+  it("내가 살린 것과 팀원이 나를 살린 것을 장면 이름으로 나눈다", () => {
+    expect(buildMatchAiSceneCatalog({ timeline }).map(scene => scene.label)).toEqual(["내 기절", "소생받음", "아군 소생", "자가 소생"]);
+    const own = [...timeline.slice(0, 2), event("TEAM_KNOCK", 190_000, { attacker: "Me", playerName: "Mate", isMe: false }), timeline[2]];
+    expect(buildMatchAiSceneCatalog({ timeline: own }).map(scene => scene.label)).toEqual(["내 기절", "소생받음", "내가 팀원을 눕힘", "내가 눕힌 팀원 소생"]);
+  });
+
+  it("대응한 경기에만 인정하라는 지침을 넣는다", () => {
+    const prompt = (tradeStats: object) => buildMatchAiCoachingPrompt({ matchData: { ...match, mapName: "Erangel", gameMode: "squad", tradeStats } }).fullPrompt;
+    expect(prompt({ revCount: 1, tradeKills: 2 })).toContain("아군을 살림 1회, 아군을 눕힌 적 처치 2회");
+    expect(prompt({ revCount: 0, tradeKills: 0 })).not.toContain("[기절 후 대응 인정]");
+  });
+
+  it("재지 않은 결과와 태도는 빼고 사실은 남긴다", () => {
+    expect(feedback("1:49 교전은 맞교환으로 대응하여 아군 피해를 최소화하는 데 기여했습니다.")).toBe("1:49 교전은 맞교환으로 대응했습니다.");
+    expect(feedback("28:48 교전에서 적을 처치하며 교전 흐름을 지켜냈습니다.")).toBe("28:48 교전에서 적을 처치했습니다.");
+    expect(feedback("12:07에 아군 소생을 성공시켰어, 팀원을 복구한 덕분에 경기를 길게 이어갈 수 있었잖아.")).toBe("12:07에 아군 소생을 성공시켰어.");
+    expect(feedback("아군을 직접 소생시켰습니다. 아군의 전력을 안정적으로 지켜낸 든든한 플레이였습니다.")).toBe("아군을 직접 소생시켰습니다.");
+    expect(feedback("29:16 교전에서 사망했잖아. 마지막까지 집중을 놓치지 말았어야지.")).toBe("29:16 교전에서 사망했잖아.");
+    expect(feedback("공식 피해량은 300입니다. 다음에는 판단력을 더해보면 좋겠습니다.")).toBe("공식 피해량은 300입니다.");
+    expect(feedback("12:18에 침착하게 아군을 살렸습니다.")).toBe("12:18에 아군을 살렸습니다.");
+    expect(feedback("28:58에 28:58 최근 1분간 2팀이 얽힌 교전에서 사망했잖아.")).toBe("28:58 최근 1분간 2팀이 얽힌 교전에서 사망했잖아.");
+    expect(feedback("15:18에 사망했어. 주변 경계를 소홀히 하면 그대로 눕게 되잖아.")).toBe("15:18에 사망했어.");
+  });
+
+  it("장면 ID와 함께 쓴 틀린 시각은 장면 시각으로 바로잡는다", () => {
+    const text = applyMatchAiClockPolicy(JSON.stringify({ briefFeedback: [
+      "1:10 경과 시점에 REVIVE-200000 장면에서 아군을 소생시켰습니다.", "3:20 시점에 아군을 살렸습니다."] }), { timeline });
+    expect(JSON.parse(text).briefFeedback).toEqual(["3:20 장면에서 아군을 소생시켰습니다.", "3:20에 아군을 살렸습니다."]);
   });
 });

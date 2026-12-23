@@ -5,10 +5,10 @@ import { buildSummaryCardEvidence } from '@/lib/pubg-analysis/aiSummaryCardEvide
 import { buildSummaryCards, buildSummaryCardComparisonText, normalizeSummaryCardFinal, parseSummaryCards } from '@/lib/pubg-analysis/aiSummaryCards';
 
 const context = { contextId: 'quality', gameMode: 'squad', matchType: 'official', tier: 'B+', userMatchCount: 5, benchmarkSampleCount: 20, filterVersion: 8, populationVersion: 1 };
-function fixture() {
-  const benchmark = adaptObservedBenchmark({ match_count: 40, avg_damage: 373.456, avg_damage_count: 40, avg_smoke_rate: 9.78, avg_smoke_rate_count: 40, avg_trade_rate: 8.4, avg_trade_rate_count: 40, avg_trade_latency_ms: 11211.123, avg_trade_latency_ms_count: 40 });
-  const evidence = buildSummaryCardEvidence({ avgDamage: 412.123, totalSmokeRescues: 1, totalTeammateKnocks: 18, totalTradeKills: 3, avgBackupLatency: 23.25, metricMatchCounts: { damage_average: 5, smoke_opportunity_rate: 5, trade_success_rate: 5, backup_latency: 2 } }, benchmark);
-  return buildSummaryCards({ topics: ['화력', '유틸리티 활용', '복수 성공률 및 백업'], evidence, context });
+function fixture(withBackupBenchmark = true) {
+  const benchmark = adaptObservedBenchmark({ match_count: 40, avg_damage: 373.456, avg_damage_count: 40, avg_initiative_rate: 9.78, avg_initiative_rate_count: 40, ...(withBackupBenchmark ? { avg_trade_latency_ms: 11211.123, avg_trade_latency_ms_count: 40 } : {}) });
+  const evidence = buildSummaryCardEvidence({ avgDamage: 412.123, totalInitiativeSuccess: 1, totalInitiativeAttempts: 18, totalTradeKills: 3, avgBackupLatency: 23.25, metricMatchCounts: { damage_average: 5, initiative_rate: 5, backup_latency: 2 } }, benchmark);
+  return buildSummaryCards({ topics: ['화력', '교전 주도권', '기절 후 대응'], evidence, context });
 }
 function provider(cards: ReturnType<typeof fixture>) {
   return { signature: '경기 기록', signatureSub: '확인된 지표입니다.', finalVerdict: '비교 자료에서 약점이 확인되지 않았습니다.', actionItems: [{ icon: 'target', title: '합류 점검', desc: '아군이 교전할 때 함께 대응할 수 있는지 확인하세요.' }], debateIssues: cards.map(card => ({ topicId: card.topicId, evidenceIds: card.evidenceIds, kindOpinion: '확인된 경기 기록입니다.', spicyOpinion: '다음 교전에서 함께 대응할 수 있는지 확인하세요.', winner: 'kind', reason: '관측된 지표입니다.', evaluation: '비교 자료에서 약점이 확인되지 않았습니다.' })) };
@@ -18,8 +18,10 @@ const options = { sanitizeText: (text: string) => text, hasUnsupportedMode: () =
 describe('summary quality: precision and grounded conclusions', () => {
   it('compares 1/18 with the unrounded benchmark instead of 6% with 5.8%', () => {
     const cards = fixture();
+    // 기절 후 대응 카드는 백업 속도만 비교하므로 질문도 그 속도를 묻는다.
+    expect(cards[2].question).toBe('팀원을 눕힌 적을 잡는 속도는 비슷한 조건 평균과 비교해 어떤가?');
     expect(buildSummaryCardComparisonText(cards[1])).toContain('비교 평균보다 낮습니다');
-    expect(cards[1].evidence.find(row => row.metricId === 'smoke_opportunity_rate')).toMatchObject({ userValue: '5.6%', benchmarkValue: '9.8%', userNumericValue: 1 / 18 * 100, benchmarkNumericValue: 9.78 });
+    expect(cards[1].evidence.find(row => row.metricId === 'initiative_rate')).toMatchObject({ userValue: '5.6%', benchmarkValue: '9.8%', userNumericValue: 1 / 18 * 100, benchmarkNumericValue: 9.78 });
     expect(cards[0].evidence[0]).toMatchObject({ userNumericValue: 412.123, benchmarkNumericValue: 373.456 });
     expect(cards[2].evidence.find(row => row.metricId === 'backup_latency')?.benchmarkNumericValue).toBeCloseTo(11.211123, 9);
   });
@@ -28,7 +30,7 @@ describe('summary quality: precision and grounded conclusions', () => {
     const cards = fixture();
     const result = normalizeSummaryCardFinal(provider(cards), cards, options)!;
     expect(result.final.finalVerdict).toContain('평균 화력');
-    expect(result.final.cards[1].reason).toContain('연막 구출률');
+    expect(result.final.cards[1].reason).toContain('선제 타격 성공률');
     expect(result.final.finalVerdict).toContain('백업 속도');
     expect(result.final.finalVerdict).toContain('412.12');
     expect(result.final.finalVerdict).toContain('복수 처치까지');
@@ -54,15 +56,13 @@ describe('summary quality: precision and grounded conclusions', () => {
   it('adds a concrete check when the critical coach only repeats a comparison', () => {
     const cards = fixture(); const raw = provider(cards);
     raw.debateIssues[1].kindOpinion = '다양한 투척물과 연막을 고루 사용한 기록이 확인됩니다.';
-    raw.debateIssues[1].spicyOpinion = '아군 기절 대비 연막 구출률은 비교 평균보다 낮습니다.';
+    raw.debateIssues[1].spicyOpinion = '선제 타격 성공률은 비교 평균보다 낮습니다.';
     const card = normalizeSummaryCardFinal(raw, cards, options)!.final.cards[1];
     expect(card.analysisStatus).toBe('ready');
     expect(card.kindOpinion).not.toContain('고루');
-    // 비교만 반복한 매운맛은 가장 불리한 지표(연막 구출률)에 맞춘 점검으로 바꾸고, 승자는 비교 방향으로 정한다.
-    // 불리한 비교는 매운맛이 말하고, 다정한 코치는 반복하지 않는다.
+    // 비교만 반복한 매운맛은 가장 불리한 지표(선제 타격 성공률)에 맞춘 점검으로 바꾸고, 승자는 비교 방향으로 정한다.
     // 가운데 한마디는 차이 크기별 문장 묶음에서 고르므로 비교 문장과 점검 문장만 고정한다.
-    expect(card.spicyOpinion).toMatch(/^아군 기절 대비 연막 구출률은 비교 평균보다 낮아\. 연막 구출[^.]*\. 아군이 기절했을 때 연막으로 가릴 수 있는 구간이 있었는지 확인해 봐\.$/u);
-    expect(card.kindOpinion).not.toContain('낮습니다');
+    expect(card.spicyOpinion).toMatch(/^선제 타격 성공률은 비교 평균보다 낮아\. 선제 타격[^.]*[.?] 다음 교전[^.]*\.$/u);
     expect(card.winner).toBe('spicy');
   });
 
@@ -77,14 +77,14 @@ describe('summary quality: precision and grounded conclusions', () => {
     expect(result.final.cards[0].spicyOpinion).not.toContain('늦어');
     // 무조건 투척 지시는 항목만 빠지고, 가장 불리한 지표에 맞춘 서버 점검으로 채운다.
     expect(JSON.stringify(result.final.actionItems)).not.toContain('즉시');
-    expect((result.final.actionItems as Array<{ title: string }>).map(item => item.title)).toEqual(['아군 기절 대비 연막 구출률 점검', '백업 속도 점검']);
+    expect((result.final.actionItems as Array<{ title: string }>).map(item => item.title)).toEqual(['선제 타격 성공률 점검', '백업 속도 점검']);
     expect(result.rejectReasons).not.toContain('action_items');
     expect(result.cacheable).toBe(true);
   });
 
-  it.each(['확인해 보세요', '확인해 보십시오', '점검해 보십시오'])('preserves a utility action ending in %s regardless of card order', (ending) => {
+  it.each(['확인해 보세요', '확인해 보십시오', '점검해 보십시오'])('preserves an initiative action ending in %s regardless of card order', (ending) => {
     const cards = fixture(); const raw = provider(cards);
-    const action = { icon: 'target', title: '연막 구출 점검', desc: `아군이 기절하면 연막으로 시야를 가릴 수 있는지 ${ending}.` };
+    const action = { icon: 'target', title: '선제 타격 점검', desc: `다음 교전 전에 먼저 사격할 수 있는 위치인지 ${ending}.` };
     raw.actionItems = [action];
     for (const ordered of [cards, [...cards].reverse()]) {
       const result = normalizeSummaryCardFinal(raw, ordered, options)!;
@@ -96,7 +96,7 @@ describe('summary quality: precision and grounded conclusions', () => {
 
   it('omits an unsupported action without replacing its topic or dropping a valid following action', () => {
     const cards = fixture(); const raw = provider(cards);
-    const valid = { icon: 'target', title: '연막 구출 점검', desc: '아군이 기절하면 연막으로 시야를 가릴 수 있는지 확인해 보십시오.' };
+    const valid = { icon: 'target', title: '선제 타격 점검', desc: '다음 교전 전에 먼저 사격할 수 있는 위치인지 확인해 보십시오.' };
     raw.actionItems = [{ icon: 'target', title: '연막 구출', desc: '아군이 기절하면 무조건 연막을 던지세요.' }, valid];
     const result = normalizeSummaryCardFinal(raw, cards, options)!;
     // 무조건 지시만 빠지고 유효한 제안은 남는다. 다루지 않은 보완점(백업 속도)에는 서버 점검이 붙는다.
@@ -149,24 +149,22 @@ describe('summary quality: precision and grounded conclusions', () => {
   });
 
   it.each([0, 18])('keeps unavailable observations valid with an observed benchmark and %s opportunities', (opportunities) => {
-    const benchmark = adaptObservedBenchmark({ match_count: 20, avg_smoke_rate: 5.78, avg_smoke_rate_count: 20 });
-    const evidence = buildSummaryCardEvidence({ totalTeammateKnocks: opportunities, totalSmokeRescues: opportunities ? null : 0 }, benchmark);
-    const cards = buildSummaryCards({ topics: ['화력', '유틸리티 활용', '복수 성공률 및 백업'], evidence, context });
-    expect(cards[1].evidence.find(row => row.metricId === 'smoke_opportunity_rate')).toMatchObject({ userValue: null, benchmarkValue: null, userNumericValue: null, benchmarkNumericValue: null });
+    const benchmark = adaptObservedBenchmark({ match_count: 20, avg_initiative_rate: 5.78, avg_initiative_rate_count: 20 });
+    const evidence = buildSummaryCardEvidence({ totalInitiativeAttempts: opportunities, totalInitiativeSuccess: opportunities ? null : 0 }, benchmark);
+    const cards = buildSummaryCards({ topics: ['화력', '교전 주도권', '기절 후 대응'], evidence, context });
+    expect(cards[1].evidence.find(row => row.metricId === 'initiative_rate')).toMatchObject({ userValue: null, benchmarkValue: null, userNumericValue: null, benchmarkNumericValue: null });
     expect(parseSummaryCards(cards)).not.toBeNull();
   });
 });
 
-it('보류된 백업 속도와 관측되지 않은 합류 동선 평가만 빼고 복수 성공률과 카드를 보존한다', () => {
-  const cards = fixture();
-  const backup = cards[2].evidence.find(row => row.metricId === 'backup_latency')!;
-  Object.assign(backup, { status: 'user_only', benchmarkValue: null, benchmarkNumericValue: null, sampleCount: null, unavailableReason: '비교 표본 부족' });
+it('보류된 백업 속도와 관측되지 않은 합류 동선 평가와 복수 성공률 칭찬을 빼고 카드는 보존한다', () => {
+  const cards = fixture(false);
   const raw = provider(cards);
   raw.debateIssues[2].kindOpinion = '복수 성공률을 잘 살렸습니다. 아군이 위기에 처했을 때 빠르게 대응했습니다.';
   raw.debateIssues[2].spicyOpinion = '팀원이 누워있는 걸 구경만 하게 되잖아. 조금 더 기민하게 합류하는 동선을 짜봐.';
   const result = normalizeSummaryCardFinal(raw, cards, options)!;
   expect(result.cacheable).toBe(true);
-  expect(result.final.cards[2].kindOpinion).toContain('복수 성공률을 잘 살렸습니다.');
+  expect(result.final.cards[2].kindOpinion).not.toContain('복수 성공률');
   expect(JSON.stringify(result.final)).not.toMatch(/빠르게 대응|구경만|합류하는 동선/);
   expect(result.final.cards[2].analysisStatus).toBe('ready');
 });

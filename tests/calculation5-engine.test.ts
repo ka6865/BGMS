@@ -236,7 +236,6 @@ describe("계산 5 E4 · 자가 소생", () => {
     expect(result.tradeStats.revCount).toBe(0);
     expect(result.tradeStats.selfReviveCount).toBe(1);
     expect(result.benchmark?.impactReasons ?? []).not.toContain("소생 성공");
-    expect(result.benchmark?.impactReasons ?? []).not.toContain("연막 없이 안전 소생");
   });
 
   it("9. 팀원 기절→내 연막→팀원 자가 소생은 연막 구출 0, 구조 기회 0", () => {
@@ -256,10 +255,9 @@ describe("계산 5 E5 · 구조 사건 단위", () => {
     expect(result.tradeStats).toMatchObject({
       revCount: 1, smokeRescues: 1, rescueOpportunityCount: 1, rescueCount: 1, reviveWithOwnSmokeCount: 1,
     });
-    expect(result.benchmark?.impactReasons ?? []).not.toContain("연막 없이 안전 소생");
   });
 
-  it("서로 다른 사건의 내 소생과 내 연막 구출은 서로 차감하지 않는다(안전 소생 1)", () => {
+  it("서로 다른 사건의 내 소생과 내 연막 구출은 서로 차감하지 않는다", () => {
     const { result } = run([
       knock(10_000, "E1", "TB", 1), smoke(12_000, 101), revive(20_000, "TC", "TB"),
       knock(60_000, "E1", "TC", 2), revive(70_000, "Me", "TC"),
@@ -267,7 +265,6 @@ describe("계산 5 E5 · 구조 사건 단위", () => {
     expect(result.tradeStats).toMatchObject({
       revCount: 1, smokeRescues: 1, rescueOpportunityCount: 2, rescueCount: 2, reviveWithOwnSmokeCount: 0,
     });
-    expect(result.benchmark?.impactReasons ?? []).toContain("연막 없이 안전 소생");
   });
 
   it("11. 두 팀원이 동시에 기절하면 연막 1회가 두 사건 모두에 붙는다", () => {

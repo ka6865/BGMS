@@ -17,24 +17,24 @@ const team = review([member("Ace"), member("Ace_King", { knocks: 14 }), member("
 const punch = (id: string, kind: "roast" | "hype", metric = "wins"): SquadPunchline => ({ id, kind, metric, fact: `${id} 사실입니다.` }) as SquadPunchline;
 const check = (line: unknown, items: SquadPunchline[], style: "spicy" | "mild" = "spicy") =>
   verifySquadTeamLine(line, squadTeamLineMaterials(items, team, style), names, style);
-const zero = punch("wins_zero", "roast"), slow = punch("trade_rate_low", "roast", "tradeableTradeRate"), high = punch("revive_high", "hype", "reviveRate");
+const zero = punch("wins_zero", "roast"), slow = punch("backup_slow", "roast", "avgTradeLatency"), high = punch("knock_response_high", "hype", "knockResponse");
 
 describe("AI 한줄평 기록 대조", () => {
   it.each([
     "치킨집 간판만 보고 돌아온 팀이네.",
-    "서로 살리는 손이 구급차보다 바쁘네.",
+    "팀원 복수 하나는 끝까지 챙기는 팀이네.",
     "Ace_King 앞에선 상대가 줄줄이 눕네.",
     "Bravo 옆에 누우면 알람이 울리나 보네. 바로 살려 주네.",
-    "팀원 복수는 자꾸 다음 화로 넘어가네.",
+    "복수 기다리다 한참 졸겠네.",
   ])("기록이 있는 자연스러운 문장은 그대로 살린다: %s", line => expect(check(line, [zero, slow, high])).toBe(line));
 
   it.each([
     ["숫자", "치킨까지 10판이면 충분하겠네."], ["한글 수량", "치킨집 앞에서 세 번 넘어졌네."], ["과장", "치킨은 한 번도 구경 못 했네."],
     ["기록에 없는 주제", "연막 하나로 치킨집 문을 열겠네."], ["기록에 없는 행동", "치킨 앞두고 자기장에서 놀고 있네."],
-    ["의도", "치킨 욕심이 너무 없는 팀이네."], ["능력", "치킨 앞에서 손가락이 굳었네."], ["비하", "치킨도 못 먹는 한심한 팀이네."],
+    ["의도", "치킨 욕심이 너무 없는 팀이네."], ["능력", "치킨 앞에서 손가락이 굳었네."], ["재지 않은 태도", "마지막까지 집중해서 치킨은 다음에 먹겠네."], ["비하", "치킨도 못 먹는 한심한 팀이네."],
     ["딜 비중", "치킨은 없는데 딜은 혼자 다 넣네."], ["존댓말", "치킨은 다음 판에 꼭 드세요."], ["상투어", "치킨만 없지 환상의 호흡이네."],
     ["영어", "치킨 대신 GG 치고 나왔네."], ["그림문자", "치킨은 다음 판에 먹자 🍗"], ["근거 없는 칭찬", "분위기 하나는 정말 끝내주는 팀이네."],
-    ["반대로 말한 기록", "이 팀 치킨은 이미 먹었네. 축하한다."], ["없는 속도 기록", "복수가 너무 늦어서 상대가 졸겠네."],
+    ["반대로 말한 기록", "이 팀 치킨은 이미 먹었네. 축하한다."], ["반대로 말한 속도 기록", "복수가 너무 빨라서 상대가 놀라겠네."],
     ["다른 사람의 기록", "Bravo 앞에선 상대가 줄줄이 눕네."], ["이름이 비슷한 다른 팀원", "Ace 앞에선 상대가 줄줄이 눕네."],
     ["도움을 받은 쪽", "Bravo를 살리느라 다들 바쁘네."], ["두 사람을 묶은 기록", "Ace가 Bravo를 살리느라 바쁘네."],
     ["돈 농담", "치킨값은 다음 판에 받으러 와라."], ["세 문장", "치킨은 없네. 살리긴 잘해. 치킨은 다음에."],
@@ -50,8 +50,8 @@ describe("AI 한줄평 기록 대조", () => {
   it.each(["Bravo가 누운 팀원을 다시 살려 놓네.", "Bravo 다음엔 누가 팀원 살리냐? 궁금하네.", "Bravo가 살리는 손은 다르네. 인정한다.", "Bravo가 살리면 다 같이 춤추겠네."])("전량 단정이 아닌 말은 막지 않는다: %s", line => expect(check(line, [])).toBe(line));
 
   it("착한맛은 존댓말과 좋은 기록만 쓰고, 기록이 없거나 값이 없으면 쓰지 않는다", () => {
-    expect(check("서로 살려 주는 손이 참 따뜻한 팀입니다.", [zero, high], "mild")).toBe("서로 살려 주는 손이 참 따뜻한 팀입니다.");
-    expect(check("서로 살려 주는 손이 참 따뜻하네.", [zero, high], "mild")).toBeNull();
+    expect(check("서로의 복수를 끝까지 챙겨 주는 든든한 팀입니다.", [zero, high], "mild")).toBe("서로의 복수를 끝까지 챙겨 주는 든든한 팀입니다.");
+    expect(check("서로의 복수를 끝까지 챙겨 주는 팀이네.", [zero, high], "mild")).toBeNull();
     expect(check("Bravo 님은 누운 팀원을 살리는 알람 시계 같네요.", [], "mild")).toBe("Bravo 님은 누운 팀원을 살리는 알람 시계 같네요.");
     expect(check("Bravo 님을 살리는 손길이 참 따뜻합니다.", [high], "mild")).toBeNull();
     const won = punch("wins_some", "hype");
@@ -69,8 +69,8 @@ describe("한줄평 방향", () => {
     ["우승 없음", zero, "치킨집 간판만 보고 돌아온 팀이네.", "치킨 맛은 아는 팀이네. 다음엔 포장도 해 와."],
     ["적은 기절", punch("knocks_few", "hype"), "바닥이 이 팀을 좀 서운해하겠네.", "바닥이랑 너무 친한 팀이네."],
     ["많은 기절", punch("knocks_many", "roast"), "바닥이랑 너무 친한 팀이네.", "바닥이 이 팀을 좀 서운해하겠네."],
-    ["낮은 복수", slow, "복수는 자꾸 다음 화로 넘어가네.", "복수극 하나는 끝까지 챙겨 보는 팀이네."],
-    ["높은 복수", punch("trade_rate_high", "hype"), "복수극 하나는 끝까지 챙겨 보는 팀이네.", "복수는 자꾸 다음 화로 넘어가네."],
+    ["높은 교전 손익", punch("fight_balance_high", "hype"), "상대가 줄줄이 눕는 팀이네. 무섭다.", "상대를 못 눕히는 팀이네."],
+    ["높은 기절 후 대응", punch("knock_response_high", "hype"), "복수극 하나는 끝까지 챙겨 보는 팀이네.", "복수는 자꾸 다음 화로 넘어가네."],
     ["빠른 백업", punch("backup_fast", "hype"), "복수 하나는 번개 배송이 맞겠어.", "복수 기다리다 한참 졸겠네."],
     ["느린 백업", punch("backup_slow", "roast"), "복수 기다리다 한참 졸겠네.", "복수 하나는 번개 배송이 맞겠어."],
   ];
@@ -141,7 +141,7 @@ describe("AI 한줄평 보고서와 카드 연결", () => {
     expect(run({ summary: line, teamLines: [line] })).not.toHaveProperty("teamLine");
   });
   it("같은 경기면 지시가 같고 새 경기가 쌓이면 방향이 바뀐다", () => {
-    const prompt = (count: number, coachingStyle = "spicy") => buildSquadAiCoachingPrompt({ groupKey: "g", stats: {}, scores: {}, roleProfiles: profiles, nickname: "Ace",
+    const prompt = (count: number, coachingStyle = "spicy") => buildSquadAiCoachingPrompt({ groupKey: "g", stats: {}, roleProfiles: profiles, nickname: "Ace",
       coachingStyle, teamMode: "squad", review: team, matchesSummary: Array.from({ length: count }, (_, i) => ({ matchId: `m${i}`, winPlace: 9 })) }).prompt;
     const section = (text: string) => text.slice(text.indexOf("[한줄평 후보]"));
     const assigned = (text: string, label: string) => [...section(text).matchAll(new RegExp(`- ${label}: (.+)`, "gu"))].map(match => match[1]);
@@ -155,7 +155,7 @@ describe("AI 한줄평 보고서와 카드 연결", () => {
     expect(assigned(prompt(10, "mild"), "재료").join()).not.toContain("못 먹은");
   });
   it("수치를 쓰라는 다른 지시는 한줄평에 적용하지 않고 후보 지시를 맨 끝에 둔다", () => {
-    const { prompt, systemInstruction } = buildSquadAiCoachingPrompt({ groupKey: "g", stats: {}, scores: {}, roleProfiles: profiles, nickname: "Ace",
+    const { prompt, systemInstruction } = buildSquadAiCoachingPrompt({ groupKey: "g", stats: {}, roleProfiles: profiles, nickname: "Ace",
       coachingStyle: "spicy", teamMode: "squad", review: team, matchesSummary: matches });
     expect(prompt.indexOf("in every field except teamLines")).toBeLessThan(prompt.indexOf("[한줄평 후보]"));
     expect(systemInstruction).toContain("teamLines follows only the [한줄평 후보] section");

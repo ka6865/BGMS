@@ -53,8 +53,8 @@ const SPICY_WITHHELD_COPY: Record<Exclude<SquadWithheldKey, "generic" | "member"
   rescueLow: "연막 구출 기록이 모자라서 이번 판은 봐준다.",
 };
 
-// 측정 지표 이름별 보류 문구. 생존 케어는 평가 지표 목록 밖이지만 같은 형식을 쓴다.
-const SQUAD_METRIC_LABELS = ["대열 유지", "백업 속도", "연막 구출", "아군 소생", "엄호·집중사격", "전멸 기여", "생존 케어"] as const;
+// 측정 지표 이름별 보류 문구.
+const SQUAD_METRIC_LABELS = ["대열 유지", "백업 속도", "연막 구출", "아군 소생", "엄호·집중사격", "전멸 기여"] as const;
 
 /** 지표 이름이 든 보류 문구다. 매운맛은 같은 뜻을 넘김 말투로 바꾼다. */
 export function squadMetricWithheldCopy(coachingStyle: string | undefined, label: string): string {

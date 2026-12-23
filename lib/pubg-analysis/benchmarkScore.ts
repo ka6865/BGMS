@@ -1,4 +1,5 @@
 import { TACTICAL_THRESHOLDS } from "./constants";
+import type { KnockResponseCounts } from "./knockResponse";
 
 export interface MatchTierInput {
   rankPct: number;           // 딜량 순위 백분율 (낮을수록 좋음)
@@ -6,10 +7,7 @@ export interface MatchTierInput {
   initiativeRate: number;    // 선제공격률 (0~100)
   counterLatencyMs: number;  // 대응속도 ms (낮을수록 좋음)
   pressureIndex: number;     // 압박 지수
-  smokeRate: number;         // 연막 커버율 (0~100)
   suppCount: number;         // 제압사격 횟수
-  reviveRate: number;        // 부활률 (0~100)
-  tradeRate: number;         // 트레이드 성공률 (0~100)
   teamWipes: number;         // 팀 전멸 기여
   reversalRate: number;      // 역전 승률 (0~100)
   deathPhase: number;        // 사망 페이즈 (0~9)
@@ -23,22 +21,38 @@ export interface MatchTierInput {
   kills?: number;            // 킬 수
   damageDealt?: number;      // 유효 딜량
   teamDamageShare?: number;  // 팀 내 딜량 비중 (0~100)
-  safeRevivesWithoutSmoke?: number; // 연막 없이 안전하게 완료한 소생 추정 수
   teamMode?: "solo" | "duo" | "squad";
-  tradeKills?: number;
-  revives?: number;
-  smokeRescues?: number;
+  /** [계산 8] 내 기절 후 대응. 솔로이거나 측정하지 못했으면 비운다. */
+  knockResponse?: Pick<KnockResponseCounts, "credits" | "revives" | "trades"> | null;
 }
 
 /**
  * 계산 4 기회 없음 대체값. 2026-10-17 운영 표본(계산 2·3, 팀 12,927건·솔로 295건)의 관측 평균이다.
  * 같은 경기의 점수가 시간에 따라 바뀌지 않도록 고정 상수로 두고 계산 버전에 묶는다
  * (docs/specs/2026-10-17-tactical-score-v4.md 3절). 솔로는 팀 항목을 쓰지 않는다.
+ * 소생·트레이드·연막 값은 계산 8부터 점수에 쓰지 않고, 계산 2·3 저장 결과를 4로 올릴 때만 쓴다(calculation4StoredUpgrade.ts).
  */
 export const CALCULATION_4_OPPORTUNITY_DEFAULTS = {
   team: { reviveRate: 14.5, tradeRate: 8.1, smokeRate: 5.7, suppRate: 9.7, reversalRate: 13.2, counterLatencyScore: 3.3 },
   solo: { reviveRate: 14.5, tradeRate: 8.1, smokeRate: 5.7, suppRate: 9.7, reversalRate: 33.0, counterLatencyScore: 3.8 },
 } as const;
+
+/**
+ * [계산 8] 내 기절 후 대응 인정 합계가 0·1·2·3·4 이상일 때의 점수(10점 만점, 사이는 직선).
+ * 비율을 쓰면 못 살린 기절이 감점이 되므로 합계로만 더하고, 기회가 없던 경기와 0회는 같은 점수다.
+ * 듀오는 팀원이 한 명이라 기회가 적어 표를 나눴다. 값은 2026-12-24 예행 계산(듀오 329·스쿼드 343경기)으로 고정했다.
+ */
+export const KNOCK_RESPONSE_POINTS = {
+  duo: [0.4, 2.5, 5, 7.5, 10],
+  squad: [0.1, 1.2, 3, 6, 10],
+} as const;
+
+export function knockResponsePoints(credits: unknown, teamMode: MatchTierInput["teamMode"]): number {
+  const points = KNOCK_RESPONSE_POINTS[teamMode === "duo" ? "duo" : "squad"];
+  const value = Math.min(points.length - 1, nonNegativeOr(credits));
+  const low = Math.floor(value), high = Math.min(points.length - 1, low + 1);
+  return points[low] + (points[high] - points[low]) * (value - low);
+}
 
 function finiteOr(value: unknown, fallback: number): number {
   const numeric = typeof value === "number" ? value : Number(value);
@@ -113,10 +127,8 @@ function getImpactAnalysis(input: MatchTierInput, isSolo: boolean, score: number
   const damageDealt = input.damageDealt || 0;
   const teamDamageShare = input.teamDamageShare || 0;
   const isTopDamageOutlier = input.rankPct <= 0.03;
-  const tradeKills = input.tradeKills || 0;
-  const revives = input.revives || 0;
-  const smokeRescues = input.smokeRescues || 0;
-  const safeRevives = input.safeRevivesWithoutSmoke || 0;
+  const response = isSolo ? null : input.knockResponse;
+  const responseCredits = nonNegativeOr(response?.credits);
   const hasMeasuredIsolation = typeof input.isolationIndex === "number"
     && Number.isFinite(input.isolationIndex) && input.isolationIndex >= 0;
   const teamDamageThresholds = getTeamDamageThresholds(input, isSolo);
@@ -176,7 +188,7 @@ function getImpactAnalysis(input: MatchTierInput, isSolo: boolean, score: number
   }
 
   let roleBonus = 0;
-  const hasFinisherSupport = damageDealt >= 500 || kills >= 5 || hasTeamDamageCore || tradeKills >= 1 || revives >= 1;
+  const hasFinisherSupport = damageDealt >= 500 || kills >= 5 || hasTeamDamageCore || responseCredits >= 1;
   if (!isSolo && input.teamWipes >= 2 && hasFinisherSupport) {
     roleBonus += input.teamWipes >= 4 ? 6 : 3;
     reasons.push(input.teamWipes >= 4 ? "적 팀 전멸 다수 결정 기여" : "적 팀 전멸 결정 기여");
@@ -187,25 +199,12 @@ function getImpactAnalysis(input: MatchTierInput, isSolo: boolean, score: number
     contributionTypes.add("FINISHER");
   }
 
-  if (!isSolo && tradeKills >= 1) {
-    roleBonus += 3;
-    reasons.push("트레이드 성공");
-    contributionTypes.add("SUPPORT");
-  }
-  if (!isSolo && revives >= 1) {
-    roleBonus += 3;
-    reasons.push("소생 성공");
-    contributionTypes.add("RECOVERY");
-  }
-  if (!isSolo && smokeRescues >= 1) {
-    roleBonus += 3;
-    reasons.push("연막 구출 성공");
-    contributionTypes.add("RECOVERY");
-  }
-  if (!isSolo && safeRevives > 0) {
-    roleBonus += 3;
-    reasons.push("연막 없이 안전 소생");
-    contributionTypes.add("RECOVERY");
+  // 소생과 눕힌 적 처치는 같은 가치다. 한 장면을 소생·연막·트레이드로 겹쳐 세지 않는다.
+  if (responseCredits >= 1) {
+    roleBonus += responseCredits >= 2 ? 6 : 3;
+    reasons.push(responseCredits >= 2 ? "기절 후 대응 여러 번 성공" : "기절 후 대응 성공");
+    if (nonNegativeOr(response?.revives) >= 1) contributionTypes.add("RECOVERY");
+    if (nonNegativeOr(response?.trades) >= 1) contributionTypes.add("SUPPORT");
   }
 
   let actionEvidenceCount = 0;
@@ -214,8 +213,7 @@ function getImpactAnalysis(input: MatchTierInput, isSolo: boolean, score: number
   if (input.rankPct <= 0.10) actionEvidenceCount += 1;
   if (hasTeamDamageCore) actionEvidenceCount += 1;
   if (!isSolo && input.teamWipes >= 2 && hasFinisherSupport) actionEvidenceCount += 1;
-  if (!isSolo && tradeKills >= 1) actionEvidenceCount += 1;
-  if (!isSolo && (revives >= 1 || smokeRescues >= 1 || safeRevives > 0)) actionEvidenceCount += 1;
+  if (responseCredits >= 1) actionEvidenceCount += 1;
   let riskManagementEvidenceCount = 0;
   if (input.myDeathCount === 0) riskManagementEvidenceCount += 1;
   if (hasMeasuredIsolation && input.isolationIndex! < TACTICAL_THRESHOLDS.ISOLATION_CAUTION_INDEX) riskManagementEvidenceCount += 1;
@@ -281,9 +279,6 @@ export function calcBenchmarkScoreDetails(input: MatchTierInput, isSolo: boolean
   // 계산 2·3은 정상 탈락 100%, 조기 탈락 30%를 넣어 기회 없음이 실패보다 높게 평가됐다.
   const opportunity = CALCULATION_4_OPPORTUNITY_DEFAULTS[isSolo ? "solo" : "team"];
   const safeInitiative = normalizeRate(input.initiativeRate, 45);
-  const safeRevive = normalizeRate(input.reviveRate, opportunity.reviveRate);
-  const safeTrade = normalizeRate(input.tradeRate, opportunity.tradeRate);
-  const safeSmoke = normalizeRate(input.smokeRate, opportunity.smokeRate);
   const safeSuppRate = normalizeRate(input.suppRate, opportunity.suppRate);
   const safeReversal = normalizeRate(input.reversalRate, opportunity.reversalRate);
 
@@ -317,11 +312,12 @@ export function calcBenchmarkScoreDetails(input: MatchTierInput, isSolo: boolean
 
     const pressureScore = Math.max(0, Math.min(10, (pressureIndex / 5) * 10));
     const suppCount = nonNegativeOr(input.suppCount);
-    const utilityScore = Math.max(0, Math.min(10, (safeSmoke / 100) * 5 + Math.min(5, suppCount / 1.2))); // 10회 -> 6회 완화
-    const teamScore = Math.max(0, Math.min(10, (safeRevive / 100) * 3 + (safeTrade / 100) * 2 + (safeSuppRate / 100) * 2 + Math.min(3, teamWipes * 1.5)));
+    const suppressionScore = Math.min(5, suppCount / 1.2); // 10회 -> 6회 완화
+    const teamScore = knockResponsePoints(input.knockResponse?.credits, input.teamMode)
+      + (safeSuppRate / 100) * 2 + Math.min(3, teamWipes * 1.5);
     const reversalScore = Math.max(0, Math.min(5, (safeReversal / 100) * 5));
     
-    const rawTactical = pressureScore + utilityScore + teamScore + reversalScore;
+    const rawTactical = pressureScore + suppressionScore + teamScore + reversalScore;
 
     // [V68.0] 스쿼드 모드 고립 지수 페널티 차감 (솔로 제외)
     const isolationPenalty = isolationIndex > TACTICAL_THRESHOLDS.ISOLATION_PENALTY_INDEX

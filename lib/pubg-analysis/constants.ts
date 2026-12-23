@@ -12,12 +12,14 @@
  *   파일 수준의 캐시 무효화를 수행합니다. (R2 파일명 기반, ISR 무관)
  */
 
-export const ANALYSIS_CALCULATION_VERSION = 7; // 고립 지수를 가장 가까운 아군 기준(0~5)으로 재고, 교전·기절 순간 고립을 실제 시점 값으로 기록한다.
+export const ANALYSIS_CALCULATION_VERSION = 8; // 소생·트레이드·연막 구출 점수를 "기절 후 대응" 하나로 합친다.
 // 계산 2→3은 캐리 보정만, 3→4는 기회 없음 대체값만 바꾼다(비교 지표 원본 관측값은 같다).
 // 4→5는 일부 비교 지표의 의미가 바뀐다. 해당 지표는 계산 5 이상끼리만 비교한다(benchmarkLookup.ts CALCULATION_5_REDEFINED_METRICS).
 // 5→6은 고립 지수·최소 아군 거리의 의미가 바뀐다. 해당 지표는 계산 6끼리만 비교한다(benchmarkLookup.ts CALCULATION_6_REDEFINED_METRICS).
 // 6→7은 고립 지수의 의미가 다시 바뀐다(아군 평균→최근접 거리, 상한 10→5). 고립 지수는 계산 7끼리만 비교한다(CALCULATION_7_REDEFINED_METRICS).
-export const SUPPORTED_ANALYSIS_CALCULATION_VERSIONS = [2, 3, 4, 5, 6, ANALYSIS_CALCULATION_VERSION] as const;
+// 7→8은 듀오·스쿼드 점수의 소생 3·트레이드 2·연막 5점을 기절 후 대응 10점으로 합친다. 기존 비교 지표의 의미는 그대로다.
+export const LATEST_SUPPORTED_CALCULATION_VERSION = 8;
+export const SUPPORTED_ANALYSIS_CALCULATION_VERSIONS = [2, 3, 4, 5, 6, 7, LATEST_SUPPORTED_CALCULATION_VERSION] as const;
 // 계산 5에서 의미가 바뀐 교전·전멸·소생 지표를 같은 정의로 비교할 수 있는 최소 계산 버전.
 export const COMBAT_ATTRIBUTION_CALCULATION_VERSION = 5;
 // 계산 6에서 의미가 바뀐 위치 지표(고립 지수·최소 아군 거리)를 같은 정의로 비교할 수 있는 최소 계산 버전.
@@ -36,10 +38,10 @@ export const TELEMETRY_VERSION = 63.0; // [V63.0] 리플레이 위치·탑승 �
 export const AI_CACHE_VERSION = "2026-10-28.first-reply-evidence-v6"; // 적격 반격 소요 시간의 표현·근거 정책
 // 단일 경기 코칭만의 프롬프트 버전. 문장별 장면 ID(briefFeedbackSceneIds, actionItems[].sceneId)를 출력에 더했으므로 단일 경기 캐시만 새로 만든다(스쿼드는 유지).
 // 이전 값 nearest-teammate-v1은 가장 가까운 아군 거리 표기 변경이었다.
-export const AI_MATCH_PROMPT_VERSION = `${AI_CACHE_VERSION}.scene-flow-pct-action-title-v5`; // 칭호 키워드 근거 검증·입력 숫자 반올림·매운맛 결론 반말·영어 문장 정리
+export const AI_MATCH_PROMPT_VERSION = `${AI_CACHE_VERSION}.scene-flow-pct-action-title-knock-v6`; // 기절 후 대응(소생률·복수 성공률·연막 구출률 제거)·칭호 키워드 근거 검증·입력 숫자 반올림·매운맛 결론 반말·영어 문장 정리
 // 이전 값 v21은 딜 비중 비난·영어 문장·칸 간 반복을 제한한 버전이다.
-export const AI_SQUAD_CACHE_VERSION = `${AI_CACHE_VERSION}.squad-scope-calc${ANALYSIS_CALCULATION_VERSION}-v27`; // 기록과 대조하는 AI 한줄평(teamLine) 추가
-export const AI_SUMMARY_CACHE_VERSION = "2026-12-16.summary-topic-selection-v43"; // 최근 동일 조건 반복 기록(v43)·근거 기반 주제 선택·1:1 관측 카드·보조행(v41: 비교 평균을 경기별 점수 구간 평균으로, v40: 재반박 1인칭 다짐 차단·보류 사유에 지표 이름, v39: 티어 계열 비교, v38: 차이 크기 판정·놀림 강도·반박/재반박)
+export const AI_SQUAD_CACHE_VERSION = `${AI_CACHE_VERSION}.squad-scope-calc${ANALYSIS_CALCULATION_VERSION}-v28`; // 팀 성적(교전 손익·순위)과 기절 후 대응으로 재료 교체
+export const AI_SUMMARY_CACHE_VERSION = "2026-12-24.summary-knock-response-v44"; // 소생률·복수 성공률·연막 구출률을 기절 후 대응으로 교체(v44)·최근 동일 조건 반복 기록(v43)·근거 기반 주제 선택·1:1 관측 카드·보조행(v41: 비교 평균을 경기별 점수 구간 평균으로, v40: 재반박 1인칭 다짐 차단·보류 사유에 지표 이름, v39: 티어 계열 비교, v38: 차이 크기 판정·놀림 강도·반박/재반박)
 // Evidence marker for canonical rows written after the human BR population
 // boundary. This is deliberately independent of RESULT/telemetry/cache
 // versions so old v73/R2 rows can fail closed without a broad cache bump.

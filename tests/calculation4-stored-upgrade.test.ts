@@ -1,6 +1,26 @@
 import { describe, expect, it } from "vitest";
-import { getBenchmarkTier, type MatchTierInput } from "@/lib/pubg-analysis/benchmarkScore";
+import { CALCULATION_4_OPPORTUNITY_DEFAULTS, getBenchmarkTier as currentTier, getImpactGrade, tierFromBenchmarkScore, type BenchmarkResult, type MatchTierInput as CurrentInput } from "@/lib/pubg-analysis/benchmarkScore";
 import { upgradeStoredResultToCalculation4 } from "@/lib/pubg-analysis/calculation4StoredUpgrade";
+
+type MatchTierInput = CurrentInput & { reviveRate: number; tradeRate: number; smokeRate: number };
+
+/** 계산 4의 팀 전술 점수. 계산 8이 소생·트레이드·연막 항목을 없애 저장 보정 비교용으로만 남긴다. 나머지 영역은 지금 산식과 같다. */
+function getBenchmarkTier(input: MatchTierInput, isSolo: boolean): BenchmarkResult {
+  const now = currentTier(input, isSolo);
+  if (isSolo || input.survivalTime < 300) return now;
+  const average = CALCULATION_4_OPPORTUNITY_DEFAULTS.team;
+  const rate = (value: number, fallback: number) => (value < 0 ? fallback : Math.min(100, value)) / 100;
+  const raw = Math.max(0, Math.min(10, input.pressureIndex * 2))
+    + rate(input.smokeRate, average.smokeRate) * 5 + Math.min(5, input.suppCount / 1.2)
+    + rate(input.reviveRate, average.reviveRate) * 3 + rate(input.tradeRate, average.tradeRate) * 2
+    + rate(input.suppRate, average.suppRate) * 2 + Math.min(3, input.teamWipes * 1.5)
+    + rate(input.reversalRate, average.reversalRate) * 5;
+  const penalty = Math.min(3, Math.max(0, (input.isolationIndex ?? 0) - 3.5) * 2);
+  const tactical = Number(Math.max(0, raw - penalty).toFixed(1));
+  const score = Number(Math.min(100, now.breakdown.combat + tactical + now.breakdown.survival).toFixed(1));
+  const impactScore = Number((score + now.impactBonus).toFixed(1));
+  return { ...now, tier: tierFromBenchmarkScore(score), score, breakdown: { ...now.breakdown, tactical }, impactScore, impactGrade: getImpactGrade(impactScore) };
+}
 
 // 계산 2·3 산식(계산 4 이전 calcBenchmarkScoreDetails의 기회 없음 분기)으로 저장 점수를 만든다.
 // 저장 데이터 보정 결과가 계산 4 산식으로 엔진을 다시 돌린 값과 같은지 비교하기 위한 기준이다.

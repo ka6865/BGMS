@@ -3,6 +3,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { buildMatchSummary, type MatchSummaryData } from '../pubg-analysis/matchSummary';
 import { getLegacyFullResultForHistory } from '../pubg-analysis/cacheIdentity';
 import { isSupportedAnalysisCalculationVersion, RESULT_VERSION } from '../pubg-analysis/constants';
+import { readKnockResponse } from '../pubg-analysis/knockResponse';
 import { normalizeName } from '../pubg-analysis/utils';
 import { computeFullResultSourceChecksum } from '../pubg-analysis/matchRetentionCleanup';
 
@@ -63,6 +64,8 @@ export function buildRetainedPerformanceRow(full: unknown, identity: Identity): 
     team: [], killDetails: [], dbnoDetails: [], tacticalTimeline: [],
   };
   for (const [key, keys] of Object.entries(fields)) compact[key] = pick(full[key], keys);
+  const knockResponse = readKnockResponse(full.tradeStats?.knockResponse);
+  if (knockResponse) compact.tradeStats = { ...compact.tradeStats, knockResponse };
   const replyEvidence = readFirstReplyEvidence(full);
   if (replyEvidence) compact.duelStats = { ...compact.duelStats, firstReplyEvidence: pick(replyEvidence,
     ['version', 'eligibleCount', 'alreadyFiringCount', 'unknownCount', 'within3sCount', 'latencySumMs', 'noReplyCount']) };

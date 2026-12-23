@@ -1,11 +1,11 @@
 import { playerHistory } from "@/lib/pubg/playerHistory.server";
 import { buildCalculationPendingMatch } from "./calculationAvailability";
-import { aggregateSquadObservations, SQUAD_OBSERVATION_VERSION } from './squadObservations';
+import { aggregateSquadObservations, repeatedFirstKnocks, SQUAD_OBSERVATION_VERSION } from './squadObservations';
 import { squadDamageBaseline, sumTeamBenchmarkRows, toTeamBenchmarkStats, type TeamBenchmarkRow } from "./teamBenchmark";
 import { isTrustedBenchmarkAggregate } from "./benchmarkLookup";
 import { aggregateSquadFocusFire } from "./squadFocusFire";
 import { SQUAD_ANALYSIS_MATCH_LIMIT } from "./squadAiContract";
-import { computeSquadGrade, computeSquadScores } from "./squadScore";
+import { computeSquadPerformance } from "./squadScore";
 import { loadSquadHistory, resolveSquadNames, recentTeamMatchIds, recordedSquadSummary, recordedTeamMatches, withPendingTeamMatches } from "./squadRecordedMatches";
 import { createServiceRoleSupabase } from "@/lib/server/serviceRoleSupabase.server";
 import {
@@ -423,12 +423,20 @@ export async function getSquadAnalysisData(nickname: string, platform: string = 
       initiative_rate: match.data?.fullResult?.initiative_rate,
       initiativeSampleCount: match.data?.fullResult?.initiativeSampleCount,
       deathContext: match.data?.fullResult?.deathContext,
+      timeline: match.data?.fullResult?.timeline,
     })),
     memberKeys: squadMemberKeys,
     selfKey: normalizeName(nickname),
     keyOf: normalizeName,
     damageBaseline,
   });
+
+  const observationInputs = analysisMatches.map(squadObservationInput);
+  const firstKnocksByAccount = repeatedFirstKnocks(observationInputs.map(input => input.observation));
+  const firstKnocksByKey = new Map(analysisMatches.flatMap(match => (match.data?.fullResult?.team ?? []).flatMap((member: any) => {
+    const record = firstKnocksByAccount.get(member.accountId ?? member.playerId);
+    return record ? [[normalizeName(member.name), record] as const] : [];
+  })));
 
   const roleProfiles = squadMemberKeys.map(key => {
     const name = memberNameByKey.get(key) || key;
@@ -469,7 +477,8 @@ export async function getSquadAnalysisData(nickname: string, platform: string = 
       totalDamage: stats.damage,
       totalKills: stats.kills,
       shares,
-      records: memberRecords.get(key) ?? null
+      records: memberRecords.get(key) ?? null,
+      firstKnocks: firstKnocksByKey.get(key) ?? null
     };
   });
 
@@ -485,19 +494,12 @@ export async function getSquadAnalysisData(nickname: string, platform: string = 
     totalTradeableKnocks: squadObservation.eligibleKnocks,
     totalTradeableTradeKills: squadObservation.eligibleTradeKills,
     totalTradeKills: squadObservation.tradeKills,
+    knockResponse: squadObservation.knockResponse,
   };
-  const scores = computeSquadScores({
-    stats: teamStats,
-    smokeRescues: squadObservation.smokeRescues,
-    knocks: squadObservation.knocks,
-    damageShares: roleProfiles.map(profile => profile.shares.damage),
-    // 순위는 상세 분석이 없어도 전적 기록으로 알 수 있다. 같은 조합의 최근 14일 기록이 3경기 이상이면 그것을 쓴다.
-    placements: (recordedSummary && recordedSummary.matches.filter(match => match.winPlace > 0).length >= 3
-      ? recordedSummary.matches.map(match => match.winPlace)
-      : targetMatches.map(match => (match.data as any)?.fullResult?.stats?.winPlace)),
-    matchCount,
-  });
-  const gradeResult = computeSquadGrade(scores);
+  const { performance, scores } = computeSquadPerformance(analysisMatches.map(match => {
+    const { stats, totalTeams, matchReport } = match.data?.fullResult ?? {};
+    return { winPlace: stats?.winPlace, totalTeams, matchReport };
+  }));
 
   const matchesSummary = targetMatches.map(m => {
     const fullResult = (m.data as any)?.fullResult || {};
@@ -553,8 +555,8 @@ export async function getSquadAnalysisData(nickname: string, platform: string = 
     squadObservation,
     stats: teamStats,
     scores,
-    squadGrade: gradeResult.grade,
-    gradeBasis: { measuredAxes: gradeResult.measuredAxes, totalAxes: gradeResult.totalAxes, score: gradeResult.score },
+    performance,
+    squadGrade: performance?.grade ?? null,
     roleProfiles,
     causeScenes,
     review: buildSquadReview(causeSceneInputs, roleProfiles.map(profile => profile.name), causeScenes),

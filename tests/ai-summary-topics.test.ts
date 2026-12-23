@@ -15,7 +15,7 @@ const duoBBench = {
 
 describe("summary debate topic selection", () => {
   it("does not choose topics whose comparison would be withheld for a small sample", () => {
-    const topics = selectSummaryDebateTopics(miaeqStats, duoBBench, { userTradeRate: 25 });
+    const topics = selectSummaryDebateTopics(miaeqStats, duoBBench);
     expect(topics.slice(0, 2)).toEqual(["포지셔닝", "화력"]);
     expect(topics).not.toContain("1:1 결정력");
     expect(topics).not.toContain("복수 성공률 및 백업");
@@ -23,23 +23,23 @@ describe("summary debate topic selection", () => {
 
   it("비교 표본이 충분해도 산식이 다른 1:1 승률은 비교 주제로 고르지 않는다", () => {
     const bench = { ...duoBBench, metricSampleCounts: { ...duoBBench.metricSampleCounts, avgDuelWinRate: 30 } };
-    expect(selectSummaryDebateTopics(miaeqStats, bench, { userTradeRate: 25 })).toEqual(["포지셔닝", "화력", "유틸리티 활용"]);
+    expect(selectSummaryDebateTopics(miaeqStats, bench)).toEqual(["포지셔닝", "화력", "유틸리티 활용"]);
   });
 
   it("ranks comparable topics before user-only topics even when the user-only gap is larger", () => {
-    const topics = selectSummaryDebateTopics({ ...miaeqStats, totalUtilityThrows: 2 }, duoBBench, { userTradeRate: 25 });
+    const topics = selectSummaryDebateTopics({ ...miaeqStats, totalUtilityThrows: 2 }, duoBBench);
     expect(topics).toEqual(["포지셔닝", "화력", "유틸리티 활용"]);
   });
 
   it("fills with user-only topics when nothing is comparable", () => {
     const bench = { ...duoBBench, metricSampleCounts: { avgDamage: 29, avgIsolationIndex: 29 } };
-    expect(selectSummaryDebateTopics(miaeqStats, bench, { userTradeRate: 25 })).toEqual(["유틸리티 활용", "포지셔닝", "생존 운영"]);
-    expect(selectSummaryDebateTopics(miaeqStats, null, { userTradeRate: 25 })).toEqual(["유틸리티 활용", "포지셔닝", "생존 운영"]);
-    expect(selectSummaryDebateTopics(null, duoBBench, { userTradeRate: null })).toEqual([...DEFAULT_SUMMARY_TOPICS]);
+    expect(selectSummaryDebateTopics(miaeqStats, bench)).toEqual(["유틸리티 활용", "포지셔닝", "생존 운영"]);
+    expect(selectSummaryDebateTopics(miaeqStats, null)).toEqual(["유틸리티 활용", "포지셔닝", "생존 운영"]);
+    expect(selectSummaryDebateTopics(null, duoBBench)).toEqual([...DEFAULT_SUMMARY_TOPICS]);
   });
 
   it("never repeats positioning when it is both comparable and a fill topic", () => {
-    const topics = selectSummaryDebateTopics({ ...miaeqStats, avgIsolationStr: "4.0", rawMetricValues: { isolation_average: 4 } }, duoBBench, { userTradeRate: 25 });
+    const topics = selectSummaryDebateTopics({ ...miaeqStats, avgIsolationStr: "4.0", rawMetricValues: { isolation_average: 4 } }, duoBBench);
     expect(new Set(topics).size).toBe(topics.length);
     expect(topics[0]).toBe("포지셔닝");
   });
@@ -50,18 +50,18 @@ describe("survival as a comparison topic", () => {
   const withDeathPhase = { ...duoBBench, avgDeathPhase: 4.77, metricSampleCounts: { ...duoBBench.metricSampleCounts, avgDeathPhase: 104 } };
 
   it("chooses survival over a user-only utility topic when death phase is comparable", () => {
-    const topics = selectSummaryDebateTopics({ ...miaeqStats, avgDeathPhase: 4.3, rawMetricValues: { ...miaeqStats.rawMetricValues, death_phase: 4.33 } }, withDeathPhase, { userTradeRate: 25 });
+    const topics = selectSummaryDebateTopics({ ...miaeqStats, avgDeathPhase: 4.3, rawMetricValues: { ...miaeqStats.rawMetricValues, death_phase: 4.33 } }, withDeathPhase);
     expect(topics).toEqual(["포지셔닝", "화력", "생존 운영"]);
     expect(topics).not.toContain("유틸리티 활용");
   });
 
   it("ranks a large death phase gap ahead of a small damage gap", () => {
-    const topics = selectSummaryDebateTopics({ ...miaeqStats, avgDeathPhase: 8, rawMetricValues: { ...miaeqStats.rawMetricValues, death_phase: 8 } }, withDeathPhase, { userTradeRate: 25 });
+    const topics = selectSummaryDebateTopics({ ...miaeqStats, avgDeathPhase: 8, rawMetricValues: { ...miaeqStats.rawMetricValues, death_phase: 8 } }, withDeathPhase);
     expect(topics).toEqual(["생존 운영", "포지셔닝", "화력"]);
   });
 
   it("keeps survival as a fill topic when death phase is under the comparison sample", () => {
     const bench = { ...withDeathPhase, metricSampleCounts: { ...withDeathPhase.metricSampleCounts, avgDeathPhase: 29 } };
-    expect(selectSummaryDebateTopics({ ...miaeqStats, avgDeathPhase: 4.3 }, bench, { userTradeRate: 25 })).toEqual(["포지셔닝", "화력", "유틸리티 활용"]);
+    expect(selectSummaryDebateTopics({ ...miaeqStats, avgDeathPhase: 4.3 }, bench)).toEqual(["포지셔닝", "화력", "유틸리티 활용"]);
   });
 });

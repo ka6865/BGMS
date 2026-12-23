@@ -122,6 +122,9 @@ const viewports = [{ width: 375, height: 667 }, { width: 390, height: 844 }, { w
       await page.waitForFunction(() => document.body.innerText.includes("AI 듀오 분석 피드백"), { timeout: 5000 });
       expect(ids).toEqual(["a", "b", "c"]);
       expect(await page.evaluate(() => document.body.innerText.includes("3경기를 팀 분석에 반영했습니다."))).toBe(true);
+      if (process.env.SQUAD_PANEL_SCREENSHOT_DIR) {
+        await (await page.$('section[aria-label$="팀 성적"]'))!.screenshot({ path: join(process.env.SQUAD_PANEL_SCREENSHOT_DIR, `withheld-${viewport.width}.png`) });
+      }
       expect(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)).toBe(false);
       expect(errors).toEqual([]);
     } finally { await page.close(); }
@@ -155,9 +158,18 @@ const viewports = [{ width: 375, height: 667 }, { width: 390, height: 844 }, { w
       await page.click('button[aria-label="팀 선택 · 선택한 팀 없음"]');
       await page.click('[aria-label="팀 목록"] button[value="g1"]');
       await page.waitForFunction(() => document.body.innerText.includes("더 오래된 경기가 들어 있어"), { timeout: 5000 });
-      await page.waitForFunction(() => document.body.innerText.includes("협동 시너지 밸런스"), { timeout: 5000 });
+      await page.waitForFunction(() => document.body.innerText.includes("최근 팀 성적"), { timeout: 5000 });
       expect(keys).toEqual(["g1"]);
       await capture("older");
+      // 등급 카드는 접힌 설명을 펼쳐도 폭을 넘지 않고, 글자가 잘리지 않아야 한다.
+      const card = (await page.$('section[aria-label$="팀 성적"]'))!;
+      await card.evaluate(el => { el.querySelector("details")!.open = true; });
+      expect(await card.evaluate(el => [...el.querySelectorAll<HTMLElement>("p, dt, dd, li, h4, h5, span")].filter(node => node.scrollWidth > node.clientWidth + 1 && getComputedStyle(node).display !== "inline").map(node => node.textContent))).toEqual([]);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)).toBe(false);
+      if (process.env.SQUAD_PANEL_SCREENSHOT_DIR) {
+        await card.screenshot({ path: join(process.env.SQUAD_PANEL_SCREENSHOT_DIR, `performance-${viewport.width}.png`) });
+        await page.screenshot({ path: join(process.env.SQUAD_PANEL_SCREENSHOT_DIR, `full-${viewport.width}.png`), fullPage: true });
+      }
       expect(errors).toEqual([]);
     } finally { await page.close(); }
   }, 60_000);

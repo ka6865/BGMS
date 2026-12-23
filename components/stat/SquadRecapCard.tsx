@@ -23,7 +23,7 @@ export default function SquadRecapCard({ recap, teamLabel, cardRef }: { recap: S
         <p className="text-lg font-black text-white">{teamLabel} 결산</p>
         <div className="shrink-0 text-center">
           <p className="text-3xl font-black leading-none text-white">{recap.grade ?? "보류"}</p>
-          <p className={`mt-1 text-[11px] font-bold ${theme.accent}`}>{teamLabel} 등급</p>
+          <p className={`mt-1 text-[11px] font-bold ${theme.accent}`}>최근 팀 성적</p>
         </div>
       </div>
       <p className="mt-2 text-xs font-semibold leading-relaxed text-zinc-200 [overflow-wrap:anywhere]">{recap.members.join(" · ")}</p>

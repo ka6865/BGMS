@@ -1,19 +1,15 @@
 import { varyReportTail, type SquadReview } from "./squadReview";
-import { formatSquadPunchlineBlock, selectSquadMemberPunchlines, selectSquadPunchlines } from "./squadPunchlines";
+import { formatSquadPunchlineBlock, selectSquadMemberPunchlines, selectSquadPunchlines, squadHighShareFloor } from "./squadPunchlines";
 import { squadTeamLineMaterials, squadTeamLinePrompt } from "./squadTeamLine";
 import { buildSquadObservationBlock } from "./squadMemberDistribution";
-import {
-  isSquadReviveRateEvaluable,
-  isSquadTradeLatencyEvaluable,
-  SQUAD_MIN_KNOCKS,
-  SQUAD_MIN_TRADE_KILLS,
-} from "./squadEvidenceSamples";
+import { isSquadTradeLatencyEvaluable, SQUAD_MIN_TRADE_KILLS } from "./squadEvidenceSamples";
+import type { SquadPerformance } from "./squadScore";
 
 export interface SquadAiPromptInput {
   review?: SquadReview;
   groupKey: string;
   stats: any;
-  scores: any;
+  performance?: SquadPerformance | null;
   roleProfiles: any[];
   nickname: string;
   coachingStyle?: string;
@@ -35,7 +31,7 @@ export function buildSquadAiCoachingPrompt(input: SquadAiPromptInput): SquadAiPr
   const {
     groupKey,
     stats,
-    scores,
+    performance = null,
     roleProfiles,
     nickname,
     coachingStyle = "spicy",
@@ -65,10 +61,6 @@ export function buildSquadAiCoachingPrompt(input: SquadAiPromptInput): SquadAiPr
     const parsed = finiteNonNegative(value);
     return parsed === null || parsed > 100 ? "측정 불가" : `${parsed}%`;
   };
-  const formatScore = (value: unknown): string => {
-    const parsed = finiteNonNegative(value);
-    return parsed === null || parsed > 100 ? "측정 불가" : String(parsed);
-  };
   const formatAverageObserved = (total: unknown, count: unknown, suffix = ""): string => {
     const totalValue = finiteNonNegative(total);
     const countValue = finiteNonNegative(count);
@@ -80,29 +72,16 @@ export function buildSquadAiCoachingPrompt(input: SquadAiPromptInput): SquadAiPr
   const benchmarkTradeLatencyValue = finiteNonNegative(benchmarkStats?.avgTradeLatency);
   // 표본이 기준보다 적은 백업 속도는 수치를 리포트에 넣지 않는다. 재료 선정과 같은 기준을 쓴다.
   const tradeEvaluable = isSquadTradeLatencyEvaluable(stats);
-  const reviveEvaluable = isSquadReviveRateEvaluable(stats);
   const tradeKillCount = finiteNonNegative(stats?.totalTradeKills);
-  const knockCount = finiteNonNegative(stats?.totalTeammateKnocks);
-  const reviveCount = finiteNonNegative(stats?.totalRevives);
+  const response = stats?.knockResponse?.assessable > 0 ? stats.knockResponse : null;
   const myTradeLatencySec = !tradeEvaluable
     ? `표본 부족으로 백업 속도는 평가하지 않음 (복수 ${tradeKillCount === null ? "측정 불가" : `${tradeKillCount}건`}, ${SQUAD_MIN_TRADE_KILLS}건 이상 필요)`
     : tradeLatencyValue !== null && tradeLatencyValue >= 0
       ? `${(tradeLatencyValue / 1000).toFixed(2)}초`
       : "측정 불가";
-  const teamReviveRateText = reviveEvaluable && knockCount !== null && knockCount > 0 && reviveCount !== null
-    ? `${Math.round((reviveCount / knockCount) * 1000) / 10}%`
-    : "측정 불가";
   const benchmarkTradeLatencySec = benchmarkTradeLatencyValue !== null && benchmarkTradeLatencyValue >= 0
     ? `${(benchmarkTradeLatencyValue / 1000).toFixed(2)}초`
     : "측정 불가";
-  // 복수 성공률: 100m 안에서 적에게 누운 아군 기절 중 30초 안에 그 적을 잡은 비율. 표본이 모자라면 비교하지 않는다.
-  const tradeableKnocks = finiteNonNegative(stats?.totalTradeableKnocks);
-  const tradeableTrades = finiteNonNegative(stats?.totalTradeableTradeKills);
-  const benchmarkTradeableRate = finiteNonNegative(benchmarkStats?.avgTradeableTradeRate);
-  const tradeRateLine = tradeableKnocks !== null && tradeableKnocks >= 10 && tradeableTrades !== null
-    && tradeableTrades <= tradeableKnocks && benchmarkTradeableRate !== null
-    ? `${formatPercent(benchmarkTradeableRate)} (우리 팀: ${Math.round((tradeableTrades / tradeableKnocks) * 1000) / 10}%, 100m 안에서 적에게 누운 아군 기절 ${tradeableKnocks}회 중 ${tradeableTrades}회를 30초 안에 갚음)`
-    : "표본 부족으로 비교하지 않음";
   const coverRateValue = finiteNonNegative(stats?.avgCoverRate);
   const coverRatePercent = coverRateValue === null || coverRateValue > 1
     ? "측정 불가"
@@ -126,11 +105,6 @@ export function buildSquadAiCoachingPrompt(input: SquadAiPromptInput): SquadAiPr
 ${tradeEvaluable
   ? `- 전체 팀 평균 백업 속도: ${benchmarkTradeLatencySec} (우리 팀 평균: ${myTradeLatencySec})`
   : "- 전체 팀 평균 백업 속도: 표본 부족으로 비교하지 않음"}
-- 전체 팀 평균 복수 성공률 (100m 밖·자기장·낙하 기절 제외): ${tradeRateLine}
-${reviveEvaluable
-  ? `- 전체 팀 평균 부활 성공률: ${formatPercent(benchmarkStats.avgReviveRate)} (우리 팀 부활 성공률: ${teamReviveRateText}, 아군 기절 ${knockCount}회 중 ${reviveCount}회 부활)`
-  : `- 전체 팀 평균 부활 성공률: 표본 부족으로 비교하지 않음 (아군 기절 ${knockCount === null ? "측정 불가" : `${knockCount}회`}, ${SQUAD_MIN_KNOCKS}회 이상 필요)`}
-- 전체 팀 평균 연막 구출 성공률: 팀 연막 구출률은 산출하지 않으므로 비교하지 않음 (연막 구출 횟수만 측정)
 - 전체 팀 평균 경기당 적 전멸 기여: ${formatObserved(benchmarkStats.avgTeamWipes, "회")} (우리 팀 평균: ${formatAverageObserved(stats?.totalTeamWipes, matchCount, "회")})
 
 [Assigned Fixed Squad Grade]
@@ -160,13 +134,16 @@ ${membersReport}
 - 적 팀 전멸 유발 수: ${formatObserved(stats?.totalTeamWipes, "회")}
 ${benchmarkContext}
 
-[협동 점수 (0~100점)]
-- 소생 점수 (points out of 100, NOT a percent): ${formatScore(scores?.survivalCare)}
-- 백업 속도 점수: ${tradeEvaluable ? formatScore(scores?.backupSpeed) : "표본 부족으로 평가하지 않음"}
-- 연막 구출 점수: ${formatScore(scores?.smokeRescue)}
-- 딜 균형 점수: ${formatScore(scores?.damageBalance)}
-- 순위 성과 점수: ${formatScore(scores?.placement)}
-(These are points converted from fixed targets, not percentages and not a ranking against other teams. Write a score as "N점", never as "N%". Cite the revive percentage only from the measured revive figures above.)
+[최근 팀 성적 (교전 손익 절반 + 순위 절반. 실력이 아니라 최근 결과의 요약)]
+${performance ? `- 팀 성적: ${performance.grade} 등급, ${performance.score}점${performance.provisional ? " (경기가 적어 임시)" : ""}
+- 교전 손익 (봇 제외): 적을 눕힌 횟수 ${performance.enemyDowns}번, 우리 팀이 누운 횟수 ${performance.teamDowns}번
+- 순위: ${performance.matchCount}경기 평균 ${performance.avgPlace}위, 우승 ${performance.wins}회` : "- 등급을 낼 만큼 기록이 없어 평가하지 않음"}
+(A score is points from fixed cut-offs, not a percentage and not a ranking against other teams. Write it as "N점", never as "N%". Never call it 실력.)
+
+[기절 후 대응 (팀 성적에는 들어가지 않는 참고 기록)]
+${response ? `${response.matchCount < matchCount ? `- 이 기록이 남은 경기: ${matchCount}경기 중 ${response.matchCount}경기. 횟수를 말할 때 이 경기 수를 쓴다\n` : ""}- 손쓸 수 있었던 아군 기절 ${response.assessable}번 중 ${response.responded}번 대응 (살림 ${response.revives}번, 눕힌 적을 잡음 ${response.trades}번, 둘 다 한 기절 ${response.both}번은 양쪽에 포함)
+- 이미 확킬됐거나 손쓸 수 없어 판정에서 뺀 기절 ${response.impossible}번` : "- 기록 없음. 평가하지 않음"}
+(Reviving the teammate and killing the enemy who knocked them down are equally good. Never say the team should have revived instead of fighting, and never blame a knock that got no response.)
     `.trim();
 
   const hasLowIsolation = isolationValue !== null && isolationValue < 2.0;
@@ -175,6 +152,8 @@ ${benchmarkContext}
     .filter((value): value is number => value !== null && value <= 100);
   const topDamageShare = observedDamageShares.length > 0 ? Math.max(...observedDamageShares) : null;
   const hasOneManDamageRisk = topDamageShare !== null && topDamageShare >= 50;
+  // 몫이 고르게 나뉜 팀에 캐리 예시를 주면 4인 31%도 혼자 떠안았다고 쓴다.
+  const hasDamageCarry = topDamageShare !== null && topDamageShare >= squadHighShareFloor(observedDamageShares.length);
   const topDamageShareText = formatPercent(topDamageShare);
   const topDamageGuidance = topDamageShare === null
     ? "It is unavailable; do NOT infer firepower concentration or a one-player carry pattern."
@@ -187,7 +166,7 @@ ${benchmarkContext}
   // 우승은 "최근 N경기"로 세므로 같은 보고서에서 기준이 달라 보이지 않게 전체 경기 수를 함께 밝힌다.
   const statsScopePrefix = matchCount > 0 && matchesSummary.length > matchCount ? `최근 ${matchesSummary.length}경기 중 상세 분석 가능한 ${matchCount}경기 기준 ` : "";
   const SCOPE_FREE_METRICS = new Set(["wins", "bestRank", "squadGrade"]);
-  const teamPunchlines = selectSquadPunchlines({ teamMode, stats, scores, squadGrade, benchmarkStats, matchesSummary, roleProfiles })
+  const teamPunchlines = selectSquadPunchlines({ teamMode, stats, performance, benchmarkStats, matchesSummary, roleProfiles })
     .map((item) => (statsScopePrefix && !SCOPE_FREE_METRICS.has(item.metric) ? { ...item, fact: `${statsScopePrefix}${item.fact}` } : item));
   const punchlineBlock = formatSquadPunchlineBlock(
     teamPunchlines,
@@ -245,7 +224,7 @@ Write every Korean sentence in 반말, like a friend teasing the squad over a re
 15. [PUNCHLINE FACTS] are the only material for jokes, exaggeration, metaphors and nicknames. Copy every number from the facts exactly. Do NOT round, convert, subtract, average, or derive any new number, even one that looks obvious (for example, a difference between two figures). Name each share with its exact label (딜 비중 = damage, 킬 비중 = kill, 어시스트 비중 = assist, 녹다운 비중 = knockouts) and never swap or rename them.
 16. Give the report some bite. Use short, punchy sentences and PUBG community slang such as 킬로그, 캐리, 치킨. Use a slang word only where it fits the sentence; never use it as filler. Place each fact in the field it belongs to: positive (hype) facts in summary or strength; negative (roast) facts in weakness. For coaching, turn one measured team fact into one sharp replay question or next-fight call. Do not repeat the number, fact sentence or 한마디 in coaching. Ask who watches the push during a revive only if at least three teammates including the player are present. In duo ask where the pair could break line of sight. Never assume a play happened. A damage, kill, assist or knockout share is never a weakness. Never put a positive fact in weakness, and never fill a field just to avoid leaving it empty. summary is one line about the record. overallOpinion is a short closing remark to the whole team that joins two facts into one natural sentence, not a bare fact. Use a contrast (예: "~했지만 ~야") only between a hype fact and a roast fact; when both point the same way, connect them with "~했고". Never paste two finished sentences together with 와/과, never copy a sentence already written in summary or strength, and do not repeat the same fact in several fields.
 17. Style examples with placeholders (X, Y, N are measured values from the facts, never invented):
-    - hype: a damage share of X% becomes "화력의 X%를 혼자 떠안은 캐리" (over-the-top praise of the number only).
+    - hype: ${hasDamageCarry ? 'a damage share of X% becomes "화력의 X%를 혼자 떠안은 캐리" (over-the-top praise of the number only).' : 'a damage share of X% becomes "팀 딜의 X%를 맡았네". The top share is close to an even split, so do NOT write 혼자, 캐리 or 화력 엔진 about damage.'}
     - roast: N matches with 0 wins becomes "N경기 동안 우승 0회, 트로피 진열장이 아직 텅 비어 있네." (a sarcastic remark about the record only).
     Do NOT tease aim, brain, fingers, focus, judgment, mentality or any ability, and do NOT attribute intent or unrecorded actions.
 18. When a point has no measured fact or its metric is unavailable, output an empty string ("") for that field. The screen hides empty fields. Do NOT write a dry verdict such as "판단을 보류합니다", an in-character pass line, or any padding in weakness, coaching, fault or advice.
@@ -280,9 +259,9 @@ ${squadTeamLinePrompt(squadTeamLineMaterials(teamPunchlines, input.review, isMil
 - teamLines follows only the [한줄평 후보] section at the end of the report. The number, unit, analysis-scope and 한마디 rules above and below do not apply to it.
 - Only discuss measured metrics. If no supported weakness is evident, output an empty string for that field instead of inventing a fault.
 ${tradeEvaluable ? "" : `- Backup speed is NOT evaluable for this squad (fewer than ${SQUAD_MIN_TRADE_KILLS} measured trade kills). Do NOT state any backup speed value or backup timing, do NOT compare it with the global average, and do NOT praise, blame or advise on backup timing.`}
-${reviveEvaluable ? "" : `- Revive rate is NOT evaluable for this squad (fewer than ${SQUAD_MIN_KNOCKS} measured knocks). Do NOT state any revive rate, and do NOT compare revive counts with the global revive rate.`}
+- Never state or derive a revive, rescue, smoke-rescue or trade success rate or percentage, and never judge the team's reviving or smoke ability. Leaving a teammate down can be the right call. Use only the counts in [기절 후 대응] and [우리 팀 협동 기록].
 - [MEASURED OBSERVATIONS] lists each member's recorded shares and individual records. Shares sum to 100% across the team, so someone is always the lowest, and they reflect role differences rather than mistakes. Use shares for praise only (a team-highest value or a role description) and for the team's top-share line, and never present a spread as a coordination, focus-fire or efficiency problem. Individual records are neutral facts: never use them as blame, never link them to a team result such as "화력이 발휘되지 못한다", and never explain why a member died or why a strike failed. Copy numbers exactly and never copy a bracket tag.
-- [ANALYSIS SCOPE] Wins and placements cover every match played together (Matches Played Together). Every other number (shares, knocks, revives, smoke rescues, rates) covers only Matches Used For Stats, which may be fewer than the latest matches when older matches are past the 14-day detail window. When Matches Used For Stats is smaller than Matches Played Together, name that scope once in Korean (for example "상세 분석 가능한 8경기 기준") when you cite such a stat, and write 최근 N경기 only for wins and placements. Never put 상세 분석 가능한 N경기 in a sentence about wins or placements, and never combine the two scopes in one clause. When both counts are equal, no scope phrase is needed.
+- [ANALYSIS SCOPE] Wins and placements cover every match played together (Matches Played Together). Every other number (shares, knocks, revives, smoke rescues) covers only Matches Used For Stats, which may be fewer than the latest matches when older matches are past the 14-day detail window. When Matches Used For Stats is smaller than Matches Played Together, name that scope once in Korean (for example "상세 분석 가능한 8경기 기준") when you cite such a stat, and write 최근 N경기 only for wins and placements. Never put 상세 분석 가능한 N경기 in a sentence about wins or placements, and never combine the two scopes in one clause. When both counts are equal, no scope phrase is needed.
 - Do not infer player intent, communication, safety, or actions from absent evidence.
 - A team damage, kill or assist share spread describes distribution only. Never present it as a coordination, focus-fire or efficiency problem, and never tell the team to even it out.
 - Squad isolation, backup and recovery metrics describe the entire team. Only explicit links in REPLAY CONTEXT can identify a pair for a team event. The server writes the pair facts. Do not repeat them. roleProfiles contain NO individual backup, smoke or revive evidence, and the only individual position evidence is the searched player's own "개인 기록" distance line (how often the nearest standing teammate was far away at the moment of the knock or death), which is a neutral fact. Never blame an individual for a team metric, infer front/back positioning, or infer kill-stealing intent from kill/assist shares.

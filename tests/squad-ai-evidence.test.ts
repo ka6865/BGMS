@@ -45,28 +45,35 @@ describe("squad partial evidence prose", () => {
 });
 
 describe("스쿼드 서버 응답 품질", () => {
-  const source = { summary: "요약", strength: "", weakness: "", coaching: "", overallOpinion: "요약", memberFeedbacks: [] };
-  const gapStats = { totalTradeableKnocks: 20, totalTradeableTradeKills: 2 };
-  const benchmarkStats = { avgTradeableTradeRate: 30 };
+  it.each(["mild", "spicy"] as const)("평균보다 느린 백업 속도를 강점으로 쓰지 않는다: %s", (coachingStyle) => {
+    const strength = "아군 기절 후 백업 속도는 12.67초로 전체 팀 평균 12.20초보다 0.47초 느리지만 빠른 복구가 돋보여.";
+    const run = (avgTradeLatency: number) => applySquadEvidencePolicy({ summary: "요약", strength, weakness: "", coaching: "", overallOpinion: "", memberFeedbacks: [] },
+      { totalTradeKills: 11, avgTradeLatency }, null, undefined, [], { coachingStyle, benchmarkStats: { avgTradeLatency: 12200 } }).strength;
+    expect(run(12670)).toBe("");
+    expect(run(11000)).not.toBe("");
+  });
 
-  it.each(["trade_rate_low", "knocks_many", "backup_slow"])("적격 팀 격차가 있으면 빈 약점과 조건부 점검을 채운다: %s", (id) => {
-    const stats = id === "trade_rate_low" ? gapStats : id === "knocks_many"
+  const source = { summary: "요약", strength: "", weakness: "", coaching: "", overallOpinion: "요약", memberFeedbacks: [] };
+  const performance = { enemyDowns: 12, teamDowns: 25 };
+
+  it.each(["fight_balance_low", "knocks_many", "backup_slow"])("적격 팀 격차가 있으면 빈 약점과 조건부 점검을 채운다: %s", (id) => {
+    const stats = id === "fight_balance_low" ? {} : id === "knocks_many"
       ? { totalTeammateKnocks: 30, observedMatchCount: 3 }
       : { totalTradeKills: 5, avgTradeLatency: 15000 };
-    const options = { coachingStyle: "spicy", benchmarkStats: { ...benchmarkStats, avgTeammateKnocks: 4, avgTradeLatency: 10000 } };
+    const options = { coachingStyle: "spicy", ...(id === "fight_balance_low" ? { performance } : {}), benchmarkStats: { avgTeammateKnocks: 4, avgTradeLatency: 10000 } };
     const once = applySquadEvidencePolicy(source, stats, null, undefined, [], options);
-    expect(once.weakness).toMatch(/평균보다 (?:낮아|많아|느려)\./);
-    expect(once.coaching).toMatch(/면.*(?:확인|점검)/);
+    expect(once.weakness).toMatch(/보다 (?:적어|많아|느려)\./);
+    expect(once.coaching).toMatch(/면.*(?:확인|점검)|돌려 봐/);
     expect(applySquadEvidencePolicy(once, stats, null, undefined, [], options)).toEqual(once);
   });
 
   it("서버가 채운 약점 사실은 총평에서 반복하지 않는다", () => {
-    const options = { coachingStyle: "spicy", benchmarkStats };
-    const once = applySquadEvidencePolicy(source, gapStats, null, undefined, [], options);
-    expect(once.weakness).toContain("복수 성공률 10%");
-    expect(once.overallOpinion).not.toContain("복수 성공률 10%");
+    const options = { coachingStyle: "spicy", performance };
+    const once = applySquadEvidencePolicy(source, {}, null, undefined, [], options);
+    expect(once.weakness).toContain("우리 팀이 누운 25번보다 적어");
+    expect(once.overallOpinion).not.toContain("우리 팀이 누운 25번보다 적어");
     expect(once.overallOpinion).not.toBe("");
-    expect(applySquadEvidencePolicy(once, gapStats, null, undefined, [], options)).toEqual(once);
+    expect(applySquadEvidencePolicy(once, {}, null, undefined, [], options)).toEqual(once);
   });
 
   it("우승 0회 약점은 선택기의 최소 5경기 기준을 그대로 따른다", () => {
@@ -80,13 +87,13 @@ describe("스쿼드 서버 응답 품질", () => {
   });
 
   it("공백뿐인 칸도 적격 근거로 채우고 이미 있는 코칭은 보존한다", () => {
-    const options = { coachingStyle: "spicy", benchmarkStats };
-    const once = applySquadEvidencePolicy({ ...source, weakness: "  ", coaching: " \n " }, gapStats, null, undefined, [], options);
-    expect(once.weakness).toContain("복수 성공률 10%");
-    expect(once.coaching).toContain("상황인지 점검");
-    const existing = applySquadEvidencePolicy({ ...source, coaching: "기록을 함께 점검해 봐." }, gapStats, null, undefined, [], options);
+    const options = { coachingStyle: "spicy", performance };
+    const once = applySquadEvidencePolicy({ ...source, weakness: "  ", coaching: " \n " }, {}, null, undefined, [], options);
+    expect(once.weakness).toContain("우리 팀이 누운 25번보다 적어");
+    expect(once.coaching).toContain("먼저 누운 교전");
+    const existing = applySquadEvidencePolicy({ ...source, coaching: "기록을 함께 점검해 봐." }, {}, null, undefined, [], options);
     expect(existing.coaching).toBe("기록을 함께 점검해 봐.");
-    expect(applySquadEvidencePolicy(once, gapStats, null, undefined, [], options)).toEqual(once);
+    expect(applySquadEvidencePolicy(once, {}, null, undefined, [], options)).toEqual(once);
   });
 
   it("킬 비중만 있으면 기록으로 쓰고 유효한 비중이 없으면 모델 칭찬을 남기지 않는다", () => {
@@ -262,9 +269,9 @@ it("같은 2인이라도 게임 모드에 맞는 복수 대사만 사용하고 �
 it("매운맛 약점의 백업 속도는 평균보다 30% 이상 느릴 때만 남긴다", () => {
   const slow = "백업 속도가 전체 팀 평균보다 더 느려.";
   const raw = { summary: "기록 확인.", strength: "", weakness: slow, coaching: "", overallOpinion: "" };
-  const run = (input: typeof raw, avgTradeLatency: number, coachingStyle: "spicy" | "mild" = "spicy", extra = {}) =>
-    applySquadEvidencePolicy(input, { avgTradeLatency, totalTradeKills: 6, ...extra }, null, {}, [], {
-      coachingStyle, teamMode: "squad", benchmarkStats: { avgTradeLatency: 10000, avgTradeableTradeRate: 20 },
+  const run = (input: typeof raw, avgTradeLatency: number, coachingStyle: "spicy" | "mild" = "spicy", performance: { enemyDowns: number; teamDowns: number } | null = null) =>
+    applySquadEvidencePolicy(input, { avgTradeLatency, totalTradeKills: 6 }, null, {}, [], {
+      coachingStyle, teamMode: "squad", performance, benchmarkStats: { avgTradeLatency: 10000 },
     });
   expect(run(raw, 13000).weakness).toBe(slow);
   const near = run(raw, 12999);
@@ -276,13 +283,13 @@ it("매운맛 약점의 백업 속도는 평균보다 30% 이상 느릴 때만 �
     expect(run({ ...raw, weakness }, 11900).weakness).toBe("");
   }
   expect(run({ ...raw, weakness: slow + " 11.9초나 걸렸어. 30초 안에 적을 못 잡았어." }, 11900).weakness).toBe("30초 안에 적을 못 잡았어.");
-  const rate = { totalTradeableKnocks: 20, totalTradeableTradeKills: 1 };
-  const mixed = run({ ...raw, weakness: "백업 속도가 느려서 팀 복수 성공률 앞에선 의리 얘기 잠깐 접자." }, 11900, "spicy", rate);
+  const fights = { enemyDowns: 12, teamDowns: 25 };
+  const mixed = run({ ...raw, weakness: "백업 속도가 느려서 팀 복수 성공률 앞에선 의리 얘기 잠깐 접자." }, 11900, "spicy", fights);
   expect(mixed.weakness).not.toContain("백업");
-  expect(mixed.weakness).toContain("복수 성공률 5%");
-  expect(run(mixed, 11900, "spicy", rate)).toEqual(mixed);
+  expect(mixed.weakness).toContain("우리 팀이 누운 25번보다 적어");
+  expect(run(mixed, 11900, "spicy", fights)).toEqual(mixed);
   expect(run(raw, 12999, "mild").weakness).toBe(slow);
-  expect(run(raw, 12999, "spicy", { totalTradeableKnocks: 20, totalTradeableTradeKills: 1 }).weakness).toContain("복수 성공률 5%");
+  expect(run(raw, 12999, "spicy", fights).weakness).toContain("우리 팀이 누운 25번보다 적어");
 });
 
 describe("매운맛 팀 조합 복기", () => {
@@ -292,8 +299,8 @@ describe("매운맛 팀 조합 복기", () => {
       initiative: i ? null : { successes: 21, attempts: 30, matches: 9 },
       damage: i ? { avg, matches: 7, baseline: 320 } : null },
   }));
-  const stats = { totalRevives: 23, totalTeammateKnocks: 46, totalTradeableKnocks: 40, totalTradeableTradeKills: 11 };
-  const options = { coachingStyle: "spicy", benchmarkStats: { avgReviveRate: 33.8, avgTradeableTradeRate: 19.6 },
+  const stats = { totalRevives: 23, totalTeammateKnocks: 46, knockResponse: { assessable: 40, responded: 37 } };
+  const options = { coachingStyle: "spicy", 
     matchesSummary: [1,1,1,3,5,8,9,10,11].map(winPlace => ({ winPlace })) };
   const source = { summary: "", weakness: "", coaching: "", overallOpinion: "", memberFeedbacks: profiles.map(({name}) => ({name, praise:"", fault:"", advice:""})) };
   it("4인 화력과 킬 분담을 구분하고 복기 질문과 캐시 재처리를 검증한다", () => {
@@ -306,14 +313,15 @@ describe("매운맛 팀 조합 복기", () => {
     expect(members[2].praise).toContain("저울");
     expect(members.every(m => !m.fault)).toBe(true);
     expect(new Set(members.slice(1).map(m => m.advice.split(". ")[1])).size).toBe(3);
-    expect(result.overallOpinion).toContain("나란히 눕혀");
+    expect(result.overallOpinion).toContain("살리든 갚든 하나는 꼭");
     expect(run(result)).toEqual(result);
   });
   it("듀오에 4인 기준이나 동시 역할 분담을 넣지 않는다", () => {
     const duo = profiles.slice(0,2).map((p,i) => ({...p, shares:{damage:i?39:61,kill:i?25:75}}));
     const result = applySquadEvidencePolicy({...source, memberFeedbacks:source.memberFeedbacks.slice(0,2)}, stats, "A", undefined, duo, {...options,teamMode:"duo"});
     expect(result.overallOpinion).toContain("짝꿍");
-    expect(result.coaching).toContain("둘이");
+    expect(result.coaching).toContain("살리거나 되갚은 장면");
+    expect(result.coaching).not.toMatch(/스쿼드|한 명이/);
     expect(result.memberFeedbacks[0].praise).not.toContain("인분");
   });
 });
@@ -329,7 +337,7 @@ describe("착한맛 팀 기록 정리", () => {
     memberFeedbacks: names.map(name => ({ name, praise: "모델 칭찬", fault: "모델 지적", advice: "모델 조언" })) };
   const placements = Array.from({ length: 13 }, (_, i) => ({ winPlace: i ? 5 : 1 }));
   const run = (input: typeof source, stats = {}, extra = {}) => applySquadEvidencePolicy(input, stats, null, undefined, profiles,
-    { coachingStyle: "mild", teamMode: "squad", review, matchesSummary: placements, analyzedMatchCount: 10, benchmarkStats: { avgTradeableTradeRate: 20, avgTradeLatency: 10000 }, ...extra });
+    { coachingStyle: "mild", teamMode: "squad", review, matchesSummary: placements, analyzedMatchCount: 10, benchmarkStats: { avgTradeLatency: 10000 }, ...extra });
 
   it("개인 칭찬은 비중이 아니라 최고 경기와 팀원을 도운 기록으로 쓰고 근거가 없으면 비운다", () => {
     const [alpha, bravo, charlie] = run(source).memberFeedbacks;
@@ -444,15 +452,15 @@ describe("매운맛 약점과 맵 이야기 중복", () => {
   });
 
   it("요약을 채운 팀 기록은 약점에서 되풀이하지 않아 캐시를 다시 읽어도 농담만 남지 않는다", () => {
-    const stats = { totalTradeableKnocks: 19, totalTradeableTradeKills: 1 };
+    const stats = {};
     const apply = (input: { summary: string; weakness: string; coaching: string }) => applySquadEvidencePolicy({ strength: "", overallOpinion: "", ...input }, stats, null, undefined, [],
-      { coachingStyle: "spicy", teamMode: "squad", benchmarkStats: { avgTradeableTradeRate: 23.2 } });
+      { coachingStyle: "spicy", teamMode: "squad", performance: { enemyDowns: 12, teamDowns: 25 } });
     const result = apply({ summary: "", weakness: "", coaching: "" });
-    expect(result.summary).toContain("복수 성공률 5.3%");
+    expect(result.summary).toContain("우리 팀이 누운 25번보다 적어");
     expect(result.weakness).toBe("");
-    expect(result.coaching).toContain("30초 안에");
+    expect(result.coaching).toContain("먼저 누운 교전");
     expect(apply(result)).toEqual(result);
-    expect(apply({ summary: "기록 확인.", weakness: "", coaching: "" }).weakness).toContain("복수 성공률 5.3%");
+    expect(apply({ summary: "기록 확인.", weakness: "", coaching: "" }).weakness).toContain("우리 팀이 누운 25번보다 적어");
   });
 
   it.each([
@@ -502,7 +510,7 @@ describe("강점·약점 분류와 작은 차이의 과찬", () => {
   });
 
   it.each(["mild", "spicy"])("보류 문구만 남은 강점은 비우고 사실이 있으면 남긴다: %s", (style) => {
-    const withheld = style === "mild" ? "생존 케어 평가는 근거가 부족해 보류합니다." : "생존 케어 기록이 없어서 오늘은 봐준다.";
+    const withheld = style === "mild" ? "아군 소생 평가는 근거가 부족해 보류합니다." : "아군 소생 기록이 없어서 오늘은 봐준다.";
     const result = run({ strength: withheld }, style);
     expect(result.strength).toBe("");
     expect(run(result, style)).toEqual(result);

@@ -18,7 +18,6 @@ function teamInput(overrides: LooseInput = {}) {
       avgCoverRate: null,
       totalTeamWipes: null,
     },
-    scores: { formation: null, backupSpeed: null, survivalCare: null, focusFire: null, teamWipe: null },
     squadGrade: null,
     benchmarkStats: { avgTradeLatency: 10400, avgReviveRate: 17, avgSmokeRate: 3.6, avgIsolation: null, avgTeamWipes: null, sampleCount: 900 },
     matchesSummary: [],
@@ -66,16 +65,28 @@ describe("squad punchline team facts", () => {
     expect(picks.find((item) => item.id === "backup_fast")).toMatchObject({ kind: "hype", fact: "백업 속도 평균 7.0초, 전체 팀 평균 10.4초로 평균보다 빠릅니다." });
   });
 
-  it("hypes a high revive rate and never roasts a low one", () => {
-    const low = selectSquadPunchlines(teamInput({ stats: { ...teamInput().stats, totalRevives: 1, totalTeammateKnocks: 10 } }));
-    expect(low.map((item) => item.metric)).not.toContain("reviveRate");
-    const high = selectSquadPunchlines(teamInput({ stats: { ...teamInput().stats, totalRevives: 4, totalTeammateKnocks: 10 } }));
-    expect(high.find((item) => item.id === "revive_high")).toMatchObject({ kind: "hype", metric: "reviveRate" });
+  it("교전 손익은 양쪽 기절이 10번 이상이고 차이가 뚜렷할 때만 말한다", () => {
+    const fight = (enemyDowns: number, teamDowns: number) =>
+      selectSquadPunchlines(teamInput({ performance: { enemyDowns, teamDowns } })).find((item) => item.metric === "fightBalance");
+    expect(fight(46, 20)).toMatchObject({ id: "fight_balance_high", kind: "hype", fact: "교전에서 적을 눕힌 횟수가 46번으로 우리 팀이 누운 20번보다 많습니다." });
+    expect(fight(12, 25)).toMatchObject({ id: "fight_balance_low", kind: "roast", fact: "교전에서 적을 눕힌 횟수가 12번으로 우리 팀이 누운 25번보다 적습니다." });
+    expect(fight(11, 10)).toBeUndefined();
+    expect(fight(8, 1)).toBeUndefined();
   });
 
-  it("does not compare revive rates on fewer than five knocks", () => {
-    const picks = selectSquadPunchlines(teamInput({ stats: { ...teamInput().stats, totalRevives: 4, totalTeammateKnocks: 4 } }));
-    expect(picks.map((item) => item.id)).not.toContain("revive_high");
+  it("기절 후 대응은 높을 때만 칭찬하고 낮다고 놀리지 않는다", () => {
+    const response = (responded: number, assessable: number, teamMode?: "duo") => selectSquadPunchlines(teamInput({
+      teamMode, stats: { ...teamInput().stats, knockResponse: { responded, assessable } },
+    })).find((item) => item.metric === "knockResponse");
+    expect(response(11, 12)).toMatchObject({ id: "knock_response_high", kind: "hype", fact: "손쓸 수 있었던 아군 기절 12번 중 11번을 살리거나 되갚는 데 성공했습니다." });
+    // 이전 계산 경기가 섞여 일부 경기만 셌으면 경기 수를 밝힌다.
+    expect(selectSquadPunchlines(teamInput({ stats: { ...teamInput().stats, observedMatchCount: 20, knockResponse: { responded: 15, assessable: 16, matchCount: 11 } } }))
+      .find((item) => item.metric === "knockResponse")?.fact).toMatch(/^기록이 남은 11경기에서 손쓸 수 있었던 아군 기절 16번 중 15번/);
+    // 듀오는 대응이 쉬워 기준이 더 높다.
+    expect(response(13, 15)).toBeDefined();
+    expect(response(13, 15, "duo")).toBeUndefined();
+    expect(response(7, 7)).toBeUndefined();
+    expect(response(1, 12)).toBeUndefined();
   });
 
   it("hypes smoke rescues only when the rate clearly beats the population rate", () => {
@@ -92,22 +103,6 @@ describe("squad punchline team facts", () => {
     expect(smoke(1, 5)).toBeUndefined();
     expect(smoke(5, 40, null)).toBeUndefined();
     expect(smoke(5, 40)?.fact).not.toMatch(/%|비율|률|아꼈|안 쓰|던졌/);
-  });
-
-  it("compares the tradeable trade rate to the population rate", () => {
-    const trade = (totalTradeableKnocks: number | null, totalTradeableTradeKills: number, avgTradeableTradeRate: number | null = 30) =>
-      selectSquadPunchlines(teamInput({
-        stats: { ...teamInput().stats, totalTradeableKnocks, totalTradeableTradeKills },
-        benchmarkStats: { ...teamInput().benchmarkStats, avgTradeableTradeRate },
-      })).find((item) => item.metric === "tradeableTradeRate");
-    expect(trade(12, 1)).toMatchObject({ id: "trade_rate_low", kind: "roast",
-      fact: "100m 안에서 적에게 누운 아군 기절 12회 중 1회를 30초 안에 갚아 복수 성공률 8.3%, 전체 팀 평균 30%로 평균보다 낮습니다." });
-    expect(trade(12, 6)).toMatchObject({ id: "trade_rate_high", kind: "hype" });
-    expect(trade(12, 4)).toBeUndefined();
-    expect(trade(9, 0)).toBeUndefined();
-    expect(trade(null, 0)).toBeUndefined();
-    expect(trade(12, 1, null)).toBeUndefined();
-    expect(trade(12, 1)?.fact).not.toMatch(/백업|속도|시간/);
   });
 
   it("compares knocks per match to the population average", () => {
@@ -159,15 +154,6 @@ describe("squad punchline team facts", () => {
     expect(picks.map((item) => item.id)).not.toContain("best_rank_top");
   });
 
-  it("does not turn the squad grade into a joke fact", () => {
-    const measured = { survivalCare: 80, backupSpeed: 70, smokeRescue: 60, damageBalance: 75, placement: 65 };
-    for (const squadGrade of ["A", "C+", null]) {
-      const ids = selectSquadPunchlines(teamInput({ squadGrade, scores: measured })).map((item) => item.id);
-      expect(ids).not.toContain("squad_grade_high");
-      expect(ids).not.toContain("squad_grade_low");
-    }
-  });
-
   it("never builds facts from unmeasured isolation, cover, or wipe metrics", () => {
     const picks = selectSquadPunchlines(teamInput({
       stats: { avgIsolation: null, avgCoverRate: null, totalTeamWipes: null, avgTradeLatency: null, totalTradeKills: null },
@@ -188,7 +174,6 @@ describe("squad punchline team facts", () => {
     const input = teamInput({
       stats: { ...teamInput().stats, totalSmokeRescues: 0, totalTeammateKnocks: 10, totalRevives: 1 },
       squadGrade: "A",
-      scores: { formation: 80, backupSpeed: 70, survivalCare: 60, focusFire: 75, teamWipe: 65 },
       roleProfiles: duoProfiles,
       matchesSummary: [2, 5, 8, 12, 15].map((winPlace) => ({ winPlace })),
     });
@@ -198,14 +183,14 @@ describe("squad punchline team facts", () => {
     expect(first.filter((item) => item.kind === "roast").length).toBeLessThanOrEqual(SQUAD_PUNCHLINE_KIND_LIMIT);
     expect(first.filter((item) => item.kind === "hype").length).toBeLessThanOrEqual(SQUAD_PUNCHLINE_KIND_LIMIT);
     expect(first.length).toBeGreaterThanOrEqual(2);
-    // 가중치 순서: 백업(0.47) → 우승 0회(0.4) → 최고 순위(0.3). 낮은 구조율과 딜 편차는 놀림 재료가 아니다.
+    // 가중치 순서: 백업(0.47) → 우승 0회(0.4) → 최고 순위(0.3). 딜 편차는 놀림 재료가 아니다.
     expect(first.map((item) => item.id)).toEqual(["backup_slow", "wins_zero", "best_rank_top"]);
   });
 
   it("does not pad the list when only one fact is measurable", () => {
-    const picks = selectSquadPunchlines(teamInput({ stats: { ...teamInput().stats, totalTradeKills: 0, avgTradeLatency: null, totalSmokeRescues: null, totalRevives: 4 } }));
+    const picks = selectSquadPunchlines(teamInput({ stats: { ...teamInput().stats, totalTradeKills: 0, avgTradeLatency: null, totalSmokeRescues: null, knockResponse: { responded: 9, assessable: 10 } } }));
     expect(picks.length).toBe(1);
-    expect(picks[0].id).toBe("revive_high");
+    expect(picks[0].id).toBe("knock_response_high");
   });
 });
 
@@ -269,7 +254,6 @@ describe("squad prompt punchline block", () => {
   const promptFor = (coachingStyle: "spicy" | "mild", overrides: LooseInput = {}) => buildSquadAiCoachingPrompt({
     groupKey: "KangHeeSung_",
     stats: { avgIsolation: null, avgTradeLatency: 15300, totalTradeKills: 4, totalTeammateKnocks: 10, totalRevives: 1, totalSmokeRescues: 0, avgCoverRate: null, totalTeamWipes: null },
-    scores: { formation: null, backupSpeed: null, survivalCare: null, focusFire: null, teamWipe: null },
     roleProfiles: duoProfiles.map((profile) => ({ ...profile, role: "메인 딜러", roleDesc: "주력 화력" })),
     nickname: "KangHeeSung_",
     coachingStyle,
@@ -377,7 +361,6 @@ describe("매운맛 한마디", () => {
     const promptFor = (coachingStyle: "spicy" | "mild") => buildSquadAiCoachingPrompt({
       groupKey: "KangHeeSung_",
       stats: { avgIsolation: null, avgTradeLatency: 15300, totalTradeKills: 4, totalTeammateKnocks: 10, totalRevives: 1, totalSmokeRescues: 0, avgCoverRate: null, totalTeamWipes: null },
-      scores: { formation: null, backupSpeed: null, survivalCare: null, focusFire: null, teamWipe: null },
       roleProfiles: duoProfiles.map((profile) => ({ ...profile, role: "메인 딜러", roleDesc: "주력 화력" })),
       nickname: "KangHeeSung_",
       coachingStyle,
@@ -392,29 +375,17 @@ describe("매운맛 한마디", () => {
   });
 });
 
-describe("tradeable trade rate facts survive the evidence policy", () => {
-  it("keeps the banmal fact even when backup latency has too few trades", async () => {
+describe("새 재료 문장은 근거 정책을 통과한다", () => {
+  it.each([
+    "교전에서 적을 눕힌 횟수가 46번으로 우리 팀이 누운 20번보다 많습니다.",
+    "손쓸 수 있었던 아군 기절 12번 중 11번을 살리거나 되갚는 데 성공했습니다.",
+  ])("%s", async (fact) => {
     const { applySquadEvidencePolicy } = await import("@/lib/pubg-analysis/squadAiEvidence");
-    const fact = toSpicySquadFact("100m 안에서 적에게 누운 아군 기절 12회 중 1회를 30초 안에 갚아 복수 성공률 8.3%, 전체 팀 평균 30%로 평균보다 낮습니다.");
-    expect(fact.endsWith("낮아.")).toBe(true);
-    const stats = { avgTradeLatency: 8000, totalTradeKills: 1, totalTeammateKnocks: 30, totalRevives: 10, totalSmokeRescues: 1,
-      totalTradeableKnocks: 12, totalTradeableTradeKills: 1 };
-    const result = applySquadEvidencePolicy({ weakness: fact }, stats, null, undefined, [], { coachingStyle: "spicy" });
-    expect(result.weakness).toBe(fact);
-  });
-});
-
-
-describe("복수 한마디의 관측 범위", () => {
-  it("평균보다 낮거나 높은 복수 기록에 시야와 추격을 덧붙이지 않는다", () => {
-    const team = [
-      { id: "trade_rate_low", kind: "roast" as const, metric: "tradeableTradeRate", fact: "복수 성공률 10%, 전체 팀 평균 30%로 평균보다 낮습니다." },
-      { id: "trade_rate_high", kind: "hype" as const, metric: "tradeableTradeRate", fact: "복수 성공률 50%, 전체 팀 평균 30%로 평균보다 높습니다." },
-    ];
-    const block = formatSquadPunchlineBlock(team, [], { jabs: true });
-    expect(block).not.toMatch(/얼굴|봤|쫓아|추격|시야/);
-    expect(block).toContain("복수 기록은 한참 모자라네.");
-    expect(block).toContain("30초 안에 갚은 기록은 평균을 넘겼네.");
+    const stats = { avgTradeLatency: 8000, totalTradeKills: 1, totalTeammateKnocks: 30, totalRevives: 10, totalSmokeRescues: 1 };
+    const spicy = toSpicySquadFact(fact);
+    expect(spicy).toMatch(/(?:많아|성공했어)\.$/);
+    expect(applySquadEvidencePolicy({ strength: spicy }, stats, null, {}, [], { coachingStyle: "spicy" }).strength).toBe(spicy);
+    expect(applySquadEvidencePolicy({ strength: fact }, stats, null, {}, [], { coachingStyle: "mild" }).strength).toBe(fact);
   });
 });
 

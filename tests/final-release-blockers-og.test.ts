@@ -77,7 +77,6 @@ describe("squad OG benchmark-unavailable state", () => {
     expect(mockImageResponse).toHaveBeenCalledOnce();
     const text = collectText(mockImageResponse.mock.calls[0][0]);
     expect(text).toContain("분석 데이터 준비 중");
-    expect(text).toContain("미측정");
     expect(text.filter((entry) => entry === "B")).toHaveLength(0);
     expect(text).not.toContain("50점");
   });
@@ -96,127 +95,39 @@ describe("squad OG benchmark-unavailable state", () => {
     expect(text).not.toContain("50점");
   });
 
-  it("keeps measured grade and scores when canonical analysis succeeds", async () => {
-    mockGetSquadAnalysisData.mockResolvedValue({
-      squadGrade: "A",
-      gradeBasis: { measuredAxes: 5, totalAxes: 5, score: 80 },
-      matchCount: 5,
-      stats: {
-        avgIsolation: 1.2,
-        avgTradeLatency: 7000,
-        totalSmokeRescues: 2,
-        totalRevives: 3,
-        avgCoverRate: 0.4,
-        totalTeamWipes: 2,
-        totalTeammateKnocks: 4,
-      },
-      scores: { survivalCare: 90, backupSpeed: 85, smokeRescue: 80, damageBalance: 75, placement: 70 },
-      roleProfiles: [{ name: "Player_A" }, { name: "Teammate_B" }],
-      benchmarkStats: { tier: "A", avgIsolation: 1.3, avgTradeLatency: 9000, avgReviveRate: 20, avgSmokeRate: 10, avgTeamWipes: 2 },
-    });
-
-    const response = await GET(new NextRequest(
-      "http://localhost/api/og/squad?nickname=Player_A&platform=steam&groupKey=Teammate_B",
-    ));
-
-    expect(response.status).toBe(200);
-    const text = collectText(mockImageResponse.mock.calls[0][0]);
-    expect(text).toContain("A");
-    expect(text).toContain("90점");
-    expect(text).not.toContain("분석 데이터 준비 중");
-  });
-
-  it("fails closed when the server did not report enough measured axes", async () => {
-    mockGetSquadAnalysisData.mockResolvedValue({
-      squadGrade: "B",
-      matchCount: 5,
-      stats: {
-        avgIsolation: null,
-        avgTradeLatency: 7000,
-        totalSmokeRescues: 2,
-        totalRevives: 3,
-        avgCoverRate: 0.4,
-        totalTeamWipes: 2,
-        totalTeammateKnocks: 4,
-      },
-      scores: { survivalCare: null, backupSpeed: 85, smokeRescue: 80, damageBalance: 75, placement: 70 },
-      benchmarkStats: { tier: "B", avgIsolation: 1.3, avgTradeLatency: 9000, avgReviveRate: 20, avgSmokeRate: 10, avgTeamWipes: 2 },
-      roleProfiles: [{ name: "Player_A" }],
-    });
-
-    const response = await GET(new NextRequest(
-      "http://localhost/api/og/squad?nickname=Player_A&platform=steam&groupKey=Teammate_B",
-    ));
-
-    expect(response.status).toBe(200);
-    const text = collectText(mockImageResponse.mock.calls[0][0]);
-    expect(text).toContain("분석 데이터 준비 중");
-    expect(text.filter((entry) => entry === "B")).toHaveLength(0);
-    expect(text).not.toContain("70점");
-  });
-
-  it("renders a measured zero latency instead of treating it as unavailable", async () => {
-    mockGetSquadAnalysisData.mockResolvedValue({
-      squadGrade: "A",
-      gradeBasis: { measuredAxes: 5, totalAxes: 5, score: 90 },
-      matchCount: 1,
-      stats: {
-        avgIsolation: 1,
-        avgTradeLatency: 0,
-        totalSmokeRescues: 1,
-        totalRevives: 1,
-        avgCoverRate: 0.5,
-        totalTeamWipes: 1,
-        totalTeammateKnocks: 1,
-      },
-      scores: { survivalCare: 90, backupSpeed: 90, smokeRescue: 90, damageBalance: 90, placement: 90 },
-      roleProfiles: [{ name: "Player_A" }],
-      benchmarkStats: { tier: "A", avgIsolation: 1.3, avgTradeLatency: 9000, avgReviveRate: 20, avgSmokeRate: 10, avgTeamWipes: 2 },
-    });
-
-    await GET(new NextRequest(
-      "http://localhost/api/og/squad?nickname=Player_A&platform=steam&groupKey=Teammate_B",
-    ));
-
-    const text = collectText(mockImageResponse.mock.calls[0][0]);
-    expect(text).toContain("0.00초");
-  });
-
   const request = () => new NextRequest("http://localhost/api/og/squad?nickname=Player_A&platform=steam&groupKey=Teammate_B");
-
-  it("측정 항목이 3개 미만이면 등급이 있어도 준비 중 상태로 둔다", async () => {
-    mockGetSquadAnalysisData.mockResolvedValue({
-      squadGrade: "B",
-      gradeBasis: { measuredAxes: 2, totalAxes: 5, score: 60 },
-      matchCount: 5,
-      scores: { survivalCare: 80, backupSpeed: null, smokeRescue: null, damageBalance: 70, placement: null },
-      roleProfiles: [{ name: "Player_A" }],
-    });
-    await GET(request());
-    const text = collectText(mockImageResponse.mock.calls[0][0]);
-    expect(text).toContain("분석 데이터 준비 중");
-    expect(text.filter((entry) => entry === "B")).toHaveLength(0);
+  const analysis = (overrides: Record<string, unknown> = {}) => ({
+    teamMode: "squad", matchCount: 6, squadGrade: "A",
+    performance: { matchCount: 6, grade: "A", score: 71, provisional: false, enemyDowns: 46, teamDowns: 28, avgPlace: 4.2, avgPlaceRatio: 0.26, wins: 2, firstDowns: { matchCount: 6, us: 9, usAhead: 2, them: 14, themAhead: 11 } },
+    recordedSummary: { windowDays: 14, total: 19, analyzed: 6, wins: 2 },
+    stats: { knockResponse: { matchCount: 6, assessable: 12, responded: 9, revives: 6, trades: 5, both: 2, impossible: 3 } },
+    roleProfiles: [{ name: "Player_A" }, { name: "B" }, { name: "C" }, { name: "D" }],
+    ...overrides,
   });
+  const render = async (data: unknown) => {
+    mockGetSquadAnalysisData.mockResolvedValue(data);
+    expect((await GET(request())).status).toBe(200);
+    return collectText(mockImageResponse.mock.calls[0][0]);
+  };
 
-  it("벤치마크와 고립도 값이 없어도 측정 4/5 항목으로 등급을 그리고 미측정 항목은 표시한다", async () => {
-    mockGetSquadAnalysisData.mockResolvedValue({
-      squadGrade: "B+",
-      gradeBasis: { measuredAxes: 4, totalAxes: 5, score: 52.1 },
-      matchCount: 6,
-      recordedSummary: { windowDays: 14, total: 19, analyzed: 6, wins: 2 },
-      stats: { avgIsolation: null, avgTradeLatency: 12409, totalRevives: 14, totalTeammateKnocks: 33 },
-      scores: { survivalCare: 71, backupSpeed: null, smokeRescue: 36, damageBalance: 24, placement: 48 },
-      roleProfiles: [{ name: "Player_A" }, { name: "B" }, { name: "C" }, { name: "D" }],
-      benchmarkStats: { tier: null },
-    });
-    await GET(request());
-    const text = collectText(mockImageResponse.mock.calls[0][0]);
-    expect(text).toContain("B+");
-    expect(text).toContain("71점");
-    expect(text).toContain("미측정");
-    expect(text).toContain("12.41초");
-    expect(text.join("")).toContain("측정 4/5 항목");
+  it("팀 등급과 근거 숫자를 그리고 기절 후 대응은 등급 밖이라고 밝힌다", async () => {
+    const text = await render(analysis());
+    expect(text).toEqual(expect.arrayContaining(["A", "71점", "눕힌 적 46 : 누운 아군 28", "평균 4.2위 · 우승 2번", "기절 후 대응 (등급 미반영)", "12번 중 9번"]));
     expect(text.join("")).toContain("최근 14일 19경기 중 상세 분석 가능한 6경기 기준");
     expect(text).not.toContain("분석 데이터 준비 중");
+  });
+
+  it("경기가 적으면 임시라고 적고, 대응 기록이 없으면 줄을 비운다", async () => {
+    const data = analysis({ teamMode: "duo", stats: { knockResponse: null } });
+    const text = await render({ ...data, performance: { ...data.performance, provisional: true } });
+    expect(text).toContain("71점 · 경기가 적어 임시");
+    expect(text).toContain("STEAM · DUO");
+    expect(text.join("")).not.toContain("번 중");
+  });
+
+  it("서버가 팀 성적을 내지 않았으면 등급 글자가 있어도 준비 중 상태로 둔다", async () => {
+    const text = await render(analysis({ squadGrade: "B", performance: null }));
+    expect(text).toContain("분석 데이터 준비 중");
+    expect(text.filter((entry) => entry === "B")).toHaveLength(0);
   });
 });

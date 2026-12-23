@@ -3,9 +3,9 @@ import { MAP_NAMES } from './constants';
 import { UNSUPPORTED_PLAY_INTENT, COACHING_JUDGMENT_WITHHELD, findDisallowedLatinWords, requiresRescueOpportunityEvidence } from './aiCoachingQuality';
 import { hasSquadFeedbackContent, isSquadWithheldCopy, SQUAD_SPICY_PASS_LINES, squadMetricWithheldCopy, squadWithheldCopy } from './squadAiPolicy';
 import { selectSquadTeamLine, squadTeamLineMaterials, verifySquadTeamLine } from './squadTeamLine';
-import { isSquadReviveRateEvaluable, isSquadTradeLatencyEvaluable } from './squadEvidenceSamples';
-import { SQUAD_INITIATIVE_MIN_ATTEMPTS, SQUAD_LOW_DAMAGE_MIN_MATCHES, hasLowSurvivedDamage, squadMemberFaultFeedback, type SquadMemberRecords } from './squadMemberRecords';
-import { pickVariant, replaceRetiredJabs, squadCloserSeed, squadLineSeed, selectSquadMemberPunchlines, selectSquadPunchlines, squadMemberPraise, squadPunchlineJabVariants, squadSpicyCloser, squadOverallOpinion, toSpicySquadFact } from './squadPunchlines';
+import { isSquadTradeLatencyEvaluable } from './squadEvidenceSamples';
+import { SQUAD_INITIATIVE_MIN_ATTEMPTS, SQUAD_LOW_DAMAGE_MIN_MATCHES, friendlyFireLine, hasLowSurvivedDamage, squadMemberFaultFeedback, type SquadMemberRecords } from './squadMemberRecords';
+import { pickVariant, replaceRetiredJabs, squadCloserSeed, squadLineSeed, selectSquadMemberPunchlines, selectSquadPunchlines, squadMemberPraise, squadHighShareFloor, squadPunchlineJabVariants, squadSpicyCloser, squadOverallOpinion, toSpicySquadFact } from './squadPunchlines';
 
 const BACKUP_SPEED_PATTERN = /백업|트레이드|복수.*(?:속도|시간)|trade.?latency|backup/i;
 
@@ -33,16 +33,16 @@ export interface SquadEvidencePolicyOptions {
   teamMode?: "duo" | "squad";
   // "spicy"만 넘김 문장으로 바꾼다. 그 밖의 값은 기존 보류 문구를 쓴다.
   coachingStyle?: string;
-  // 전체 팀 평균 소생률을 문장 속 퍼센트와 대조할 때 쓴다. 없으면 우리 팀 소생률만 인정한다.
   benchmarkStats?: Record<string, unknown> | null;
+  performance?: { enemyDowns?: unknown; teamDowns?: unknown } | null;
   matchesSummary?: ReadonlyArray<{ winPlace?: unknown; matchId?: unknown }> | null;
   analyzedMatchCount?: number;
 }
 
-// 생존 케어 점수가 없을 때 막는 말: 능력 평가와 근거 없는 구조 비율. 측정된 소생률 문장은 아래에서 따로 살린다.
+// 살리지 않는 것이 맞는 상황이 많아 소생·연막의 비율과 능력 평가는 말하지 않는다. 횟수와 기절 후 대응 기록은 그대로 둔다.
 const RESCUE_ABILITY_PATTERN = /생존\s*케어|(?:소생|부활|연막|구출|복구).{0,20}(?:능력|우수|부족|잘하|못하|훌륭|평균\s*대비)/i;
 const RESCUE_RATE_PATTERN = /(?:소생|부활|연막|구출|복구).{0,20}(?:성공률|확률|비율|률|퍼센트|%)/i;
-// 복수가 "늦었다"는 시간 판정. 백업 속도가 실제로 느린 재료(backup_slow)가 있을 때만 남긴다. 복수 성공률은 비율이라 시간 표현의 근거가 아니다.
+// 복수가 "늦었다"는 시간 판정. 백업 속도가 실제로 느린 재료(backup_slow)가 있을 때만 남긴다. 기절 후 대응은 횟수라 시간 표현의 근거가 아니다.
 const LATE_TRADE_PATTERN = /(?:복수|백업).{0,20}(?:늦게|늦었|느리게|느렸)|덜\s*기다리게/u;
 
 const TIME_FOLLOWUP = /^(?:무려\s*)?\d+(?:\.\d+)?\s*초(?:나|가|씩|밖에|도)?\s*(?:걸|소요|늦|느|야|다|입니다)/u;
@@ -105,23 +105,6 @@ function repeatsStory(sentence: string, story: string): boolean {
   // 어미만 바꾼 표현은 앞 두 글자로 같은 말로 본다. 처음 나온 말은 하나("미만", "넘겼어")까지만 허용한다.
   const fresh = (sentence.replace(/\d\S*/gu, " ").match(/[가-힣]{2,}/gu) ?? []).filter(word => !told.includes(word.slice(0, 2)));
   return fresh.length <= 1;
-}
-
-function oneDecimal(value: number): string {
-  return (Math.round(value * 10) / 10).toFixed(1);
-}
-
-/** 문장 속 퍼센트가 모두 측정된 소생률(우리 팀·전체 팀 평균)과 같으면 true다. 소생 표본이 기준 미만이면 항상 false다. */
-function citesOnlyMeasuredReviveRate(sentence: string, stats: Record<string, unknown>, benchmarkStats: Record<string, unknown> | null | undefined): boolean {
-  if (!isSquadReviveRateEvaluable(stats)) return false;
-  const knocks = Number(stats.totalTeammateKnocks);
-  const revives = Number(stats.totalRevives);
-  const allowed = new Set<string>();
-  if (Number.isFinite(knocks) && knocks > 0 && Number.isFinite(revives)) allowed.add(oneDecimal((revives / knocks) * 100));
-  const benchmark = Number(benchmarkStats?.avgReviveRate);
-  if (benchmarkStats?.avgReviveRate !== null && benchmarkStats?.avgReviveRate !== undefined && Number.isFinite(benchmark)) allowed.add(oneDecimal(benchmark));
-  const percents = Array.from(sentence.matchAll(/(\d+(?:\.\d+)?)\s*%/g), (match) => oneDecimal(Number.parseFloat(match[1])));
-  return percents.length > 0 && percents.every((percent) => allowed.has(percent));
 }
 
 /** 모델 원본과 정책 적용 결과를 비교해 바뀐 칸 이름만 돌려준다. 문장 내용은 담지 않아 로그에 남겨도 된다. */
@@ -227,7 +210,7 @@ export function applySquadEvidencePolicy<T>(result: T, stats: Record<string, unk
     || (key === "avgCoverRate" && scores !== undefined && !isObserved(scores, "focusFire")));
   // 새 응답과 캐시에서 같은 canonical 기록으로 재료를 한 번만 고른다.
   const lineSeed = squadLineSeed(options);
-  const teamPunchlines = selectSquadPunchlines({ teamMode: options.teamMode, stats, scores, squadGrade: grade, benchmarkStats: options.benchmarkStats, matchesSummary: options.matchesSummary, roleProfiles })
+  const teamPunchlines = selectSquadPunchlines({ teamMode: options.teamMode, stats, performance: options.performance, benchmarkStats: options.benchmarkStats, matchesSummary: options.matchesSummary, roleProfiles })
     // 착한맛은 우승이 없다는 사실을 요약이나 점검할 기록으로 내세우지 않는다.
     .filter(item => !mildReview || item.id !== "wins_zero");
   const backupSlow = teamPunchlines.some(item => item.id === "backup_slow");
@@ -265,15 +248,8 @@ export function applySquadEvidencePolicy<T>(result: T, stats: Record<string, unk
       if (/연막.{0,35}(?:아껴|아꼈|안\s*쓰|쓰지\s*않|국\s*끓)/.test(sentence)) return "연막 구출 성공 횟수만으로 연막 사용 여부나 구출 의도를 판단할 수 없습니다.";
       const unavailable = missing.find(({ pattern }) => pattern.test(sentence));
       if (unavailable) return squadMetricWithheldCopy(coachingStyle, unavailable.label);
-      // Observed counts remain useful even when the knock denominator/score
-      // is missing. Withhold rates and ability judgments, not the real totals.
-      // 소생 점수가 있으면 능력 표현과 점수(N점) 문장은 허용한다. 퍼센트는 점수와 헷갈리기 쉬워 항상 측정된 소생률과 대조한다.
-      const reviveScoreObserved = scores !== undefined && isObserved(scores, "survivalCare");
-      if (scores !== undefined
-        && ((!reviveScoreObserved && RESCUE_ABILITY_PATTERN.test(sentence))
-          || (RESCUE_RATE_PATTERN.test(sentence) && (!reviveScoreObserved || /%/.test(sentence))
-            && !citesOnlyMeasuredReviveRate(sentence, stats, options.benchmarkStats)))) {
-        return squadMetricWithheldCopy(coachingStyle, "생존 케어");
+      if (scores !== undefined && (RESCUE_ABILITY_PATTERN.test(sentence) || RESCUE_RATE_PATTERN.test(sentence))) {
+        return "";
       }
       if (!grade && /(?:종합|스쿼드|협동|전체|시너지)\s*(?:등급|평가|점수)|총점|[SABCD][+-]?\s*(?:등급|Grade|급)|\b[SABCD][+-]?(?:입니다|라고\s*평가)/i.test(sentence)) {
         return squadWithheldCopy(coachingStyle, "grade");
@@ -296,8 +272,13 @@ export function applySquadEvidencePolicy<T>(result: T, stats: Record<string, unk
     && (compact(sentence).includes(factCore(item.fact)) || jabSentences(item.id).some(jab => compact(sentence).includes(jab))));
   // 대조가 든 문장("우승 1회를 기록했지만 나머지 두 경기에서는 …")은 뒤 절이 칸에 맞는 내용일 수 있어 남긴다.
   const CONTRAST = /지만|는데|반면|그러나|하지만/u;
+  // 전체 팀 평균보다 느린 백업은 강점이 아니다("0.47초 느리지만 빠른 복구가 돋보여"). 다른 지표가 섞인 문장은 건드리지 않는다.
+  const slowerBackup = tradeLatencyEvaluable && Number(options.benchmarkStats?.avgTradeLatency) > 0
+    && Number(stats.avgTradeLatency) > Number(options.benchmarkStats?.avgTradeLatency);
+  const onlyBackup = (sentence: string) => BACKUP_SPEED_PATTERN.test(sentence) && !isSquadWithheldCopy(sentence)
+    && !REVIVE_TOPIC.test(sentence) && !OTHER_TOPIC.test(sentence.replace(/백업/gu, ""));
   const misplaced: Record<string, (sentence: string) => boolean> = {
-    strength: sentence => !CONTRAST.test(sentence) && citesPunchline(sentence, ["roast"]),
+    strength: sentence => (slowerBackup && onlyBackup(sentence)) || (!CONTRAST.test(sentence) && citesPunchline(sentence, ["roast"])),
     // 소생률은 높을 때 칭찬으로만 쓴다. 낮아도 확킬이나 포기한 판단이 섞여 약점이 아니다.
     weakness: sentence => onlyRevives(sentence) || /연막\s*(?:구출|구조|소생|복구)[^.!?]{0,20}(?:\d+\s*(?:회|건|번)|없었|없습니다|못했|한\s*번도)/u.test(sentence)
       || (!CONTRAST.test(sentence) && citesPunchline(sentence, ["hype"])),
@@ -324,13 +305,18 @@ export function applySquadEvidencePolicy<T>(result: T, stats: Record<string, unk
   };
   const carryOfLowDamage = (sentence: string) => sentence.split(/지만|는데|반면|그러나|하지만|,/u)
     .some(clause => DAMAGE_CARRY.test(clause) && lowDamageNames.some(name => namedIn(clause, name)));
+  // 균등 몫과 큰 차이가 없는 딜 비중(4인 31%)을 혼자 떠안았다고 부르는 문장도 뺀다.
+  const carryOfEvenShare = (sentence: string) => roleProfiles.length > 0 && sentence.split(/지만|는데|반면|그러나|하지만|,/u).some(clause => {
+    const share = /(\d+(?:\.\d+)?)\s*%/u.exec(clause);
+    return share !== null && DAMAGE_CARRY.test(clause) && Number(share[1]) < squadHighShareFloor(roleProfiles.length);
+  });
   for (const field of ["summary", "strength", "weakness", "coaching"]) {
     if (typeof output[field] !== "string") continue;
     const sentences = (output[field] as string).split(/(?<=[.!?。！？])\s+/u).map(sentence => sentence.trim()).filter(Boolean);
     // 보류 문구는 대신 쓸 팀 재료가 있을 때만 뺀다. 재료가 없으면 근거 없는 판단을 막은 흔적으로 남긴다.
     output[field] = sentences.filter((sentence) => !(teamPunchlines.length > 0 && genericWithheld.has(sentence))
       && !misplaced[field]?.(sentence)
-      && !NICKNAME_FRAGMENT.test(sentence) && !carryOfLowDamage(sentence)).join(" ");
+      && !NICKNAME_FRAGMENT.test(sentence) && !carryOfLowDamage(sentence) && !carryOfEvenShare(sentence)).join(" ");
   }
   // 요약이 모두 빠지면 첫 팀 재료로 채운다. 순위·우승 밖의 재료는 상세 분석 범위를 붙인다. 다시 읽을 때는 요약이 차 있어 결과가 같다.
   const scope = options.analyzedMatchCount && (options.matchesSummary?.length ?? 0) > options.analyzedMatchCount
@@ -365,8 +351,7 @@ export function applySquadEvidencePolicy<T>(result: T, stats: Record<string, unk
     for (const field of ["summary", "strength", "overallOpinion"]) {
       if (typeof output[field] !== "string") continue;
       output[field] = (output[field] as string).split(/(?<=[.!?。！？])\s+/u).map(sentence =>
-        BACKUP_SPEED_PATTERN.test(sentence) && TEAM_PRAISE.test(sentence) && !isSquadWithheldCopy(sentence)
-          && !REVIVE_TOPIC.test(sentence) && !OTHER_TOPIC.test(sentence.replace(/백업/gu, ""))
+        onlyBackup(sentence) && TEAM_PRAISE.test(sentence)
           ? `${ANALYZED_SCOPE.exec(sentence)?.[0].trim().concat(" ") ?? scope}${fact}` : sentence).join(" ");
     }
   }
@@ -399,7 +384,7 @@ export function applySquadEvidencePolicy<T>(result: T, stats: Record<string, unk
   if (typeof output.strength === "string" && !hasSquadFeedbackContent(output.strength)) output.strength = "";
   const scopedPunchlines = teamPunchlines.map(item => scope && !["wins", "bestRank"].includes(item.metric)
     ? { ...item, fact: `${scope}${item.fact}` } : item);
-  // 구조율과 연막 구출은 선택기에서 칭찬 재료만 만든다. 딜 분배는 재료가 아니다.
+  // 기절 후 대응과 연막 구출은 선택기에서 칭찬 재료만 만든다. 딜 분배는 재료가 아니다.
   const gap = scopedPunchlines.find(item => item.kind === "roast");
   // 요약·강점이 이미 말한 기록은 약점에서 되풀이하지 않고 행동만 남긴다.
   const stated = `${output.summary ?? ""}${output.strength ?? ""}`.replace(/\s+/gu, "");
@@ -407,7 +392,7 @@ export function applySquadEvidencePolicy<T>(result: T, stats: Record<string, unk
   if (mildReview) {
     // 모델이 만든 약점과 과제 대신, 기준에 걸린 팀 기록 하나와 행동 하나만 쓴다. 해당 기록이 없으면 비운다.
     const advice: Record<string, string> = {
-      trade_rate_low: "가까운 아군이 기절하면 같은 적을 함께 볼 수 있는 자리인지 먼저 확인해 보세요.",
+      fight_balance_low: "먼저 누운 교전 하나를 골라, 그때 팀원들이 서 있던 자리를 함께 확인해 보세요.",
       knocks_many: "첫 교전 전에 가까운 엄폐물과 팀원 위치를 함께 확인해 보세요.",
       backup_slow: "아군이 기절하면 쓰러뜨린 적의 위치부터 함께 확인해 보세요.",
     };
@@ -427,13 +412,13 @@ export function applySquadEvidencePolicy<T>(result: T, stats: Record<string, unk
     // 약점이 이 격차를 말할 때만 코칭을 채운다. 코칭이 약점 문장을 반복해 위에서 빠졌어도 같은 기준으로 채운다.
     if (typeof output.coaching === "string" && !output.coaching.trim() && (weakness ? weakness.replace(/\s+/gu, "").includes(factCore(gap.fact)) : gapStated)) {
       const advice: Record<string, string> = {
-        trade_rate_low: "다음에도 가까운 거리에서 아군이 눕는다면, 30초 안에 같은 적을 잡을 수 있는 상황인지 점검해 봐.",
+        fight_balance_low: "먼저 누운 교전 하나만 골라서, 그때 다들 어디 서 있었는지 같이 돌려 봐.",
         knocks_many: "다음 경기에도 기절이 반복된다면, 쓰러지기 직전의 기록부터 함께 확인해 봐.",
         backup_slow: "다음에도 복수가 늦어진다면, 아군 기절부터 복수까지 걸린 시간을 함께 확인해 봐.",
         wins_zero: "다음 경기에도 우승이 없다면, 마지막 교전 기록부터 함께 점검해 봐.",
       };
       if (options.teamMode === "duo") {
-        advice.trade_rate_low = "짝꿍이 기절하면 같은 적을 견제할 각이 있는지, 소생할 엄폐가 있는지 순서대로 봐.";
+        advice.fight_balance_low = "먼저 누운 교전 하나만 골라서, 그때 짝꿍이 같은 적을 볼 수 있었는지 돌려 봐.";
         advice.knocks_many = "먼저 쓰러진 순간에 짝꿍이 같은 적을 볼 수 있는 거리였는지 돌아봐.";
         advice.backup_slow = "짝꿍이 기절한 뒤 같은 적에게 다시 사격할 기회가 언제 생겼는지 확인해 봐.";
       } else if (options.teamMode === "squad" && roleProfiles.length >= 3) {
@@ -448,19 +433,13 @@ export function applySquadEvidencePolicy<T>(result: T, stats: Record<string, unk
       wins: "우승한 판에서 마지막 이동 전에 어디까지 보였는지",
       bestRank: "가장 순위가 높았던 판에서 마지막 이동 경로를",
       avgTradeLatency: "복수 처치에 성공한 장면에서 아군과의 거리를",
-      tradeableTradeRate: "같은 적에게 다시 사격할 수 있었던 위치를",
-      reviveRate: "소생에 성공한 장면에서 주변 엄폐물의 위치를",
+      fightBalance: "가장 크게 이긴 교전에서 팀원들이 서 있던 자리를",
+      knockResponse: "아군이 누운 뒤 살리거나 되갚은 장면에서 각자 서 있던 자리를",
       smokeRescueRate: "연막 구출에 성공한 장면에서 연막을 던진 시점을",
       knocksPerMatch: "첫 교전 전 팀원 사이의 간격을",
     };
     const scene = scopedPunchlines.find(item => item.kind === "hype" && focus[item.metric]);
-    if (coachingStyle === "spicy" && scopedPunchlines.some(item => item.id === "revive_high")) {
-      output.coaching = options.teamMode === "duo"
-        ? "짝꿍 살린 장면 하나만 다시 봐. 어디까지 기어가야 적한테 안 보이는지 둘이 찍어 봐."
-        : roleProfiles.length >= 3
-          ? "소생 성공한 장면에서 멈춰 봐. 다음에 같은 자리에서 한 명이 살리는 동안 적이 밀고 올 길은 누가 볼 거야?"
-          : "소생 성공한 장면에서 멈춰 봐. 적이 밀고 와도 버틸 엄폐물이 어디였어?";
-    } else if (scene) output.coaching = focus[scene.metric] + (coachingStyle === "spicy" ? " 같이 확인해 봐." : " 함께 확인해 보세요.");
+    if (scene) output.coaching = focus[scene.metric] + (coachingStyle === "spicy" ? " 같이 확인해 봐." : " 함께 확인해 보세요.");
   }
   // 개인 기록을 가진 roleProfiles면 못한 점과 조언은 모델 문장 대신 서버가 고정 기준으로 쓴 문장으로 확정한다.
   // 모델이 없는 기준을 만들거나 비꼬는 말투를 지우는 일을 막고, 후보가 없는 팀원은 빈 칸으로 둔다.
@@ -488,9 +467,9 @@ export function applySquadEvidencePolicy<T>(result: T, stats: Record<string, unk
     // 이미 보여 준 숫자를 되풀이하는 대신 해당 기록을 확인할 장면을 짚는다.
     const reviews: Record<string, string> = {
       avgTradeLatency: "아군이 기절한 시점부터 복수 처치까지 걸린 시간",
-      tradeableTradeRate: "가까운 아군이 기절한 뒤 같은 상대를 다시 만난 장면",
+      fightBalance: "가장 많이 눕힌 교전에서 팀원들이 서 있던 자리",
       knocksPerMatch: "첫 기절 전후의 팀원 위치",
-      reviveRate: "기절한 아군의 소생을 시도할 수 있었던 장면",
+      knockResponse: "아군이 누운 뒤 살리거나 되갚은 장면",
       smokeRescueRate: "아군이 기절했을 때 연막으로 가릴 수 있었던 구간",
     };
     const review = reviews[(gap ?? opinionCandidates[0]).metric] ?? "가장 높은 순위를 기록한 판의 마지막 교전";
@@ -498,17 +477,16 @@ export function applySquadEvidencePolicy<T>(result: T, stats: Record<string, unk
     const punch = coachingStyle === "spicy" && (!visibleFault || teamFault)
       ? opinionFacts.slice(0, 2).find(item => item.jab && (!visibleFault || item.kind === "roast")
         && !statedElsewhere.includes(compact(item.jab)))?.jab : null;
-    const rescueAndTrade = coachingStyle === "spicy" && !visibleFault && !teamFault
-      && opinionCandidates.some(item => item.id === "revive_high")
-      && opinionCandidates.some(item => item.id === "trade_rate_high");
-    const closing = rescueAndTrade
+    const goodResponse = coachingStyle === "spicy" && !visibleFault && !teamFault
+      && opinionCandidates.some(item => item.id === "knock_response_high");
+    const closing = goodResponse
       ? options.teamMode === "duo"
-        ? "짝꿍 살리기랑 복수 둘 다 평균을 넘겼어. 둘이 우정 테스트 하러 와서 상대 혈압까지 테스트하냐?"
-        : "너희 팀원 한 명 눕히면 왜 상대가 손해 보는 기분이냐? 아군은 일으켜 세우고 눕힌 놈은 옆자리에 나란히 눕혀 주네."
+        ? "짝꿍 눕히면 살리든 갚든 하나는 돌려주네. 둘이 우정 테스트 하러 와서 상대 혈압까지 테스트하냐?"
+        : "너희 팀원 한 명 눕히면 왜 상대가 손해 보는 기분이냐? 살리든 갚든 하나는 꼭 하고 가네."
       : signature ?? punch ?? closer;
     output.overallOpinion = opinionFacts.length
       ? `${squadOverallOpinion(opinionFacts, coachingStyle)} ${closing ?? ""}`.trim()
-      : rescueAndTrade || signature ? closing : takeaway;
+      : goodResponse || signature ? closing : takeaway;
   } else if (signature && typeof output.overallOpinion === "string") {
     output.overallOpinion = signature;
   } else if (coachingStyle === "spicy" && typeof output.overallOpinion === "string") {
@@ -578,7 +556,8 @@ export function applySquadEvidencePolicy<T>(result: T, stats: Record<string, unk
       if (fixed) {
         const life = !praise ? review?.members.find(m => m.name === profile?.name) : undefined;
         const advice = fixed.advice || memberReview(profile?.records, coachingStyle === "spicy", usedReviews, lineSeed + member.name, life);
-        return { ...member, praise, fault: fixed.fault, advice };
+        const friendly = friendlyFireLine(profile?.records, coachingStyle === "spicy", lineSeed + member.name);
+        return { ...member, praise, fault: fixed.fault, advice: [friendly, advice].filter(Boolean).join(" ") };
       }
       return { ...member, praise, fault: checkShare(member.fault), advice: checkShare(member.advice) };
     });

@@ -186,6 +186,7 @@ MIGRATIONS=(
   "20261216120000_ranker_combo_burst"
   "20261216130000_pubg_history_recovery_cooldown"
   "20261217120000_linked_sync_candidate_limit_40"
+  "20261224120000_analysis_calculation_v8"
 )
 
 cleanup() {
@@ -519,6 +520,7 @@ fi
 "${PSQL[@]}" -f tests/fixtures/migration-check/calculation-v5-scenarios.sql
 "${PSQL[@]}" -f tests/fixtures/migration-check/calculation-v6-scenarios.sql
 "${PSQL[@]}" -f tests/fixtures/migration-check/calculation-v7-scenarios.sql
+"${PSQL[@]}" -f tests/fixtures/migration-check/calculation-v8-scenarios.sql
 "${PSQL[@]}" -f tests/fixtures/migration-check/benchmark-percentiles-scenarios.sql
 "${PSQL[@]}" -f tests/fixtures/migration-check/counter-latency-split-scenarios.sql
 "${PSQL[@]}" -f tests/fixtures/migration-check/first-reply-evidence-scenarios.sql
