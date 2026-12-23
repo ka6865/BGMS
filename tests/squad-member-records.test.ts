@@ -349,9 +349,9 @@ describe("매운맛 개인 칭찬", () => {
 
 describe("펀치라인 라벨 정리", () => {
   it("모델이 옮겨 적은 → 한마디: 라벨은 지우고 문장은 남긴다", () => {
-    const input = { summary: "구조 성공률 46.3%로 평균보다 높습니다. → 한마디: 일으켜 세우는 손만큼은 평균을 가볍게 넘겼네.", strength: "", weakness: "", coaching: "", overallOpinion: "총평", memberFeedbacks: [] };
+    const input = { summary: "교전에서 적을 눕힌 횟수가 46번으로 우리 팀이 누운 20번보다 많습니다. → 한마디: 일으켜 세우는 손만큼은 평균을 가볍게 넘겼네.", strength: "", weakness: "", coaching: "", overallOpinion: "총평", memberFeedbacks: [] };
     const result = sanitizeSquadAbilityClaims(input);
-    expect(result.summary).toBe("구조 성공률 46.3%로 평균보다 높습니다. 일으켜 세우는 손만큼은 평균을 가볍게 넘겼네.");
+    expect(result.summary).toBe("교전에서 적을 눕힌 횟수가 46번으로 우리 팀이 누운 20번보다 많습니다. 일으켜 세우는 손만큼은 평균을 가볍게 넘겼네.");
     expect(sanitizeSquadAbilityClaims(result)).toEqual(result);
   });
 });

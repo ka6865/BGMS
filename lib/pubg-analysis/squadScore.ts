@@ -1,139 +1,126 @@
-import { tierFromBenchmarkScore } from "./benchmarkScore";
-import { isSquadReviveRateEvaluable, isSquadTradeLatencyEvaluable, SQUAD_MIN_KNOCKS } from "./squadEvidenceSamples";
+import type { MatchReport } from "./matchReport";
 import { SQUAD_AI_MIN_MATCH_COUNT } from "./squadAiContract";
+import { normalizeName } from "./utils";
 
-// 팀 점수는 다른 팀과의 순위가 아니라 고정 기준값으로 환산한다.
-// 같은 플레이는 다른 사람의 성적과 상관없이 같은 점수를 받는다. 기준값은 전체 팀 평균을 한 번 참고해 정했다.
-export const SQUAD_SCORE_VERSION = 2;
-// 기절 후 대응 기록이 없는 이전 경기만 모였을 때 쓰는 산식. 이전 경기 상세가 모두 만료되면 지운다.
-export const LEGACY_SQUAD_SCORE_VERSION = 1;
-
-export type SquadScoreKey = "knockResponse" | "backupSpeed" | "survivalCare" | "smokeRescue" | "damageBalance" | "placement";
-export type SquadScoreAxis = { key: SquadScoreKey; label: string; weight: number };
-
-export const SQUAD_SCORE_AXES: ReadonlyArray<SquadScoreAxis> = [
-  { key: "knockResponse", label: "기절 후 대응", weight: 0.5 },
-  { key: "placement", label: "순위 성과", weight: 0.35 },
-  // 한 명이 화력을 많이 가져가는 캐리 구조는 나쁜 플레이가 아니므로 비중을 낮게 둔다.
-  { key: "damageBalance", label: "딜 균형", weight: 0.15 },
+// 최근 팀 성적 = 교전 손익 50 + 순위 50. 실력 측정이 아니라 최근 경기 결과의 요약이다.
+// 다른 팀과의 순위가 아니라 고정 기준값으로 환산하므로 같은 결과는 언제나 같은 점수다.
+// 기준값은 2026-12-24 예행 계산(최근 16일, 3경기 이상 함께한 318팀)으로 정했다: docs/superpowers/specs/2026-12-24-knock-response-design.md
+export type SquadScoreKey = "fightBalance" | "placement";
+export const SQUAD_SCORE_AXES: ReadonlyArray<{ key: SquadScoreKey; label: string }> = [
+  { key: "fightBalance", label: "교전 손익" },
+  { key: "placement", label: "순위" },
 ];
 
-const LEGACY_SQUAD_SCORE_AXES: ReadonlyArray<SquadScoreAxis> = [
-  { key: "survivalCare", label: "소생률", weight: 0.3 },
-  { key: "backupSpeed", label: "백업 속도", weight: 0.2 },
-  { key: "smokeRescue", label: "연막 구출", weight: 0.1 },
-  { key: "damageBalance", label: "딜 균형", weight: 0.1 },
-  { key: "placement", label: "순위 성과", weight: 0.3 },
-];
+export type SquadGrade = "S" | "A" | "B" | "C" | "D";
+export const SQUAD_GRADE_CUTS: ReadonlyArray<readonly [SquadGrade, number]> = [["S", 78], ["A", 66], ["B", 50], ["C", 38], ["D", 0]];
+/** 이 경기 수까지는 등급이 크게 흔들려 "임시"로 표시한다. */
+export const SQUAD_PROVISIONAL_MAX_MATCHES = 5;
 
-export function squadScoreAxes(version: number | null | undefined): ReadonlyArray<SquadScoreAxis> {
-  return version === SQUAD_SCORE_VERSION ? SQUAD_SCORE_AXES : LEGACY_SQUAD_SCORE_AXES;
-}
+// 손익 35%가 0점, 70%가 100점이다. 경기마다 양쪽에 기절 1회를 더해, 한 명만 눕히고 숨은 팀이 만점을 받지 않게 한다.
+const FIGHT_SHARE_ZERO = 0.35;
+const FIGHT_SHARE_FULL = 0.7;
+// 16팀 경기로 환산한 등수별 점수. 사이는 직선으로 잇는다.
+const PLACE_BASE_TEAMS = 16;
+const PLACE_POINTS: ReadonlyArray<readonly [number, number]> = [[1, 100], [2.5, 80], [4.5, 60], [8, 35], [13, 15], [16, 0]];
+// 경기가 적을수록 보통 팀 점수 쪽으로 당긴다. 평균 점수의 경기 2판을 더한 것과 같다.
+const PRIOR_SCORE = 56;
+const PRIOR_MATCHES = 2;
 
-// 이전 산식으로 등급을 내려면 측정된 축이 이 값 이상이어야 한다.
-export const LEGACY_SQUAD_GRADE_MIN_AXES = 3;
+export type SquadScoreMatch = {
+  winPlace?: unknown;
+  totalTeams?: unknown;
+  matchReport?: Pick<MatchReport, "fights" | "bots"> & Pick<Partial<MatchReport>, "fightTotals"> | null;
+};
 
-// 대응 비중 = 팀 인정 합계 ÷ 평가 대상 기절. 40% 이하는 바닥 20점, 130% 이상은 100점이다(잡고 살리면 1.5라 100%를 넘는다).
-// 값은 2026-12-24 예행 계산에서 평균 팀 등급이 이전 산식과 비슷하도록 정했다.
-const RESPONSE_FLOOR = 20;
-const RESPONSE_SHARE_START = 0.4;
-const RESPONSE_SHARE_FULL = 1.3;
+/** 한쪽이 먼저 쓰러진 교전 수와, 그중 우리가 더 많이 눕힌 교전 수. */
+export type SquadFirstDowns = { us: number; usAhead: number; them: number; themAhead: number };
 
-const REVIVE_RATE_FULL = 0.6; // 소생률 60%를 100점으로 본다
-const SMOKE_RATE_FULL = 0.25; // 아군 기절 대비 연막 구출 25%를 100점으로 본다
-const TRADE_FAST_MS = 5_000; // 백업 속도 5초 이하를 100점으로 본다
-const TRADE_WINDOW_MS = 30_000; // 복수 인정 시간 30초가 0점
-const BALANCE_ZERO_OFFSET = 25; // 균등 분배보다 25%p 더 가져가면 0점
-// 최종 순위별 점수. 위에서부터 처음 맞는 줄을 쓴다.
-const PLACEMENT_POINTS: ReadonlyArray<[number, number]> = [[1, 100], [3, 80], [5, 60], [10, 35], [15, 15]];
-
+export type SquadPerformance = {
+  matchCount: number;
+  grade: SquadGrade;
+  score: number;
+  provisional: boolean;
+  /** 사람을 상대로 눕힌 수와 우리 팀이 누운 수. */
+  enemyDowns: number;
+  teamDowns: number;
+  avgPlace: number;
+  /** 평균 순위를 전체 팀 수로 나눈 값(1이면 꼴찌). */
+  avgPlaceRatio: number;
+  wins: number;
+  /** 누가 먼저 쓰러졌는지 기록한 경기(리포트 버전 5)가 없으면 null. */
+  firstDowns: (SquadFirstDowns & { matchCount: number }) | null;
+};
 export type SquadScores = Record<SquadScoreKey, number | null>;
 
-export type SquadScoreInput = {
-  stats: Record<string, unknown> | null | undefined;
-  smokeRescues: number | null;
-  knocks: number | null;
-  damageShares: ReadonlyArray<number | null | undefined>;
-  placements: ReadonlyArray<number | null | undefined>;
-  matchCount: number;
-  knockResponse: { matchCount: number; assessable: number; credits: number } | null;
-};
+const count = (value: unknown): value is number => typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
+const clamp01 = (value: number) => Math.max(0, Math.min(1, value));
 
-const clampScore = (value: number) => Math.max(0, Math.min(100, Math.round(value)));
-const finite = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value);
-
-export function placementPoints(place: number): number {
-  return (PLACEMENT_POINTS.find(([max]) => place <= max)?.[1]) ?? 0;
+export function squadPlacePoints(place: number, totalTeams: number): number {
+  const scaled = place === 1 ? 1 : Math.max(1, (place * PLACE_BASE_TEAMS) / totalTeams);
+  const next = PLACE_POINTS.findIndex(([at]) => scaled <= at);
+  if (next === 0) return 100;
+  if (next < 0) return 0;
+  const [fromPlace, fromPoints] = PLACE_POINTS[next - 1];
+  const [toPlace, toPoints] = PLACE_POINTS[next];
+  return fromPoints + ((scaled - fromPlace) / (toPlace - fromPlace)) * (toPoints - fromPoints);
 }
 
-/** 기절 후 대응 기록이 있는 경기가 최소 경기 수를 넘으면 새 산식을 쓴다. 두 산식의 대응 항목을 한 등급에 섞지 않는다. */
-export function squadScoreVersion(knockResponse: SquadScoreInput["knockResponse"]): number {
-  return knockResponse && knockResponse.matchCount >= SQUAD_AI_MIN_MATCH_COUNT ? SQUAD_SCORE_VERSION : LEGACY_SQUAD_SCORE_VERSION;
+export function squadGradeOf(score: number): SquadGrade {
+  return SQUAD_GRADE_CUTS.find(([, cut]) => score >= cut)![0];
 }
 
-export function computeSquadScores(input: SquadScoreInput): SquadScores {
-  const { knockResponse } = input;
-  const scores: SquadScores = { knockResponse: null, survivalCare: null, backupSpeed: null, smokeRescue: null, damageBalance: null, placement: null };
-  if (input.matchCount < SQUAD_AI_MIN_MATCH_COUNT) return scores;
-
-  if (knockResponse && squadScoreVersion(knockResponse) === SQUAD_SCORE_VERSION) {
-    if (knockResponse.assessable >= SQUAD_MIN_KNOCKS) {
-      const share = knockResponse.credits / knockResponse.assessable;
-      const progress = Math.max(0, Math.min(1, (share - RESPONSE_SHARE_START) / (RESPONSE_SHARE_FULL - RESPONSE_SHARE_START)));
-      scores.knockResponse = clampScore(RESPONSE_FLOOR + (100 - RESPONSE_FLOOR) * progress);
-    }
-  } else addLegacyResponseScores(scores, input);
-
-  const shares = input.damageShares.filter((share): share is number => finite(share) && share >= 0 && share <= 100);
-  if (shares.length >= 2 && shares.length === input.damageShares.length) {
-    const even = 100 / shares.length;
-    const zero = Math.min(100, even + BALANCE_ZERO_OFFSET);
-    scores.damageBalance = clampScore(((zero - Math.max(...shares)) / (zero - even)) * 100);
+/** 봇만 상대한 교전을 뺀 기절 수와 선기절 기록. 교전 기록이 없으면 null. */
+function fightRecord(report: SquadScoreMatch["matchReport"]) {
+  if (!report || !Array.isArray(report.fights) || !Array.isArray(report.bots)) return null;
+  const bots = new Set(report.bots.map(normalizeName));
+  const fights = report.fights.filter((fight) => !(fight.opponents.length > 0 && fight.opponents.every((name) => bots.has(normalizeName(name)))));
+  if (!fights.every((fight) => count(fight.enemyDowns) && count(fight.teamDowns))) return null;
+  const totals = report.fightTotals ?? fights.reduce(
+    (sum, fight) => ({ enemyDowns: sum.enemyDowns + fight.enemyDowns, teamDowns: sum.teamDowns + fight.teamDowns }),
+    { enemyDowns: 0, teamDowns: 0 },
+  );
+  const firstDowns: SquadFirstDowns | null = report.fightTotals ? { us: 0, usAhead: 0, them: 0, themAhead: 0 } : null;
+  if (firstDowns) for (const fight of fights) {
+    const downs = (fight.downs ?? []).filter((down) => !down.isBot);
+    if (!downs.length) continue;
+    const side = downs[0].side;
+    firstDowns[side] += 1;
+    if (downs.filter((down) => down.side === "them").length * 2 > downs.length) firstDowns[side === "us" ? "usAhead" : "themAhead"] += 1;
   }
-
-  const places = input.placements.filter((place): place is number => finite(place) && place >= 1);
-  if (places.length >= SQUAD_AI_MIN_MATCH_COUNT) {
-    scores.placement = clampScore(places.reduce((sum, place) => sum + placementPoints(place), 0) / places.length);
-  }
-  return scores;
+  return { ...totals, firstDowns };
 }
 
-function addLegacyResponseScores(scores: SquadScores, input: SquadScoreInput): void {
-  const { stats, knocks } = input;
-  const revives = Number(stats?.totalRevives);
-  if (isSquadReviveRateEvaluable(stats) && finite(knocks) && knocks > 0) {
-    scores.survivalCare = clampScore((revives / knocks / REVIVE_RATE_FULL) * 100);
-  }
+/** 교전 기록과 순위가 모두 있는 경기만 쓴다. 최소 경기 수에 못 미치면 등급을 내지 않는다. */
+export function computeSquadPerformance(matches: readonly SquadScoreMatch[]): { performance: SquadPerformance | null; scores: SquadScores } {
+  const rows = matches.flatMap(({ winPlace, totalTeams, matchReport }) => {
+    const fights = fightRecord(matchReport);
+    return fights && count(winPlace) && winPlace >= 1 && count(totalTeams) && totalTeams >= 2 && winPlace <= totalTeams
+      ? [{ ...fights, winPlace, totalTeams }] : [];
+  });
+  const matchCount = rows.length;
+  if (matchCount < SQUAD_AI_MIN_MATCH_COUNT) return { performance: null, scores: { fightBalance: null, placement: null } };
 
-  const latency = Number(stats?.avgTradeLatency);
-  if (isSquadTradeLatencyEvaluable(stats) && finite(latency)) {
-    scores.backupSpeed = clampScore(((TRADE_WINDOW_MS - latency) / (TRADE_WINDOW_MS - TRADE_FAST_MS)) * 100);
-  }
+  const sum = (pick: (row: (typeof rows)[number]) => number) => rows.reduce((total, row) => total + pick(row), 0);
+  const enemyDowns = sum((row) => row.enemyDowns);
+  const teamDowns = sum((row) => row.teamDowns);
+  const share = (enemyDowns + matchCount) / (enemyDowns + teamDowns + 2 * matchCount);
+  const fightBalance = clamp01((share - FIGHT_SHARE_ZERO) / (FIGHT_SHARE_FULL - FIGHT_SHARE_ZERO)) * 100;
+  const placement = sum((row) => squadPlacePoints(row.winPlace, row.totalTeams)) / matchCount;
+  const raw = (fightBalance + placement) / 2;
+  const score = Math.round((raw * matchCount + PRIOR_SCORE * PRIOR_MATCHES) / (matchCount + PRIOR_MATCHES));
 
-  if (finite(input.smokeRescues) && finite(knocks) && knocks >= SQUAD_MIN_KNOCKS) {
-    scores.smokeRescue = clampScore((input.smokeRescues / knocks / SMOKE_RATE_FULL) * 100);
-  }
-}
-
-export type SquadGradeResult = {
-  grade: string | null;
-  score: number | null;
-  measuredAxes: number;
-  totalAxes: number;
-};
-
-/**
- * 측정된 축의 가중 평균을 개인 티어와 같은 경계표로 등급화한다.
- * 새 산식은 기절 후 대응과 순위가 모두 있어야 한다. 대응 없이 순위만으로 협동 등급을 내지 않는다.
- */
-export function computeSquadGrade(scores: SquadScores, version: number = SQUAD_SCORE_VERSION): SquadGradeResult {
-  const axes = squadScoreAxes(version);
-  const measured = axes.filter(({ key }) => finite(scores[key]));
-  const base = { measuredAxes: measured.length, totalAxes: axes.length };
-  const gradable = version === SQUAD_SCORE_VERSION
-    ? finite(scores.knockResponse) && finite(scores.placement) : measured.length >= LEGACY_SQUAD_GRADE_MIN_AXES;
-  if (!gradable) return { grade: null, score: null, ...base };
-  const weight = measured.reduce((sum, { weight: w }) => sum + w, 0);
-  const score = Math.round((measured.reduce((sum, { key, weight: w }) => sum + (scores[key] as number) * w, 0) / weight) * 10) / 10;
-  return { grade: tierFromBenchmarkScore(score), score, ...base };
+  const ordered = rows.flatMap((row) => (row.firstDowns ? [row.firstDowns] : []));
+  const first = (key: keyof SquadFirstDowns) => ordered.reduce((total, row) => total + row[key], 0);
+  return {
+    performance: {
+      matchCount, grade: squadGradeOf(score), score, provisional: matchCount <= SQUAD_PROVISIONAL_MAX_MATCHES,
+      enemyDowns, teamDowns,
+      avgPlace: Math.round((sum((row) => row.winPlace) / matchCount) * 10) / 10,
+      avgPlaceRatio: sum((row) => row.winPlace / row.totalTeams) / matchCount,
+      wins: rows.filter((row) => row.winPlace === 1).length,
+      firstDowns: ordered.length
+        ? { matchCount: ordered.length, us: first("us"), usAhead: first("usAhead"), them: first("them"), themAhead: first("themAhead") } : null,
+    },
+    scores: { fightBalance: Math.round(fightBalance), placement: Math.round(placement) },
+  };
 }

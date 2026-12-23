@@ -5,7 +5,7 @@ import { squadDamageBaseline, sumTeamBenchmarkRows, toTeamBenchmarkStats, type T
 import { isTrustedBenchmarkAggregate } from "./benchmarkLookup";
 import { aggregateSquadFocusFire } from "./squadFocusFire";
 import { SQUAD_ANALYSIS_MATCH_LIMIT } from "./squadAiContract";
-import { computeSquadGrade, computeSquadScores, squadScoreVersion } from "./squadScore";
+import { computeSquadPerformance } from "./squadScore";
 import { loadSquadHistory, resolveSquadNames, recentTeamMatchIds, recordedSquadSummary, recordedTeamMatches, withPendingTeamMatches } from "./squadRecordedMatches";
 import { createServiceRoleSupabase } from "@/lib/server/serviceRoleSupabase.server";
 import {
@@ -487,20 +487,10 @@ export async function getSquadAnalysisData(nickname: string, platform: string = 
     totalTradeKills: squadObservation.tradeKills,
     knockResponse: squadObservation.knockResponse,
   };
-  const scores = computeSquadScores({
-    stats: teamStats,
-    smokeRescues: squadObservation.smokeRescues,
-    knocks: squadObservation.knocks,
-    damageShares: roleProfiles.map(profile => profile.shares.damage),
-    // 순위는 상세 분석이 없어도 전적 기록으로 알 수 있다. 같은 조합의 최근 14일 기록이 3경기 이상이면 그것을 쓴다.
-    placements: (recordedSummary && recordedSummary.matches.filter(match => match.winPlace > 0).length >= 3
-      ? recordedSummary.matches.map(match => match.winPlace)
-      : targetMatches.map(match => (match.data as any)?.fullResult?.stats?.winPlace)),
-    matchCount,
-    knockResponse: squadObservation.knockResponse,
-  });
-  const scoreVersion = squadScoreVersion(squadObservation.knockResponse);
-  const gradeResult = computeSquadGrade(scores, scoreVersion);
+  const { performance, scores } = computeSquadPerformance(analysisMatches.map(match => {
+    const { stats, totalTeams, matchReport } = match.data?.fullResult ?? {};
+    return { winPlace: stats?.winPlace, totalTeams, matchReport };
+  }));
 
   const matchesSummary = targetMatches.map(m => {
     const fullResult = (m.data as any)?.fullResult || {};
@@ -556,9 +546,8 @@ export async function getSquadAnalysisData(nickname: string, platform: string = 
     squadObservation,
     stats: teamStats,
     scores,
-    scoreVersion,
-    squadGrade: gradeResult.grade,
-    gradeBasis: { measuredAxes: gradeResult.measuredAxes, totalAxes: gradeResult.totalAxes, score: gradeResult.score },
+    performance,
+    squadGrade: performance?.grade ?? null,
     roleProfiles,
     causeScenes,
     review: buildSquadReview(causeSceneInputs, roleProfiles.map(profile => profile.name), causeScenes),

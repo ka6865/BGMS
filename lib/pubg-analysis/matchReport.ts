@@ -5,7 +5,7 @@ import { classifyDamageCause, isCombatDamageCause, type ReplayDamageCause } from
 import { FIGHT_GAP_MS } from "@/lib/replay/replayEngagements";
 import { normalizeName } from "./utils";
 
-export const MATCH_REPORT_VERSION = 4;
+export const MATCH_REPORT_VERSION = 5;
 
 /** 사망 직전 이 시간 안에 우리 팀과 싸운 적 팀이 둘 이상이면 다른 팀 개입으로 본다. */
 export const THIRD_PARTY_WINDOW_MS = 60_000;
@@ -26,6 +26,16 @@ const TEAMMATE_POSITION_MAX_AGE_MS = 30_000;
 
 export type MatchFightOutcome = "won" | "traded" | "lost" | "brokeOff";
 
+export type MatchFightDown = {
+  /** 이 교전에서 처음 쓰러진 시각. */
+  timeMs: number;
+  /** 쓰러진 쪽. */
+  side: "us" | "them";
+  isBot?: true;
+  /** 이 교전에서 마지막으로 쓰러진 뒤의 결말. 경기 끝까지 기록이 없으면 null. */
+  fate: "revived" | "dead" | null;
+};
+
 export type MatchFight = {
   startMs: number;
   endMs: number;
@@ -37,6 +47,12 @@ export type MatchFight = {
   teamDowns: number;
   openedBy: "us" | "them";
   outcome: MatchFightOutcome;
+  /** 아래 세 값은 버전 5부터 있다. 쓰러진 순서대로 적는다. */
+  downs?: MatchFightDown[];
+  /** 교전 시작 때 서 있던 인원. 상대는 처음 맞붙은 팀이고, 명단에 없으면 null. */
+  standing?: { us: number; them: number | null };
+  /** 두 번째 적 팀과 처음 싸운 시각. 한 팀과만 싸웠으면 null. */
+  thirdPartyMs?: number | null;
 };
 
 export type MatchDeathType =
@@ -168,6 +184,8 @@ export type MatchReport = {
   version: number;
   landing: MatchLandingReport | null;
   fights: MatchFight[];
+  /** 버전 5부터 있다. 목록에서 잘린 교전까지 더한 기절 수로, 봇만 상대한 교전과 봇 기절은 뺀다. */
+  fightTotals?: { enemyDowns: number; teamDowns: number };
   death: MatchDeath | null;
   circles: MatchCircleStatus[];
   heal: MatchHealReport;
@@ -187,6 +205,7 @@ type Engagement = {
   t: number;
   enemyTeamId: number;
   enemyName: string;
+  enemyIsBot: boolean;
   byUs: boolean;
   amount: number;
   enemyDown: string | null;
@@ -256,6 +275,8 @@ export class MatchReportCollector {
   private readonly takenSources = new Map<string, MatchDamageSource & { weapons: Map<string, number> }>();
   private readonly myKills: (Omit<MatchMyKill, "victimRank"> & { victimKey: string })[] = [];
   private readonly knockers = new Map<string, "me" | "team" | "other">();
+  // 선수별 쓰러짐·소생·사망·복귀 시각. 교전 시작 인원과 기절의 결말을 정할 때 쓴다.
+  private readonly lifeEvents = new Map<string, { t: number; state: "down" | "revived" | "dead" | "returned" }[]>();
   private readonly longestDownCm = new Map<string, number>();
   private damageTaken = 0;
 
@@ -272,6 +293,14 @@ export class MatchReportCollector {
     if (typeof actor.accountId === "string" && this.identity.teamAccountIds.has(actor.accountId)) return true;
     const name = actorName(actor);
     return name.length > 0 && this.identity.teamNames.has(name);
+  }
+
+  private recordLife(actor: Actor, ts: number, state: "down" | "revived" | "dead" | "returned") {
+    const name = actorName(actor);
+    if (!name) return;
+    const events = this.lifeEvents.get(name) ?? [];
+    events.push({ t: this.rel(ts), state });
+    this.lifeEvents.set(name, events);
   }
 
   private rel(ts: number) {
@@ -303,6 +332,7 @@ export class MatchReportCollector {
         this.observeKill(event, ts);
         return;
       case "LogPlayerRevive":
+        this.recordLife(event.victim, ts, "revived");
         if (this.isMe(event.victim)) this.healthResetTimes.push(this.rel(ts));
         if (this.isTeam(event.victim)) this.knockedAt.delete(actorName(event.victim));
         return;
@@ -400,6 +430,7 @@ export class MatchReportCollector {
       t: this.rel(ts),
       enemyTeamId: sides.enemyTeamId,
       enemyName: displayName(sides.enemy),
+      enemyIsBot: isBotActor(sides.enemy),
       byUs: sides.byUs,
       amount: damage,
       enemyDown: null,
@@ -415,6 +446,7 @@ export class MatchReportCollector {
 
   private observeGroggy(event: Record<string, any>, ts: number) {
     const victim = event.victim;
+    this.recordLife(victim, ts, "down");
     this.recordDownDistance(event.attacker, victim, event.distance);
     if (this.isTeam(victim)) this.knockedAt.set(actorName(victim), this.rel(ts));
     if (!this.isTeam(victim)) {
@@ -427,6 +459,7 @@ export class MatchReportCollector {
       t: this.rel(ts),
       enemyTeamId: sides.enemyTeamId,
       enemyName: displayName(sides.enemy),
+      enemyIsBot: isBotActor(sides.enemy),
       byUs: sides.byUs,
       amount: 0,
       enemyDown: sides.byUs ? actorName(victim) : null,
@@ -440,6 +473,7 @@ export class MatchReportCollector {
     const info = event.killerDamageInfo ?? event.finishDamageInfo;
     this.recordDownDistance(killer, victim, info?.distance);
     const t = this.rel(ts);
+    this.recordLife(victim, ts, "dead");
     const victimName = displayName(victim);
     if (victimName) {
       this.kills.push({
@@ -468,6 +502,7 @@ export class MatchReportCollector {
       t,
       enemyTeamId: sides.enemyTeamId,
       enemyName: displayName(sides.enemy),
+      enemyIsBot: isBotActor(sides.enemy),
       byUs: sides.byUs,
       amount: 0,
       enemyDown: sides.byUs ? victimKey : null,
@@ -495,6 +530,7 @@ export class MatchReportCollector {
       ...(Array.isArray(event.recalledPlayers) ? event.recalledPlayers : [])]
       .map((item: any) => (item && typeof item === "object" && "character" in item ? item.character : item));
     for (const actor of actors) {
+      this.recordLife(actor, ts, "returned");
       if (!this.isTeam(actor)) continue;
       this.teamDead.delete(actorName(actor));
       if (this.isMe(actor)) {
@@ -578,7 +614,35 @@ export class MatchReportCollector {
     return this.myKills.map(({ victimKey, ...kill }) => ({ ...kill, victimRank: rankByName.get(victimKey) ?? null }));
   }
 
-  private buildFights(): MatchFight[] {
+  private standingAt(names: Iterable<string>, t: number): number {
+    let standing = 0;
+    for (const name of names) {
+      const last = this.lifeEvents.get(name)?.findLast((event) => event.t < t)?.state;
+      if (last !== "down" && last !== "dead") standing += 1;
+    }
+    return standing;
+  }
+
+  // 같은 선수가 한 교전에서 두 번 쓰러지면 한 번으로 세고, 결말은 마지막 쓰러짐을 따른다.
+  private buildDowns(group: Engagement[]): MatchFightDown[] {
+    const downs = new Map<string, MatchFightDown & { lastMs: number }>();
+    for (const item of group) {
+      const name = item.enemyDown ?? item.teamDown;
+      if (!name) continue;
+      const known = downs.get(name);
+      if (known) known.lastMs = item.t;
+      else downs.set(name, {
+        timeMs: item.t, side: item.enemyDown ? "them" : "us",
+        ...(item.enemyDown && item.enemyIsBot ? { isBot: true as const } : {}), fate: null, lastMs: item.t,
+      });
+    }
+    return [...downs].map(([name, { lastMs, ...down }]) => {
+      const end = this.lifeEvents.get(name)?.find((event) => event.t >= lastMs && (event.state === "revived" || event.state === "dead"))?.state;
+      return { ...down, fate: end === "revived" || end === "dead" ? end : null };
+    });
+  }
+
+  private buildFights(teams: readonly MatchTeamRow[]): { fights: MatchFight[]; totals: { enemyDowns: number; teamDowns: number } } {
     const sorted = [...this.engagements].sort((a, b) => a.t - b.t);
     const groups: Engagement[][] = [];
     for (const item of sorted) {
@@ -586,26 +650,42 @@ export class MatchReportCollector {
       if (current && item.t - current[current.length - 1].t <= FIGHT_GAP_MS) current.push(item);
       else groups.push([item]);
     }
-    return groups.map((group) => {
-      const enemyDowns = new Set(group.map((item) => item.enemyDown).filter((name): name is string => !!name));
-      const teamDowns = new Set(group.map((item) => item.teamDown).filter((name): name is string => !!name));
+    const rosters = new Map(teams.map((team) => [team.teamId, team.players.map((player) => normalizeName(player.name))]));
+    const totals = { enemyDowns: 0, teamDowns: 0 };
+    const fights = groups.map((group) => {
+      const downs = this.buildDowns(group);
+      const enemyDowns = downs.filter((down) => down.side === "them").length;
+      const teamDowns = downs.length - enemyDowns;
+      if (!group.every((item) => item.enemyIsBot)) {
+        totals.enemyDowns += downs.filter((down) => down.side === "them" && !down.isBot).length;
+        totals.teamDowns += teamDowns;
+      }
       const opponents = [...new Set(group.map((item) => item.enemyName).filter(Boolean))].slice(0, MAX_OPPONENT_NAMES);
-      const outcome: MatchFightOutcome = enemyDowns.size > 0
-        ? (teamDowns.size > 0 ? "traded" : "won")
-        : (teamDowns.size > 0 ? "lost" : "brokeOff");
+      const outcome: MatchFightOutcome = enemyDowns > 0
+        ? (teamDowns > 0 ? "traded" : "won")
+        : (teamDowns > 0 ? "lost" : "brokeOff");
+      const startMs = group[0].t;
+      const enemyRoster = rosters.get(group[0].enemyTeamId);
       return {
-        startMs: group[0].t,
+        startMs,
         endMs: group[group.length - 1].t,
         opponentTeamIds: [...new Set(group.map((item) => item.enemyTeamId))].sort((a, b) => a - b),
         opponents,
         dealt: round(group.filter((item) => item.byUs).reduce((sum, item) => sum + item.amount, 0)),
         taken: round(group.filter((item) => !item.byUs).reduce((sum, item) => sum + item.amount, 0)),
-        enemyDowns: enemyDowns.size,
-        teamDowns: teamDowns.size,
-        openedBy: group[0].byUs ? "us" : "them",
+        enemyDowns,
+        teamDowns,
+        openedBy: group[0].byUs ? "us" as const : "them" as const,
         outcome,
+        downs,
+        standing: {
+          us: this.standingAt(this.identity.teamNames, startMs),
+          them: enemyRoster ? this.standingAt(enemyRoster, startMs) : null,
+        },
+        thirdPartyMs: group.find((item) => item.enemyTeamId !== group[0].enemyTeamId)?.t ?? null,
       };
     });
+    return { fights, totals };
   }
 
   private buildDeath(fights: MatchFight[]): MatchDeath | null {
@@ -733,7 +813,8 @@ export class MatchReportCollector {
 
   result(participants: readonly any[] = [], rosters: readonly any[] = []): MatchReport {
     // 사망 판정과 교전 중 치료는 전체 교전으로 계산하고, 화면에 보낼 목록만 줄인다.
-    const allFights = this.buildFights();
+    const teams = this.buildTeams(participants, rosters);
+    const { fights: allFights, totals: fightTotals } = this.buildFights(teams);
     const bots = participants
       .map((participant) => participant?.attributes?.stats)
       .filter((stats: any) => typeof stats?.playerId === "string" && stats.playerId.startsWith("ai."))
@@ -744,11 +825,12 @@ export class MatchReportCollector {
       version: MATCH_REPORT_VERSION,
       landing: this.buildLanding(),
       fights: allFights.slice(0, MAX_FIGHTS),
+      fightTotals,
       death: this.buildDeath(allFights),
       circles: this.circles,
       heal: this.buildHeal(allFights),
       kills: [...this.kills].sort((a, b) => a.timeMs - b.timeMs),
-      teams: this.buildTeams(participants, rosters),
+      teams,
       carePackages: this.carePackages,
       bots,
       versus: {

@@ -15,15 +15,14 @@ const TOPICS: readonly [Topic, RegExp][] = [
 ];
 const DOWN = /눕|누웠|누워|누운|기절|쓰러|바닥/u;
 // 비유는 반대말 없이도 기록을 뒤집을 수 있다. 재료마다 같은 방향의 표현(expect)이 있고 반대 표현(conflict)이 없을 때만 인정한다.
-// 속도는 복수 성공률이 아니라 백업 속도 기록이 있을 때만 말할 수 있다.
+// 속도는 기절 후 대응이 아니라 백업 속도 기록이 있을 때만 말할 수 있다.
 const TEAM_MATERIALS: Record<string, { topic: Topic; cue: string; expect?: RegExp; conflict?: RegExp }> = {
   wins_some: { topic: "win", cue: '치킨을 먹어 본 팀이다. "맛, 먹었다, 챙겼다" 같은 말로 이룬 기록임을 드러낸다', expect: /먹었|먹은|먹어\s?본|맛|챙겼|챙긴|땄|거뒀|성공|단골|아는|확실|인정/u, conflict: /없|못|아직|굶|언제|구경|간판|냄새|멀|만\s/u },
   wins_zero: { topic: "win", cue: '치킨을 아직 못 먹은 팀이다. "아직, 못, 구경" 같은 말로 이루지 못한 기록임을 드러낸다', expect: /없|못|아직|언제|간판|구경|냄새|멀|메뉴판|비었|텅|미루|기다리|굶|안\s|다음/u, conflict: /(?<!못\s?)(?:먹었|먹은|챙겼|땄|거뒀|우승했)|맛집|단골|아는|확실|인정|성공/u },
   best_rank_top: { topic: "rank", cue: '높은 순위까지 올라가 본 팀이다', conflict: LACKING },
-  revive_high: { topic: "revive", cue: '쓰러진 팀원을 잘 살리는 팀이다', conflict: LACKING },
   smoke_rescue_high: { topic: "smoke", cue: '연막으로 팀원을 잘 구해 내는 팀이다', conflict: LACKING },
-  trade_rate_high: { topic: "trade", cue: '팀원의 복수를 잘 해내는 팀이다. "확실, 끝까지, 챙긴다" 같은 말을 쓰고 속도는 말하지 않는다', expect: /잘|확실|꼬박|챙기|챙긴|챙겨|끝까지|사이다|시원|든든|성공|맛집|갚아|갚는|갚네/u, conflict: /없|못|안\s|부족|느리|느려|늦|실패|빠르|빨라|빠른|배송/u },
-  trade_rate_low: { topic: "trade", cue: '팀원의 복수를 자주 못 하는 팀이다. "못, 미루다, 까먹다" 같은 말을 쓰고 속도는 말하지 않는다', expect: /없|못|안\s|다음|미루|미뤄|밀렸|넘어가|감감|답장|잊|까먹|싱겁|드물|부족/u, conflict: /확실|사이다|든든|빠르|빨라|빠른|늦|느리|느려|꼬박|깔끔|맛집/u },
+  knock_response_high: { topic: "trade", cue: '누운 팀원을 살리거나 복수를 잘 해내는 팀이다. "확실, 끝까지, 챙긴다" 같은 말을 쓰고 속도는 말하지 않는다', expect: /잘|확실|꼬박|챙기|챙긴|챙겨|끝까지|사이다|시원|든든|성공|맛집|갚아|갚는|갚네/u, conflict: /없|못|안\s|부족|느리|느려|늦|실패|빠르|빨라|빠른|배송/u },
+  fight_balance_high: { topic: "knock", cue: '누운 횟수보다 상대를 눕힌 횟수가 많은 팀이다', conflict: LACKING },
   backup_fast: { topic: "trade", cue: '팀원의 복수가 빠른 팀이다. "빠르다, 금방, 바로" 같은 말을 쓴다', expect: /빠르|빨라|빠른|번개|배송|칼같|바로|금방|신속/u, conflict: LACKING },
   backup_slow: { topic: "trade", cue: '팀원의 복수가 느린 팀이다. "늦다, 오래, 기다리다" 같은 말을 쓴다', expect: /늦|느리|느려|느린|오래|한참|까먹|식겠|기다리|길/u, conflict: /빠르|빨라|빠른|신속|칼같|번개|즉시|바로|없|못|안\s/u },
   knocks_many: { topic: "down", cue: '우리 팀이 자주 눕는 팀이다. "자주, 너무, 친하다" 같은 말을 쓴다', expect: /자주|많|친하|친한|친해|단골|익숙|줄줄이|너무|바쁘/u, conflict: /드물|적[네어다게]|안\s|거의|모르|낯/u },

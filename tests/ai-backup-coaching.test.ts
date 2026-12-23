@@ -255,7 +255,6 @@ describe("AI coaching prompt utility metrics", () => {
         totalRevives: 5,
         totalTeamWipes: 3,
       },
-      scores: { formation: 82, backupSpeed: 78, survivalCare: 84, focusFire: 76, teamWipe: 80 },
       roleProfiles: [
         { name: "KangHeeSung_", role: "Entry", roleDesc: "진입 화력", avgDamage: 410, avgKills: 3.2, avgAssists: 1.1, avgDbnos: 3.5, shares: { damage: 44, kill: 48, assist: 22, dbno: 46 } },
         { name: "Alpha", role: "Support", roleDesc: "백업", avgDamage: 260, avgKills: 1.4, avgAssists: 2.8, avgDbnos: 1.8, shares: { damage: 28, kill: 21, assist: 42, dbno: 24 } },

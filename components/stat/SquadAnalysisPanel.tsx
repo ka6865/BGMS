@@ -22,11 +22,12 @@ import { trackEvent } from "@/lib/analytics";
 import { useAuth } from "@/components/AuthProvider";
 import { useAIStatus, aiManager } from "@/lib/ai-management";
 import { toast } from "sonner";
+import SquadPerformanceCard, { type SquadResponseStats } from "./SquadPerformanceCard";
 import SquadRecapCard from "./SquadRecapCard";
 import SquadCauseScenes, { SquadCauseSceneCardData } from "./SquadCauseScenes";
 import { InlineIconLabel } from "@/components/common/InlineIconLabel";
 import { hasSquadFeedbackContent } from "@/lib/pubg-analysis/squadAiPolicy";
-import { squadScoreAxes, type SquadScoreKey } from "@/lib/pubg-analysis/squadScore";
+import type { SquadPerformance } from "@/lib/pubg-analysis/squadScore";
 import type { StatsPlatform } from "@/types/stats-page";
 
 import { createSquadRequestCache, type SquadRequestCache } from "@/lib/stats/squadRequestCache";
@@ -66,15 +67,6 @@ interface MatchSummaryItem {
   createdAt: string;
 }
 
-// 축이 5개(이전 기준)일 때 위에서 시계 방향 순서. 축이 3개면 위·오른쪽 아래·왼쪽 아래만 쓴다.
-const RADAR_LABEL_CLASSES = [
-  "absolute top-0 whitespace-nowrap text-[11px] text-zinc-300 font-semibold",
-  "absolute right-0 top-1/3 whitespace-nowrap text-[11px] text-zinc-300 font-semibold text-right",
-  "absolute right-6 bottom-4 whitespace-nowrap text-[11px] text-zinc-300 font-semibold",
-  "absolute left-6 bottom-4 whitespace-nowrap text-[11px] text-zinc-300 font-semibold",
-  "absolute left-0 top-1/3 whitespace-nowrap text-[11px] text-zinc-300 font-semibold text-left",
-];
-
 interface SquadAnalysisData {
   calculationPendingMatchCount?: number;
   groupKey: string;
@@ -83,32 +75,11 @@ interface SquadAnalysisData {
   // 함께 뛴 최근 경기 수. 팀 지표는 이 중 상세 분석이 가능한(14일 보관 이내) matchCount경기로 계산한다.
   latestMatchCount?: number;
   matchesSummary: MatchSummaryItem[];
-  stats: {
-    avgIsolation: number | null;
-    avgTradeLatency: number | null;
-    totalSmokeRescues: number | null;
-    totalRevives: number | null;
-    avgCoverRate: number | null;
-    totalTeamWipes: number | null;
-    totalTeammateKnocks?: number | null;
-    totalTradeKills?: number | null;
-  };
-  scores: Record<SquadScoreKey, number | null>;
-  scoreVersion?: number;
+  stats: SquadResponseStats;
+  performance: SquadPerformance | null;
   squadGrade: string | null;
-  gradeBasis?: { measuredAxes: number; totalAxes: number; score: number | null };
   // 같은 팀원 조합의 최근 전적 기록. 상세 분석이 없는 판도 세므로 분석된 판보다 많을 수 있다.
   recordedSummary?: { windowDays: number; total: number; analyzed: number; wins: number } | null;
-  benchmarkStats?: {
-    tier: string | null;
-    avgIsolation: number | null;
-    avgTradeLatency: number | null;
-    avgReviveRate: number | null;
-    avgSmokeRate: number | null;
-    avgTeamWipes: number | null;
-    scope?: "team_population";
-    sampleCount?: number;
-  };
   roleProfiles: Teammate[];
   causeScenes?: SquadCauseSceneCardData[];
 }
@@ -244,20 +215,6 @@ function formatObservedPercent(value: unknown): string {
   return isFinitePercentMetric(value) ? `${value}%` : "측정 불가";
 }
 
-function formatFractionPercent(value: unknown): string {
-  if (!isFiniteNonNegativeMetric(value) || value > 1) return "측정 불가";
-  return `${Math.round(value * 100)}%`;
-}
-
-function formatLatencyMs(value: unknown): string {
-  return isFiniteNonNegativeMetric(value) ? `${(value / 1000).toFixed(2)}초` : "측정 불가";
-}
-
-function averageObservedMetrics(values: unknown[]): number | null {
-  if (values.length === 0 || !values.every(isFiniteNonNegativeMetric)) return null;
-  return values.reduce((sum, value) => sum + value, 0) / values.length;
-}
-
 const CALCULATION_UPGRADE_ERROR_CODE = "PUBG_CALCULATION_UPGRADE_REQUIRED";
 const CALCULATION_UPGRADE_MESSAGE = "새 계산 기준 확인이 필요한 전적입니다";
 const CALCULATION_UPGRADE_DETAIL = "기본 전적은 계속 확인할 수 있습니다. 이 화면에서는 원본 보관 여부나 갱신 진행 상태를 확인할 수 없습니다.";
@@ -311,14 +268,6 @@ export default function SquadAnalysisPanel({
   const fillRequest = useRef<AbortController | null>(null);
   const [filling, setFilling] = useState(false);
   const [fillMessage, setFillMessage] = useState("");
-  // 팀 비교 기준은 티어가 아니라 같은 모드의 전체 팀 관측 평균이다.
-  const teamBenchmarkLabel = analysisData?.benchmarkStats?.scope === "team_population" && analysisData.benchmarkStats.sampleCount
-    ? `전체 ${teamLabel} 팀 평균(${analysisData.benchmarkStats.sampleCount.toLocaleString()}경기)`
-    : analysisData?.benchmarkStats?.tier ? `${analysisData.benchmarkStats.tier}티어 기준치` : null;
-  const teamReviveRate = analysisData && isFiniteNonNegativeMetric(analysisData.stats.totalRevives)
-    && isFiniteNonNegativeMetric(analysisData.stats.totalTeammateKnocks) && analysisData.stats.totalTeammateKnocks > 0
-    ? Math.round((analysisData.stats.totalRevives / analysisData.stats.totalTeammateKnocks) * 1000) / 10 : null;
-  const hasCoverRate = isFiniteNonNegativeMetric(analysisData?.stats.avgCoverRate) && (analysisData?.stats.avgCoverRate ?? 2) <= 1;
   const [basicMatches, setBasicMatches] = useState<Array<{matchId: string; stats: {kills: number | null; damageDealt: number | null; winPlace: number | null}}>>([]);
   
   // AI Coaching States
@@ -803,25 +752,6 @@ export default function SquadAnalysisPanel({
     }, 80);
   };
 
-  const scoreAxes = squadScoreAxes(analysisData?.scoreVersion);
-  const radarLabelClasses = scoreAxes.length === 3 ? [0, 2, 3].map((index) => RADAR_LABEL_CLASSES[index]) : RADAR_LABEL_CLASSES;
-  // 레이더 꼭짓점 좌표. 측정되지 않은 축은 점을 찍지 않고, 측정된 축이 3개 이상일 때만 다각형을 그린다.
-  const radarVertex = (index: number, score: number) => {
-    const angle = ((index * 360) / scoreAxes.length - 90) * (Math.PI / 180);
-    const radius = 80 * (score / 100);
-    return { x: 100 + radius * Math.cos(angle), y: 100 + radius * Math.sin(angle) };
-  };
-  const getRadarPoints = (scores: SquadAnalysisData["scores"]) => {
-    const vertices = scoreAxes.flatMap(({ key }, index) => {
-      const score = scores[key];
-      return isFinitePercentMetric(score) ? [radarVertex(index, score)] : [];
-    });
-    if (vertices.length < 3) return null;
-    return vertices.map(({ x, y }) => `${x.toFixed(1)},${y.toFixed(1)}`).join(" ");
-  };
-  const scoreLabel = (score: number | null, fallback = "측정 불가") => isFinitePercentMetric(score) ? String(score) : fallback;
-  const radarPoints = analysisData ? getRadarPoints(analysisData.scores) : null;
-
   if (loadingList) {
     return (
       <div className="flex h-60 items-center justify-center">
@@ -869,7 +799,7 @@ export default function SquadAnalysisPanel({
     <div className="space-y-6">
       <div className="flex flex-col gap-3 rounded-xl border border-zinc-800 bg-zinc-900/60 p-4 sm:flex-row sm:items-start sm:justify-between">
         <div className="min-w-0">
-          <h3 className="font-semibold text-zinc-100">팀 시너지 분석</h3>
+          <h3 className="font-semibold text-zinc-100">팀 분석</h3>
           <p className="mt-1 break-keep text-xs leading-5 text-zinc-300">팀을 선택하세요. 듀오와 스쿼드는 따로 분석합니다.</p>
         </div>
         <TeamPicker groups={groups} selected={selectedGroup} onSelect={onGroupKeyChange} />
@@ -902,7 +832,7 @@ export default function SquadAnalysisPanel({
       {loadingDetail && (
         <div className="flex h-60 items-center justify-center">
           <Loader2 className="h-8 w-8 animate-spin text-purple-500" />
-          <span className="ml-2 text-zinc-400">선택한 {teamLabel} 시너지를 집계 분석 중...</span>
+          <span className="ml-2 text-zinc-400">선택한 {teamLabel} 기록을 모으는 중...</span>
         </div>
       )}
 
@@ -944,239 +874,32 @@ export default function SquadAnalysisPanel({
       )}
 
       {analysisData && !loadingDetail && (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-          
+        <div className="space-y-6">
           {analysisData.recordedSummary && analysisData.recordedSummary.total > 0 && (
-            <p className="lg:col-span-12 rounded-lg border border-zinc-800/60 bg-zinc-900/30 px-4 py-3 text-xs leading-relaxed break-keep text-zinc-300">
-              최근 {analysisData.recordedSummary.windowDays}일 이 조합 {analysisData.recordedSummary.total}판 중 팀 지표에 사용한 경기는 {analysisData.recordedSummary.analyzed}판입니다. 순위는 기록된 경기 전체에서 확인합니다.
+            <p className="text-xs leading-relaxed break-keep text-zinc-300">
+              최근 {analysisData.recordedSummary.windowDays}일 이 조합 {analysisData.recordedSummary.total}판 중 {analysisData.recordedSummary.analyzed}판을 상세 분석했습니다.
             </p>
           )}
-          {/* Left Panel: Synergy Radar Chart & Stats Summary */}
-          <div className="lg:col-span-5 rounded-xl border border-zinc-800/60 bg-zinc-900/20 p-5 space-y-6">
-            <div className="text-center">
-              <h4 className="text-lg font-bold text-zinc-200">협동 시너지 밸런스</h4>
-            </div>
+          <SquadPerformanceCard performance={analysisData.performance ?? null} stats={analysisData.stats} matchCount={analysisData.matchCount} teamLabel={teamLabel} />
 
-            {/* Radar Chart SVG */}
-            <div className="relative flex justify-center">
-              <svg width="220" height="220" viewBox="0 0 200 200" className="drop-shadow-lg">
-                {/* Radial Grid lines (20, 40, 60, 80, 100%) */}
-                {[0.2, 0.4, 0.6, 0.8, 1.0].map((scale, index) => {
-                  const r = 80 * scale;
-                  const pts = scoreAxes.map((_, i) => {
-                    const angle = ((i * 360) / scoreAxes.length - 90) * (Math.PI / 180);
-                    return `${(100 + r * Math.cos(angle)).toFixed(1)},${(100 + r * Math.sin(angle)).toFixed(1)}`;
-                  }).join(" ");
-                  return (
-                    <polygon
-                      key={index}
-                      points={pts}
-                      fill="none"
-                      stroke="rgba(63, 63, 70, 0.35)"
-                      strokeWidth="1"
-                    />
-                  );
-                })}
-
-                {/* Central axes */}
-                {scoreAxes.map((_, i) => {
-                  const angle = ((i * 360) / scoreAxes.length - 90) * (Math.PI / 180);
-                  const x = 100 + 80 * Math.cos(angle);
-                  const y = 100 + 80 * Math.sin(angle);
-                  return (
-                    <line
-                      key={i}
-                      x1="100"
-                      y1="100"
-                      x2={x}
-                      y2={y}
-                      stroke="rgba(63, 63, 70, 0.25)"
-                      strokeWidth="1"
-                    />
-                  );
-                })}
-
-                {/* Plot Data Polygon */}
-                {radarPoints === null ? (
-                  <text x="100" y="104" textAnchor="middle" fill="#a1a1aa" fontSize="9">
-                    측정 불가
-                  </text>
-                ) : (
-                  <polygon
-                    points={radarPoints}
-                    fill="rgba(168, 85, 247, 0.2)"
-                    stroke="rgba(168, 85, 247, 0.85)"
-                    strokeWidth="2"
-                  />
-                )}
-
-                {/* Data Points */}
-                {radarPoints !== null && scoreAxes.map(({ key }, i) => {
-                  const score = analysisData.scores[key];
-                  if (!isFinitePercentMetric(score)) return null;
-                  const { x, y } = radarVertex(i, score);
-                  return (
-                    <circle
-                      key={key}
-                      cx={x}
-                      cy={y}
-                      r="3"
-                      fill="#a855f7"
-                      stroke="#18181b"
-                      strokeWidth="1"
-                    />
-                  );
-                })}
-              </svg>
- 
-              {/* Dynamic Axis Labels */}
-              {scoreAxes.map(({ key, label }, i) => (
-                <div key={key} className={radarLabelClasses[i]}>{label} ({scoreLabel(analysisData.scores[key], "미측정")})</div>
-              ))}
-            </div>
- 
-            {/* Synergy metrics key-value list */}
-            <div className="rounded-lg bg-zinc-950/60 p-3.5 space-y-3.5 text-xs border border-zinc-800/40">
-              {(() => {
-                const normalizedSearchName = nickname.toLowerCase().replace(/[^a-zA-Z0-9_]/g, "");
-                const myProfile = analysisData.roleProfiles.find(
-                  p => p.name.toLowerCase().replace(/[^a-zA-Z0-9_]/g, "") === normalizedSearchName
-                );
-                const squadAvgDamage = averageObservedMetrics(analysisData.roleProfiles.map((p) => p.avgDamage));
-                const squadAvgKills = averageObservedMetrics(analysisData.roleProfiles.map((p) => p.avgKills));
-                const squadAvgKillsText = squadAvgKills === null ? "측정 불가" : `${squadAvgKills.toFixed(1)}킬`;
-
-                return (
-                  <>
-                    <div className="flex justify-between border-b border-zinc-900 pb-2">
-                      <span className="text-zinc-400 font-medium flex items-center gap-1.5">
-                        <InlineIconLabel icon="rank">{teamLabel} 협동 등급</InlineIconLabel>
-                      </span>
-                      <span className="text-purple-400 font-black text-sm tracking-wide bg-purple-500/10 px-2 py-0.5 rounded border border-purple-500/15">
-                        {analysisData.squadGrade
-                          ? `${analysisData.squadGrade} 등급${analysisData.gradeBasis ? ` · 측정 ${analysisData.gradeBasis.measuredAxes}/${analysisData.gradeBasis.totalAxes}` : ""}`
-                          : "등급 보류"}
-                      </span>
-                    </div>
-                    <div className="flex justify-between border-b border-zinc-900 pb-2">
-                      <span className="text-zinc-400 font-medium">내 평균 딜량 / 킬</span>
-                      <span className="text-purple-300 font-bold">
-                        {myProfile
-                          ? `${formatObservedMetric(myProfile.avgDamage, "딜")} / ${formatObservedMetric(myProfile.avgKills, "킬")}`
-                          : "N/A"}
-                      </span>
-                    </div>
-                    <div className="flex justify-between border-b border-zinc-900 pb-2">
-                      <span className="text-zinc-400 font-medium">{teamLabel} 평균 딜량 / 킬</span>
-                      <span className="text-zinc-100 font-bold">{formatObservedMetric(squadAvgDamage === null ? null : Math.round(squadAvgDamage), "딜")} / {squadAvgKillsText}</span>
-                    </div>
-                  </>
-                );
-              })()}
-              
-              {isFiniteNonNegativeMetric(analysisData.stats.avgIsolation) && (
-              <div className="flex flex-col gap-1 border-b border-zinc-900 pb-2">
-                <div className="flex justify-between">
-                  <span className="text-zinc-400 font-medium">팀 전체 대열 유지</span>
-                  <span className={`font-bold ${analysisData.stats.avgIsolation !== null && analysisData.stats.avgIsolation > 3.5 ? "text-red-400" : "text-zinc-100"}`}>
-                    {isFiniteNonNegativeMetric(analysisData.stats.avgIsolation) ? `${analysisData.stats.avgIsolation} (평균)` : "측정 불가"}
-                  </span>
-                </div>
-                {analysisData.benchmarkStats?.tier && (
-                  <div className="text-[11px] text-zinc-500 text-right -mt-0.5">
-                    {analysisData.benchmarkStats.tier}티어 기준치: {formatObservedMetric(analysisData.benchmarkStats.avgIsolation)} (낮을수록 우수)
-                  </div>
-                )}
-              </div>
-              )}
-
-              <div className="flex flex-col gap-1 border-b border-zinc-900 pb-2">
-                <div className="flex justify-between">
-                  <span className="text-zinc-400 font-medium">아군 기절 후 평균 복수 시간</span>
-                  <span className="text-zinc-100 font-bold">
-                    {formatLatencyMs(analysisData.stats.avgTradeLatency)}
-                  </span>
-                </div>
-                <p className="text-[11px] text-zinc-500 leading-relaxed">아군을 기절시킨 적을 다른 팀원이 30초 안에 처치한 기록의 평균입니다. {isFiniteNonNegativeMetric(analysisData.stats.totalTradeKills) ? `확인된 복수 ${analysisData.stats.totalTradeKills}회 기준` : "팀 단위 기록을 확인하지 못해 보류합니다."}</p>
-                {teamBenchmarkLabel && analysisData.benchmarkStats && isFiniteNonNegativeMetric(analysisData.benchmarkStats.avgTradeLatency) && (
-                  <div className="text-[11px] text-zinc-500 text-right -mt-0.5">
-                    {teamBenchmarkLabel}: {formatLatencyMs(analysisData.benchmarkStats.avgTradeLatency)} (빠를수록 우수)
-                  </div>
-                )}
-              </div>
-
-              <div className="flex flex-col gap-1 border-b border-zinc-900 pb-2">
-                <div className="flex justify-between">
-                  <span className="text-zinc-400 font-medium">팀 구출 기록 (연막/소생)</span>
-                    <span className="text-zinc-100 font-bold">{formatObservedMetric(analysisData.stats.totalSmokeRescues, "회")} / {formatObservedMetric(analysisData.stats.totalRevives, "회")}</span>
-                </div>
-                <p className="text-[11px] text-zinc-500 leading-relaxed">{isFiniteNonNegativeMetric(analysisData.stats.totalTeammateKnocks) ? `팀 전체 기절 ${analysisData.stats.totalTeammateKnocks}회에서 확인한 소생 기록입니다.` : "팀 단위 구출 기록이 없어 평가를 보류합니다."} 연막 구출은 주변 투척 후 소생이 이어진 기록이며, 실제 엄폐 효과를 뜻하지 않습니다.</p>
-                {teamBenchmarkLabel && analysisData.benchmarkStats && isFinitePercentMetric(analysisData.benchmarkStats.avgReviveRate) && (
-                  <div className="text-[11px] text-zinc-500 text-right -mt-0.5">
-                    기절 대비 소생 우리 팀 {formatObservedPercent(teamReviveRate)} · {teamBenchmarkLabel} {formatObservedPercent(analysisData.benchmarkStats.avgReviveRate)}
-                  </div>
-                )}
-              </div>
-
-              {hasCoverRate && (
-              <div className="flex flex-col gap-1 border-b border-zinc-900 pb-2">
-                <div className="flex justify-between">
-                  <span className="text-zinc-400 font-medium">평균 아군 집중사격 커버율</span>
-                  <span className="text-zinc-100 font-bold">
-                    {formatFractionPercent(analysisData.stats.avgCoverRate)}
-                  </span>
-                </div>
-                <div className="text-[11px] text-zinc-500 text-right -mt-0.5">확인된 동시 교전 참여 기록 기준</div>
-              </div>
-              )}
-
-              {isFiniteNonNegativeMetric(analysisData.stats.totalTeamWipes) && (
-              <div className="flex flex-col gap-1 border-b border-zinc-900 pb-2">
-                <div className="flex justify-between">
-                  <span className="text-zinc-400 font-medium">팀 전체 전멸 기여</span>
-                  <span className="text-purple-300 font-bold">{formatObservedMetric(analysisData.stats.totalTeamWipes, "회 전멸")}</span>
-                </div>
-                {analysisData.benchmarkStats?.tier && (
-                  <div className="text-[11px] text-zinc-500 text-right -mt-0.5">
-                    {analysisData.benchmarkStats.tier}티어 기준치: 경기당 평균 {formatObservedMetric(analysisData.benchmarkStats.avgTeamWipes, "회")}
-                  </div>
-                )}
-              </div>
-              )}
-
-              {(() => {
-                // 아직 집계하지 않는 지표는 줄마다 "측정 불가"를 띄우지 않고 한 줄로 묶는다.
-                const pending = [
-                  !isFiniteNonNegativeMetric(analysisData.stats.avgIsolation) && "팀 대열 유지",
-                  !hasCoverRate && "집중사격 커버율",
-                  !isFiniteNonNegativeMetric(analysisData.stats.totalTeamWipes) && "전멸 기여",
-                ].filter(Boolean);
-                return pending.length > 0 ? (
-                  <p className="text-[11px] text-zinc-500 leading-relaxed">아직 집계하지 않는 지표: {pending.join(" · ")} (평가에 반영하지 않음)</p>
-                ) : null;
-              })()}
-            </div>
-          </div>
- 
-          {/* Right Panel: Squad Teammate Cards & Role Profiles */}
-          <div className="lg:col-span-7 space-y-4">
-            <h5 className="font-bold text-zinc-200 text-sm">팀원 역할 분담 프로필</h5>
+          <div className="space-y-3">
+            <h5 className="text-sm font-bold text-zinc-200">팀원 역할 <span className="ml-1 text-xs font-medium text-zinc-400">딜 비중은 참고용이에요</span></h5>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               {analysisData.roleProfiles.map((p) => (
                 <div key={p.name} className="rounded-xl border border-zinc-800/50 bg-zinc-900/10 p-4 space-y-3">
-                  <div className="flex justify-between items-start">
-                    <div>
-                      <span className="font-bold text-zinc-100 text-sm block truncate w-32">{p.name}</span>
-                      <div className="flex flex-col text-[11px] text-zinc-400 mt-0.5">
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <span className="block text-sm font-bold text-zinc-100 [overflow-wrap:anywhere]">{p.name}</span>
+                      <div className="flex flex-col mt-0.5 text-xs leading-5 text-zinc-300">
                         <span>
                           평균 {p.avgDamage === null ? "측정 불가" : `${Math.round(p.avgDamage)}딜`} / {p.avgKills === null ? "측정 불가" : `${p.avgKills}킬`}
                         </span>
                         {p.totalDamage !== undefined && p.totalKills !== undefined && (
-                          <span className="text-zinc-500 font-medium">총 {formatObservedMetric(typeof p.totalDamage === "number" && Number.isFinite(p.totalDamage) ? Math.round(p.totalDamage) : p.totalDamage, "딜")} / {formatObservedMetric(p.totalKills, "킬")} ({typeof analysisData.latestMatchCount === "number" && analysisData.latestMatchCount > analysisData.matchCount ? `최근 ${analysisData.latestMatchCount}판 중 상세 분석이 가능한 ` : ""}{formatObservedMetric(analysisData.matchCount, "판 누적")})</span>
+                          <span className="text-zinc-400">총 {formatObservedMetric(typeof p.totalDamage === "number" && Number.isFinite(p.totalDamage) ? Math.round(p.totalDamage) : p.totalDamage, "딜")} / {formatObservedMetric(p.totalKills, "킬")} ({typeof analysisData.latestMatchCount === "number" && analysisData.latestMatchCount > analysisData.matchCount ? `최근 ${analysisData.latestMatchCount}판 중 상세 분석이 가능한 ` : ""}{formatObservedMetric(analysisData.matchCount, "판 누적")})</span>
                         )}
                       </div>
                     </div>
-                    <span className="rounded bg-purple-500/15 border border-purple-500/20 px-2 py-0.5 text-xs text-purple-400 font-medium">
+                    <span className="shrink-0 rounded border border-purple-500/20 bg-purple-500/15 px-2 py-0.5 text-xs font-medium text-purple-300">
                       {p.role}
                     </span>
                   </div>
@@ -1185,9 +908,9 @@ export default function SquadAnalysisPanel({
                   </p>
                   
                   {/* Share Graphs */}
-                  <div className="space-y-1 text-[11px]">
+                  <div className="space-y-1 text-xs">
                     <div className="flex justify-between text-zinc-400">
-                      <span>딜량 기여</span>
+                      <span>팀 딜 비중</span>
                       <span className="text-zinc-200 font-semibold">{formatObservedPercent(p.shares.damage)}</span>
                     </div>
                     <div className="h-1.5 rounded-full bg-zinc-800 overflow-hidden">
@@ -1260,11 +983,6 @@ export default function SquadAnalysisPanel({
             </div>
           </div>
  
-          {!analysisData.squadGrade && (
-            <p className="rounded-lg border border-amber-500/20 bg-amber-500/5 p-4 text-sm leading-relaxed break-keep text-amber-100/90">
-              측정된 항목이 부족해 종합 등급은 보류합니다. AI 코칭은 확인된 경기 지표만으로 진행하며, 미측정 값을 0점으로 평가하지 않습니다.
-            </p>
-          )}
           {aiError && (
             <div role={aiError.errorCode === CANONICAL_NOT_READY_ERROR_CODE || aiError.errorCode === SQUAD_AI_TOO_FEW_MATCHES_ERROR_CODE || aiFactsOnly ? "status" : "alert"} className={`rounded-lg border p-4 text-center break-keep ${aiPreparationPending ? "border-sky-500/20 bg-sky-500/5" : aiFactsOnly ? "border-amber-500/20 bg-amber-500/5" : "border-red-500/20 bg-red-500/5"}`}>
               <p className={`text-sm ${aiPreparationPending ? "text-sky-200" : aiFactsOnly ? "text-amber-100" : "text-red-200"}`}>{aiError.message}</p>
@@ -1322,7 +1040,7 @@ export default function SquadAnalysisPanel({
                 <div className="flex flex-col md:grid md:grid-cols-12 gap-6">
                   {/* Grade Shield */}
                   <div className="w-full md:col-span-3 flex flex-col items-center justify-center text-center p-5 rounded-2xl bg-purple-950/15 border border-purple-500/10 h-fit min-w-0 md:min-w-[180px] shrink-0">
-                    <span className="text-xs text-purple-400 font-bold tracking-wide">{teamLabel} 등급</span>
+                    <span className="text-xs text-purple-400 font-bold tracking-wide">최근 팀 성적</span>
                     <div className="relative flex items-center justify-center h-20 w-20 my-3">
                       <Award className="h-16 w-16 text-purple-500" />
                       <span className="absolute text-xl font-black text-white">{aiFeedback.squadGrade || "보류"}</span>

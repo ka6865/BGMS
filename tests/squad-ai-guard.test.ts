@@ -83,7 +83,6 @@ describe("squad prompt rules", () => {
   const promptFor = (coachingStyle: "spicy" | "mild") => buildSquadAiCoachingPrompt({
     groupKey: "alpha,beta",
     stats: { avgIsolation: 1.5, avgTradeLatency: 8000, avgCoverRate: 0.45, totalSmokeRescues: 2, totalRevives: 3, totalTeamWipes: 1 },
-    scores: { formation: 70, backupSpeed: 75, survivalCare: 80, focusFire: 76, teamWipe: 65 },
     roleProfiles: [{ name: "Player_A", role: "Entry", roleDesc: "진입", avgDamage: 300, avgKills: 2, avgAssists: 1, avgDbnos: 1, shares: { damage: 55, kill: 50, assist: 30, dbno: 50 } }],
     nickname: "Player_A",
     coachingStyle,

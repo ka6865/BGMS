@@ -4,7 +4,7 @@
 import { ImageResponse } from "next/og";
 import { NextRequest } from "next/server";
 import { getSquadAnalysisData } from "@/lib/pubg-analysis/squadAnalysis";
-import { LEGACY_SQUAD_GRADE_MIN_AXES, SQUAD_SCORE_VERSION, squadScoreAxes, type SquadScoreKey } from "@/lib/pubg-analysis/squadScore";
+import type { SquadPerformance } from "@/lib/pubg-analysis/squadScore";
 import { blockPrivatePlayer } from "@/lib/pubg/privatePlayerGuard";
 
 export const runtime = "nodejs";
@@ -20,36 +20,17 @@ async function loadOgFont(url: string) {
   return response.arrayBuffer();
 }
 
-const SCORE_STYLES: Record<SquadScoreKey, { english: string; color: string }> = {
-  knockResponse: { english: "Knock Response", color: "#34d399" },
-  survivalCare: { english: "Revive Rate", color: "#34d399" },
-  backupSpeed: { english: "Backup Speed", color: "#f43f5e" },
-  smokeRescue: { english: "Smoke Rescue", color: "#818cf8" },
-  damageBalance: { english: "Damage Balance", color: "#fbbf24" },
-  placement: { english: "Placement", color: "#c084fc" },
-};
-
-function finiteScore(value: unknown): number | null {
-  return typeof value === "number" && Number.isFinite(value) && value >= 0 && value <= 100 ? value : null;
-}
-
 export async function GET(request: NextRequest) {
   const { searchParams } = request.nextUrl;
   const nickname = searchParams.get("nickname") || "Player";
   const platform = searchParams.get("platform") || "steam";
   const groupKey = searchParams.get("groupKey") || "";
 
-  let squadGrade: string | null = null;
-  let matchCount = 0;
+  let performance: SquadPerformance | null = null;
   let recordedTotal = 0;
-  let measuredAxes = 0;
-  let axes = squadScoreAxes(SQUAD_SCORE_VERSION);
   let membersCount = 4;
-  let tradeLatencyMs: number | null = null;
-  let revives: number | null = null;
-  let knocks: number | null = null;
-  let scores: Partial<Record<SquadScoreKey, number | null>> = {};
-  let hasData = false;
+  let teamLabel = "스쿼드";
+  let response: { assessable: number; responded: number } | null = null;
 
   // 실시간 스쿼드 분석 데이터 조회 (Self-Fetch 우회 로컬 쿼리 실행)
   if (nickname && groupKey) {
@@ -58,26 +39,12 @@ export async function GET(request: NextRequest) {
       if (privateResponse) return privateResponse;
       const data = await getSquadAnalysisData(nickname, platform, groupKey);
       if (data && !("error" in data) && !("message" in data)) {
-        // 등급은 서버가 측정된 항목으로 계산한 값만 쓴다. 항목이 모자라면 준비 중 상태로 둔다.
-        const candidateGrade = typeof data.squadGrade === "string" ? data.squadGrade.trim() : "";
-        const basis = data.gradeBasis;
-        // 새 산식은 기절 후 대응과 순위 2개가 있어야 등급이 나온다(computeSquadGrade).
-        const minAxes = data.scoreVersion === SQUAD_SCORE_VERSION ? 2 : LEGACY_SQUAD_GRADE_MIN_AXES;
-        if (/^[SABCD][+-]?$/.test(candidateGrade) && basis && basis.measuredAxes >= minAxes) {
-          squadGrade = candidateGrade;
-          measuredAxes = basis.measuredAxes;
-          axes = squadScoreAxes(data.scoreVersion);
-          matchCount = data.matchCount || 0;
-          recordedTotal = data.recordedSummary?.total ?? 0;
-          scores = Object.fromEntries(axes.map(({ key }) => [key, finiteScore(data.scores?.[key])]));
-          tradeLatencyMs = typeof data.stats?.avgTradeLatency === "number" ? data.stats.avgTradeLatency : null;
-          revives = typeof data.stats?.totalRevives === "number" ? data.stats.totalRevives : null;
-          knocks = typeof data.stats?.totalTeammateKnocks === "number" ? data.stats.totalTeammateKnocks : null;
-          if (data.roleProfiles) {
-            membersCount = data.roleProfiles.length;
-          }
-          hasData = true;
-        }
+        // 등급은 서버가 계산한 값만 쓴다. 경기가 모자라면 준비 중 상태로 둔다.
+        performance = data.performance ?? null;
+        recordedTotal = data.recordedSummary?.total ?? 0;
+        membersCount = data.roleProfiles?.length || membersCount;
+        teamLabel = data.teamMode === "duo" ? "듀오" : "스쿼드";
+        response = data.stats?.knockResponse?.assessable ? data.stats.knockResponse : null;
       }
     } catch (err) {
       console.error("[OG-SQUAD-FETCH-ERROR]", err);
@@ -94,7 +61,13 @@ export async function GET(request: NextRequest) {
     return { border: "#6b7280", color: "#9ca3af", bg: "rgba(107, 114, 128, 0.15)" };
   };
 
-  const gradeStyle = getGradeStyle(squadGrade);
+  const gradeStyle = getGradeStyle(performance?.grade ?? null);
+  const matchCount = performance?.matchCount ?? 0;
+  const downs = performance ? performance.enemyDowns + performance.teamDowns : 0;
+  const rows = performance ? [
+    { label: "교전 손익", value: `눕힌 적 ${performance.enemyDowns} : 누운 아군 ${performance.teamDowns}`, color: "#34d399", width: downs ? (performance.enemyDowns / downs) * 100 : 0 },
+    { label: "순위", value: `평균 ${performance.avgPlace}위 · 우승 ${performance.wins}번`, color: "#c084fc", width: (1 - performance.avgPlaceRatio) * 100 },
+  ] : [];
   const decodedNickname = decodeURIComponent(nickname);
 
   // 폰트 바이너리 로드 완료 대기
@@ -206,7 +179,7 @@ export async function GET(request: NextRequest) {
               }}
             >
               <span style={{ fontSize: "13px", color: "#c084fc", fontWeight: "800", letterSpacing: "2.5px" }}>
-                {platform.toUpperCase()} · SQUAD
+                {`${platform.toUpperCase()} · ${teamLabel === "듀오" ? "DUO" : "SQUAD"}`}
               </span>
             </div>
 
@@ -228,16 +201,16 @@ export async function GET(request: NextRequest) {
                 {decodedNickname}
               </div>
               <div style={{ display: "flex", fontSize: "18px", color: "#9ca3af", fontWeight: "700", marginTop: "4px" }}>
-                님의 {membersCount}인 고정 파티 스쿼드 리포트
+                {`님의 ${membersCount}인 ${teamLabel} 팀 성적`}
               </div>
-              <div style={{ display: hasData ? "flex" : "none", fontSize: "13px", color: "#6b7280", fontWeight: "600", marginTop: "2px" }}>
+              <div style={{ display: performance ? "flex" : "none", fontSize: "15px", color: "#a1a1aa", fontWeight: "600", marginTop: "2px" }}>
                 {recordedTotal > matchCount ? `최근 14일 ${recordedTotal}경기 중 상세 분석 가능한 ${matchCount}경기 기준` : `최근 14일 상세 분석 가능한 ${matchCount}경기 기준`}
               </div>
             </div>
 
             {/* 등급 메달 배지. 측정 항목이 부족하면 가짜 등급을 그리지 않고
                 준비 중 상태를 보여준다. */}
-            {hasData ? (
+            {performance ? (
               <div style={{ display: "flex", alignItems: "center", gap: "20px", marginTop: "10px" }}>
                 <div
                   style={{
@@ -259,21 +232,20 @@ export async function GET(request: NextRequest) {
                       lineHeight: "1",
                     }}
                   >
-                    {squadGrade}
+                    {performance.grade}
                   </span>
                 </div>
                 <div style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
-                  <span style={{ fontSize: "12px", color: "#6b7280", fontWeight: "800", letterSpacing: "2px" }}>COOPERATIVE GRADE</span>
-                  <span style={{ fontSize: "20px", color: "#e4e4e7", fontWeight: "800" }}>협동 시너지 분석 등급</span>
-                  <span style={{ fontSize: "13px", color: "#a1a1aa", fontWeight: "500", maxWidth: "280px", lineHeight: "1.4" }}>
-                    {axes.map(({ label }) => label).join("·")} 항목을 고정 기준 점수로 평가한 협동 등급입니다. 측정 {measuredAxes}/{axes.length} 항목 기준이며 다른 팀과의 순위가 아닙니다.
+                  <span style={{ display: "flex", fontSize: "28px", color: "#ffffff", fontWeight: "800" }}>최근 팀 성적</span>
+                  <span style={{ display: "flex", fontSize: "18px", color: performance.provisional ? "#fcd34d" : "#d4d4d8", fontWeight: "600" }}>
+                    {performance.provisional ? `${performance.score}점 · 경기가 적어 임시` : `${performance.score}점`}
                   </span>
                 </div>
               </div>
             ) : (
               <div style={{ display: "flex", flexDirection: "column", gap: "8px", marginTop: "10px" }}>
                 <span style={{ fontSize: "24px", color: "#e4e4e7", fontWeight: "800" }}>분석 데이터 준비 중</span>
-                <span style={{ fontSize: "14px", color: "#a1a1aa", fontWeight: "500" }}>상세 분석된 경기나 측정 항목이 아직 부족합니다. 전적 탭에서 경기를 펼쳐 분석을 쌓아 주세요.</span>
+                <span style={{ fontSize: "14px", color: "#a1a1aa", fontWeight: "500" }}>상세 분석된 경기가 아직 부족합니다. 전적 탭에서 경기를 펼쳐 분석을 쌓아 주세요.</span>
               </div>
             )}
           </div>
@@ -281,67 +253,51 @@ export async function GET(request: NextRequest) {
           {/* 세로 구분선 */}
           <div
             style={{
-              display: "flex",
+              display: performance ? "flex" : "none",
               width: "1px",
               height: "320px",
               background: "linear-gradient(180deg, transparent, rgba(55, 65, 81, 0.4) 30%, rgba(55, 65, 81, 0.4) 70%, transparent)",
             }}
           />
 
-          {/* 오른쪽 컬럼: 협동 지표 점수 시각화 */}
-          <div style={{ display: "flex", flexDirection: "column", gap: "16px", minWidth: "420px" }}>
-            <div style={{ display: "flex", fontSize: "12px", color: "#6b7280", fontWeight: "800", letterSpacing: "3px", marginBottom: "4px" }}>
-              TACTICAL COOPERATION SCORES
-            </div>
-
+          {/* 오른쪽 컬럼: 등급의 근거 두 가지와 참고 기록 */}
+          <div style={{ display: "flex", flexDirection: "column", gap: "16px", width: "500px" }}>
             {/* 지표 그래프 목록 */}
-            {axes.map(({ key, label }) => ({
-              label: `${label} (${SCORE_STYLES[key].english})`, score: scores[key] ?? null, color: SCORE_STYLES[key].color,
-            })).map((metric) => (
+            {rows.map((metric) => (
               <div
                 key={metric.label}
                 style={{
                   display: "flex",
                   flexDirection: "column",
-                  gap: "6px",
+                  gap: "14px",
                   background: "rgba(255, 255, 255, 0.02)",
                   border: "1px solid rgba(255, 255, 255, 0.05)",
-                  borderRadius: "12px",
-                  padding: "10px 16px",
+                  borderRadius: "16px",
+                  padding: "22px 24px",
                 }}
               >
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                  <span style={{ fontSize: "13px", color: "#d1d5db", fontWeight: "700" }}>{metric.label}</span>
-                  <span style={{ fontSize: "15px", color: metric.color, fontWeight: "900" }}>{metric.score === null ? "미측정" : `${metric.score}점`}</span>
+                  <span style={{ fontSize: "20px", color: "#d1d5db", fontWeight: "700" }}>{metric.label}</span>
+                  <span style={{ fontSize: "24px", color: "#ffffff", fontWeight: "800" }}>{metric.value}</span>
                 </div>
-                <div style={{ display: "flex", width: "100%", height: "8px", background: "rgba(255, 255, 255, 0.06)", borderRadius: "4px", overflow: "hidden" }}>
+                <div style={{ display: "flex", width: "100%", height: "12px", background: "rgba(255, 255, 255, 0.06)", borderRadius: "6px", overflow: "hidden" }}>
                   <div
                     style={{
                       display: "flex",
-                      width: `${metric.score === null ? 0 : Math.max(0, Math.min(100, metric.score))}%`,
+                      width: `${metric.width}%`,
                       height: "100%",
                       background: metric.color,
-                      borderRadius: "4px",
+                      borderRadius: "6px",
                     }}
                   />
                 </div>
               </div>
             ))}
 
-            {/* 대표 실데이터 추가 요약 */}
-            <div style={{ display: hasData ? "flex" : "none", justifyContent: "space-between", marginTop: "6px", padding: "0 4px" }}>
-              <div style={{ display: "flex", flexDirection: "column", gap: "2px" }}>
-                <span style={{ fontSize: "10px", color: "#6b7280", fontWeight: "800" }}>AVG TRADE LATENCY</span>
-                <span style={{ display: "flex", fontSize: "14px", color: "#e4e4e7", fontWeight: "800" }}>
-                  {tradeLatencyMs !== null && Number.isFinite(tradeLatencyMs) && tradeLatencyMs >= 0 ? `${(tradeLatencyMs / 1000).toFixed(2)}초` : "측정 불가"}
-                </span>
-              </div>
-              <div style={{ display: "flex", flexDirection: "column", gap: "2px", alignItems: "flex-end" }}>
-                <span style={{ fontSize: "10px", color: "#6b7280", fontWeight: "800" }}>REVIVES / KNOCKS</span>
-                <span style={{ display: "flex", fontSize: "14px", color: "#e4e4e7", fontWeight: "800" }}>
-                  {revives !== null && knocks !== null ? `${revives}회 / ${knocks}회` : "측정 불가"}
-                </span>
-              </div>
+            {/* 기절 후 대응은 등급에 들어가지 않으므로 막대 없이 따로 적는다 */}
+            <div style={{ display: performance && response ? "flex" : "none", justifyContent: "space-between", padding: "4px 8px", fontSize: "18px", color: "#a1a1aa", fontWeight: "600" }}>
+              <span>기절 후 대응 (등급 미반영)</span>
+              <span style={{ color: "#e4e4e7", fontWeight: "800" }}>{response ? `${response.assessable}번 중 ${response.responded}번` : ""}</span>
             </div>
           </div>
         </div>
