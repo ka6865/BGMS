@@ -4,7 +4,7 @@ import { UNSUPPORTED_PLAY_INTENT, COACHING_JUDGMENT_WITHHELD, findDisallowedLati
 import { hasSquadFeedbackContent, isSquadWithheldCopy, SQUAD_SPICY_PASS_LINES, squadMetricWithheldCopy, squadWithheldCopy } from './squadAiPolicy';
 import { selectSquadTeamLine, squadTeamLineMaterials, verifySquadTeamLine } from './squadTeamLine';
 import { isSquadTradeLatencyEvaluable } from './squadEvidenceSamples';
-import { SQUAD_INITIATIVE_MIN_ATTEMPTS, SQUAD_LOW_DAMAGE_MIN_MATCHES, hasLowSurvivedDamage, squadMemberFaultFeedback, type SquadMemberRecords } from './squadMemberRecords';
+import { SQUAD_INITIATIVE_MIN_ATTEMPTS, SQUAD_LOW_DAMAGE_MIN_MATCHES, friendlyFireLine, hasLowSurvivedDamage, squadMemberFaultFeedback, type SquadMemberRecords } from './squadMemberRecords';
 import { pickVariant, replaceRetiredJabs, squadCloserSeed, squadLineSeed, selectSquadMemberPunchlines, selectSquadPunchlines, squadMemberPraise, squadHighShareFloor, squadPunchlineJabVariants, squadSpicyCloser, squadOverallOpinion, toSpicySquadFact } from './squadPunchlines';
 
 const BACKUP_SPEED_PATTERN = /백업|트레이드|복수.*(?:속도|시간)|trade.?latency|backup/i;
@@ -556,7 +556,8 @@ export function applySquadEvidencePolicy<T>(result: T, stats: Record<string, unk
       if (fixed) {
         const life = !praise ? review?.members.find(m => m.name === profile?.name) : undefined;
         const advice = fixed.advice || memberReview(profile?.records, coachingStyle === "spicy", usedReviews, lineSeed + member.name, life);
-        return { ...member, praise, fault: fixed.fault, advice };
+        const friendly = friendlyFireLine(profile?.records, coachingStyle === "spicy", lineSeed + member.name);
+        return { ...member, praise, fault: fixed.fault, advice: [friendly, advice].filter(Boolean).join(" ") };
       }
       return { ...member, praise, fault: checkShare(member.fault), advice: checkShare(member.advice) };
     });

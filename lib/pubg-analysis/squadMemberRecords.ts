@@ -1,6 +1,7 @@
 import { TEAMMATE_FAR_DISTANCE_M } from "./deathContext";
 import type { SquadAward, SquadReview } from "./squadReview";
 import { pickVariant } from "./squadPunchlines";
+import { timelineKnocks } from "./knockResponse";
 
 // 스쿼드 팀원 개인 기록. 저장된 상세 분석 결과에서 개인 단위로 셀 수 있는 값만 모은다. 순수 함수만 둔다.
 // 선제 타격과 기절·사망 시점 팀원 거리는 검색한 본인 시점에서만 측정되므로 본인에게만 붙인다.
@@ -14,6 +15,8 @@ export interface SquadMemberRecords {
   farFromTeam: { count: number; measured: number } | null;
   // 5분 이상 생존한 경기의 경기당 피해량과 같은 모드 비교 평균. 비교 평균이 없거나 해당 경기가 없으면 null.
   damage?: { avg: number; matches: number; baseline: number } | null;
+  // 같은 팀원을 눕힌 횟수와 확인한 경기 수. 한 번도 없으면 넣지 않는다.
+  friendlyKnocks?: { count: number; matches: number };
 }
 
 export interface SquadRecordMatch {
@@ -21,6 +24,7 @@ export interface SquadRecordMatch {
   initiative_rate?: unknown;
   initiativeSampleCount?: unknown;
   deathContext?: unknown;
+  timeline?: unknown;
 }
 
 // 개인 못한 점 후보의 고정 기준이다. 다른 사람의 성적과 상관없이 같은 기록은 같은 판정을 받는다.
@@ -89,6 +93,8 @@ export function buildSquadMemberRecords(input: {
   const memberKeys = new Set(input.memberKeys);
   const firstDeathCounts = new Map<string, number>(input.memberKeys.map(key => [key, 0]));
   const survivedDamage = new Map<string, { total: number; matches: number }>();
+  const friendlyKnocks = new Map<string, number>();
+  let timelineMatches = 0;
   let comparedMatches = 0;
   let initiative = { successes: 0, attempts: 0, matches: 0 };
   let far = { count: 0, measured: 0 };
@@ -106,6 +112,14 @@ export function buildSquadMemberRecords(input: {
     if (first !== undefined) {
       comparedMatches += 1;
       if (first !== null) firstDeathCounts.set(first, (firstDeathCounts.get(first) ?? 0) + 1);
+    }
+
+    if (Array.isArray(match.timeline)) {
+      timelineMatches += 1;
+      for (const knock of timelineKnocks(match.timeline)) {
+        const by = input.keyOf(knock.attacker);
+        if (memberKeys.has(by) && memberKeys.has(input.keyOf(knock.victim))) friendlyKnocks.set(by, (friendlyKnocks.get(by) ?? 0) + 1);
+      }
     }
 
     const nearestM = measuredNearestM(match.deathContext);
@@ -131,6 +145,7 @@ export function buildSquadMemberRecords(input: {
       initiative: key === input.selfKey && initiative.attempts > 0 ? initiative : null,
       farFromTeam: key === input.selfKey && far.measured > 0 ? far : null,
       damage: baseline !== null && damage ? { avg: Math.round(damage.total / damage.matches), matches: damage.matches, baseline } : null,
+      ...(friendlyKnocks.has(key) ? { friendlyKnocks: { count: friendlyKnocks.get(key)!, matches: timelineMatches } } : {}),
     }];
   }));
 }
@@ -139,6 +154,23 @@ export function buildSquadMemberRecords(input: {
 export function hasLowSurvivedDamage(records: SquadMemberRecords | null | undefined): boolean {
   const damage = records?.damage;
   return !!damage && damage.matches >= SQUAD_LOW_DAMAGE_MIN_MATCHES && damage.avg < damage.baseline * SQUAD_LOW_DAMAGE_RATIO;
+}
+
+/** 팀원을 눕힌 기록이 있으면 붙이는 피아식별 농담. 일부러 했는지는 알 수 없어 횟수만 말한다. */
+export function friendlyFireLine(records: SquadMemberRecords | null | undefined, spicy: boolean, seed: string): string {
+  const friendly = records?.friendlyKnocks;
+  if (!friendly) return "";
+  const fact = `관측 ${friendly.matches}판에서 우리 팀원을 눕힌 게 ${friendly.count}번`;
+  return spicy
+    ? `${fact}. ${pickVariant([
+      "피아식별부터 하자. 머리 위에 닉네임 뜨면 우리 편이야.",
+      "적보다 네 총구가 더 무섭겠다. 쏘기 전에 닉네임부터 읽어.",
+      "상대 팀이 고맙다고 인사 오겠다. 피아식별 좀 하자.",
+    ], seed)}`
+    : `${fact}입니다. ${pickVariant([
+      "쏘기 전에 우리 편인지 한 번만 더 확인해 주세요. 팀원도 많이 놀랐을 거예요.",
+      "머리 위에 닉네임이 보이면 우리 편이에요. 다음 판에는 피아식별부터 챙겨 보세요.",
+    ], seed)}`;
 }
 
 export type SquadFaultTone = "mild" | "spicy";

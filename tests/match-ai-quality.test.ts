@@ -393,6 +393,8 @@ describe("기절 후 대응 문장", () => {
 
   it("내가 살린 것과 팀원이 나를 살린 것을 장면 이름으로 나눈다", () => {
     expect(buildMatchAiSceneCatalog({ timeline }).map(scene => scene.label)).toEqual(["내 기절", "소생받음", "아군 소생", "자가 소생"]);
+    const own = [...timeline.slice(0, 2), event("TEAM_KNOCK", 190_000, { attacker: "Me", playerName: "Mate", isMe: false }), timeline[2]];
+    expect(buildMatchAiSceneCatalog({ timeline: own }).map(scene => scene.label)).toEqual(["내 기절", "소생받음", "내가 팀원을 눕힘", "내가 눕힌 팀원 소생"]);
   });
 
   it("대응한 경기에만 인정하라는 지침을 넣는다", () => {

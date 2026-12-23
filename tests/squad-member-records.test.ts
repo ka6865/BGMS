@@ -358,3 +358,26 @@ describe("펀치라인 라벨 정리", () => {
     expect(sanitizeSquadAbilityClaims(result)).toEqual(result);
   });
 });
+
+describe("피아식별 농담", () => {
+  const timeline = [
+    { type: "TEAM_KNOCK", ts: 1000, attacker: "A", playerName: "B" },
+    { type: "DOWNED", ts: 2000, attacker: "b", playerName: "A", isMe: true },
+    { type: "TEAM_KNOCK", ts: 3000, attacker: "Enemy", playerName: "C" },
+    { type: "TEAM_KNOCK", ts: 4000, attacker: "C", playerName: "C" },
+  ];
+  it("같은 팀원을 눕힌 사람에게만 횟수를 남기고 조언에 한 번 붙인다", () => {
+    const records = build([{ team: team(300, 900, 1200), timeline }, { team: team(300, 900, 1200), timeline: [] }]);
+    expect(records.get("a")?.friendlyKnocks).toEqual({ count: 1, matches: 2 });
+    expect(records.get("b")?.friendlyKnocks).toEqual({ count: 1, matches: 2 });
+    expect(records.get("c")).not.toHaveProperty("friendlyKnocks");
+    const roleProfiles = ["A", "B", "C"].map(name => ({ name, records: records.get(name.toLowerCase())! }));
+    const result = { summary: "요약", strength: "", weakness: "", coaching: "", overallOpinion: "총평", memberFeedbacks: ["A", "B", "C"].map(name => ({ name, praise: "", fault: "", advice: "" })) };
+    for (const coachingStyle of ["spicy", "mild"] as const) {
+      const once: any = applySquadEvidencePolicy(result, {}, null, undefined, roleProfiles, { coachingStyle });
+      expect(once.memberFeedbacks[0].advice).toMatch(/^관측 2판에서 우리 팀원을 눕힌 게 1번.*(?:닉네임|우리 편|피아식별)/u);
+      expect(once.memberFeedbacks[2].advice).not.toContain("눕힌");
+      expect(applySquadEvidencePolicy(once, {}, null, undefined, roleProfiles, { coachingStyle })).toEqual(once);
+    }
+  });
+});

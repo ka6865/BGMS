@@ -2,7 +2,7 @@ import { isEarlyElimination } from "@/lib/pubg-analysis/benchmarkScore";
 import { normalizeMatchBadges } from "./matchBadges";
 import { buildBackupCoachingContext, type BackupCoachingContext } from "@/lib/pubg-analysis/backupCoaching";
 import { hasComparableBenchmarkMetric, type NormalizedBenchmark, type ObservedBenchmark } from "@/lib/pubg-analysis/benchmarkAdapter";
-import { readKnockResponse } from "@/lib/pubg-analysis/knockResponse";
+import { myFriendlyKnocks, readKnockResponse } from "@/lib/pubg-analysis/knockResponse";
 import { firstReplyLatencyMs, readFirstReplyEvidence, firstReplyFailureRate } from "@/lib/pubg-analysis/firstReply";
 import { buildMatchAiSceneContext, formatMatchAiSceneLine } from "@/lib/pubg-analysis/matchAiScenes";
 import { formatMatchAiPercentileSection, type MatchAiPercentile } from "@/lib/pubg-analysis/matchAiPercentiles";
@@ -148,7 +148,8 @@ export function buildMatchAiCoachingPrompt({ matchData, scenes = buildMatchAiSce
     ? "측정 불가"
     : isolationData.isCrossfire ? "있음" : "없음";
 
-  const revivedCount = knockResponse?.revives ?? finiteNonNegative(tradeStats.revCount) ?? 0;
+  // 계산 7 이하 기록은 소생 수에 내가 눕힌 팀원을 살린 것이 섞여 있어 그만큼 뺀다.
+  const revivedCount = knockResponse?.revives ?? Math.max(0, (finiteNonNegative(tradeStats.revCount) ?? 0) - myFriendlyKnocks(matchData.timeline));
   const tradedCount = knockResponse?.trades ?? finiteNonNegative(tradeStats.tradeKills) ?? 0;
   const responseCount = revivedCount + tradedCount;
   const responseText = [revivedCount > 0 && `아군을 살림 ${revivedCount}회`, tradedCount > 0 && `아군을 눕힌 적 처치 ${tradedCount}회`].filter(Boolean).join(", ");
@@ -234,7 +235,7 @@ export function buildMatchAiCoachingPrompt({ matchData, scenes = buildMatchAiSce
     "  * 피해형 투척 적중률이 30% 이상이면 '폭파 전문가', 킬까지 있다면 '투척물 마스터' 칭호를 고려하십시오.",
     "  * 피해형 투척당 평균 데미지는 피해량만 설명하며, 적 위치 파악 능력이나 정확한 의도를 입증하지 않습니다.",
     "  * 투척물 딜량이 0이면 정확도만으로 교전 보조 능력을 단정하지 마십시오.",
-    "- [기절 후 대응 해석] 아군을 살린 것과 아군을 눕힌 적을 잡은 것은 같은 가치입니다. 어느 쪽이 먼저였어야 한다고 말하지 마십시오. 대응하지 못한 횟수를 방치·실패·약점으로 지적하지 말고, 소생률·복수 성공률·연막 구출률 같은 비율을 만들지 마십시오. 살리다가 실패한 장면도 비난하지 마십시오. 장면 목록의 '아군 소생'은 내가 살린 것이고 '소생받음'은 팀원이 나를 살린 것입니다. '소생받음'을 내 대응으로 쓰지 마십시오.",
+    "- [기절 후 대응 해석] 아군을 살린 것과 아군을 눕힌 적을 잡은 것은 같은 가치입니다. 어느 쪽이 먼저였어야 한다고 말하지 마십시오. 대응하지 못한 횟수를 방치·실패·약점으로 지적하지 말고, 소생률·복수 성공률·연막 구출률 같은 비율을 만들지 마십시오. 살리다가 실패한 장면도 비난하지 마십시오. 장면 목록의 '아군 소생'은 내가 살린 것이고 '소생받음'은 팀원이 나를 살린 것입니다. '소생받음'을 내 대응으로 쓰지 마십시오. '내가 팀원을 눕힘'과 '내가 눕힌 팀원 소생'은 서버가 따로 말하므로 칭찬이나 피드백 장면으로 쓰지 마십시오.",
     ...(responseCount > 0 ? [
       `- [기절 후 대응 인정] 이번 경기에서 쓰러진 아군에게 대응한 기록이 있습니다(${responseText}). briefFeedback 중 정확히 하나는 이 사실을 잘한 점으로 쓰십시오. 실제로 한 대응만 말하고, 살린 장면이 목록에 있으면 그 시각을 함께 쓰십시오.`,
     ] : []),

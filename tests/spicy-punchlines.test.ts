@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { applyMatchSpicyBanmal, applyMatchSpicyJab, matchSpicyJab, summaryCardSpicyJab, SUMMARY_STRONG_JAB_PATTERN, toSummarySpicyBanmal } from "@/lib/pubg-analysis/spicyPunchlines";
+import { applyMatchMildFriendlyFire, applyMatchSpicyBanmal, applyMatchSpicyJab, matchSpicyJab, summaryCardSpicyJab, SUMMARY_STRONG_JAB_PATTERN, toSummarySpicyBanmal } from "@/lib/pubg-analysis/spicyPunchlines";
 import { applyMatchAiEvidencePolicy } from "@/lib/pubg-analysis/matchAiEvidence";
 import { findAiCoachingQualityFindings, sanitizeAiCoachingLanguageText } from "@/lib/pubg-analysis/aiCoachingQuality";
 import { hasUnsupportedSummaryAdvice, hasUnsupportedSummaryInference } from "@/lib/pubg-analysis/aiSummaryJudgment";
@@ -339,4 +339,18 @@ it("개인 기록이 충분한 팀원에게만 약점 단정 없이 점검할 �
   expect(result.memberFeedbacks[0].advice).toContain("4경기 중 생존 시간 팀 내 최단은 1회");
   expect(result.memberFeedbacks[1].advice).toBe("");
   expect(applySquadEvidencePolicy(result, {}, null, undefined, profiles)).toEqual(result);
+});
+
+describe("단일 경기 피아식별 한마디", () => {
+  const own = { ...base, timeline: [{ type: "KNOCK", isMe: true, playerName: "Me", ts: 1 }, { type: "TEAM_KNOCK", attacker: "me", playerName: "Mate", ts: 2 }] };
+  const enemy = { ...base, timeline: [own.timeline[0], { type: "TEAM_KNOCK", attacker: "Enemy", playerName: "Mate", ts: 2 }] };
+  const text = JSON.stringify({ finalVerdict: "좋은 화력이었습니다." });
+  it("내가 팀원을 눕힌 경기에만 붙이고 다시 적용해도 한 번이다", () => {
+    expect(matchSpicyJab(own)).toMatch(/우리 편|피아식별/u);
+    expect(matchSpicyJab(enemy) ?? "").not.toMatch(/우리 편|피아식별/u);
+    const mild = applyMatchMildFriendlyFire(text, own);
+    expect(mild).toContain("우리 편인지");
+    expect(applyMatchMildFriendlyFire(mild, own)).toBe(mild);
+    expect(applyMatchMildFriendlyFire(text, enemy)).toBe(text);
+  });
 });

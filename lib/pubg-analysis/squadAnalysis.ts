@@ -423,6 +423,7 @@ export async function getSquadAnalysisData(nickname: string, platform: string = 
       initiative_rate: match.data?.fullResult?.initiative_rate,
       initiativeSampleCount: match.data?.fullResult?.initiativeSampleCount,
       deathContext: match.data?.fullResult?.deathContext,
+      timeline: match.data?.fullResult?.timeline,
     })),
     memberKeys: squadMemberKeys,
     selfKey: normalizeName(nickname),

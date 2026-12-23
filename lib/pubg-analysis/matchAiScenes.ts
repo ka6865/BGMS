@@ -3,6 +3,8 @@
 import { ISOLATION_MIN_DISTANCE_M, type MatchFight, type MatchReport } from "./matchReport";
 import { DEATH_TYPE_LABELS, describeDeath, FIGHT_OUTCOME_LABELS, formatMatchClock } from "./matchReportView";
 import { WEAPON_NAMES } from "./constants";
+import { timelineKnocks, timelineOwner } from "./knockResponse";
+import { normalizeName } from "./utils";
 import type { TimelineEvent } from "./types";
 
 const SCENE_LABELS: Partial<Record<TimelineEvent["type"], string>> = {
@@ -43,14 +45,17 @@ function toScene(event: unknown): MatchAiScene | null {
 function eligibleScenes(timeline: unknown): MatchAiScene[] {
   if (!Array.isArray(timeline)) return [];
   const seen = new Set<string>();
-  // 소생 장면에는 내가 살린 것과 팀원이 나를 살린 것이 섞여 있다. 내 기절 기록의 이름으로 둘을 나눈다.
-  const nameOf = (value: unknown) => String(value ?? "").trim().toLowerCase();
-  const myName = nameOf(timeline.find((event) => event?.type === "DOWNED" && event?.isMe)?.playerName);
+  // 소생 장면에는 내가 살린 것과 팀원이 나를 살린 것이 섞여 있다. 내 이름으로 둘을 나누고, 내가 눕힌 팀원을 살린 것은 대응과 구분한다.
+  const myName = timelineOwner(timeline), knocks = timelineKnocks(timeline);
+  const downedByMe = (victim: string, ts: number) => !!myName && knocks.filter((knock) => knock.victim === victim && knock.ts <= ts).at(-1)?.attacker === myName;
   return timeline.flatMap((event) => {
     const scene = toScene(event);
     if (scene?.event.type === "REVIVE") {
-      scene.label = scene.event.isSelfRevive ? "자가 소생" : myName && nameOf(scene.event.victim) === myName ? "소생받음" : "아군 소생";
+      const victim = normalizeName(scene.event.victim ?? "");
+      scene.label = scene.event.isSelfRevive ? "자가 소생" : myName && victim === myName ? "소생받음"
+        : downedByMe(victim, scene.event.ts) ? "내가 눕힌 팀원 소생" : "아군 소생";
     }
+    if (scene?.event.type === "TEAM_KNOCK" && downedByMe(normalizeName(scene.event.playerName ?? scene.event.victim ?? ""), scene.event.ts)) scene.label = "내가 팀원을 눕힘";
     // 같은 종류·같은 시각이 겹치면 첫 장면만 쓴다. 서버와 화면이 같은 장면을 고르게 하기 위함이다.
     if (!scene || seen.has(scene.id)) return [];
     seen.add(scene.id);

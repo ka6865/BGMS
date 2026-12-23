@@ -1,4 +1,5 @@
 import { isEarlyElimination } from "./benchmarkScore";
+import { myFriendlyKnocks } from "./knockResponse";
 
 // 단일 경기·최근 요약 매운맛의 비꼬는 한마디. 스쿼드(squadPunchlines)와 같이 서버가 측정값으로 고른다.
 // 한마디에는 확인된 생존 구간 외의 숫자, 의도·심리·소통·엄폐처럼 측정하지 않은 것을 쓰지 않는다. 수치는 사실 문장이 담는다.
@@ -20,6 +21,7 @@ const finite = (value: unknown): number | null => typeof value === "number" && N
 const MATCH_JABS = {
   first_five: ["첫 5분도 못 채우고 로비에서 다음 판을 준비했네.", "생존 시계가 5분을 찍기 전에 이번 판이 끝났네."],
   first_ten: ["10분을 채우기 전에 이번 판 생존 기록이 멈췄네.", "생존 시계가 10분을 찍기 전에 멈췄네."],
+  friendly_fire: ["근데 팀원은 왜 눕혀? 머리 위에 닉네임 뜨면 우리 편이야.", "팀원까지 눕혔네. 피아식별부터 하고 쏘자."],
   early_exit: ["자기장 구경도 제대로 못 하고 일찍 로비로 퇴근했네.", "낙하산 접고 짐 풀자마자 귀가한 판이었어."],
   duel_losing: ["1:1만 붙으면 상대 킬로그에 이름을 성실하게 올려 줬네.", "1:1 성적표는 거의 상대 하이라이트 영상 재료야."],
   quiet_gun: ["오래 살아남긴 했는데 총구는 끝까지 얌전했네.", "생존 시간은 긴데 딜량 칸은 관광 기록 수준이야."],
@@ -48,6 +50,7 @@ function recalledAfterDeath(match: any): boolean {
 export function matchSpicyJab(match: any): string | null {
   const stats = match?.stats ?? {};
   const seed = String(match?.matchId ?? "");
+  if (myFriendlyKnocks(match?.timeline) > 0) return pickVariant(MATCH_JABS.friendly_fire, seed);
   const damage = finite(stats.processedDamageDealt) ?? finite(stats.damageDealt);
   const survived = finite(stats.timeSurvived);
   const duels = finite(match?.duelStats?.totalDuels), wins = finite(match?.duelStats?.wins);
@@ -135,6 +138,19 @@ export function applyMatchSpicyJab(text: string, match: any): string {
       || (MATCH_HYPES.chicken as readonly string[]).includes(jab) && /우승|치킨/u.test(verdict)
     )) ? verdict : insertJab(verdict, jab));
     return withJab === parsed.finalVerdict ? text : JSON.stringify({ ...parsed, finalVerdict: withJab });
+  } catch {
+    return text;
+  }
+}
+
+const MILD_FRIENDLY_FIRE = "교전 중 팀원을 눕힌 장면도 있었습니다. 쏘기 전에 우리 편인지 한 번만 더 확인해 주세요.";
+/** 착한맛은 팀원을 눕힌 경기에만 피아식별 한마디를 붙인다. 이미 있으면 그대로 둔다(캐시 재적용). */
+export function applyMatchMildFriendlyFire(text: string, match: any): string {
+  if (!myFriendlyKnocks(match?.timeline)) return text;
+  try {
+    const parsed = JSON.parse(text);
+    if (typeof parsed?.finalVerdict !== "string" || parsed.finalVerdict.includes(MILD_FRIENDLY_FIRE)) return text;
+    return JSON.stringify({ ...parsed, finalVerdict: `${parsed.finalVerdict} ${MILD_FRIENDLY_FIRE}`.trim() });
   } catch {
     return text;
   }

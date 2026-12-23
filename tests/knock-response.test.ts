@@ -68,6 +68,18 @@ describe('기절 후 대응 판정', () => {
     expect(result.team).toMatchObject({ knocks: 2, credits: 1, alreadyResolved: 1, noResult: 0 });
   });
 
+  it('내가 눕힌 팀원을 내가 살린 것은 빼고, 다른 팀원의 실수를 살린 것은 개인 대응으로 인정한다', () => {
+    const mine = run([[1000, knock('a', 'b')], [15_000, revive('b')]])!;
+    expect(mine.me).toMatchObject({ knocks: 0, credits: 0, assessable: 0 });
+    expect(mine.team).toMatchObject({ knocks: 0, credits: 0 });
+    expect(mine.firstKnocks).toEqual([]);
+    const others = run([[1000, knock('a', 'c')], [15_000, revive('b')]])!;
+    expect(others.me).toMatchObject({ credits: 1, revives: 1 });
+    expect(others.team.credits).toBe(0);
+    // 자기 투척물로 누운 팀원을 살린 것은 그대로 인정한다.
+    expect(run([[1000, knock('a', 'a')], [15_000, revive('b')]])!.me!.credits).toBe(1);
+  });
+
   it('별칭 이벤트와 중복 이벤트는 한 번만 센다', () => {
     const result = run([[1000, knock()], [1000, { ...knock(), _T: 'LogPlayerMakeDBNO' }], [5000, kill('enemy', 'b')], [5000, { ...kill('enemy', 'b'), _T: 'LogPlayerKill' }], [20_000, revive()], [20_001, revive()]])!;
     expect(result.team).toMatchObject({ knocks: 1, credits: 1.5 });

@@ -1,3 +1,5 @@
+import { normalizeName } from "./utils";
+
 /**
  * [계산 8] 아군이 기절한 뒤의 대응을 기절마다 한 번만 판정한다(docs/superpowers/specs/2026-12-24-knock-response-design.md).
  * 팀 값과 개인 값을 같은 장부에서 뽑는다. 교전을 해야 했는지, 소생이 안전했는지는 기록에 없어 판정하지 않는다.
@@ -53,6 +55,26 @@ export function readKnockResponse(value: unknown): KnockResponseCounts | null {
   return valid && counts.responded <= counts.assessable ? counts : null;
 }
 
+type FriendlyKnock = { ts: number; attacker: string; victim: string };
+/** 타임라인의 기절 중 다른 사람이 눕힌 것. 눕힌 쪽이 우리 팀인지는 호출한 쪽이 이름으로 가린다. */
+export function timelineKnocks(timeline: unknown): FriendlyKnock[] {
+  return (Array.isArray(timeline) ? timeline : []).flatMap((event) => {
+    if (event?.type !== "TEAM_KNOCK" && event?.type !== "DOWNED") return [];
+    const attacker = normalizeName(String(event.attacker ?? "")), victim = normalizeName(String(event.playerName ?? event.victim ?? ""));
+    return attacker && victim && attacker !== victim ? [{ ts: event.ts, attacker, victim }] : [];
+  });
+}
+/** 타임라인 주인(검색한 본인)의 이름. */
+export function timelineOwner(timeline: unknown): string {
+  const own = (Array.isArray(timeline) ? timeline : []).find((event) => event?.isMe && event.playerName && ["DOWNED", "KNOCK", "KILL", "DIED"].includes(event.type));
+  return normalizeName(String(own?.playerName ?? ""));
+}
+/** 내가 다른 팀원을 눕힌 횟수. */
+export const myFriendlyKnocks = (timeline: unknown): number => {
+  const me = timelineOwner(timeline);
+  return me ? timelineKnocks(timeline).filter((knock) => knock.attacker === me).length : 0;
+};
+
 type Point = { x: number; y: number; z: number };
 type Status = "standing" | "down" | "dead";
 type Candidate = { readyAt: number | null; lostAt: number | null; vehicle: boolean };
@@ -60,6 +82,8 @@ type Knock = {
   ts: number;
   victim: string;
   enemy: string | null;
+  /** 우리 팀이 실수로 눕힌 기절이면 눕힌 팀원. */
+  friendlyBy: string | null;
   endTs: number | null;
   outcome: "revived" | "selfRevived" | "died" | "replaced" | null;
   revivedBy: string | null;
@@ -177,11 +201,12 @@ export class KnockResponseCollector {
     }
     if (this.status.get(victim) !== "standing") return; // 같은 기절의 별칭 이벤트
     const enemy = attacker && !this.status.has(attacker) ? attacker : null;
+    const friendlyBy = attacker && attacker !== victim && this.status.has(attacker) ? attacker : null;
     const mates = this.team.filter((id) => id !== victim && this.status.get(id) === "standing");
     const quiet = !this.teamDowns.some((down) => down.victim !== victim && ts - down.ts <= FIRST_KNOCK_QUIET_MS);
     const traded = ts - (this.lastEnemyDown.get(victim) ?? -Infinity) <= TRADE_CREDIT_WINDOW_MS;
-    const knock: Knock = { ts, victim, enemy, endTs: null, outcome: null, revivedBy: null, tradedBy: null,
-      alreadyResolved: false, first: quiet && !traded && mates.length > 0, candidates: new Map() };
+    const knock: Knock = { ts, victim, enemy, friendlyBy, endTs: null, outcome: null, revivedBy: null, tradedBy: null,
+      alreadyResolved: false, first: quiet && !traded && !friendlyBy && mates.length > 0, candidates: new Map() };
     this.knocks.push(knock);
     for (const mate of mates) this.addCandidate(knock, mate, ts);
     this.fall(victim, "down", ts);
@@ -281,12 +306,13 @@ export class KnockResponseCollector {
     const me = this.myAccountId && this.status.has(this.myAccountId) ? emptyCounts() : null;
     const first = new Map<string, [number, number]>();
     for (const knock of this.knocks) {
-      KnockResponseCollector.add(team, Boolean(knock.revivedBy), Boolean(knock.tradedBy), this.classify(knock, [...knock.candidates.values()]));
+      // 우리 팀이 눕힌 기절을 살린 것은 실수를 수습한 것이라 팀 대응에서 뺀다. 개인은 내가 눕힌 것만 빼고, 다른 팀원의 실수를 내가 살린 것은 인정한다.
+      if (!knock.friendlyBy) KnockResponseCollector.add(team, Boolean(knock.revivedBy), Boolean(knock.tradedBy), this.classify(knock, [...knock.candidates.values()]));
       if (knock.first) {
         const [count, collapsed] = first.get(knock.victim) ?? [0, 0];
         first.set(knock.victim, [count + 1, collapsed + (this.collapsed.has(knock) ? 1 : 0)]);
       }
-      if (!me || knock.victim === this.myAccountId) continue;
+      if (!me || knock.victim === this.myAccountId || knock.friendlyBy === this.myAccountId) continue;
       const revived = knock.revivedBy === this.myAccountId, traded = knock.tradedBy === this.myAccountId;
       const mine = knock.candidates.get(this.myAccountId!);
       if (!mine && !revived && !traded) continue; // 내가 서 있지 않던 기절은 내 기회가 아니다.
