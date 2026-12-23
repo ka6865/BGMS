@@ -9,6 +9,7 @@ import { orderedReplayEvents } from "../replay/orderedEvents";
  */
 
 import { SquadObservationCollector } from './squadObservations';
+import { KnockResponseCollector, type KnockResponse } from './knockResponse';
 import { SquadFocusFireCollector } from './squadFocusFire';
 import { normalizeName } from './utils';
 import { AnalysisResult, AnalysisState } from './types';
@@ -214,6 +215,7 @@ export class AnalysisEngine {
     const links = new SquadLinks(this.state.teamAccountIds);
     const focusFire = new SquadFocusFireCollector(this.state.teamAccountIds, this.state.gameMode, undefined, links);
     const squadObservation = new SquadObservationCollector(this.state.teamAccountIds, this.state.gameMode, links);
+    const knockResponse = new KnockResponseCollector(this.state.teamAccountIds, this.state.gameMode, this.state.myAccountId);
     const matchReport = new MatchReportCollector({
       lowerNickname: this.state.lowerNickname,
       myAccountId: this.state.myAccountId,
@@ -233,6 +235,7 @@ export class AnalysisEngine {
       const elapsed = ts - startTime;
       focusFire.observe(e, ts);
       squadObservation.observe(e, ts);
+      knockResponse.observe(e, ts);
       matchReport.observe(e, ts);
 
       // 타임라인 기록 제한: 나 또는 아군 중 한 명이라도 살아있으면 계속 기록
@@ -294,10 +297,13 @@ export class AnalysisEngine {
     });
 
     // 3. 결과 조립
+    const response = knockResponse.result();
+    const observation = squadObservation.result();
     return {
-      ...this.assembleResult(matchAttr, rosters, participants, myStats, teamStats, eliteBenchmark, matchStartEv),
+      ...this.assembleResult(matchAttr, rosters, participants, myStats, teamStats, eliteBenchmark, matchStartEv, response),
       squadFocusFire: focusFire.result(),
-      squadObservation: squadObservation.result(),
+      squadObservation: response && observation.status === 'observed'
+        ? { ...observation, knockResponse: response.team, firstKnocks: response.firstKnocks } : observation,
       matchReport: matchReport.result(participants, rosters),
     };
   }
@@ -360,6 +366,7 @@ export class AnalysisEngine {
     teamStats: any[],
     eliteBenchmark: any,
     matchStartEvent?: any,
+    response: KnockResponse | null = null,
   ): AnalysisResult {
     // [V12.5] 승리 이벤트 추가
     if (myStats.winPlace === 1) {
@@ -580,7 +587,9 @@ export class AnalysisEngine {
         rescueCount: rescueSummary.rescueCount,
         reviveWithOwnSmokeCount: rescueSummary.reviveWithOwnSmokeCount,
         selfReviveCount: this.state.selfReviveCount,
-        teammateSelfReviveCount: this.state.teammateSelfReviveCount
+        teammateSelfReviveCount: this.state.teammateSelfReviveCount,
+        // [계산 8] 내 기절 후 대응. 솔로이거나 경기 기록이 끝까지 없으면 null이다.
+        knockResponse: response?.me ?? null
       },
       teamContext: {
         myRosterSize: this.state.myRosterSize,

@@ -1,4 +1,5 @@
 import type { SquadLinks } from "./squadLinks";
+import type { KnockResponse, KnockResponseCounts } from "./knockResponse";
 /** Team observations, independent of the player requesting the analysis. */
 export const SQUAD_OBSERVATION_VERSION = 1;
 export type SquadObservation = {
@@ -16,6 +17,9 @@ export type SquadObservation = {
   // 잡을 수 있었던 기절: 적 플레이어가 100m 안에서 눕힌 기절과, 그 적을 30초 안에 팀원이 잡은 수. 이전 분석 결과에는 없다.
   eligibleKnocks?: number | null;
   eligibleTradeKills?: number | null;
+  // [계산 8] 기절 후 대응. 이전 분석 결과에는 없다.
+  knockResponse?: KnockResponseCounts;
+  firstKnocks?: KnockResponse["firstKnocks"];
 };
 // 공격자와 쓰러진 아군의 거리가 이 안이어야 백업으로 잡을 수 있었던 기절로 본다(cm).
 const TRADE_ELIGIBLE_MAX_DISTANCE_CM = 10_000;

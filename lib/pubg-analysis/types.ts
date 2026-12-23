@@ -1,5 +1,6 @@
 import type { FirstReplyEvidence } from "./firstReply";
 import type { SquadObservation } from './squadObservations';
+import type { KnockResponseCounts } from './knockResponse';
 import type { SquadFocusFireObservation } from "./squadFocusFire";
 import type { MatchReport } from "./matchReport";
 /**
@@ -126,6 +127,8 @@ export interface TradeStats {
   selfReviveCount?: number;
   /** [계산 5 기록] 팀원이 스스로 소생한 횟수. 연막 구출·구조 기회에서 제외된다. */
   teammateSelfReviveCount?: number;
+  /** [계산 8] 내 기절 후 대응. 이전 계산에는 없고, 측정하지 못하면 null이다. */
+  knockResponse?: KnockResponseCounts | null;
 }
 
 export type WipeContributionKind = "damage" | "knock" | "kill" | "finisher" | "dbnoMaker";
