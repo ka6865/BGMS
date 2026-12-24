@@ -933,15 +933,6 @@ export default function SquadAnalysisPanel({
         </div>
       )}
 
-      {analysisData?.causeScenes && analysisData.causeScenes.length > 0 && (
-        <SquadCauseScenes
-          scenes={analysisData.causeScenes}
-          selectedMatchId={selectedMapMatchId}
-          onSelectMatch={handleSelectCauseSceneMatch}
-          teamNames={analysisData?.roleProfiles?.map((p) => p.name) || [nickname]}
-        />
-      )}
- 
       {/* AI Coaching Section */}
       {analysisData && (
         <div className="rounded-xl border border-purple-500/10 bg-purple-950/5 p-6 space-y-6">
@@ -1233,6 +1224,15 @@ export default function SquadAnalysisPanel({
             </div>
           )}
         </div>
+      )}
+
+      {analysisData?.causeScenes && analysisData.causeScenes.length > 0 && (
+        <SquadCauseScenes
+          scenes={analysisData.causeScenes}
+          selectedMatchId={selectedMapMatchId}
+          onSelectMatch={handleSelectCauseSceneMatch}
+          teamNames={analysisData?.roleProfiles?.map((p) => p.name) || [nickname]}
+        />
       )}
 
       {/* 2D Map Trajectory Section (V3.2) */}
