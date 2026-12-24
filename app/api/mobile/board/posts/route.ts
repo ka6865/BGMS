@@ -1,3 +1,4 @@
+import { boardSearchFilter } from "@/lib/board/searchFilter";
 import { NextResponse } from "next/server";
 import { createClient as createAdminClient } from "@supabase/supabase-js";
 import { withAuthGuard } from "@/utils/supabase/guard";
@@ -147,7 +148,7 @@ export async function GET(request: Request) {
   }
   if (queryText) {
     const safeQuery = queryText.replace(/[%_]/g, "");
-    if (safeQuery) query = query.or(`title.ilike.%${safeQuery}%,content.ilike.%${safeQuery}%`);
+    if (safeQuery) query = query.or(boardSearchFilter(safeQuery));
   }
 
   query = query.limit(limit + 1);

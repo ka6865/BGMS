@@ -1,8 +1,10 @@
 import { Metadata } from 'next';
+import { redirect } from 'next/navigation';
 import { createClient } from '@/utils/supabase/server';
 import { getTabSeo } from '@/lib/seo-config';
 import BoardListClient from '@/components/board/BoardListClient';
 import { maskIp } from "@/lib/board/ipUtils";
+import { boardSearchFilter } from "@/lib/board/searchFilter";
 import { GTA6_GUIDE_CATEGORY } from "@/lib/gta6/guides";
 
 export async function generateMetadata(): Promise<Metadata> {
@@ -16,7 +18,7 @@ export default async function BoardPage({
 }) {
   const params = await searchParams;
   
-  const page = Number(params.page) || 1;
+  const page = Math.max(1, Math.floor(Number(params.page)) || 1);
   const filter = (params.f as string) || "전체";
   const searchType = (params.search_type as string) || "all";
   const q = (params.q as string) || "";
@@ -55,13 +57,25 @@ export default async function BoardPage({
   if (q) {
     if (searchType === "title") query = query.ilike("title", `%${q}%`);
     else if (searchType === "author") query = query.ilike("author", `%${q}%`);
-    else query = query.or(`title.ilike.%${q}%,content.ilike.%${q}%`);
+    else query = query.or(boardSearchFilter(q));
   }
 
   const { data, count, error } = await query
     .order("is_notice", { ascending: false })
     .order("created_at", { ascending: false })
     .range(from, to);
+
+  // 마지막 페이지를 넘은 주소(PGRST103)는 장애가 아니므로 같은 조건의 첫 페이지로 보낸다.
+  if (error?.code === "PGRST103" && page > 1) {
+    const firstPage = new URLSearchParams();
+    if (params.f) firstPage.set("f", filter);
+    if (q) {
+      firstPage.set("q", q);
+      firstPage.set("search_type", searchType);
+    }
+    const queryString = firstPage.toString();
+    redirect(queryString ? `/board?${queryString}` : "/board");
+  }
 
   let posts = [];
   const hasError = Boolean(error);

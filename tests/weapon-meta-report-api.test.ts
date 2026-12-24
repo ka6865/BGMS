@@ -43,13 +43,12 @@ describe('weapon meta aggregate report boundary', () => {
     expect((await response.json()).weapons).toEqual([]);
     expect(rpc).toHaveBeenCalledWith('get_weapon_meta_patch_report',expect.objectContaining({p_patch_version:'42.3',p_match_type:'competitive'}));
   });
-  it('loads the selected patch ranker combinations, part accuracy and first-second damage, keeping the general report on their query errors', async () => {
+  it('loads the selected patch ranker combinations, part accuracy and first-second damage', async () => {
     const meta = { data: { patchVersion: '44.2', comparison: [] }, error: null };
     const loadouts = [{ weapon_name: 'M416', sample_count: 6, combinations: [{ parts: [], votes: 4 }] }];
     const accuracy = [{ weapon_name: 'M416', matches: 2, shots: 40, parts: [{ slot: 'Muzzle', part: null, shots: 40, hits: 6, players: 2 }] }];
     const burst = [{ weapon_name: 'M416', matches: 2, parts: [{ slot: 'Muzzle', part: null, band: 'near', engagements: 3, damage: 150, knocks: 1, players: 2 }] }];
     rpc.mockResolvedValueOnce(meta).mockResolvedValueOnce({ data: loadouts }).mockResolvedValueOnce({ data: accuracy }).mockResolvedValueOnce({ data: burst })
-      .mockResolvedValueOnce(meta).mockResolvedValueOnce({ error: { code: 'PGRST202' } }).mockResolvedValueOnce({ error: { code: 'PGRST202' } }).mockResolvedValueOnce({ error: { code: 'PGRST202' } })
       .mockResolvedValueOnce(meta).mockResolvedValueOnce(meta);
     const { GET } = await import('../app/api/pubg/meta/route');
     const competitive = await (await GET(new NextRequest('http://localhost/api/pubg/meta?patch=44.2&matchType=competitive&include=loadouts'))).json();
@@ -59,12 +58,9 @@ describe('weapon meta aggregate report boundary', () => {
     expect(rpc).toHaveBeenCalledWith('get_ranker_part_burst_report', { p_patch_version: '44.2', p_ranker_limit: 500 });
     expect(rpc).toHaveBeenCalledWith('get_ranker_weapon_loadout_report', { p_patch_version: '44.2', p_ranker_limit: 500 });
     expect(rpc).toHaveBeenCalledWith('get_ranker_part_accuracy_report', { p_patch_version: '44.2', p_ranker_limit: 500 });
-    const all = await GET(new NextRequest('http://localhost/api/pubg/meta?patch=44.2&include=loadouts'));
-    expect(all.status).toBe(200);
-    const allBody = await all.json();
-    expect(allBody.rankerLoadouts).toBeNull();
-    expect(allBody.rankerPartAccuracy).toBeNull();
-    expect(allBody.rankerPartBurst).toBeNull();
+    // 랭커 보고서는 경기 종류와 무관하므로 종류를 바꿔도 다시 조회하지 않는다.
+    const all = await (await GET(new NextRequest('http://localhost/api/pubg/meta?patch=44.2&include=loadouts'))).json();
+    expect(all.rankerPartAccuracy).toEqual(accuracy);
     const normal = await (await GET(new NextRequest('http://localhost/api/pubg/meta?patch=44.2&matchType=official'))).json();
     expect(normal.rankerLoadouts).toBeUndefined();
     expect(normal.rankerPartAccuracy).toBeUndefined();
@@ -75,7 +71,30 @@ describe('weapon meta aggregate report boundary', () => {
     // 배포된 모바일 앱처럼 include 없이 요청하면 예전처럼 랭커 조합을 함께 돌려준다.
     const legacyApp = await (await GET(new NextRequest('http://localhost/api/pubg/meta?patch=44.2&matchType=competitive'))).json();
     expect(legacyApp.rankerLoadouts).toEqual(loadouts);
-    expect(rpc).toHaveBeenCalledTimes(10);
+    expect(rpc).toHaveBeenCalledTimes(6);
+  });
+  it('does not cache a failed ranker report and keeps the reports that succeeded', async () => {
+    const accuracy = [{ weapon_name: 'M416', matches: 2 }];
+    let accuracyFails = true;
+    rpc.mockImplementation(async (name: string) => {
+      if (name === 'get_weapon_meta_patch_report') return { data: { patchVersion: '44.2', comparison: [] }, error: null };
+      if (name === 'get_ranker_part_accuracy_report') return accuracyFails ? { data: null, error: { code: '57014' } } : { data: accuracy, error: null };
+      return { data: [], error: null };
+    });
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { GET } = await import('../app/api/pubg/meta/route');
+    const request = () => GET(new NextRequest('http://localhost/api/pubg/meta?patch=44.2&include=loadouts'));
+    const failed = await request();
+    expect(failed.status).toBe(200);
+    expect(failed.headers.get('Cache-Control')).toBe('no-store');
+    expect(await failed.json()).toMatchObject({ rankerLoadouts: [], rankerPartAccuracy: null, rankerPartBurst: [] });
+    expect(log).toHaveBeenCalledWith('[META API] ranker report query failed', { report: 'get_ranker_part_accuracy_report', code: '57014' });
+    accuracyFails = false;
+    const recovered = await request();
+    expect(recovered.headers.get('Cache-Control')).toContain('s-maxage=60');
+    expect((await recovered.json()).rankerPartAccuracy).toEqual(accuracy);
+    expect(rpc.mock.calls.filter(([name]) => name === 'get_ranker_weapon_loadout_report')).toHaveLength(1);
+    log.mockRestore();
   });
   it('keeps a legacy-only report collecting while the post-patch period is empty', async () => {
     rpc.mockResolvedValue({data:{baselineSource:'legacy_reference',comparison:[{weapon_name:'AKM',weapon_category:'AR',period:'pre',player_match_count:10,active_pick_count:5,total_damage:500}],burstCollection:{pre:{total:10,completed:0},post:{total:0,completed:0}},dailyWeaponTrend:[],scopePickShares:[]},error:null});

@@ -187,6 +187,7 @@ MIGRATIONS=(
   "20261216130000_pubg_history_recovery_cooldown"
   "20261217120000_linked_sync_candidate_limit_40"
   "20261224120000_analysis_calculation_v8"
+  "20261224130000_ranker_part_accuracy_speed"
 )
 
 cleanup() {
