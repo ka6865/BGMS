@@ -137,6 +137,13 @@ describe('legacy same-team performance recovery', () => {
     expect(recoverLegacyTeamPerformance(value)).toBeNull();
   });
 
+  it('accepts the haven map id saved with the map name', () => {
+    const value = input({ sourceBasic: { ...basicA, map_name: 'Heaven_Main' }, targetBasic: { ...basicB, map_name: 'Heaven_Main' } });
+    const source = value.sourceFullResult as any;
+    source.mapName = '헤이븐'; source.matchInfo.map = '헤이븐'; source.matchInfo.mapId = 'haven';
+    expect(recoverLegacyTeamPerformance(value)?.fullResult).toMatchObject({ mapId: 'Heaven_Main' });
+  });
+
   it('accepts only the exact unlinked 0/0/99 placeholder as an observed-basic replacement', () => {
     const placeholder = { ...basicB, account_id: null, kills: 0, damage: 0, win_place: 99 };
     expect(recoverLegacyTeamPerformance(input({ targetBasic: placeholder }))?.expectedBasic)
