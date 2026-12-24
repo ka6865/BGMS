@@ -9,7 +9,7 @@ import { RANKER_LOADOUT_LIMIT } from "@/lib/pubg-analysis/rankerWeaponLoadouts";
 const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || "";
 const supabaseKey = process.env.SUPABASE_SERVICE_ROLE_KEY || "";
 const getWeaponMetaReport = unstable_cache(
-  async (patchVersion: string | null, matchType: "all" | "official" | "competitive", includeLoadouts: boolean) => {
+  async (patchVersion: string | null, matchType: "all" | "official" | "competitive") => {
     const supabase = createClient(supabaseUrl, supabaseKey);
     const { data, error } = await supabase.rpc("get_weapon_meta_patch_report", {
       p_patch_version: patchVersion,
@@ -17,32 +17,30 @@ const getWeaponMetaReport = unstable_cache(
     });
     if (error) throw error;
     if (!data || !Array.isArray(data.comparison)) throw new Error("Invalid weapon meta report");
-    let rankerLoadouts = null;
-    let rankerPartAccuracy = null;
-    let rankerPartBurst = null;
-    // 랭커 조합·명중률·첫 1초 피해는 파츠 조합 탭만 쓰므로 요청할 때만 조회한다.
-    if (includeLoadouts && matchType !== "official" && typeof data.patchVersion === "string") {
-      if (data.scheduled) {
-        rankerLoadouts = [];
-        rankerPartAccuracy = [];
-        rankerPartBurst = [];
-      } else {
-        const args = { p_patch_version: data.patchVersion, p_ranker_limit: RANKER_LOADOUT_LIMIT };
-        const [loadouts, accuracy, burst] = await Promise.all([
-          supabase.rpc("get_ranker_weapon_loadout_report", args),
-          supabase.rpc("get_ranker_part_accuracy_report", args),
-          supabase.rpc("get_ranker_part_burst_report", args),
-        ]);
-        if (!loadouts.error && Array.isArray(loadouts.data)) rankerLoadouts = loadouts.data;
-        if (!accuracy.error && Array.isArray(accuracy.data)) rankerPartAccuracy = accuracy.data;
-        if (!burst.error && Array.isArray(burst.data)) rankerPartBurst = burst.data;
-      }
-    }
-    return { ...data, rankerLoadouts, rankerPartAccuracy, rankerPartBurst };
+    return data;
   },
-  ["weapon-meta-patch-report-with-loadouts", supabaseUrl, String(RANKER_LOADOUT_LIMIT), "part-families", "part-accuracy", "part-burst"],
+  ["weapon-meta-patch-report", supabaseUrl],
   { revalidate: 60 }
 );
+
+type RankerReport = "get_ranker_weapon_loadout_report" | "get_ranker_part_accuracy_report" | "get_ranker_part_burst_report";
+
+// 실패를 던져야 빈 결과가 캐시되지 않고, 이미 저장된 정상 결과가 있으면 그 값이 계속 쓰인다.
+const getRankerReport = unstable_cache(
+  async (report: RankerReport, patchVersion: string): Promise<unknown[]> => {
+    const { data, error } = await createClient(supabaseUrl, supabaseKey)
+      .rpc(report, { p_patch_version: patchVersion, p_ranker_limit: RANKER_LOADOUT_LIMIT });
+    if (error) {
+      console.error("[META API] ranker report query failed", { report, code: error.code });
+      throw error;
+    }
+    if (!Array.isArray(data)) throw new Error(`Invalid ranker report: ${report}`);
+    return data;
+  },
+  ["weapon-meta-ranker-report", supabaseUrl, String(RANKER_LOADOUT_LIMIT), "part-families"],
+  { revalidate: 60 }
+);
+
 type MetaRow = {
   weapon_name: string;
   weapon_category: string;
@@ -100,7 +98,7 @@ export async function GET(request: NextRequest) {
   try {
     let data;
     try {
-      data = await getWeaponMetaReport(patchVersion, matchType, includeLoadouts);
+      data = await getWeaponMetaReport(patchVersion, matchType);
     } catch (error) {
       const code = typeof error === "object" && error !== null && "code" in error ? error.code : undefined;
       if (code === "22023") {
@@ -111,6 +109,16 @@ export async function GET(request: NextRequest) {
         message: "메타 집계를 불러오지 못했습니다. 잠시 후 다시 시도해 주세요.",
         patchVersion, weapons: [] }, { status: 503 });
     }
+    // 랭커 조합·명중률·첫 1초 피해는 파츠 조합 탭만 쓰므로 요청할 때만 조회한다.
+    const wantsRanker = includeLoadouts && matchType !== "official";
+    let rankerReports: Array<unknown[] | null> = [null, null, null];
+    if (wantsRanker && typeof data.patchVersion === "string") {
+      const reports: RankerReport[] = ["get_ranker_weapon_loadout_report", "get_ranker_part_accuracy_report", "get_ranker_part_burst_report"];
+      rankerReports = data.scheduled ? [[], [], []]
+        : await Promise.all(reports.map((report) => getRankerReport(report, data.patchVersion).catch(() => null)));
+    }
+    const [rankerLoadouts, rankerPartAccuracy, rankerPartBurst] = rankerReports;
+    const isPartial = wantsRanker && typeof data.patchVersion === "string" && rankerReports.includes(null);
     // The public report reuses stored samples by match date within each patch window.
     // It aggregates in the DB, so the REST row cap cannot truncate totals/trends.
     const rows = data.comparison as MetaRow[];
@@ -148,13 +156,9 @@ export async function GET(request: NextRequest) {
       scopePickShares: data.scopePickShares,
       burstCollection: data.burstCollection,
       weapons,
-      ...(includeLoadouts && matchType !== "official" ? {
-        rankerLoadouts: data.rankerLoadouts,
-        rankerPartAccuracy: data.rankerPartAccuracy,
-        rankerPartBurst: data.rankerPartBurst,
-      } : {}),
+      ...(wantsRanker ? { rankerLoadouts, rankerPartAccuracy, rankerPartBurst } : {}),
       updatedAt: new Date().toISOString(),
-    }, { headers: { "Cache-Control": "public, s-maxage=60, stale-while-revalidate=120" } });
+    }, { headers: { "Cache-Control": isPartial ? "no-store" : "public, s-maxage=60, stale-while-revalidate=120" } });
   } catch (error) {
     console.error("[META API] unexpected failure", error);
     return NextResponse.json({ success: false, status: "unavailable", message: "메타 집계를 불러오지 못했습니다.", weapons: [] }, { status: 500 });

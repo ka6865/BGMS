@@ -57,10 +57,11 @@ export function ChargeModal({ isOpen, onClose, onCharge, exchangeRate = 1500 }: 
             { amount: 510, price: 4.99 },
             { amount: 100, price: 0.99 }
           ].map((pack) => (
-            <div
+            <button
+              type="button"
               key={pack.amount}
               onClick={() => onCharge(pack.amount, pack.price)}
-              className="bg-slate-950/60 hover:bg-slate-950 border border-slate-800 hover:border-amber-500/50 p-4 rounded-2xl flex flex-col justify-between items-start cursor-pointer hover:scale-[1.02] hover:shadow-[0_0_15px_rgba(245,158,11,0.05)] transition-all group relative overflow-hidden min-h-[112px]"
+              className="text-left bg-slate-950/60 hover:bg-slate-950 border border-slate-800 hover:border-amber-500/50 p-4 rounded-2xl flex flex-col justify-between items-start cursor-pointer hover:scale-[1.02] hover:shadow-[0_0_15px_rgba(245,158,11,0.05)] transition-all group relative overflow-hidden min-h-[128px]"
             >
               {pack.badge && (
                 <span className="absolute top-2 right-2 bg-amber-500/10 border border-amber-500/30 text-amber-400 text-[11px] font-extrabold px-1.5 py-0.5 rounded uppercase tracking-wider">
@@ -82,7 +83,7 @@ export function ChargeModal({ isOpen, onClose, onCharge, exchangeRate = 1500 }: 
                   ${pack.price}
                 </span>
               </div>
-            </div>
+            </button>
           ))}
         </div>
 

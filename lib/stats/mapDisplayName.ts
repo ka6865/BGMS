@@ -6,6 +6,7 @@ const ARCADE_MAP_DISPLAY_NAMES: Record<string, string> = {
   Italy_TDM_Main: "리틀 이탈리아 (TDM)",
   Paradise_M_Main: "파라다이스",
   Hacienda_M_Main: "아시엔다",
+  Range_Main: "훈련장",
 };
 
 // 분석 결과(fullResult.mapName)는 저장 시점에 한글 표시명으로 바뀐다(AnalysisEngine). 같은 맵을 맵 ID와
