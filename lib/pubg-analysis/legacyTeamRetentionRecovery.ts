@@ -92,7 +92,7 @@ const COPIED_OFFICIAL_NUMERIC_STATS = [
   'kills', 'damageDealt', 'winPlace', 'timeSurvived', 'assists', 'DBNOs', 'headshotKills',
   'longestKill', 'heals', 'boosts', 'walkDistance', 'rideDistance', 'swimDistance', 'revives',
 ] as const;
-const UI_MAP_ALIASES: Record<string, string> = { erangel: 'Baltic_Main', miramar: 'Desert_Main', sanhok: 'Savage_Main', taego: 'Tiger_Main', vikendi: 'DihorOtok_Main', rondo: 'Neon_Main', deston: 'Kiki_Main', karakin: 'Summerland_Main', paramo: 'Chimera_Main' };
+const UI_MAP_ALIASES: Record<string, string> = { erangel: 'Baltic_Main', miramar: 'Desert_Main', sanhok: 'Savage_Main', taego: 'Tiger_Main', vikendi: 'DihorOtok_Main', rondo: 'Neon_Main', deston: 'Kiki_Main', karakin: 'Summerland_Main', paramo: 'Chimera_Main', haven: 'Heaven_Main' };
 const RECOVERABLE_MATCH_TYPES = new Set(['official', 'competitive', 'custom', 'event', 'seasonal', 'airoyale', 'training']);
 
 function record(value: unknown): value is Dict {

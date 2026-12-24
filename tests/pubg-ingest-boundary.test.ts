@@ -2360,7 +2360,7 @@ describe("PUBG match query boundary", () => {
     });
     mockEngineRun.mockReturnValueOnce({ ...analysisResult, mapName: "태이고" });
     mockRecoveryMatchResponse(validRecoveryTelemetry(), {
-      matchAttributes: { ...matchAttr, mapName: "Tiger_Main", mapId: "taego" },
+      matchAttributes: { ...matchAttr, mapName: "Tiger_Main" },
     });
 
     const response = await GET(createMatchRequest({ recoveryToken: "canary-token" }));
@@ -2369,7 +2369,10 @@ describe("PUBG match query boundary", () => {
     );
 
     expect(response.status).toBe(200);
-    expect((await response.json()).mapName).toBe("태이고");
+    expect(await response.json()).toMatchObject({
+      mapName: "태이고",
+      matchInfo: { map: "태이고", mapId: "taego" },
+    });
     expect(finalizeCall?.[1]?.p_rows?.master).toMatchObject({
       map_name: "Tiger_Main",
     });
