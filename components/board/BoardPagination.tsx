@@ -18,7 +18,7 @@ export default function BoardPagination({
   return (
     <div className="flex gap-1 items-center mx-auto md:mx-0">
       {currentPage > 1 ? (
-        <Link href={buildPageLink(currentPage - 1)} aria-label="이전 페이지" className="w-8 h-8 flex items-center justify-center rounded-lg border border-white/10 bg-white/5 text-white/60 hover:bg-white/10 transition-colors">
+        <Link href={buildPageLink(currentPage - 1)} prefetch={false} aria-label="이전 페이지" className="w-8 h-8 flex items-center justify-center rounded-lg border border-white/10 bg-white/5 text-white/60 hover:bg-white/10 transition-colors">
           <ChevronLeft size={16} />
         </Link>
       ) : (
@@ -28,7 +28,7 @@ export default function BoardPagination({
       )}
 
       {pageNumbers.map(num => (
-        <Link key={num} href={buildPageLink(num)}>
+        <Link key={num} href={buildPageLink(num)} prefetch={false}>
           <div className={`w-8 h-8 flex items-center justify-center rounded-lg text-[13px] transition-colors ${
             currentPage === num 
             ? 'border-[#F2A900] bg-[#F2A900] text-black font-bold' 
@@ -40,7 +40,7 @@ export default function BoardPagination({
       ))}
 
       {currentPage < totalPages ? (
-        <Link href={buildPageLink(currentPage + 1)} aria-label="다음 페이지" className="w-8 h-8 flex items-center justify-center rounded-lg border border-white/10 bg-white/5 text-white/60 hover:bg-white/10 transition-colors">
+        <Link href={buildPageLink(currentPage + 1)} prefetch={false} aria-label="다음 페이지" className="w-8 h-8 flex items-center justify-center rounded-lg border border-white/10 bg-white/5 text-white/60 hover:bg-white/10 transition-colors">
           <ChevronRight size={16} />
         </Link>
       ) : (

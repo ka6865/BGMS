@@ -1,5 +1,6 @@
 "use client";
 
+import Image from "next/image";
 import { useEffect, useRef, useState } from "react";
 import { supabase } from "@/lib/supabase";
 import type { OfficialItem } from "@/lib/patch-notes/officialCatalog";
@@ -26,6 +27,12 @@ const LMG_CATEGORY = { key: "lmg", name: "기관총 (LMG)" };
 function classification(item: OfficialItem, category: Props["category"]) {
   if (category === "weapons" && LMG_KEYS.has(item.key)) return LMG_CATEGORY;
   return typeof item.category?.key === "string" && item.category.key.trim() && typeof item.category.name === "string" && item.category.name.trim() ? item.category : undefined;
+}
+
+/** 화면 크기에 맞게 줄인 이미지를 쓰고, 변환에 실패하면 원본을 보여 준다. */
+function CatalogImage({ src, alt, sizes, className }: { src: string; alt: string; sizes: string; className: string }) {
+  const [failed, setFailed] = useState(false);
+  return <Image src={src} alt={alt} width={1600} height={900} sizes={sizes} unoptimized={failed} onError={() => setFailed(true)} className={className} />;
 }
 
 export default function OfficialCatalog({ category, onConfigureWeapon, onItemsLoaded, onLoadError, onToggleCompare, comparedKeys = [], compareFull = false }: Props) {
@@ -103,7 +110,7 @@ export default function OfficialCatalog({ category, onConfigureWeapon, onItemsLo
               setMobileDetail(true);
             }
           }} aria-pressed={active?.key === item.key} className={`group min-w-0 border p-3 text-left transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 ${active?.key === item.key ? "border-amber-400 bg-zinc-800" : "border-zinc-800 bg-zinc-900 hover:border-zinc-500"}`}>
-            <span className="flex h-24 items-center justify-center sm:h-28">{src && <img src={src} alt="" loading="lazy" className="max-h-full max-w-full object-contain transition-transform group-hover:scale-105" />}</span><span className="mt-2 block break-words text-sm font-bold text-white">{item.name}</span>
+            <span className="flex h-24 items-center justify-center sm:h-28">{src && <CatalogImage src={src} alt="" sizes="(max-width: 639px) 45vw, 200px" className="max-h-full max-w-full object-contain transition-transform group-hover:scale-105" />}</span><span className="mt-2 block break-words text-sm font-bold text-white">{item.name}</span>
           </button>;
         })}
       </div>
@@ -115,7 +122,7 @@ export default function OfficialCatalog({ category, onConfigureWeapon, onItemsLo
           const compared = comparedKeys.includes(compareKey(active));
           return <button type="button" aria-pressed={compared} disabled={!compared && compareFull} onClick={() => onToggleCompare(active)} className="ml-2 mt-4 min-h-11 rounded border border-zinc-600 px-4 py-2 text-sm font-bold text-zinc-200 hover:border-zinc-400 disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400">{compared ? "비교에서 빼기" : compareFull ? "비교 목록이 가득 찼습니다" : "비교에 추가"}</button>;
         })()}
-        <div className="my-5 flex h-44 items-center justify-center bg-[#111] sm:h-52">{imageUrl && <img src={imageUrl} alt={active.name} className="max-h-full max-w-full object-contain" />}</div>
+        <div className="my-5 flex h-44 items-center justify-center bg-[#111] sm:h-52">{imageUrl && <CatalogImage key={imageUrl} src={imageUrl} alt={active.name} sizes="(max-width: 1023px) 90vw, 500px" className="max-h-full max-w-full object-contain" />}</div>
         {description && <p className="mb-4 text-sm leading-6 text-zinc-300">{description}</p>}
         {active.ammunition && <p className="mb-3 text-sm text-zinc-300">탄약 <strong className="ml-2 text-white">{active.ammunition}</strong></p>}
         <h4 className="border-b border-zinc-700 pb-2 text-sm font-bold text-white">성능 및 제원</h4><dl className="divide-y divide-zinc-800">{Object.entries(active.specs).map(([name,value]) => <div key={name} className="flex justify-between gap-4 py-2 text-sm"><dt className="text-zinc-400">{name}</dt><dd className="min-w-0 break-words text-right text-zinc-100">{value}</dd></div>)}</dl>
