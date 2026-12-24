@@ -2108,8 +2108,8 @@ async function reanalyzeAndSave(
     ...(Object.keys(metadataEvidence).length > 0 ? { attributes: metadataEvidence } : {}),
     ...(Object.keys(telemetryFlags).length > 0 ? { telemetryFlags } : {}),
     matchInfo: {
-      map: MAP_NAMES[matchAttr.mapId] || matchAttr.mapId,
-      mapId: MAP_IDS[matchAttr.mapId] || 'erangel',
+      map: MAP_NAMES[matchAttr.mapName] || matchAttr.mapName,
+      mapId: MAP_IDS[matchAttr.mapName],
       date: matchAttr.createdAt,
       mode: matchAttr.gameMode,
       matchType: matchAttr.matchType,
