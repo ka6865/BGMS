@@ -439,6 +439,16 @@ describe("선제 성과와 반격, 교전 승률과 사망 순서를 구분하�
     expect(result.final.cards[0].spicyOpinion).not.toContain(spicyOpinion);
   });
 
+  it.each([
+    [1, "맞붙을 때마다 지고 있잖아."], [1, "맞대결은 매번 지고 끝나네."], [1, "맞대결은 전부 상대한테 퍼 줬네."],
+    [2, "먼저 바닥에 눕는 게 특기야?"], [2, "번번이 일찍 퇴장이네."], [2, "갈수록 일찍 눕고 있네."],
+  ] as const)("한 판도 이기지 못했다거나 매번 먼저 탈락했다고 단정하지 않는다: %s %s", (index, spicyOpinion) => {
+    const debateIssues = provider.debateIssues.map((row, i) => i === index ? { ...row, spicyOpinion } : row);
+    const result = normalizeSummaryCardFinal({ ...provider, debateIssues }, cards, options)!;
+    expect(result.final.cards[index].winner).toBe("spicy");
+    expect(result.final.cards[index].spicyOpinion).not.toContain(spicyOpinion);
+  });
+
   it("경기 사례가 없으면 특정 장면이나 두 판을 언급하지 않는다", () => {
     const result = normalizeSummaryCardFinal(provider, cards, options)!.final;
     for (const card of result.cards) expect(card.counterOpinion).not.toMatch(/두 판|이 장면/);

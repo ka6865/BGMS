@@ -1545,7 +1545,7 @@ function pickBySeed<T>(items: readonly T[], seed: string): T {
 // 비교 평균에 못 미쳐도 관측한 성공까지 없던 일로 만들거나, 승률로 독립 교전 능력을 단정할 수 없다.
 function exceedsDebateEvidence(card: SummaryCard, text: string): boolean {
   // 같은 조건의 다른 플레이어와 비교한 값으로 시간에 따른 변화는 알 수 없다.
-  if (/(?:자꾸|점점|갈수록|계속|꾸준히)\s*(?:떨어|오르|올라|내려|하락|상승|낮아|높아)|(?:상승|하락)세/u.test(text)) return true;
+  if (/(?:자꾸|점점|갈수록|계속|꾸준히)\s*(?:떨어|오르|올라|내려|하락|상승|낮아|높아|일찍|늦게)|(?:상승|하락)세/u.test(text)) return true;
   if (/근성|핑계|변명|허세|입만\s*살/u.test(text)) return true;
   const question = card.debateQuestion;
   if (question && card.topicId === "initiative") {
@@ -1557,12 +1557,14 @@ function exceedsDebateEvidence(card: SummaryCard, text: string): boolean {
   }
   if (card.topicId === "survival") {
     // 사망 페이즈는 팀 내 탈락 순서나 매 경기의 결과를 알려 주지 않는다.
-    return /(?:먼저|첫\s*번째|제일\s*빨리)\s*(?:눕|누워|누웠|죽|사망|탈락|쓰러)|매번|매\s*경기|판마다|항상/u.test(text);
+    return /(?:먼저|첫\s*번째|제일\s*빨리)\s*(?:바닥에\s*)?(?:눕|누워|누웠|죽|사망|탈락|쓰러)|번번이|매번|매\s*경기|판마다|항상/u.test(text);
   }
   if (card.topicId !== "initiative" && card.topicId !== "duel") return false;
   const succeeded = card.evidence.some(row => row.metricId === "initiative_rate" && (row.numerator ?? 0) > 0);
   return text.split(/[.!?。！？\n]/u).some(sentence => {
     if (card.topicId === "duel") {
+      if (/(?:매번|번번이|전부|모두|때마다)[^.!?]{0,24}(?:지고|졌|밀려|패배|퍼\s*줬|내줬)/u.test(sentence)
+        && card.evidence.some(row => row.metricId === "duel_win_rate" && (evidenceNumericValue(row, "user") ?? 0) > 0)) return true;
       if (/연패|교전마다|교전\s*상황마다|계속\s*(?:밀리|밀려|지잖|졌)/u.test(sentence)) return true;
       return /독립적|혼자서|혼자도/u.test(sentence) && /능력|실력/u.test(sentence);
     }
