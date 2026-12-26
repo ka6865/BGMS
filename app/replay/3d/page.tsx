@@ -47,6 +47,7 @@ import {
   type VehicleCluster,
 } from "@/lib/replay/replay3dHelpers";
 import { heightmapElevationMeters, heightmapUrl, threeToHeightmapPixel } from "@/lib/heightmapCoords";
+import { collectTeamEngagements, findFightStarts } from "@/lib/replay/replayEngagements";
 import { buildReplayTracks, sampleCombatSegment, samplePosition } from "@/lib/replay/replayInterpolation";
 import { MAX_POSITION_INTERPOLATION_GAP_MS } from "@/lib/pubg-analysis/telemetryContract";
 import { isCombatDamageCause } from "@/lib/pubg-analysis/replayEventKinds";
@@ -375,6 +376,7 @@ function Replay3DContent() {
   const [selectedMap, setSelectedMap] = useState<Supported3DMapId | null>(null);
   
   // 프리미엄 기능 관련 상태
+  const [fightStarts, setFightStarts] = useState<number[]>([]);
   const [damageEvents, setDamageEvents] = useState<any[]>([]);
   const [carePackages, setCarePackages] = useState<any[]>([]);
 
@@ -443,6 +445,7 @@ function Replay3DContent() {
     setSelectedMap(null);
     setPlayers([]);
     setZones([]);
+    setFightStarts([]);
     setDamageEvents([]);
     setCarePackages([]);
     setMaxTimeMs(0);
@@ -672,6 +675,7 @@ function Replay3DContent() {
       setSelectedMap(mapCapability.id);
       setPlayers(parsedPlayers);
       setZones(parsedZones);
+      setFightStarts(findFightStarts(collectTeamEngagements(events, teamNames)));
       setDamageEvents(parsedDamageEvs);
       setCarePackages(parsedCarePackages);
       setMaxTimeMs(finalMaxTime);
@@ -1918,6 +1922,7 @@ function Replay3DContent() {
             setIsPlaying={setIsPlaying}
             playbackSpeed={playbackSpeed}
             setPlaybackSpeed={setPlaybackSpeed}
+            fightStarts={fightStarts}
             timelineMarkers={timelineMarkers}
             players={players}
             formatTime={formatTime}

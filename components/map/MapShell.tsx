@@ -8,7 +8,7 @@ import MapView from "./MapView";
 import { X, Hammer, Map as MapIcon, Crosshair, SlidersHorizontal, Menu, Flame, MapPin, ShieldCheck, Target } from 'lucide-react';
 import type { MapTab, MapMarker, AuthUser, PendingVehicle } from "../../types/map";
 import { useTelemetry } from "../../hooks/useTelemetry";
-import { collectTeamEngagements, findFightStarts, nextFightSeekMs, recentOpponents } from "../../lib/replay/replayEngagements";
+import { collectTeamEngagements, findFightStarts, recentOpponents } from "../../lib/replay/replayEngagements";
 import { findSquadWipeMs, liteReplayEndMs, shouldOfferFullMatch, shouldWarmFullMatch } from "../../lib/replay/replayContinuation";
 import { metersPerUnit } from "../../lib/replay/replayCamera";
 import getApiUrl from "../../lib/api-config";
@@ -255,7 +255,7 @@ const MapShell = memo(({
       [safeTelemetryEvents, safeTeamNames],
     );
     const fightStarts = useMemo(() => findFightStarts(teamEngagements), [teamEngagements]);
-    const nextFightMs = nextFightSeekMs(fightStarts, currentTimeMs);
+
 
     // lite는 아군 전멸 30초 뒤에서 끝난다. 끝까지 오면 같은 시각부터 full로 경기 끝까지 이어 본다.
     const squadWipeMs = useMemo(
@@ -751,7 +751,7 @@ const MapShell = memo(({
                     showVision={showVision} onToggleVision={() => setShowVision(!showVision)}
                     autoZoom={autoZoom} onToggleAutoZoom={() => setAutoZoom(!autoZoom)}
                     followPlayer={followPlayer} onFollowPlayerChange={changeFollowPlayer}
-                    nextFightMs={nextFightMs} onNextFight={() => { if (nextFightMs !== null) setCurrentTimeMs(nextFightMs); }}
+                    fightStarts={fightStarts}
                     onClose={() => {
                       if (rankerLesson) { router.push("/learn"); return; }
                       const p = new URLSearchParams(searchParams?.toString() || "");

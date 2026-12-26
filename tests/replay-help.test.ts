@@ -15,7 +15,7 @@ const playerProps = {
   showZone: true, onToggleZone: noop, showCombatDots: true, onToggleCombatDots: noop, showShotDots: true, onToggleShotDots: noop,
   hiddenPlayers: [], onTogglePlayer: noop, showPlayerNames: false, onTogglePlayerNames: noop, showFlightPath: true, onToggleFlightPath: noop,
   showVision: false, onToggleVision: noop, autoZoom: true, onToggleAutoZoom: noop,
-  followPlayer: null, onFollowPlayerChange: noop, nextFightMs: null, onNextFight: noop, onClose: noop,
+  followPlayer: null, onFollowPlayerChange: noop, fightStarts: [8000, 48000], onClose: noop,
 };
 
 // 이 실행 환경의 jsdom localStorage는 쓸 수 없어 테스트용 저장소로 바꾼다.
@@ -92,5 +92,7 @@ it("3D도 5초 이동과 저배속을 지원하고 입력 필드의 키는 무�
   expect(seek).toHaveBeenCalledWith(5000);
   fireEvent.keyDown(screen.getByLabelText("재생 위치"), { key: "ArrowRight" });
   expect(seek).toHaveBeenCalledTimes(1);
+  fireEvent.click(screen.getByText("다음 교전"));
+  expect(seek).toHaveBeenCalledTimes(2);
   expect(screen.getByText("0.25x")).toBeTruthy();
 });

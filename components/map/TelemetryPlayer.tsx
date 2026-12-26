@@ -1,3 +1,4 @@
+import { FightControls } from "@/components/replay/FightControls";
 import { useReplayKeys, REPLAY_SPEEDS } from "@/hooks/useReplayKeys";
 import React, { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
@@ -37,8 +38,7 @@ interface TelemetryPlayerProps {
   onToggleAutoZoom: () => void;
   followPlayer: string | null;
   onFollowPlayerChange: (name: string | null) => void;
-  nextFightMs: number | null;
-  onNextFight: () => void;
+  fightStarts: number[];
   onClose: () => void;
 }
 
@@ -117,8 +117,7 @@ function TelemetryPlayerPanel({
   onToggleAutoZoom,
   followPlayer,
   onFollowPlayerChange,
-  nextFightMs,
-  onNextFight,
+  fightStarts,
   onClose,
   onOpenHelp,
   showHelpHint,
@@ -319,14 +318,7 @@ function TelemetryPlayerPanel({
         </div>
 
         <div className="ml-auto flex items-center gap-1.5">
-          <button
-            onClick={onNextFight}
-            disabled={nextFightMs === null}
-            title={nextFightMs === null ? "이후 아군 교전이 없습니다" : `${formatTime(nextFightMs)}부터 다음 아군 교전 재생`}
-            className="flex items-center gap-1 h-8 px-2 rounded border text-[11px] font-bold whitespace-nowrap transition-colors border-[#F2A900]/60 text-[#F2A900] hover:bg-[#F2A900]/15 disabled:border-[#444] disabled:text-[#555] disabled:hover:bg-transparent"
-          >
-            <InlineIconLabel icon="battle" iconSize={11}>다음 교전</InlineIconLabel>
-          </button>
+          <FightControls starts={fightStarts} time={currentTimeMs} seek={setCurrentTimeMs} />
 
           <button
             type="button"
