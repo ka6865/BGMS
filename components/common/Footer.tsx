@@ -8,12 +8,13 @@ const Footer = () => {
 
   return (
     <footer
+      // 모바일 하단 탭에 마지막 줄이 가리지 않도록 탭 높이만큼 더 띄운다.
+      className="pb-[calc(80px+env(safe-area-inset-bottom))] md:pb-6"
       style={{
         width: "100%",
         backgroundColor: "var(--color-bg-surface, #161616)",
         borderTop: "1px solid var(--color-border, rgba(255,255,255,0.08))",
         paddingTop: "32px",
-        paddingBottom: "24px",
         marginTop: "auto",
         position: "relative",
         zIndex: 60,
@@ -50,7 +51,7 @@ const Footer = () => {
               fontWeight: 600,
               letterSpacing: "0.15em",
               textTransform: "uppercase",
-              color: "rgba(255,255,255,0.25)",
+              color: "rgba(255,255,255,0.55)",
               paddingLeft: "8px",
               borderLeft: "1px solid rgba(255,255,255,0.1)",
             }}
@@ -204,7 +205,7 @@ const Footer = () => {
         <div
           style={{
             fontSize: "10px",
-            color: "rgba(255,255,255,0.12)",
+            color: "rgba(255,255,255,0.55)",
             fontWeight: 500,
             letterSpacing: "0.05em",
           }}
