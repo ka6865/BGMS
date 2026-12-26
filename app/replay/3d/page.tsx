@@ -461,14 +461,11 @@ function Replay3DContent() {
 
 
   useEffect(() => {
-    const applyViewportMode = () => {
-      const isMobile = window.matchMedia(MOBILE_QUERY).matches;
-      setIsSidebarOpen((prev) => (isMobile ? false : prev));
-    };
-
+    const mobile = window.matchMedia(MOBILE_QUERY);
+    const applyViewportMode = () => setIsSidebarOpen(!mobile.matches);
     applyViewportMode();
-    window.addEventListener("resize", applyViewportMode);
-    return () => window.removeEventListener("resize", applyViewportMode);
+    mobile.addEventListener("change", applyViewportMode);
+    return () => mobile.removeEventListener("change", applyViewportMode);
   }, []);
 
   useEffect(() => {
@@ -1209,7 +1206,8 @@ function Replay3DContent() {
       camera.updateProjectionMatrix();
       renderer.setSize(w, h);
     };
-    window.addEventListener("resize", handleResize);
+    const resizeObserver = new ResizeObserver(handleResize);
+    resizeObserver.observe(containerRef.current);
 
     // [K] 렌더 프레임 루프 기동
     let lastRenderTime = 0;
@@ -1306,7 +1304,7 @@ function Replay3DContent() {
     // [L] 메모리 누수 방지 리소스 수소 폐기
     return () => {
       isSceneActive = false;
-      window.removeEventListener("resize", handleResize);
+      resizeObserver.disconnect();
       if (animationFrameIdRef.current) {
         cancelAnimationFrame(animationFrameIdRef.current);
       }
@@ -1800,6 +1798,7 @@ function Replay3DContent() {
 
       {/* 사이드바 토글 탭 (PC 전용) */}
       <button
+        aria-expanded={isSidebarOpen} aria-label="선수 패널"
         onClick={() => setIsSidebarOpen(o => !o)}
         className="hidden md:flex fixed md:absolute top-1/2 -translate-y-1/2 z-50 w-5 h-14 items-center justify-center bg-[#21262d] border border-[#30363d] rounded-r-lg text-[#8b949e] hover:text-[#ff9f0a] hover:bg-[#30363d] transition-all cursor-pointer"
         style={{ left: isSidebarOpen ? "288px" : "0px", transition: "left 0.3s" }}
