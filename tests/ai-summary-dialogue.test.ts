@@ -429,6 +429,54 @@ describe("선제 성과와 반격, 교전 승률과 사망 순서를 구분하�
   });
 
   it.each([
+    ["survival", "자기장 반도 못 가고 로비로 사출당하는 게 순식간이네, 이러다 로비에 집 짓겠어.", "이러다 로비에 집 짓겠어."],
+    ["survival", "매번 먼저 눕잖아. 이러다 로비에 텐트 치겠어.", "이러다 로비에 텐트 치겠어."],
+    ["survival", "항상 먼저 눕네. 비싼 돈 주고 산 게임인데 메인 화면만 닳도록 구경하겠어.", "메인 화면만 닳도록 구경하겠어."],
+    ["duel", "1대1 성적표가 이 모양인데 교전 양상을 나눠서 뭐 해? 그냥 맞대결마다 밀린 거지.", "1:1 성적표가 이 모양인데 교전 양상을 나눠서 뭐 해?"],
+    ["duel", "맞붙을 때마다 지잖아. 맞대결 성적이 이 모양인데 분석으로 이겨보려고?", "맞대결 성적이 이 모양인데 분석으로 이겨보려고?"],
+    ["initiative", "압박만 잔뜩 넣으면 뭐 해? 정작 먼저 맞히는 성과는 아래인데.", "압박만 잔뜩 넣으면 뭐 해?"],
+    ["initiative", "압박만 거세면 뭐 해, 첫발 명중 싸움에서 밀려놓고 멋진 척하기는.", "압박만 거세면 뭐 해?"],
+    ["initiative", "압박만 잔뜩 넣으면 뭐 해, 정작 먼저 맞히는 타격은 죄다 흘리고 다녔는데.", "압박만 잔뜩 넣으면 뭐 해?"],
+    ["initiative", "압박만 주면 뭐 해? 먼저 못 맞힌 게 문제잖아.", "압박만 주면 뭐 해?"],
+  ])("%s 과장을 버리고 단독으로 성립하는 농담만 살린다: %s", (topicId, spicyOpinion, joke) => {
+    const debateIssues = provider.debateIssues.map(row => row.topicId === topicId ? { ...row, spicyOpinion } : row);
+    const result = normalizeSummaryCardFinal({ ...provider, debateIssues }, cards, options)!;
+    const card = result.final.cards.find(c => c.topicId === topicId)!;
+    expect(card.spicyOpinion).toContain(joke);
+    expect(card.spicyOpinion).not.toMatch(/반도 못|매번|항상|비싼 돈|때마다|못 맞힌|첫발|맞히는 성과|죄다/);
+    expect(result.dialogueAdoption.rebuttal.recovered).toBe(1);
+    const again = normalizeSummaryCardFinal(result.final, cards, options)!;
+    expect(again.final.cards.find(c => c.topicId === topicId)?.spicyOpinion).toBe(card.spicyOpinion);
+  });
+
+  it("생존 차이가 작거나 유리하면 과장 뒤 로비 농담을 복구하지 않는다", () => {
+    for (const phase of [4.9, 7]) {
+      const sample = buildSummaryCards({ topics: ["교전 주도권", "1:1 결정력", "생존 운영"], context, evidence: [
+        metric("death_phase", "평균 사망 페이즈", phase, 5.24),
+      ] });
+      const debateIssues = sample.map(card => ({ topicId: card.topicId, evidenceIds: card.evidenceIds,
+        kindOpinion: "기록을 확인했습니다.", spicyOpinion: "매번 먼저 눕잖아. 이러다 로비에 집 짓겠어." }));
+      const result = normalizeSummaryCardFinal({ ...provider, debateIssues }, sample, options)!;
+      expect(result.final.cards[2].spicyOpinion).not.toContain("로비에 집");
+      expect(result.dialogueAdoption.rebuttal.recovered).toBeUndefined();
+    }
+  });
+
+  it.each([
+    ["survival", "매번 먼저 눕잖아. 이러다 로비에 집 짓겠어, 라고 하면 안 되지."],
+    ["survival", "항상 먼저 눕잖아, 이러다 로비에 집 짓겠어도 괜찮아?"],
+    ["duel", "매번 지잖아. 이러다 로비에 텐트 치겠어."],
+    ["duel", "너는 핑계만 대는 거야?"],
+    ["duel", "맨날 일대일 싸움에서 구멍이 뚫리는데 무슨 원인을 찾아."],
+    ["duel", "다정 코치 핑계 대지 마."],
+  ])("%s 부정문·다른 주제·플레이어 탓은 복구하지 않는다", (topicId, spicyOpinion) => {
+    const debateIssues = provider.debateIssues.map(row => row.topicId === topicId ? { ...row, spicyOpinion } : row);
+    const result = normalizeSummaryCardFinal({ ...provider, debateIssues }, cards, options)!;
+    expect(result.final.cards.find(c => c.topicId === topicId)?.spicyOpinion).not.toMatch(/집 짓|텐트|핑계|맨날/);
+    expect(result.dialogueAdoption.rebuttal.recovered).toBeUndefined();
+  });
+
+  it.each([
     ["initiative", "압박은 잔뜩 넣어놓고 선제 타격을 못 맞혀서 적을 살려보내면 무슨 소용이야?"],
     ["initiative", "압박은 좋은데 먼저 맞히지 못했잖아."],
     ["initiative", "압박만 넣고 먼저 못 맞힌 게 문제잖아."],
@@ -437,9 +485,6 @@ describe("선제 성과와 반격, 교전 승률과 사망 순서를 구분하�
     ["survival", "자기장 한창 남았는데 짐 싸?"],
     ["survival", "자기장이 아직 남았는데 로비로 가냐?"],
     ["survival", "자기장 줄지도 않았는데 로비행이야?"],
-    ["initiative", "압박만 잔뜩 넣으면 뭐 해? 정작 먼저 맞히는 성과는 아래인데."],
-    ["initiative", "압박만 거세면 뭐 해, 첫발 명중 싸움에서 밀려놓고 멋진 척하기는."],
-    ["initiative", "압박만 잔뜩 넣으면 뭐 해, 정작 먼저 맞히는 타격은 죄다 흘리고 다녔는데."],
     ["initiative", "압박만 요란하고 첫 타격은 줄줄이 새는데?"],
     ["initiative", "먼저 맞히고도 상대를 살려 보냈잖아."],
     ["duel", "그냥 힘싸움에서 진 게 팩트인데."],
@@ -501,6 +546,7 @@ describe("선제 성과와 반격, 교전 승률과 사망 순서를 구분하�
   });
 
   it.each([
+    ["duel", "다정 코치의 핑계가 승률을 올려 주냐?"],
     ["duel", "정면 승부 성적이 처지는데 무슨 교전 분석이야?"],
     ["survival", "벌써 로비행인데 이유부터 찾고 있어?"],
     ["survival", "남들 싸우는데 혼자 퇴근 준비야?"],
