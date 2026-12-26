@@ -38,6 +38,7 @@ interface TelemetryPlayerProps {
   onToggleAutoZoom: () => void;
   followPlayer: string | null;
   onFollowPlayerChange: (name: string | null) => void;
+  deathMs?: number;
   fightStarts: number[];
   onClose: () => void;
 }
@@ -117,6 +118,7 @@ function TelemetryPlayerPanel({
   onToggleAutoZoom,
   followPlayer,
   onFollowPlayerChange,
+  deathMs,
   fightStarts,
   onClose,
   onOpenHelp,
@@ -318,7 +320,7 @@ function TelemetryPlayerPanel({
         </div>
 
         <div className="ml-auto flex flex-wrap items-center gap-1.5">
-          <FightControls speed={isPlaying ? playbackSpeed : 1} formatTime={formatTime} starts={fightStarts} time={currentTimeMs} seek={setCurrentTimeMs} />
+          <FightControls deathMs={deathMs} setPlaying={setIsPlaying} speed={isPlaying ? playbackSpeed : 1} formatTime={formatTime} starts={fightStarts} time={currentTimeMs} seek={setCurrentTimeMs} />
 
           <button
             type="button"

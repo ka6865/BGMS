@@ -1963,6 +1963,7 @@ function Replay3DContent() {
             setIsPlaying={setIsPlaying}
             playbackSpeed={playbackSpeed}
             setPlaybackSpeed={setPlaybackSpeed}
+            deathMs={players.find(p => p.name.toLowerCase() === lowerNickname)?.deathTimeMs ?? undefined}
             fightStarts={fightStarts}
             timelineMarkers={timelineMarkers}
             players={players}

@@ -254,6 +254,11 @@ const MapShell = memo(({
       () => collectTeamEngagements(safeTelemetryEvents, safeTeamNames),
       [safeTelemetryEvents, safeTeamNames],
     );
+    const deathMs = useMemo(() => {
+      const name = playbackNickname?.trim().toLowerCase();
+      if (!name) return undefined;
+      return safeTelemetryEvents.findLast(ev => ev.type === "kill" && ev.victim?.trim().toLowerCase() === name)?.relativeTimeMs;
+    }, [safeTelemetryEvents, playbackNickname]);
     const fightStarts = useMemo(() => findFightStarts(teamEngagements), [teamEngagements]);
 
 
@@ -751,7 +756,7 @@ const MapShell = memo(({
                     showVision={showVision} onToggleVision={() => setShowVision(!showVision)}
                     autoZoom={autoZoom} onToggleAutoZoom={() => setAutoZoom(!autoZoom)}
                     followPlayer={followPlayer} onFollowPlayerChange={changeFollowPlayer}
-                    fightStarts={fightStarts}
+                    deathMs={deathMs} fightStarts={fightStarts}
                     onClose={() => {
                       if (rankerLesson) { router.push("/learn"); return; }
                       const p = new URLSearchParams(searchParams?.toString() || "");

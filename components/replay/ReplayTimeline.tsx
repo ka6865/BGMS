@@ -12,6 +12,7 @@ interface ReplayTimelineProps {
   setIsPlaying: (p: boolean) => void;
   playbackSpeed: number;
   setPlaybackSpeed: (s: number) => void;
+  deathMs?: number;
   fightStarts: number[];
   timelineMarkers: any[];
   players: PlayerTrajectory[];
@@ -26,6 +27,7 @@ export default function ReplayTimeline({
   setIsPlaying,
   playbackSpeed,
   setPlaybackSpeed,
+  deathMs,
   fightStarts,
   timelineMarkers,
   players,
@@ -95,7 +97,7 @@ export default function ReplayTimeline({
         })}
       </div>
 
-      <FightControls speed={isPlaying ? playbackSpeed : 1} formatTime={formatTime} starts={fightStarts} time={currentTimeMs} seek={setCurrentTimeMs} />
+      <FightControls deathMs={deathMs} setPlaying={setIsPlaying} speed={isPlaying ? playbackSpeed : 1} formatTime={formatTime} starts={fightStarts} time={currentTimeMs} seek={setCurrentTimeMs} />
       {/* 컨트롤 바 (모바일 반응형 2-row 최적화) */}
       <div className="px-3 py-2 flex flex-col md:flex-row md:items-center justify-between gap-2.5 bg-[#161b22]/98 sm:px-4 md:py-2.5 md:gap-3">
         {/* 1. 슬라이더 (모바일에선 1열 풀 배치로 넉넉하게 스크러빙) */}
