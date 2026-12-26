@@ -12,6 +12,7 @@ export interface Waypoint {
 export interface PlayerTrajectory {
   name: string;
   color: string;
+  track?: import("@/lib/replay/replayInterpolation").PositionSample[];
   waypoints: Waypoint[];
   isTeam?: boolean;
   teamId?: number;

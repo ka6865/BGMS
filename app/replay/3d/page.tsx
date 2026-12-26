@@ -47,6 +47,7 @@ import {
   type VehicleCluster,
 } from "@/lib/replay/replay3dHelpers";
 import { heightmapElevationMeters, heightmapUrl, threeToHeightmapPixel } from "@/lib/heightmapCoords";
+import { buildReplayTracks, samplePosition } from "@/lib/replay/replayInterpolation";
 import { MAX_POSITION_INTERPOLATION_GAP_MS } from "@/lib/pubg-analysis/telemetryContract";
 import { isCombatDamageCause } from "@/lib/pubg-analysis/replayEventKinds";
 import { SQUAD_COLORS, enemyTeamColor } from "@/lib/replay/squadColors";
@@ -539,6 +540,7 @@ function Replay3DContent() {
       const teamNames = data.teamNames || [targetNickname];
 
       // 1) 전체 플레이어 이름 추출 및 적군/아군 동선 구분
+      const tracks = buildReplayTracks(events);
       const parsedPlayers: PlayerTrajectory[] = [];
       const lowerTeamNames = new Set((teamNames || []).map((n: string) => n.trim().toLowerCase()));
 
@@ -620,6 +622,7 @@ function Replay3DContent() {
               name,
               color,
               waypoints,
+              track: tracks.get(lowerName),
               isTeam,
               teamId,
               deathTimeMs: dTimes.length > 0 ? dTimes[dTimes.length - 1] : null,
@@ -801,9 +804,11 @@ function Replay3DContent() {
       // 수송기 탑승도 순간이동이라 대기 장소에서 수송기까지 잇지 않는다.
       const isBoarding = !isAirplane(p1.vehicleId) && isAirplane(p2.vehicleId);
       const ratio = (p2.t - p1.t > MAX_POSITION_INTERPOLATION_GAP_MS || isBoarding) && time < p2.t ? 0 : (time - p1.t) / (p2.t - p1.t);
-      const { x, y, z } = ratio === 0
+      const smooth = ratio === 0
         ? p1
         : interpolateSmooth(pts, i, time, MAX_POSITION_INTERPOLATION_GAP_MS, SMOOTHING_MAX_UNITS_PER_MS);
+      const { x, y } = !isBoarding && player.track ? samplePosition(player.track, time) ?? smooth : smooth;
+      const z = smooth.z;
       // Health is an observation, not a continuously interpolated value.
       // Use the most recent sample at or before the current frame so a
       // pre-redeploy zero cannot bleed into the next life.

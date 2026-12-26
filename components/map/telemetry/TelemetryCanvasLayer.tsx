@@ -4,7 +4,7 @@ import React, { useEffect, useRef } from "react";
 import { useMap } from "react-leaflet";
 import L from "leaflet";
 import { toCalibratedCoords } from "../../../utils/coordinate";
-import { buildPositionTracks, samplePosition, type PositionSample } from "../../../lib/replay/replayInterpolation";
+import { buildReplayTracks, samplePosition, type PositionSample } from "../../../lib/replay/replayInterpolation";
 import { classifyThrowable, isCombatDamageCause, type ReplayThrowableKind } from "../../../lib/pubg-analysis/replayEventKinds";
 import { collectTeamEngagements, recentOpponents, type ReplayEngagement } from "../../../lib/replay/replayEngagements";
 import { AUTO_ZOOM_HOLD_MS, SPEED_WINDOW_MS, autoZoomFor, isKnownEnemy, isZoomKey, metersPerUnit, nextAutoZoom, speedMetersPerSecond } from "../../../lib/replay/replayCamera";
@@ -174,7 +174,7 @@ export const TelemetryCanvasLayer = ({
     carePackagesRef.current = (evs || []).filter((ev: any) =>
       ev.type === "carepackage_land" && Number.isFinite(ev.x) && Number.isFinite(ev.y) && Number.isFinite(ev.relativeTimeMs));
     if (!evs) { tracksRef.current = new Map(); flightPathRef.current = null; return; }
-    tracksRef.current = buildPositionTracks(evs);
+    tracksRef.current = buildReplayTracks(evs);
 
     let startPt: {x: number, y: number} | null = null;
     let endPt: {x: number, y: number} | null = null;

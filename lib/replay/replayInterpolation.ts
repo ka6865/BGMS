@@ -4,7 +4,7 @@ import { MAX_POSITION_INTERPOLATION_GAP_MS } from "@/lib/pubg-analysis/telemetry
 
 export type PositionSample = { t: number; x: number; y: number; z?: number; health?: number };
 
-type PositionEvent = { type?: unknown; name?: unknown; relativeTimeMs?: unknown; x?: unknown; y?: unknown; z?: unknown; health?: unknown };
+type PositionEvent = { victimName?: unknown; damage?: unknown; type?: unknown; name?: unknown; relativeTimeMs?: unknown; x?: unknown; y?: unknown; z?: unknown; health?: unknown };
 
 const isFiniteNumber = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value);
 
@@ -39,6 +39,33 @@ export function buildPositionTracks(events: readonly unknown[]): Map<string, Pos
     else tracks.set(key, [sample]);
   }
   tracks.forEach((track) => track.sort((a, b) => a.t - b.t));
+  return tracks;
+}
+
+/** 피격 좌표는 인접한 위치 관측 사이의 평면 이동만 보정한다. */
+export function buildReplayTracks(events: readonly unknown[]) {
+  const tracks = buildPositionTracks(events);
+  const additions = new Map<string, Map<number, PositionSample>>();
+  for (const raw of events) {
+    const event = raw as PositionEvent;
+    if (event?.type !== "damage" || typeof event.victimName !== "string" ||
+        !isFiniteNumber(event.damage) || event.damage <= 0) continue;
+    const key = event.victimName.trim().toLowerCase();
+    const track = tracks.get(key);
+    const point = toSample(event);
+    if (!track || !point || point.x <= 0 || point.y <= 0 || point.x > 8192 || point.y > 8192) continue;
+    const { t, x, y } = point;
+    const i = lastIndexAtOrBefore(track, t);
+    if (i < 0 || !track[i + 1] || track[i].t === t || track[i + 1].t - track[i].t > 15_000) continue;
+    const points = additions.get(key) ?? new Map<number, PositionSample>();
+    points.set(t, { t, x, y });
+    additions.set(key, points);
+  }
+  additions.forEach((points, key) => {
+    const track = tracks.get(key)!;
+    track.push(...points.values());
+    track.sort((a, b) => a.t - b.t);
+  });
   return tracks;
 }
 
