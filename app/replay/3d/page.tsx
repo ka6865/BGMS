@@ -1712,6 +1712,7 @@ function Replay3DContent() {
       // 정지 중에는 바뀐 것이 있어야 다시 그리므로 직접 알린다.
       renderStateVersionRef.current += 1;
     }
+    if (window.matchMedia(MOBILE_QUERY).matches) setIsSidebarOpen(false);
     setTrackingPlayer(null); // 단일 클릭 시 트래킹은 해제
   };
 
@@ -1729,6 +1730,7 @@ function Replay3DContent() {
       });
     }
 
+    if (window.matchMedia(MOBILE_QUERY).matches) setIsSidebarOpen(false);
     setTrackingPlayer(prev => (prev === name ? null : name));
   };
 

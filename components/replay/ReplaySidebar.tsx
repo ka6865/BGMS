@@ -1,5 +1,5 @@
 import React from "react";
-import { Compass, RefreshCw, Users, Crosshair, Loader2, Eye, EyeOff, Radio, Skull } from "lucide-react";
+import { Compass, RefreshCw, Users, Crosshair, Loader2, Eye, EyeOff, Skull } from "lucide-react";
 import { PlayerTrajectory } from "@/types/replay3d";
 import { getActiveDeathTime } from "@/lib/replay/replay3dHelpers";
 
@@ -48,8 +48,11 @@ export default function ReplaySidebar({
   isMapLoading,
   handleFetchTelemetry,
 }: ReplaySidebarProps) {
-  const teamPlayers = players.filter((p) => p.isTeam);
-  const enemyPlayers = players.filter((p) => !p.isTeam);
+  const [query, setQuery] = React.useState("");
+  const search = query.trim().toLowerCase();
+  const matches = players.filter(p => p.name.toLowerCase().includes(search));
+  const teamPlayers = matches.filter((p) => p.isTeam);
+  const enemyPlayers = matches.filter((p) => !p.isTeam);
 
   const enemyTeams: Record<number, PlayerTrajectory[]> = {};
   enemyPlayers.forEach((p) => {
@@ -73,24 +76,23 @@ export default function ReplaySidebar({
           color: isHidden ? "#484f58" : p.color,
         }}
       >
-        <div
+        <button
           onClick={() => handlePlayerFocus(p.name)}
           onDoubleClick={() => handlePlayerTrack(p.name)}
-          className="flex-grow flex items-center gap-1.5 cursor-pointer select-none py-0.5"
-          title="클릭: 초점 이동 | 더블클릭: 카메라 추적 고정"
+          aria-label={p.name + " 위치 보기"}
+          className="flex-1 min-w-0 flex items-center gap-1.5 min-h-11"
+          title={p.name}
         >
           <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: isHidden ? "#484f58" : p.color }} />
-          <span className="truncate max-w-[110px] font-bold">{p.name}</span>
-          {isTracking && (
-            <span className="inline-flex items-center gap-0.5 text-[11px] bg-[#ff9f0a] text-[#0d1117] font-bold px-1 rounded animate-pulse shrink-0 scale-90">
-              <Radio className="w-2 h-2" />
-              REC
-            </span>
-          )}
-        </div>
+          <span className="truncate font-bold">{p.name}</span>
+        </button>
+        <button aria-label={p.name + " 추적"} aria-pressed={isTracking}
+          className="min-h-11 min-w-11 text-amber-400"
+          onClick={() => handlePlayerTrack(p.name)}>{isTracking ? "해제" : "추적"}</button>
         <button
+          aria-label={p.name + (isHidden ? " 표시" : " 숨기기")}
           onClick={() => togglePlayer(p.name)}
-          className="text-[11px] shrink-0 text-[#8b949e] hover:text-[#ff9f0a] ml-2 px-1 py-0.5 hover:bg-[#21262d] rounded transition-all cursor-pointer"
+          className="text-[11px] shrink-0 text-[#8b949e] hover:text-[#ff9f0a] min-h-11 min-w-11 hover:bg-[#21262d] rounded transition-all cursor-pointer"
         >
           {isDead ? <Skull className="w-3 h-3" /> : isHidden ? "숨김" : "표시"}
         </button>
@@ -106,8 +108,8 @@ export default function ReplaySidebar({
 
   return (
     <div
-      className={`fixed md:relative top-0 bottom-0 left-0 z-40 w-[min(18rem,86vw)] bg-[#161b22]/98 backdrop-blur border-r border-[#30363d] flex flex-col p-4 gap-4 overflow-y-auto no-scrollbar shrink-0 select-none transition-transform duration-300 md:w-72 md:transform-none ${
-        isOpen ? "translate-x-0" : "-translate-x-full md:translate-x-0"
+      className={`fixed md:relative top-0 bottom-0 left-0 z-40 w-[min(18rem,86vw)] bg-[#161b22]/98 backdrop-blur border-r border-[#30363d] flex-col p-4 gap-4 overflow-y-auto no-scrollbar shrink-0 select-none transition-transform duration-300 md:w-72 md:transform-none ${
+        isOpen ? "flex translate-x-0" : "hidden"
       }`}
       style={{ height: "100%" }}
     >
@@ -168,7 +170,7 @@ export default function ReplaySidebar({
             <span className="font-mono text-[#ff9f0a] font-bold">{(altitudeScale * 1000).toFixed(0)}%</span>
           </div>
           <input
-            type="range"
+            aria-label="고도 스케일" type="range"
             min="0"
             max="0.08"
             step="0.005"
@@ -185,8 +187,11 @@ export default function ReplaySidebar({
 
       <hr className="border-[#30363d]" />
 
+      <input type="search" aria-label="선수 검색" placeholder="선수 검색" value={query}
+        onChange={e => setQuery(e.target.value)} className="shrink-0 h-11 bg-zinc-900 rounded px-3" />
+      {search && !matches.length && <p role="status">일치하는 선수가 없습니다.</p>}
       {/* 플레이어 목록 */}
-      <div className="flex flex-col gap-3 flex-1 min-h-0">
+      <div className="flex flex-col gap-3 shrink-0">
         {teamPlayers.length > 0 && (
           <div className="flex flex-col gap-1.5">
             <label className="text-[11px] font-bold text-[#2ea043] uppercase tracking-wider flex items-center gap-1">
