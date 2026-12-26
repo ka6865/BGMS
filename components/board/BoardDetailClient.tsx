@@ -17,9 +17,8 @@ import ConfirmModal from "../common/ConfirmModal";
 import TurnstileWidget from "./TurnstileWidget";
 import { TURNSTILE_ACTIONS } from "@/lib/board/turnstileContract";
 import AdSenseBanner from "@/components/ads/AdSenseBanner";
-import { rewriteBoardImageUrls, toBoardImageProxyUrl } from "@/lib/board-image-proxy";
-import { fillMissingImageAlt } from "@/lib/board/imageAlt";
-import { addBoardImageSrcSet } from "@/lib/board/imageSrcSet";
+import { toBoardImageProxyUrl } from "@/lib/board-image-proxy";
+import { prepareBoardContent } from "@/lib/board/contentHtml";
 import { postBasePath } from "@/lib/gta6/guides";
 import { AppModal } from "@/components/common/AppModal";
 import { ADSENSE_SLOTS } from "@/lib/ads/adsenseUnits";
@@ -489,21 +488,10 @@ export default function BoardDetailClient({
   };
 
   const contentRef = useRef<HTMLDivElement>(null);
-  const processedContent = useMemo(() => {
-    let sanitizedContent = sanitizeHTML(post.content || "", mounted);
-    sanitizedContent = rewriteBoardImageUrls(sanitizedContent);
-    sanitizedContent = fillMissingImageAlt(sanitizedContent, post.title || "");
-    sanitizedContent = sanitizedContent
-      .replace(/<p>\s*<\/p>/g, '<p class="board-empty-line"><br/></p>')
-      .replace(/<p><br><\/p>/g, '<p class="board-empty-line"><br/></p>')
-      .replace(/<p>&nbsp;<\/p>/g, '<p class="board-empty-line"><br/></p>')
-      .replace(/<div>\s*<\/div>/g, '<div class="board-empty-line"><br/></div>');
-
-    return addBoardImageSrcSet(sanitizedContent).replace(
-      /<img/gi,
-      '<img style="max-width:100%!important;height:auto!important;display:block;border-radius:8px;margin:20px auto;"'
-    );
-  }, [post.content, post.title, mounted]);
+  const processedContent = useMemo(
+    () => prepareBoardContent(sanitizeHTML(post.content || "", mounted), post.title || ""),
+    [post.content, post.title, mounted],
+  );
 
   // 하이드레이션 전에 축소본 로딩이 실패한 이미지는 오류 이벤트를 받을 수 없어 여기서 원본으로 되돌린다.
   useEffect(() => {

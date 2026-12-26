@@ -31,7 +31,8 @@ function classification(item: OfficialItem, category: Props["category"]) {
 
 /** 화면 크기에 맞게 줄인 이미지를 쓰고, 변환에 실패하면 원본을 보여 준다. */
 function CatalogImage({ src, alt, sizes, className }: { src: string; alt: string; sizes: string; className: string }) {
-  const [failed, setFailed] = useState(false);
+  // next.config 의 remotePatterns 밖 주소는 처음부터 원본을 쓴다.
+  const [failed, setFailed] = useState(!src.startsWith("https://wstatic-prod.pubg.com/web/live/static/game-info/"));
   return <Image src={src} alt={alt} width={1600} height={900} sizes={sizes} unoptimized={failed} onError={() => setFailed(true)} className={className} />;
 }
 
@@ -110,7 +111,7 @@ export default function OfficialCatalog({ category, onConfigureWeapon, onItemsLo
               setMobileDetail(true);
             }
           }} aria-pressed={active?.key === item.key} className={`group min-w-0 border p-3 text-left transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 ${active?.key === item.key ? "border-amber-400 bg-zinc-800" : "border-zinc-800 bg-zinc-900 hover:border-zinc-500"}`}>
-            <span className="flex h-24 items-center justify-center sm:h-28">{src && <CatalogImage src={src} alt="" sizes="(max-width: 639px) 45vw, 200px" className="max-h-full max-w-full object-contain transition-transform group-hover:scale-105" />}</span><span className="mt-2 block break-words text-sm font-bold text-white">{item.name}</span>
+            <span className="flex h-24 items-center justify-center sm:h-28">{src && <CatalogImage key={src} src={src} alt="" sizes="(max-width: 639px) 45vw, 200px" className="max-h-full max-w-full object-contain transition-transform group-hover:scale-105" />}</span><span className="mt-2 block break-words text-sm font-bold text-white">{item.name}</span>
           </button>;
         })}
       </div>

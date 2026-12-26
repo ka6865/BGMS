@@ -109,6 +109,10 @@ function sanitizeStyle(value: string): string {
   return value;
 }
 
+function escapeAttributeValue(value: string): string {
+  return value.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
+
 function sanitizeElement(element: HTMLElement): void {
   // 자식부터 처리해야 제거 후 인덱스가 흔들리지 않습니다.
   for (const child of [...element.childNodes]) {
@@ -155,11 +159,21 @@ function sanitizeElement(element: HTMLElement): void {
   if (tagName === "a" && element.getAttribute("target") === "_blank") {
     element.setAttribute("rel", "noopener noreferrer");
   }
+
+  // 원문의 따옴표 방식에 기대지 않도록 남은 속성을 같은 형식으로 다시 쓴다.
+  element.rawAttrs = Object.entries(element.attributes)
+    .map(([name, value]) => `${name}="${escapeAttributeValue(value)}"`)
+    .join(" ");
 }
 
 function sanitizeNode(node: Node, parent: HTMLElement): void {
   if (node.nodeType === NodeType.COMMENT_NODE) {
     parent.removeChild(node);
+    return;
+  }
+  if (node.nodeType === NodeType.TEXT_NODE) {
+    // 파서가 글자로 본 "<" 를 브라우저가 태그로 읽지 않게 한다.
+    node.rawText = node.rawText.replace(/</g, "&lt;");
     return;
   }
   if (node.nodeType !== NodeType.ELEMENT_NODE) return;
