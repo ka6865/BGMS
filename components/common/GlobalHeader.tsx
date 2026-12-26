@@ -8,11 +8,12 @@ import { useAuth } from "../AuthProvider";
 import { supabase } from "@/lib/supabase";
 import NotificationDropdown from "../map/NotificationDropdown";
 import type { NotificationItem, UserProfile } from "@/types/map";
+import { resolveMapIdFromSlug, type SupportedMapId } from "@/lib/map-ids";
 import { useRealtimeToast } from "@/hooks/useRealtimeToast";
 import { toast } from "sonner";
 
 
-const MAP_LIST = [
+const MAP_LIST: { id: SupportedMapId; label: string }[] = [
   { id: "Erangel", label: "에란겔" },
   { id: "Miramar", label: "미라마" },
   { id: "Taego", label: "태이고" },
@@ -121,9 +122,7 @@ export default function GlobalHeader() {
     };
   }, [user]);
 
-  const activeMapId = pathname.startsWith("/maps/") 
-    ? pathname.replace("/maps/", "").charAt(0).toUpperCase() + pathname.replace("/maps/", "").slice(1)
-    : "";
+  const activeMapId = pathname.startsWith("/maps/") ? resolveMapIdFromSlug(pathname.slice("/maps/".length)) ?? "" : "";
 
   const isBoardActive = pathname.startsWith("/board");
   const isStatsActive = pathname.startsWith("/stats");
@@ -182,7 +181,7 @@ export default function GlobalHeader() {
 
   return (
     <header className="flex items-center justify-between min-h-[56px] h-auto px-4 bg-accent border-b-2 border-[#cc8b00] z-[6000] safe-top shadow-md select-none shrink-0 w-full">
-      <div className="flex items-center gap-3 overflow-hidden flex-1">
+      <div className="@container/header flex items-center gap-3 overflow-hidden flex-1 min-w-0">
         
         <Link href="/" className="flex items-center cursor-pointer group flex-shrink-0">
           <span className="text-[20px] md:text-[22px] font-black italic tracking-tighter text-black uppercase group-active:scale-95 transition-transform flex items-center">
@@ -193,12 +192,12 @@ export default function GlobalHeader() {
         {/* 데스크톱 네비게이션 */}
         {!isMobile && (
           <nav className="flex items-center gap-0.5 ml-4 overflow-x-auto no-scrollbar">
-            {/* 폭이 좁은 화면에서는 지도 7개를 선택 상자로 묶어 나머지 메뉴가 잘리지 않게 한다. */}
+            {/* 메뉴가 쓸 수 있는 폭이 좁으면 지도 7개를 선택 상자로 묶어 나머지 메뉴가 잘리지 않게 한다. */}
             <select
               aria-label="지도 선택"
               value={activeMapId}
               onChange={(event) => router.push(`/maps/${event.target.value.toLowerCase()}`)}
-              className="min-[1160px]:hidden shrink-0 h-8 px-1.5 rounded-lg bg-black/10 font-extrabold text-[11px] text-black"
+              className="@min-[1000px]/header:hidden shrink-0 h-8 px-1.5 rounded-lg bg-black/10 font-extrabold text-[11px] text-black"
             >
               <option value="" disabled>지도</option>
               {MAP_LIST.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}
@@ -211,7 +210,7 @@ export default function GlobalHeader() {
                   href={`/maps/${m.id.toLowerCase()}`}
                   prefetch={false}
                   aria-current={isActive ? "page" : undefined}
-                  className={`hidden min-[1160px]:inline-flex shrink-0 relative items-center h-8 px-3 rounded-lg font-extrabold text-[11px] uppercase whitespace-nowrap transition-all tracking-wide ${
+                  className={`hidden @min-[1000px]/header:inline-flex shrink-0 relative items-center h-8 px-3 rounded-lg font-extrabold text-[11px] uppercase whitespace-nowrap transition-all tracking-wide ${
                     isActive ? "bg-black/90 text-white shadow-sm" : "text-black/75 hover:bg-black/10 hover:text-black"
                   }`}
                 >
@@ -220,12 +219,12 @@ export default function GlobalHeader() {
                 </Link>
               );
             })}
-            <div className="w-[1.5px] h-3.5 bg-black/15 mx-1 min-[1160px]:mx-2 rounded-full shrink-0" />
+            <div className="hidden @min-[1000px]/header:block w-[1.5px] h-3.5 bg-black/15 mx-2 rounded-full shrink-0" />
 
             <Link
               href="/stats"
               aria-current={isStatsActive ? "page" : undefined}
-              className={`shrink-0 relative inline-flex items-center h-8 px-2 min-[1160px]:px-3 rounded-lg font-extrabold text-[11px] uppercase whitespace-nowrap transition-all tracking-wide ${
+              className={`shrink-0 relative inline-flex items-center h-8 px-1.5 @min-[1000px]/header:px-3 rounded-lg font-extrabold text-[11px] uppercase whitespace-nowrap transition-all tracking-wide ${
                 isStatsActive ? "bg-black/90 text-accent shadow-sm" : "text-black/75 hover:bg-black/10 hover:text-black"
               }`}
             >
@@ -236,7 +235,7 @@ export default function GlobalHeader() {
             <Link
               href="/board"
               aria-current={isBoardActive ? "page" : undefined}
-              className={`shrink-0 relative inline-flex items-center h-8 px-2 min-[1160px]:px-3 rounded-lg font-extrabold text-[11px] uppercase whitespace-nowrap transition-all tracking-wide ${
+              className={`shrink-0 relative inline-flex items-center h-8 px-1.5 @min-[1000px]/header:px-3 rounded-lg font-extrabold text-[11px] uppercase whitespace-nowrap transition-all tracking-wide ${
                 isBoardActive ? "bg-black/90 text-accent shadow-sm" : "text-black/75 hover:bg-black/10 hover:text-black"
               }`}
             >
@@ -247,7 +246,7 @@ export default function GlobalHeader() {
             <Link
               href="/rankings"
               aria-current={isRankingsActive ? "page" : undefined}
-              className={`shrink-0 relative inline-flex items-center h-8 px-2 min-[1160px]:px-3 rounded-lg font-extrabold text-[11px] uppercase whitespace-nowrap transition-all tracking-wide ${
+              className={`shrink-0 relative inline-flex items-center h-8 px-1.5 @min-[1000px]/header:px-3 rounded-lg font-extrabold text-[11px] uppercase whitespace-nowrap transition-all tracking-wide ${
                 isRankingsActive ? "bg-black/90 text-accent shadow-sm" : "text-black/75 hover:bg-black/10 hover:text-black"
               }`}
             >
@@ -259,7 +258,7 @@ export default function GlobalHeader() {
               href="/weapons"
               prefetch={false}
               aria-current={isWeaponsActive ? "page" : undefined}
-              className={`shrink-0 relative inline-flex items-center h-8 px-2 min-[1160px]:px-3 rounded-lg font-extrabold text-[11px] uppercase whitespace-nowrap transition-all tracking-wide ${
+              className={`shrink-0 relative inline-flex items-center h-8 px-1.5 @min-[1000px]/header:px-3 rounded-lg font-extrabold text-[11px] uppercase whitespace-nowrap transition-all tracking-wide ${
                 isWeaponsActive ? "bg-black/90 text-accent shadow-sm" : "text-black/75 hover:bg-black/10 hover:text-black"
               }`}
             >
@@ -271,7 +270,7 @@ export default function GlobalHeader() {
               href="/backpack"
               prefetch={false}
               aria-current={isBackpackActive ? "page" : undefined}
-              className={`shrink-0 relative inline-flex items-center h-8 px-2 min-[1160px]:px-3 rounded-lg font-extrabold text-[11px] uppercase whitespace-nowrap transition-all tracking-wide ${
+              className={`shrink-0 relative inline-flex items-center h-8 px-1.5 @min-[1000px]/header:px-3 rounded-lg font-extrabold text-[11px] uppercase whitespace-nowrap transition-all tracking-wide ${
                 isBackpackActive ? "bg-black/90 text-accent shadow-sm" : "text-black/75 hover:bg-black/10 hover:text-black"
               }`}
             >
@@ -283,7 +282,7 @@ export default function GlobalHeader() {
               href="/crates"
               prefetch={false}
               aria-current={isCratesActive ? "page" : undefined}
-              className={`shrink-0 relative inline-flex items-center h-8 px-2 min-[1160px]:px-3 rounded-lg font-extrabold text-[11px] uppercase whitespace-nowrap transition-all tracking-wide ${
+              className={`shrink-0 relative inline-flex items-center h-8 px-1.5 @min-[1000px]/header:px-3 rounded-lg font-extrabold text-[11px] uppercase whitespace-nowrap transition-all tracking-wide ${
                 isCratesActive ? "bg-black/90 text-accent shadow-sm" : "text-black/75 hover:bg-black/10 hover:text-black"
               }`}
             >
@@ -291,13 +290,13 @@ export default function GlobalHeader() {
               {isCratesActive && <span className="absolute bottom-[3px] left-1/2 -translate-x-1/2 w-1 h-1 rounded-full bg-accent" />}
             </Link>
 
-            <div className="w-[1.5px] h-3.5 bg-black/15 mx-1 min-[1160px]:mx-2 rounded-full shrink-0" />
+            <div className="hidden @min-[1000px]/header:block w-[1.5px] h-3.5 bg-black/15 mx-2 rounded-full shrink-0" />
 
             <Link
               href="/support"
               prefetch={false}
               aria-current={isSupportActive ? "page" : undefined}
-              className={`shrink-0 relative inline-flex items-center h-8 px-2 min-[1160px]:px-3 rounded-lg font-extrabold text-[11px] uppercase whitespace-nowrap transition-all tracking-wide ${
+              className={`shrink-0 relative inline-flex items-center h-8 px-1.5 @min-[1000px]/header:px-3 rounded-lg font-extrabold text-[11px] uppercase whitespace-nowrap transition-all tracking-wide ${
                 isSupportActive ? "bg-black/90 text-accent" : "text-black/75 hover:bg-black/10 hover:text-black"
               }`}
             >
@@ -309,7 +308,7 @@ export default function GlobalHeader() {
       </div>
 
       {/* 우측 사용자 액션 */}
-      <div className="flex items-center gap-4 flex-shrink-0">
+      <div className="flex items-center gap-2 min-[1024px]:gap-4 flex-shrink-0">
         {!mounted || authLoading ? (
           <div className="flex items-center gap-2 px-3 py-1.5 bg-black/5 rounded-xl border border-black/5 animate-pulse">
             <div className="w-4 h-4 rounded-full bg-black/10" />
@@ -318,19 +317,19 @@ export default function GlobalHeader() {
         ) : user ? (
           <>
             {isAdmin && !isMobile && (
-              <div className="flex gap-2 mr-2">
-                <Link href="/map-editor" className="flex items-center gap-1.5 px-3 py-1.5 bg-black text-accent border border-black/10 rounded-lg font-black text-xs">
+              <div className="flex gap-2 min-[1024px]:mr-2">
+                <Link href="/map-editor" aria-label="맵 에디터" className="hidden min-[1024px]:flex items-center gap-1.5 px-3 py-1.5 bg-black text-accent border border-black/10 rounded-lg font-black text-xs">
                   <Hammer size={12} />
-                  <span>맵 에디터</span>
+                  <span className="hidden min-[1440px]:inline">맵 에디터</span>
                 </Link>
                 {/* 관리자 화면은 운영 대시보드를 입구로 두고, 나머지는 관리자 공통 메뉴에서 이동한다. */}
-                <Link href="/admin/dashboard" className="flex items-center gap-1.5 px-3 py-1.5 bg-amber-500 text-zinc-950 rounded-lg font-black text-xs shadow-sm">
+                <Link href="/admin/dashboard" aria-label="관리자" className="flex items-center gap-1.5 px-3 py-1.5 bg-amber-500 text-zinc-950 rounded-lg font-black text-xs shadow-sm">
                   <LayoutDashboard size={12} />
-                  <span>관리자</span>
+                  <span className="hidden min-[1440px]:inline">관리자</span>
                 </Link>
-                <Link href="/admin/support" className="flex items-center gap-1.5 px-3 py-1.5 bg-violet-600 text-white rounded-lg font-black text-xs shadow-sm">
+                <Link href="/admin/support" aria-label="고객센터 관리" className="hidden min-[1024px]:flex items-center gap-1.5 px-3 py-1.5 bg-violet-600 text-white rounded-lg font-black text-xs shadow-sm">
                   <MessageSquare size={12} />
-                  <span>고객센터 관리</span>
+                  <span className="hidden min-[1440px]:inline">고객센터 관리</span>
                 </Link>
               </div>
             )}
@@ -357,19 +356,19 @@ export default function GlobalHeader() {
               />
             </div>
 
-            <Link href="/mypage" className="flex items-center gap-2 group active:scale-95 transition-transform">
+            <Link href="/mypage" aria-label="마이페이지" className="flex items-center gap-2 group active:scale-95 transition-transform">
               <div className="w-8 h-8 rounded-xl bg-black/10 flex items-center justify-center border border-black/5 group-active:bg-black/20">
                 <User size={18} strokeWidth={2.5} className="text-black/80" />
               </div>
               {!isMobile && (
                 displayName ? (
-                  <span className="font-black text-black text-sm tracking-tight">
+                  <span className="hidden min-[1024px]:block max-w-28 truncate font-black text-black text-sm tracking-tight">
                     {displayName}
                   </span>
                 ) : (
                   <span
                     aria-label="프로필 로드 중"
-                    className="h-3 w-12 animate-pulse rounded bg-black/10"
+                    className="hidden min-[1024px]:block h-3 w-12 animate-pulse rounded bg-black/10"
                   />
                 )
               )}
