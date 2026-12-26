@@ -169,10 +169,10 @@ describe("최근 요약 토론 장면 근거", () => {
     const reply = (within3sCount: number) => ({ tradeStats: {}, duelStats: { firstReplyEvidence: {
       version: 1, eligibleCount: 3, noReplyCount: 3 - within3sCount, within3sCount, latencySumMs: within3sCount * 500, unknownCount: 1, alreadyFiringCount: 2,
     } } });
-    const rows = [reply(0), reply(2), { ...reply(0), tradeStats: undefined }, { tradeStats: {} }];
+    const rows = [reply(0), reply(2), { ...reply(0), tradeStats: undefined }, { tradeStats: {} }].map((row, i) => ({ ...row, matchId: String(i) }));
     expect(initiativeCase("counter_failure_rate", rows, order, aggregateMatches(rows))).toContain("2경기 중 1경기");
     expect(initiativeCase("reaction_latency", rows, order, aggregateMatches(rows))).toContain("명중한 1경기");
-    expect(initiativeCase("reaction_latency", [reply(0)], order, aggregateMatches([reply(0)]))).toBeUndefined();
+    expect(initiativeCase("reaction_latency", rows.slice(0, 1), order, aggregateMatches(rows.slice(0, 1)))).toBeUndefined();
   });
 
   it("사망 시각이 같은 팀 경기에서만 위치와 상대 팀 수를 덧붙인다", () => {
