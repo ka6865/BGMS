@@ -467,14 +467,15 @@ export default function Squad2DMap({ matchId, nickname, platform, mapName, focus
           ev.relativeTimeMs <= endMs
       );
 
-      const coords: [number, number][] = posEvs.map((ev: any) => toLeafletCoords(ev.x, ev.y, mapName));
+      const track = trackFor(posEvs);
+      const coords: [number, number][] = track.map((ev: any) => toLeafletCoords(ev.x, ev.y, mapName));
 
       return {
         name,
         color: SQUAD_COLORS[idx % SQUAD_COLORS.length],
         coords,
         posEvs,
-        track: trackFor(posEvs),
+        track,
       };
     });
 
@@ -546,7 +547,7 @@ export default function Squad2DMap({ matchId, nickname, platform, mapName, focus
       const minLng = Math.min(...lngs);
       const maxLng = Math.max(...lngs);
       
-      const enemyCoords = enemies.flatMap(e => e.posEvs.map(pe => toLeafletCoords(pe.x, pe.y, mapName)));
+      const enemyCoords = enemies.flatMap(e => e.track.map(pe => toLeafletCoords(pe.x, pe.y, mapName)));
       const enemyLats = enemyCoords.map(c => c[0]);
       const enemyLngs = enemyCoords.map(c => c[1]);
       
