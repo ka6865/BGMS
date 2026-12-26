@@ -67,6 +67,16 @@ describe("스쿼드 서버 응답 품질", () => {
     expect(applySquadEvidencePolicy(once, stats, null, undefined, [], options)).toEqual(once);
   });
 
+  it("첫 약점이 요약에 나오면 별도로 확인된 다음 약점을 쓴다", () => {
+    const options = { coachingStyle: "spicy", performance, matchesSummary: Array.from({ length: 5 }, () => ({ winPlace: 4 })) };
+    const run = (input: typeof source) => applySquadEvidencePolicy(input, {}, null, undefined, [], options);
+    const first = run(source);
+    const second = run({ ...source, summary: first.weakness });
+    expect(second.weakness).not.toBe("");
+    expect(second.weakness).not.toBe(first.weakness);
+    expect(run(second)).toEqual(second);
+  });
+
   it("서버가 채운 약점 사실은 총평에서 반복하지 않는다", () => {
     const options = { coachingStyle: "spicy", performance };
     const once = applySquadEvidencePolicy(source, {}, null, undefined, [], options);

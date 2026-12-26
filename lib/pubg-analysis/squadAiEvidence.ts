@@ -385,9 +385,10 @@ export function applySquadEvidencePolicy<T>(result: T, stats: Record<string, unk
   const scopedPunchlines = teamPunchlines.map(item => scope && !["wins", "bestRank"].includes(item.metric)
     ? { ...item, fact: `${scope}${item.fact}` } : item);
   // 기절 후 대응과 연막 구출은 선택기에서 칭찬 재료만 만든다. 딜 분배는 재료가 아니다.
-  const gap = scopedPunchlines.find(item => item.kind === "roast");
-  // 요약·강점이 이미 말한 기록은 약점에서 되풀이하지 않고 행동만 남긴다.
+  const gaps = scopedPunchlines.filter(item => item.kind === "roast");
+  // 아직 보여 주지 않은 약점을 먼저 쓰고, 전부 나온 경우에는 행동만 남긴다.
   const stated = `${output.summary ?? ""}${output.strength ?? ""}`.replace(/\s+/gu, "");
+  const gap = gaps.find(item => !stated.includes(factCore(item.fact))) ?? gaps[0];
   const gapStated = Boolean(gap && stated.includes(factCore(gap.fact)));
   if (mildReview) {
     // 모델이 만든 약점과 과제 대신, 기준에 걸린 팀 기록 하나와 행동 하나만 쓴다. 해당 기록이 없으면 비운다.
@@ -492,17 +493,17 @@ export function applySquadEvidencePolicy<T>(result: T, stats: Record<string, unk
   } else if (coachingStyle === "spicy" && typeof output.overallOpinion === "string") {
     output.overallOpinion = output.overallOpinion.trim() || "기록부는 여기까지야.";
   }
-  // 모델 한줄평은 기록과 대조해 통과한 것만 총평으로 쓴다. 통과하지 못하면 위에서 만든 총평이 남는다.
+  // 공유 카드의 한줄평과 보고서 총평은 별도로 유지한다.
   const lineStyle = coachingStyle === "spicy" || coachingStyle === "mild" ? coachingStyle : null;
   // review는 매운맛 전용이므로 프롬프트와 같은 원본 기록을 넘긴다.
   const lineMaterials = lineStyle ? squadTeamLineMaterials(teamPunchlines, options.review, lineStyle) : [];
   const teamLine = lineStyle && selectSquadTeamLine(data, closerSeed, value => {
     const line = verifySquadTeamLine(value, lineMaterials, roleProfiles.map(profile => profile.name), lineStyle);
-    return line && !["summary", "strength", "weakness", "coaching"].some(field => typeof output[field] === "string" && compact(output[field] as string).includes(compact(line))) ? line : null;
+    return line && !["summary", "strength", "weakness", "coaching", "overallOpinion"].some(field => typeof output[field] === "string" && compact(output[field] as string).includes(compact(line))) ? line : null;
   });
   // 고르지 않은 후보는 응답과 캐시에 남기지 않는다.
   delete output.teamLines;
-  if (teamLine) output.teamLine = output.overallOpinion = teamLine;
+  if (teamLine) output.teamLine = teamLine;
   else delete output.teamLine;
   const contributions = review && squadContributions(review);
   const mildPraise = mildReview && squadMildPraise(mildReview);

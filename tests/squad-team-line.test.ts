@@ -87,12 +87,15 @@ describe("AI 한줄평 보고서와 카드 연결", () => {
   const run = (raw: Record<string, unknown>, coachingStyle = "spicy"): any => applySquadEvidencePolicy(
     sanitizeSquadAbilityClaims({ summary: "", strength: "", weakness: "", coaching: "", overallOpinion: "", memberFeedbacks: [], ...raw }, coachingStyle),
     {}, null, undefined, profiles as never, { teamMode: "squad", coachingStyle, matchesSummary: matches, review: team });
-  const card = (output: any) => buildSquadRecap({ teamMode: "squad", matchCount: 10, review: team }, { style: "spicy", teamLine: output.teamLine, matchesSummary: matches });
+  const card = (output: any) => buildSquadRecap({ teamMode: "squad", matchCount: 10, review: team }, { style: "spicy", teamLine: output.teamLine, overallOpinion: output.overallOpinion, matchesSummary: matches });
 
-  it("통과한 문장은 총평과 카드에 그대로 나오고 캐시를 다시 읽어도 같다", () => {
+  it("통과한 문장은 카드에만 나오고 캐시를 다시 읽어도 같다", () => {
     const once = run({ teamLines: ["치킨까지 10판이면 충분하겠네.", line, "치킨은 겨우 한 번 봤네."] });
     expect(once).not.toHaveProperty("teamLines");
-    expect([once.overallOpinion, once.teamLine, card(once)?.quote]).toEqual([line, line, line]);
+    expect([once.teamLine, card(once)?.quote]).toEqual([line, line]);
+    expect(once.overallOpinion).toBe(run({}).overallOpinion);
+    expect(once.overallOpinion).not.toContain(line);
+    expect(run({ teamLine: line, overallOpinion: line })).toEqual(once);
     expect(run(once)).toEqual(once);
   });
   it("착한맛 개인 소생·어시스트 후보도 통과하고 캐시를 다시 읽어도 같다", () => {
@@ -102,8 +105,14 @@ describe("AI 한줄평 보고서와 카드 연결", () => {
       {}, null, undefined, profiles as never, { teamMode: "squad", coachingStyle: "mild", matchesSummary: matches, review: helper });
     for (const value of ["Bravo 님은 누운 팀원을 살리는 알람 시계 같네요.", "Ace 님의 어시스트는 든든한 우산 같습니다."]) {
       const once = mild({ teamLines: [value] });
-      expect([once.teamLine, once.overallOpinion]).toEqual([value, value]);
+      expect(once.teamLine).toBe(value);
+      expect(once.overallOpinion).not.toContain(value);
       expect(mild(once)).toEqual(once);
+    }
+  });
+  it("경기와 무관한 비유는 후보에서 제외한다", () => {
+    for (const word of ["지갑", "아메리카노", "요리사", "숟가락"]) {
+      expect(run({ teamLines: [`Ace_King 앞에선 상대가 ${word}처럼 눕네.`] })).not.toHaveProperty("teamLine");
     }
   });
   it("전부 단정한 후보는 건너뛰고 다른 후보를 고르며 캐시를 다시 읽어도 같다", () => {
@@ -133,7 +142,8 @@ describe("AI 한줄평 보고서와 카드 연결", () => {
     expect(bad).toEqual(none);
     expect(bad).not.toHaveProperty("teamLine");
     expect(bad.overallOpinion).not.toBe("");
-    expect(card(bad)?.quote).not.toContain("10판이면");
+    expect(card(bad)?.quote).toBeNull();
+    expect(card(bad)?.rows.length).toBeGreaterThan(0);
     expect(run(bad)).toEqual(bad);
     expect(listReplacedSquadFields({ teamLines: ["x"] }, bad)).toContain("teamLines");
   });
