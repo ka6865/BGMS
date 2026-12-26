@@ -45,7 +45,7 @@ import {
   type RecentMatchCandidate,
 } from "@/lib/pubg-analysis/recentMatchSelection";
 import crypto from "crypto";
-import { pickSummaryCardScene } from "@/lib/pubg-analysis/aiSummaryScenes";
+import { initiativeCase, pickSummaryCardScene } from "@/lib/pubg-analysis/aiSummaryScenes";
 import {
   buildSummaryCardComparisonText,
   summaryCardDebatePlan,
@@ -1653,6 +1653,7 @@ export async function POST(request: Request) {
       return normalizeSummaryCardFinal(parsed, serverCards, {
         onSchemaError: (reason) => onInvalid?.("schema", reason),
         recentPattern,
+        matchCaseFor: focus => initiativeCase(focus, cardMatches, sceneRecentOrder, cardStats),
         sceneFor: (topicId, winner) => pickSummaryCardScene(topicId, winner, cardMatches, sceneRecentOrder),
         sanitizeText: (value) => sanitizeUnsupportedAiSummaryBenchmarkLanguage(sanitizeAiCoachingLanguageText(value), idCanonicalEvidence, { allowedMode: mainModeName, observedUserMetricKeys: serverCards.flatMap(card => card.evidence.filter(row => row.userValue !== null).map(row => row.metricId)) }),
         sanitizeCardText: (value, card) => {

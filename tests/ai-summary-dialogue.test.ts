@@ -1,3 +1,5 @@
+import { aggregateMatches } from "@/lib/pubg-analysis/matchAggregate";
+import { initiativeCase, pickSummaryCardScene } from "@/lib/pubg-analysis/aiSummaryScenes";
 import { describe, expect, it } from "vitest";
 import { buildSummaryCards, normalizeSummaryCardFinal, parseSummaryCards, summaryCardIntensity, type SummaryEvidenceInput } from "@/lib/pubg-analysis/aiSummaryCards";
 
@@ -148,36 +150,51 @@ describe("최근 요약 토론 대사 칸", () => {
 });
 
 describe("최근 요약 토론 장면 근거", () => {
-  const fight = (openedBy: "us" | "them", outcome: string, enemyDowns: number, teamDowns: number, startMs: number) =>
-    ({ startMs, endMs: startMs + 5000, opponentTeamIds: [], opponents: [], dealt: 100, taken: 100, enemyDowns, teamDowns, openedBy, outcome });
-  const matches = [
-    { matchId: "m1", mapName: "에란겔", matchReport: { fights: [fight("them", "lost", 0, 2, 600000), fight("us", "won", 3, 0, 900000)] }, timeline: [{ type: "DIED", ts: 1200000 }] },
-    { matchId: "m2", mapName: "미라마", matchReport: { fights: [fight("them", "lost", 0, 3, 300000)] }, timeline: [{ type: "DIED", ts: 480000 }] },
-  ];
+  const order = new Map([["a", 1], ["b", 2], ["c", 3], ["d", 4]]);
+  const game = (matchId: string, initiativeSampleCount: number, initiative_rate: number) =>
+    ({ matchId, initiativeSampleCount, initiative_rate, stats: { winPlace: 5 } });
 
-  it("판정 방향과 맞는 가장 뚜렷한 장면을 고른다", async () => {
-    const { pickSummaryCardScene } = await import("@/lib/pubg-analysis/aiSummaryScenes");
-    expect(pickSummaryCardScene("initiative", "spicy", matches)).toEqual({ matchId: "m2", clock: "5:00", text: "미라마 경기 5:00 교전: 첫 공격 기록은 상대 쪽이고 이 교전에서 우리 팀만 3명 쓰러졌습니다." });
-    expect(pickSummaryCardScene("initiative", "kind", matches)?.text).toBe("에란겔 경기 15:00 교전: 첫 공격 기록은 우리 팀 쪽이고 이 교전에서 적 3명이 쓰러졌습니다.");
-    expect(pickSummaryCardScene("survival", "spicy", matches)?.text).toBe("미라마 경기 8:00에 쓰러져 경기가 끝났습니다.");
-    const solo = [{ ...matches[0], gameMode: "solo-fpp" }];
-    expect(pickSummaryCardScene("initiative", "spicy", solo)?.text).toContain("나만 쓰러졌습니다");
-    expect(pickSummaryCardScene("initiative", "kind", solo)?.text).toContain("첫 공격 기록은 내 쪽");
-    // 무승부, 지원하지 않는 주제, 맞는 장면이 없으면 붙이지 않는다.
-    expect(pickSummaryCardScene("initiative", "draw", matches)).toBeNull();
-    expect(pickSummaryCardScene("firepower", "spicy", matches)).toBeNull();
-    expect(pickSummaryCardScene("survival", "kind", matches)).toBeNull();
-    expect(pickSummaryCardScene("initiative", "spicy", [{ matchId: "m3", matchReport: { fights: [] } }])).toBeNull();
+  it("시도 수가 같은 두 경기를 최다 시도, 최신 순으로 고르고 순위는 숨긴다", () => {
+    const rows = [game("d", 3, 100), game("b", 3, 0), game("a", 3, 67), game("c", 2, 50)];
+    const text = initiativeCase("pressure", rows, order, aggregateMatches(rows));
+    expect(text).toContain("11번 중 6번");
+    expect(text).toContain("최근 1번째 판 2/3회 · 최근 2번째 판 0/3회");
+    expect(text).not.toContain("등");
+    const tied = [game("a", 1, 0), game("b", 1, 100), game("c", 2, 50), game("d", 2, 50)];
+    expect(initiativeCase("pressure", tied, order, aggregateMatches(tied))).toBeUndefined();
+    expect(pickSummaryCardScene("initiative", "spicy", rows)).toBeNull();
+  });
+
+  it("반격 명중은 교전 수 대신 유효 경기로 집계하고 기존 데이터와 사격 중인 사례를 제외한다", () => {
+    const reply = (within3sCount: number) => ({ tradeStats: {}, duelStats: { firstReplyEvidence: {
+      version: 1, eligibleCount: 3, noReplyCount: 3 - within3sCount, within3sCount, latencySumMs: within3sCount * 500, unknownCount: 1, alreadyFiringCount: 2,
+    } } });
+    const rows = [reply(0), reply(2), { ...reply(0), tradeStats: undefined }, { tradeStats: {} }];
+    expect(initiativeCase("counter_failure_rate", rows, order, aggregateMatches(rows))).toContain("2경기 중 1경기");
+    expect(initiativeCase("reaction_latency", rows, order, aggregateMatches(rows))).toContain("명중한 1경기");
+    expect(initiativeCase("reaction_latency", [reply(0)], order, aggregateMatches([reply(0)]))).toBeUndefined();
+  });
+
+  it("사망 시각이 같은 팀 경기에서만 위치와 상대 팀 수를 덧붙인다", () => {
+    const match = { matchId: "a", gameMode: "squad", timeline: [{ type: "DIED", ts: 100000 }],
+      matchReport: { death: { timeMs: 100000, nearestTeammateM: 35, teamsInLastMinute: 2 } } };
+    const scene = () => pickSummaryCardScene("survival", "spicy", [match])?.text;
+    expect(scene()).toContain("약 35m");
+    expect(scene()).toContain("상대 2팀");
+    match.gameMode = "solo-fpp";
+    expect(scene()).not.toContain("팀");
+    match.gameMode = "duo";
+    match.matchReport.death.timeMs++;
+    expect(scene()).not.toContain("팀");
   });
 
   it("장면에 최근 몇 번째 판·맵·순위를 붙이고, 재투입된 사망은 경기가 끝난 장면으로 쓰지 않는다", async () => {
-    const { pickSummaryCardScene } = await import("@/lib/pubg-analysis/aiSummaryScenes");
     const order = new Map([["m-new", 1], ["m-old", 3]]);
     const matches = [
       { matchId: "m-new", mapName: "Desert_Main", stats: { winPlace: 1 }, timeline: [{ type: "DIED", ts: 300000 }, { type: "RECALL", ts: 420000 }] },
       { matchId: "m-old", mapName: "Baltic_Main", stats: { winPlace: 12 }, timeline: [{ type: "DIED", ts: 600000 }] },
     ];
-    expect(pickSummaryCardScene("survival", "spicy", matches, order)?.text).toBe("최근 3번째 판(에란겔, 12등) 10:00에 쓰러져 경기가 끝났습니다.");
+    expect(pickSummaryCardScene("survival", "spicy", matches, order)?.text).toBe("최근 3번째 판(에란겔, 12등) 10:00에 사망했습니다.");
   });
 
   it("정규화가 장면을 판정 난 카드에만 붙이고 다시 읽어도 유지한다", () => {

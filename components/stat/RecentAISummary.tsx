@@ -1578,10 +1578,10 @@ export const RecentAISummary = ({
               </div>
             </div>
 
-            {interpretationReady && card.scene && (
+            {interpretationReady && (card.matchCase || card.scene) && (
               <p className="mt-4 flex flex-wrap items-center gap-2 text-xs text-gray-400">
-                <span className="shrink-0 rounded-full border border-indigo-400/30 bg-indigo-500/10 px-2 py-0.5 font-black text-indigo-300">장면 근거</span>
-                <span className="min-w-0 break-words">{card.scene.text}</span>
+                <span className="shrink-0 rounded-full border border-indigo-400/30 bg-indigo-500/10 px-2 py-0.5 font-black text-indigo-300">{card.matchCase ? "경기 사례" : "장면 근거"}</span>
+                <span className="min-w-0 break-words">{card.matchCase ?? card.scene?.text}</span>
               </p>
             )}
 

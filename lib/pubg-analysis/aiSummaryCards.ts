@@ -87,6 +87,7 @@ export interface SummaryCard {
   counterOpinion?: string;
   /** 판정 방향과 맞는 경기 장면 근거. 서버가 기록에서 고르며 맞는 장면이 없으면 없다. */
   scene?: SummaryCardScene;
+  matchCase?: string;
   reason: string;
   evaluation: string;
   winner: "kind" | "spicy" | "draw" | null;
@@ -558,6 +559,13 @@ const DEBATE_QUESTIONS: Record<string, readonly [string, string]> = {
   death_phase: ["평균적으로 자기장 몇 단계까지 버텼을까?", "평균적으로 자기장 몇 단계나 일찍 탈락했을까?"],
 };
 
+function initiativeFocus(question?: string) {
+  if (!question) return;
+  if (question === PRESSURE_DEBATE) return "pressure";
+  if (DEBATE_QUESTIONS.reaction_latency.includes(question)) return "reaction_latency";
+  if (DEBATE_QUESTIONS.counter_failure_rate.includes(question)) return "counter_failure_rate";
+}
+
 // 판정에 실제로 쓰인 가장 큰 차이만 논점으로 삼는다. 보조·보류 지표는 제외한다.
 function debateQuestion(evidence: SummaryEvidence[]): string | undefined {
   const ranked = evidence.flatMap(row => {
@@ -692,7 +700,9 @@ function validateCardCatalog(cards: readonly SummaryCard[]): SummaryCard[] | nul
       kindOpinion,
       spicyOpinion,
       ...(counterOpinion ? { counterOpinion } : {}),
-      ...(scene ? { scene } : {}),
+      ...(scene && topicId !== "initiative" ? { scene } : {}),
+      ...(winner && focus && focus === card.debateQuestion && initiativeFocus(focus) && nonEmptyString(card.matchCase)
+        ? { matchCase: card.matchCase as string } : {}),
       reason,
       evaluation,
       winner,
@@ -1587,6 +1597,7 @@ export function normalizeSummaryCardFinal(input: unknown, cards: readonly Summar
   onSchemaError?: (reason: string) => void;
   recentPattern?: RecentPattern;
   /** 판정이 난 카드에 붙일 경기 장면. 경기 기록을 가진 호출부가 넘긴다. */
+  matchCaseFor?: (focus: NonNullable<ReturnType<typeof initiativeFocus>>) => string | undefined;
   sceneFor?: (topicId: SummaryTopicId, winner: SummaryCard["winner"]) => SummaryCardScene | null;
 }): {
   final: Record<string, unknown> & { schemaVersion: 2; cards: SummaryCard[]; analysisStatus: "complete" | "partial" };
@@ -1820,9 +1831,12 @@ export function normalizeSummaryCardFinal(input: unknown, cards: readonly Summar
       : undefined;
     const reason = buildSummaryCardFactText(serverCard);
     const evaluation = cardEvaluation(serverCard);
+    let matchCase: string | undefined;
     let scene: SummaryCardScene | null = null;
     try {
-      scene = winner !== null && options.sceneFor ? options.sceneFor(serverCard.topicId, winner) : null;
+      const focus = initiativeFocus(serverCard.debateQuestion);
+      if (winner && focus) matchCase = options.matchCaseFor?.(focus);
+      scene = winner !== null && serverCard.topicId !== "initiative" && options.sceneFor ? options.sceneFor(serverCard.topicId, winner) : null;
     } catch {
       // 장면은 보조 근거다. 고르지 못해도 지표 판정은 그대로 쓴다.
       scene = null;
@@ -1834,6 +1848,7 @@ export function normalizeSummaryCardFinal(input: unknown, cards: readonly Summar
       spicyOpinion: sanitizedTexts[1],
       ...(counterOpinion ? { counterOpinion } : {}),
       ...(scene ? { scene } : {}),
+      ...(matchCase ? { matchCase } : {}),
       reason,
       evaluation,
       // 승패는 모델 선택이 아니라 비교 지표의 차이로 정한다.
