@@ -98,6 +98,7 @@ const Footer = () => {
 
           <Link
             href="/board"
+            prefetch={false}
             style={{
               fontSize: "12px",
               fontWeight: 600,
@@ -115,6 +116,7 @@ const Footer = () => {
 
           <Link
             href="/support"
+            prefetch={false}
             style={{
               fontSize: "12px",
               fontWeight: 700,
@@ -132,6 +134,7 @@ const Footer = () => {
 
           <Link
             href="/weapons"
+            prefetch={false}
             style={{
               fontSize: "12px",
               fontWeight: 600,
@@ -149,6 +152,7 @@ const Footer = () => {
 
           <Link
             href="/privacy"
+            prefetch={false}
             style={{
               fontSize: "12px",
               fontWeight: 600,
@@ -166,6 +170,7 @@ const Footer = () => {
 
           <Link
             href="/terms"
+            prefetch={false}
             style={{
               fontSize: "12px",
               fontWeight: 600,

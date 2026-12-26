@@ -199,6 +199,7 @@ export default function GlobalHeader() {
                 <Link
                   key={m.id}
                   href={`/maps/${m.id.toLowerCase()}`}
+                  prefetch={false}
                   aria-current={isActive ? "page" : undefined}
                   className={`shrink-0 relative inline-flex items-center h-8 px-3 rounded-lg font-extrabold text-[11px] uppercase whitespace-nowrap transition-all tracking-wide ${
                     isActive ? "bg-black/90 text-white shadow-sm" : "text-black/60 hover:bg-black/10 hover:text-black/80"
@@ -246,6 +247,7 @@ export default function GlobalHeader() {
 
             <Link
               href="/weapons"
+              prefetch={false}
               aria-current={isWeaponsActive ? "page" : undefined}
               className={`shrink-0 relative inline-flex items-center h-8 px-3 rounded-lg font-extrabold text-[11px] uppercase whitespace-nowrap transition-all tracking-wide ${
                 isWeaponsActive ? "bg-black/90 text-accent shadow-sm" : "text-black/60 hover:bg-black/10 hover:text-black/80"
@@ -257,6 +259,7 @@ export default function GlobalHeader() {
 
             <Link
               href="/backpack"
+              prefetch={false}
               aria-current={isBackpackActive ? "page" : undefined}
               className={`shrink-0 relative inline-flex items-center h-8 px-3 rounded-lg font-extrabold text-[11px] uppercase whitespace-nowrap transition-all tracking-wide ${
                 isBackpackActive ? "bg-black/90 text-accent shadow-sm" : "text-black/60 hover:bg-black/10 hover:text-black/80"
@@ -268,6 +271,7 @@ export default function GlobalHeader() {
 
             <Link
               href="/crates"
+              prefetch={false}
               aria-current={isCratesActive ? "page" : undefined}
               className={`shrink-0 relative inline-flex items-center h-8 px-3 rounded-lg font-extrabold text-[11px] uppercase whitespace-nowrap transition-all tracking-wide ${
                 isCratesActive ? "bg-black/90 text-accent shadow-sm" : "text-black/60 hover:bg-black/10 hover:text-black/80"
@@ -281,6 +285,7 @@ export default function GlobalHeader() {
 
             <Link
               href="/support"
+              prefetch={false}
               aria-current={isSupportActive ? "page" : undefined}
               className={`shrink-0 relative inline-flex items-center h-8 px-3 rounded-lg font-extrabold text-[11px] uppercase whitespace-nowrap transition-all tracking-wide ${
                 isSupportActive ? "bg-black/90 text-accent" : "text-black/60 hover:bg-black/10 hover:text-black/80"
@@ -361,7 +366,7 @@ export default function GlobalHeader() {
             </Link>
           </>
         ) : (
-          <Link href="/login" className="flex items-center gap-2 min-h-11 px-4 bg-white text-black font-black text-xs rounded-xl shadow-sm border border-black/5 active:scale-95 transition-transform">
+          <Link href="/login" prefetch={false} className="flex items-center gap-2 min-h-11 px-4 bg-white text-black font-black text-xs rounded-xl shadow-sm border border-black/5 active:scale-95 transition-transform">
             <LogIn size={14} strokeWidth={3} />
             <span>로그인</span>
           </Link>
