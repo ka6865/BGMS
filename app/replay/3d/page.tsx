@@ -1737,11 +1737,12 @@ function Replay3DContent() {
     ?? players.find((p) => p.isTeam)?.name
     ?? null;
 
+  const byName = useMemo(() => new Map(players.map(p => [p.name, p])), [players]);
   const recentHit = damageEvents.findLast(ev => ev.type === "damage" &&
     ev.relativeTimeMs <= currentTimeMs && currentTimeMs - ev.relativeTimeMs <= 15_000 &&
     (ev.attackerName === defaultFollowName || ev.victimName === defaultFollowName) &&
     !hiddenPlayers.has(ev.attackerName) && !hiddenPlayers.has(ev.victimName) &&
-    players.some(p => p.name === ev.attackerName) && players.some(p => p.name === ev.victimName));
+    byName.has(ev.attackerName) && byName.has(ev.victimName));
 
   const frameScene = (combat: boolean) => {
     const controls = controlsRef.current;
@@ -1781,19 +1782,14 @@ function Replay3DContent() {
   ).length;
 
   // 타임라인 이벤트 마커 (킬/기절) 중 아군 관련 이벤트만 필터링
-  const timelineMarkers = damageEvents.filter(ev => {
-    if (ev.type !== "kill" && ev.type !== "groggy") return false;
-    const attackerName = ev.attackerName || ev.attacker;
-    const victimName = ev.victim;
-    const isAttackerTeam = players.find(p => p.name === attackerName)?.isTeam;
-    const isVictimTeam = players.find(p => p.name === victimName)?.isTeam;
-    return isAttackerTeam || isVictimTeam;
-  });
+  const killEvents = useMemo(() => damageEvents.filter(ev => ev.type === "kill" || ev.type === "groggy"), [damageEvents]);
+  const timelineMarkers = useMemo(() => killEvents.filter(ev =>
+    byName.get(ev.attackerName || ev.attacker)?.isTeam || byName.get(ev.victim)?.isTeam
+  ), [killEvents, byName]);
 
   // 실시간 킬로그 피드용 최근 이벤트 필터링 (최근 7초 이내)
-  const activeKillLogs = damageEvents
+  const activeKillLogs = killEvents
     .filter(ev => {
-      if (ev.type !== "kill" && ev.type !== "groggy") return false;
       const age = currentTimeMs - ev.relativeTimeMs;
       return age >= 0 && age <= 7000;
     })

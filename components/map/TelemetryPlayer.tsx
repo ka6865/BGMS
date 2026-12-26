@@ -320,7 +320,7 @@ function TelemetryPlayerPanel({
         </div>
 
         <div className="ml-auto flex flex-wrap items-center gap-1.5">
-          <FightControls deathMs={deathMs} setPlaying={setIsPlaying} speed={isPlaying ? playbackSpeed : 1} formatTime={formatTime} starts={fightStarts} time={currentTimeMs} seek={setCurrentTimeMs} />
+          <FightControls setSpeed={setPlaybackSpeed} deathMs={deathMs} setPlaying={setIsPlaying} speed={isPlaying ? playbackSpeed : 1} formatTime={formatTime} starts={fightStarts} time={currentTimeMs} seek={setCurrentTimeMs} />
 
           <button
             type="button"

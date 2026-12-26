@@ -1,8 +1,9 @@
 import { FIGHT_LEAD_IN_MS, nextFightSeekMs } from "@/lib/replay/replayEngagements";
 
-export function FightControls({ starts, time, seek, speed, formatTime, deathMs, setPlaying }: {
+export function FightControls({ starts, time, seek, speed, formatTime, deathMs, setPlaying, setSpeed }: {
   deathMs?: number;
   setPlaying: (playing: boolean) => void;
+  setSpeed: (speed: number) => void;
   speed: number;
   formatTime: (ms: number) => string;
   starts: number[];
@@ -20,8 +21,9 @@ export function FightControls({ starts, time, seek, speed, formatTime, deathMs, 
       <button className={style} disabled={next === null} title={next === null ? "다음 교전 없음" : formatTime(next)}
         onClick={() => next !== null && seek(next)}>다음 교전</button>
       {deathMs !== undefined && Number.isFinite(deathMs) && deathMs >= 0 && (
-        <button className={style} title={formatTime(deathMs) + " 마지막 사망 15초 전부터 재생"}
+        <button className={style} title={formatTime(deathMs) + " 마지막 사망 15초 전부터 1배속 재생"}
           onClick={() => {
+            setSpeed(1);
             seek(Math.max(0, deathMs - 15_000));
             setPlaying(true);
           }}>사망 복기</button>

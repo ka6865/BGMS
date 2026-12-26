@@ -102,7 +102,7 @@ it("3D도 5초 이동과 저배속을 지원하고 배속 필드의 키는 무�
 it("교전 시작 3초 전에서 이전 교전을 누르면 한 단계 더 이동한다", async () => {
   const { FightControls } = await import("@/components/replay/FightControls");
   const seek = vi.fn();
-  render(React.createElement(FightControls, { setPlaying: noop, starts: [8000, 48000], time: 45000, speed: 1, formatTime: String, seek }));
+  render(React.createElement(FightControls, { setSpeed: noop, setPlaying: noop, starts: [8000, 48000], time: 45000, speed: 1, formatTime: String, seek }));
   fireEvent.click(screen.getByText("이전 교전"));
   expect(seek).toHaveBeenCalledWith(5000);
 });
@@ -128,8 +128,10 @@ it("2D 슬라이더를 드래그해 재생 시간을 변경한다", () => {
 it("사망 복기는 경기 시작 전으로 이동하지 않고 재생한다", () => {
   const seek = vi.fn();
   const play = vi.fn();
-  render(React.createElement(TelemetryPlayer, { ...playerProps, deathMs: 9000, setCurrentTimeMs: seek, setIsPlaying: play }));
+  const speed = vi.fn();
+  render(React.createElement(TelemetryPlayer, { ...playerProps, playbackSpeed: 60, setPlaybackSpeed: speed, deathMs: 9000, setCurrentTimeMs: seek, setIsPlaying: play }));
   fireEvent.click(screen.getByText("사망 복기"));
   expect(seek).toHaveBeenCalledWith(0);
+  expect(speed).toHaveBeenCalledWith(1);
   expect(play).toHaveBeenCalledWith(true);
 });
