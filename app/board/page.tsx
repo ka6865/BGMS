@@ -65,8 +65,9 @@ export default async function BoardPage({
     .order("created_at", { ascending: false })
     .range(from, to);
 
-  // 마지막 페이지를 넘은 주소(PGRST103)는 장애가 아니므로 같은 조건의 첫 페이지로 보낸다.
-  if (error?.code === "PGRST103" && page > 1) {
+  // 마지막 페이지를 넘은 주소는 장애가 아니므로 같은 조건의 첫 페이지로 보낸다.
+  // 글 수가 시작 위치와 딱 같으면 PGRST103 대신 빈 목록이 온다.
+  if (page > 1 && (error?.code === "PGRST103" || data?.length === 0)) {
     const firstPage = new URLSearchParams();
     if (params.f) firstPage.set("f", filter);
     if (q) {

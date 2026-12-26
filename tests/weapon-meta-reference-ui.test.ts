@@ -4,6 +4,8 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/rea
 import { afterEach, expect, it, vi } from 'vitest';
 import WeaponLoadouts from '../components/meta/WeaponLoadouts';
 import WeaponMetaDashboard from '../components/meta/WeaponMetaDashboard';
+
+vi.mock('recharts',async(original)=>({...await original<typeof import('recharts')>(),ResponsiveContainer:({children}:{children:unknown})=>children,LineChart:({data}:{data:unknown})=>createElement('output',{'data-testid':'chart-rows'},JSON.stringify(data))}));
 const metric={match_count:100,pick_share:25,avg_damage:100,sustained_hits:2,burst_sample_count:30,burst_available:true,kill_efficiency:10};
 const data={success:true,patchVersion:'43.1',patches:[{version:'43.1',startsAt:'2026-09-10T08:30:00Z'},{version:'42.3',startsAt:'2026-08-12T03:00:00Z'}],weapons:[{weapon_name:'AKM',weapon_category:'AR',pre_patch:metric,post_patch:metric}],dailyWeaponTrend:[],scopePickShares:[],burstCollection:{pre:{total:100,completed:80},post:{total:5000,completed:4500}}};
 afterEach(()=>{cleanup();vi.unstubAllGlobals();window.history.replaceState(null,"","/");});
@@ -64,8 +66,27 @@ it('falls back to available weapons when a patch no longer contains the selected
  await screen.findByRole('heading', { name: 'PUBG 42.3 무기 메타' });
  expect((screen.getByLabelText('차트 무기') as HTMLSelectElement).value).toBe('ALL');
  expect((screen.getByLabelText('무기 분류') as HTMLSelectElement).value).toBe('ALL');
- expect(screen.getByText('선택한 범위의 일별 자료가 없습니다.')).toBeTruthy();
+ expect(within(screen.getByLabelText('분류별 채용률')).getByText('LMG')).toBeTruthy();
  expect(within(screen.getByLabelText('무기별 모바일 비교')).getByRole('heading', { name: 'M249' })).toBeTruthy();
+});
+
+it('shows category shares instead of the near-constant overall share by default',async()=>{
+ const point={date:'2026-09-09',period:'pre',scope:'category',player_match_count:100};
+ const daily=[['ALL',100],['DMR',40],['AR',70]].map(([category,count])=>({...point,weapon_name:category,weapon_category:category,weapon_pick_count:count}));
+ const trend=[...daily,{...daily[2],date:'2026-09-10',weapon_pick_count:50}];
+ const shares=[['ALL','pre',100],['ALL','post',100],['AR','pre',70],['AR','post',75],['DMR','pre',40]].map(([weapon_category,period,weapon_pick_count])=>({weapon_category,period,weapon_pick_count,player_match_count:100}));
+ vi.stubGlobal('fetch',vi.fn().mockResolvedValue(Response.json({...data,weapons:[...data.weapons,{...data.weapons[0],weapon_name:'Mini14',weapon_category:'DMR'}],dailyWeaponTrend:trend,scopePickShares:shares})));
+ render(createElement(WeaponMetaDashboard));
+ const items=within(await screen.findByLabelText('분류별 채용률')).getAllByRole('listitem');
+ expect(items.map(item=>item.textContent)).toEqual([expect.stringMatching(/^AR.*70\.0%.*75\.0%.*\+5\.0%p$/),expect.stringMatching(/^DMR.*40\.0%.*0\.0%.*-40\.0%p$/)]);
+ const rows=()=>JSON.parse(screen.getByTestId('chart-rows').textContent!);
+ // 9월 10일에는 DMR 행이 없다. 표본은 있으므로 빈칸이 아니라 0%다.
+ expect(rows()).toEqual([{label:'09/09',player_match_count:100,AR:70,DMR:40},{label:'09/10',player_match_count:100,AR:50,DMR:0}]);
+ fireEvent.change(screen.getByLabelText('무기 분류'),{target:{value:'AR'}});
+ expect(screen.queryByLabelText('분류별 채용률')).toBeNull();
+ expect(rows().map((row:{weapon_pick_share:number})=>row.weapon_pick_share)).toEqual([70,50]);
+ fireEvent.change(screen.getByLabelText('무기 분류'),{target:{value:'DMR'}});
+ expect(rows().map((row:{weapon_pick_share:number})=>row.weapon_pick_share)).toEqual([40,0]);
 });
 
 it('retries a failed ranker report in the standalone loadout tab', async () => {

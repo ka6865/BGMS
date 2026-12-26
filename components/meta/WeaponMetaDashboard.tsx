@@ -60,6 +60,12 @@ function categoryLabel(category: string) {
   return category === "CROSSBOW" ? "석궁류" : category;
 }
 
+// 분류를 골라도 같은 분류는 같은 색을 쓴다. 순서는 범례와 선을 그리는 순서다.
+const CATEGORY_COLORS: Record<string, string> = {
+  AR: "#338ced", DMR: "#e76624", SMG: "#00a888", SR: "#d28e05", SG: "#e24d8b", LMG: "#0aac23", CROSSBOW: "#9887ef",
+};
+const CATEGORY_ORDER = Object.keys(CATEGORY_COLORS);
+
 function comparisonMetrics(weapon: WeaponComparisonItem) {
   const { pre_patch: pre, post_patch: post } = weapon;
   const periods = [pre, post];
@@ -127,19 +133,35 @@ export default function WeaponMetaDashboard() {
   const filteredWeapons = useMemo(() => weapons.filter((weapon) => selectedCategory === "ALL" || weapon.weapon_category === selectedCategory), [selectedCategory, weapons]);
   const activeWeapon = filteredWeapons.find(weapon => weapon.weapon_name === selectedTrendWeapon);
   const patchDay = data?.patchStartedAt ? new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Seoul", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(data.patchStartedAt)) : "";
-  const dailyWeaponTrend = useMemo(() => (data?.dailyWeaponTrend || [])
-    .filter((point) => activeWeapon
-      ? point.scope === "weapon" && point.weapon_name === activeWeapon.weapon_name
-      : point.scope === "category" && point.weapon_category === selectedCategory)
-    .map((point) => ({
-    ...point,
-    label: point.date.slice(5).replace("-", "/") + (point.date === patchDay && point.period ? ` ${point.period === "pre" ? "전" : "후"}` : ""),
-    weapon_pick_share: point.player_match_count > 0 ? Number(((point.weapon_pick_count / point.player_match_count) * 100).toFixed(1)) : 0,
-  })), [activeWeapon, selectedCategory, data?.dailyWeaponTrend, patchDay]);
-  const maximumShare = Math.max(0, ...dailyWeaponTrend.map((point) => point.weapon_pick_share));
+  // 전체 채용률은 "아무 무기로든 피해를 준 경기"라 늘 100%에 가깝다. 전체 보기에서는 분류별 선으로 나눠 보여 준다.
+  const showCategories = !activeWeapon && selectedCategory === "ALL";
+  const trend = useMemo(() => {
+    const rows = new Map<string, Record<string, string | number>>();
+    const present = new Set<string>();
+    for (const point of data?.dailyWeaponTrend || []) {
+      if (point.player_match_count <= 0) continue;
+      const label = point.date.slice(5).replace("-", "/") + (point.date === patchDay && point.period ? ` ${point.period === "pre" ? "전" : "후"}` : "");
+      const row = rows.get(label) ?? { label, player_match_count: point.player_match_count };
+      rows.set(label, row);
+      const drawn = showCategories
+        ? point.scope === "category" && point.weapon_category in CATEGORY_COLORS
+        : activeWeapon
+          ? point.scope === "weapon" && point.weapon_name === activeWeapon.weapon_name
+          : point.scope === "category" && point.weapon_category === selectedCategory;
+      if (!drawn) continue;
+      const key = showCategories ? point.weapon_category : "weapon_pick_share";
+      row[key] = Number((point.weapon_pick_count * 100 / point.player_match_count).toFixed(1));
+      present.add(key);
+    }
+    const series = showCategories ? CATEGORY_ORDER.filter((category) => present.has(category)) : [...present];
+    // 서버는 그날 한 번도 쓰이지 않은 무기나 분류의 행을 보내지 않으므로, 표본이 있는 날은 0%로 채운다.
+    const unused = Object.fromEntries(series.map((key) => [key, 0]));
+    return { series, rows: series.length ? [...rows.values()].map((row) => ({ ...unused, ...row }) as Record<string, string | number>) : [] };
+  }, [activeWeapon, selectedCategory, showCategories, data?.dailyWeaponTrend, patchDay]);
+  const maximumShare = Math.max(0, ...trend.rows.flatMap((row) => trend.series.map((key) => Number(row[key]))));
   const [axisTop, tickStep] = axisScales.find(([ceiling]) => ceiling >= maximumShare * 1.1) ?? [100, 25];
   const axisTicks = Array.from({ length: axisTop / tickStep + 1 }, (_, index) => tickStep * index);
-  const patchMarker = dailyWeaponTrend.find(point => point.date === patchDay && point.period === "post")?.label;
+  const patchMarker = trend.rows.find((row) => String(row.label).endsWith(" 후"))?.label;
 
   const metrics = useMemo(() => {
     const selectedScope = activeWeapon ? null : selectedCategory;
@@ -183,6 +205,13 @@ export default function WeaponMetaDashboard() {
   const statusIcon = <ChevronDown aria-hidden="true" className="size-4 shrink-0 text-zinc-300 group-open:rotate-180" />;
   const comparison = filteredWeapons.map(weapon => ({ weapon, values: comparisonMetrics(weapon) }));
   const scopeName = activeWeapon?.weapon_name ?? categoryLabel(selectedCategory);
+  const lineColor = activeWeapon ? "#fbbf24" : CATEGORY_COLORS[selectedCategory] ?? "#fbbf24";
+  // 표본은 있는데 분류 행이 없으면 그 기간에 쓰이지 않은 것이므로 0%다.
+  const categoryShare = (category: string, period: "pre" | "post") => {
+    const matches = period === "pre" ? metrics.preMatchCount : metrics.postMatchCount;
+    const scope = data?.scopePickShares?.find((item) => item.weapon_category === category && item.period === period);
+    return matches > 0 ? (scope?.weapon_pick_count ?? 0) * 100 / matches : null;
+  };
 
   return (
     <div className="min-w-0 space-y-5 text-zinc-100 sm:space-y-7">
@@ -238,34 +267,52 @@ export default function WeaponMetaDashboard() {
       ) : <>
         <section className={`weapon-meta-chart min-w-0 p-3 sm:p-4 ${panelClass}`} style={{ touchAction: "pan-y" }} aria-labelledby="weapon-meta-trend-title">
           <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-            <h3 id="weapon-meta-trend-title" className="text-base font-bold sm:text-lg">일별 채용률 · {scopeName}</h3>
-            {dailyWeaponTrend.length > 0 && <span className="text-sm tabular-nums text-zinc-300">축 범위 0–{axisTop}%</span>}
+            <h3 id="weapon-meta-trend-title" className="text-base font-bold sm:text-lg">일별 채용률 · {showCategories ? "무기 분류별" : scopeName}</h3>
+            {trend.rows.length > 0 && <span className="text-sm tabular-nums text-zinc-300">축 범위 0–{axisTop}%</span>}
           </div>
-          {dailyWeaponTrend.length > 0 ? <>
-            <p className="mt-1 text-sm text-zinc-300">해당 무기로 피해를 준 경기의 비율</p>
+          {trend.rows.length > 0 ? <>
+            <p className="mt-1 text-sm text-zinc-300">{showCategories ? "각 분류의 무기로 피해를 준 경기의 비율 · 한 경기에 여러 분류가 함께 집계됩니다" : "해당 무기로 피해를 준 경기의 비율"}</p>
             <div className="mt-2 h-44 w-full sm:h-56" aria-label="일별 채용률 차트">
               <ResponsiveContainer width="100%" height="100%">
-                <LineChart data={dailyWeaponTrend} margin={{ top: 8, right: 20, left: 2, bottom: 4 }}>
+                <LineChart data={trend.rows} margin={{ top: 8, right: 20, left: 2, bottom: 4 }}>
                   <CartesianGrid stroke="#64748b55" vertical={false} />
                   <XAxis dataKey="label" minTickGap={24} tick={{ fill: "#cbd5e1", fontSize: 12 }} tickLine={false} axisLine={false} />
                   <YAxis domain={[0, axisTop]} ticks={axisTicks}
                     unit="%" tick={{ fill: "#cbd5e1", fontSize: 12 }} tickLine={false} axisLine={false} width={46} />
                   <Tooltip
                     contentStyle={{ background: "#18181b", border: "1px solid #52525b", borderRadius: 8, fontSize: 14 }}
-                    formatter={(value, _name, item) => [`${value ?? 0}% · 표본 ${item.payload.player_match_count}경기`, "채용률"]}
+                    labelFormatter={(label, payload) => `${label} · 표본 ${payload?.[0]?.payload.player_match_count ?? 0}경기`}
+                    itemSorter={(item) => -Number(item.value ?? 0)}
+                    itemStyle={{ color: "#e4e4e7", padding: 0 }}
+                    formatter={(value, name, item) => [<React.Fragment key="share"><span aria-hidden="true" style={{ color: item.color }}>■ </span>{name} {value ?? 0}%</React.Fragment>, null]}
                   />
                   {patchMarker && <ReferenceLine x={patchMarker} stroke="#a1a1aa" strokeDasharray="4 4" />}
-                  <Line type="linear" dataKey="weapon_pick_share" name="채용률" stroke="#fbbf24" strokeWidth={2}
-                    dot={{ r: 2.5, fill: "#fbbf24" }} activeDot={{ r: 5 }} isAnimationActive={false} />
+                  {showCategories ? trend.series.map((category) => (
+                    <Line key={category} type="linear" dataKey={category} name={categoryLabel(category)} stroke={CATEGORY_COLORS[category]} strokeWidth={2}
+                      dot={false} activeDot={{ r: 4 }} isAnimationActive={false} />
+                  )) : <Line type="linear" dataKey="weapon_pick_share" name="채용률" stroke={lineColor} strokeWidth={2}
+                    dot={{ r: 2.5, fill: lineColor }} activeDot={{ r: 5 }} isAnimationActive={false} />}
                 </LineChart>
               </ResponsiveContainer>
             </div>
           </> : <p className="mt-2 text-sm text-zinc-300">선택한 범위의 일별 자료가 없습니다.</p>}
           <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1.5 border-t border-slate-700/80 pt-3">
             <span className="text-sm font-semibold text-sky-200">패치 전후</span>
-            <MetricChange values={metrics.pick} delta={metrics.pickDelta} />
+            {!showCategories && <MetricChange values={metrics.pick} delta={metrics.pickDelta} />}
             <span className="text-sm tabular-nums text-zinc-300">표본 {metrics.preMatchCount} → {metrics.postMatchCount}경기</span>
           </div>
+          {showCategories && trend.series.length > 0 && <ul className="mt-2 grid gap-x-6 gap-y-1.5 sm:grid-cols-2 xl:grid-cols-3" aria-label="분류별 채용률">
+            {trend.series.map((category) => {
+              const pre = categoryShare(category, "pre");
+              const post = categoryShare(category, "post");
+              return <li key={category} className="flex min-w-0 items-center gap-2">
+                <span aria-hidden="true" className="h-0.5 w-4 shrink-0" style={{ backgroundColor: CATEGORY_COLORS[category] }} />
+                <span className="w-14 shrink-0 text-sm font-semibold text-slate-200">{categoryLabel(category)}</span>
+                <MetricChange values={[pre, post].map((share) => share === null ? "자료 없음" : `${share.toFixed(1)}%`)}
+                  delta={pre !== null && post !== null ? signedDelta(post - pre, 1, "%p") : undefined} />
+              </li>;
+            })}
+          </ul>}
         </section>
 
         <section aria-labelledby="weapon-meta-compare-title" className="min-w-0">
