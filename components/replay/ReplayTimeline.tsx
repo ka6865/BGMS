@@ -1,10 +1,10 @@
-import { FightControls } from "@/components/replay/FightControls";
+import { FightControls, type LoopControls } from "@/components/replay/FightControls";
 import { useReplayKeys, REPLAY_SPEEDS } from "@/hooks/useReplayKeys";
 import React from "react";
 import { Play, Pause, RotateCcw } from "lucide-react";
 import { PlayerTrajectory } from "@/types/replay3d";
 
-interface ReplayTimelineProps {
+interface ReplayTimelineProps extends LoopControls {
   currentTimeMs: number;
   setCurrentTimeMs: (t: number) => void;
   maxTimeMs: number;
@@ -27,6 +27,7 @@ export default function ReplayTimeline({
   setIsPlaying,
   playbackSpeed,
   setPlaybackSpeed,
+  loopRange, setLoopRange,
   deathMs,
   fightStarts,
   timelineMarkers,
@@ -97,7 +98,7 @@ export default function ReplayTimeline({
         })}
       </div>
 
-      <FightControls setSpeed={setPlaybackSpeed} deathMs={deathMs} setPlaying={setIsPlaying} speed={isPlaying ? playbackSpeed : 1} formatTime={formatTime} starts={fightStarts} time={currentTimeMs} seek={setCurrentTimeMs} />
+      <FightControls loopRange={loopRange} setLoopRange={setLoopRange} max={maxTimeMs} setSpeed={setPlaybackSpeed} deathMs={deathMs} setPlaying={setIsPlaying} speed={isPlaying ? playbackSpeed : 1} formatTime={formatTime} starts={fightStarts} time={currentTimeMs} seek={setCurrentTimeMs} />
       {/* 컨트롤 바 (모바일 반응형 2-row 최적화) */}
       <div className="px-3 py-2 flex flex-col md:flex-row md:items-center justify-between gap-2.5 bg-[#161b22]/98 sm:px-4 md:py-2.5 md:gap-3">
         {/* 1. 슬라이더 (모바일에선 1열 풀 배치로 넉넉하게 스크러빙) */}

@@ -142,7 +142,7 @@ const MapShell = memo(({
     
     const {
       events: telemetryEvents, loading: telemetryLoading, error: telemetryError,
-      isPlaying, setIsPlaying, playbackSpeed, setPlaybackSpeed,
+      isPlaying, setIsPlaying, playbackSpeed, setPlaybackSpeed, loopRange, setLoopRange,
       currentTimeMs, setCurrentTimeMs, maxTimeMs, currentStates, playheadRef, teamNames, zoneEvents,
       isFullMode
     } = useTelemetry(playbackId, playbackNickname, playbackPlatform, playbackMode, activeMapId, requestedStartMs, lessonId);
@@ -756,6 +756,7 @@ const MapShell = memo(({
                     showVision={showVision} onToggleVision={() => setShowVision(!showVision)}
                     autoZoom={autoZoom} onToggleAutoZoom={() => setAutoZoom(!autoZoom)}
                     followPlayer={followPlayer} onFollowPlayerChange={changeFollowPlayer}
+                    loopRange={loopRange} setLoopRange={setLoopRange}
                     deathMs={deathMs} fightStarts={fightStarts}
                     onClose={() => {
                       if (rankerLesson) { router.push("/learn"); return; }

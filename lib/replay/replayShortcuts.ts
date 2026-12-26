@@ -42,3 +42,12 @@ export function isHelpKey(key: string): boolean {
 }
 
 export const REPLAY_HELP_SEEN_KEY = "bgms.replay.helpSeen";
+
+export type ReplayLoop = { start: number; end: number };
+
+export function advanceReplayTime(next: number, max: number, loop: ReplayLoop | null) {
+  if (loop && loop.end > loop.start && loop.end <= max && next >= loop.end) {
+    return loop.start + (next - loop.end) % (loop.end - loop.start);
+  }
+  return Math.min(next, max);
+}

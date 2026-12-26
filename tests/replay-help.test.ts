@@ -4,13 +4,13 @@ import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import TelemetryPlayer from "@/components/map/TelemetryPlayer";
 import { ReplayHelpDialog } from "@/components/map/telemetry/ReplayHelpDialog";
-import { REPLAY_HELP_SEEN_KEY } from "@/lib/replay/replayShortcuts";
+import { advanceReplayTime, REPLAY_HELP_SEEN_KEY } from "@/lib/replay/replayShortcuts";
 
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
 const noop = () => {};
 const playerProps = {
-  events: [], teamNames: ["Me"], isPlaying: false, setIsPlaying: noop, playbackSpeed: 1, setPlaybackSpeed: noop,
+  loopRange: null, setLoopRange: noop, events: [], teamNames: ["Me"], isPlaying: false, setIsPlaying: noop, playbackSpeed: 1, setPlaybackSpeed: noop,
   currentTimeMs: 0, setCurrentTimeMs: noop, maxTimeMs: 60_000, loading: false, error: null,
   showZone: true, onToggleZone: noop, showCombatDots: true, onToggleCombatDots: noop, showShotDots: true, onToggleShotDots: noop,
   hiddenPlayers: [], onTogglePlayer: noop, showPlayerNames: false, onTogglePlayerNames: noop, showFlightPath: true, onToggleFlightPath: noop,
@@ -102,7 +102,7 @@ it("3D도 5초 이동과 저배속을 지원하고 배속 필드의 키는 무�
 it("교전 시작 3초 전에서 이전 교전을 누르면 한 단계 더 이동한다", async () => {
   const { FightControls } = await import("@/components/replay/FightControls");
   const seek = vi.fn();
-  render(React.createElement(FightControls, { setSpeed: noop, setPlaying: noop, starts: [8000, 48000], time: 45000, speed: 1, formatTime: String, seek }));
+  render(React.createElement(FightControls, { loopRange: null, setLoopRange: noop, max: 60000, setSpeed: noop, setPlaying: noop, starts: [8000, 48000], time: 45000, speed: 1, formatTime: String, seek }));
   fireEvent.click(screen.getByText("이전 교전"));
   expect(seek).toHaveBeenCalledWith(5000);
 });
@@ -134,4 +134,15 @@ it("사망 복기는 경기 시작 전으로 이동하지 않고 재생한다", 
   expect(seek).toHaveBeenCalledWith(0);
   expect(speed).toHaveBeenCalledWith(1);
   expect(play).toHaveBeenCalledWith(true);
+});
+
+it("15초 반복은 프레임 초과분을 보존하고 해제 후 끝에서 정지한다", () => {
+  const loop = { start: 5000, end: 20000 };
+  expect(advanceReplayTime(20100, 20000, loop)).toBe(5100);
+  expect(advanceReplayTime(50100, 20000, loop)).toBe(5100);
+  expect(advanceReplayTime(20100, 20000, null)).toBe(20000);
+  const setLoopRange = vi.fn();
+  render(React.createElement(TelemetryPlayer, { ...playerProps, currentTimeMs: 5000, setLoopRange }));
+  fireEvent.click(screen.getByText("15초 반복"));
+  expect(setLoopRange).toHaveBeenCalledWith(loop);
 });

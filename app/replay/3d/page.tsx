@@ -1,5 +1,6 @@
 "use client";
 
+import { advanceReplayTime, type ReplayLoop } from "@/lib/replay/replayShortcuts";
 import React, { useCallback, useEffect, useMemo, useRef, useState, Suspense } from "react";
 import { useSearchParams, useRouter } from "next/navigation";
 import * as THREE from "three";
@@ -383,6 +384,7 @@ function Replay3DContent() {
   // 플레이백 상태
   const [isPlaying, setIsPlaying] = useState(false);
   const [currentTimeMs, setCurrentTimeMs] = useState(0);
+  const [loopRange, setLoopRange] = useState<ReplayLoop | null>(null);
   const [playbackSpeed, setPlaybackSpeed] = useState(2);
   const [showBluezone, setShowBluezone] = useState(true);
   const [showTrajectories, setShowTrajectories] = useState(true);
@@ -451,6 +453,7 @@ function Replay3DContent() {
     setMaxTimeMs(0);
     setIsPlaying(false);
     setIsMapLoading(false);
+    setLoopRange(null);
     setCurrentTimeMs(0);
     setHiddenPlayers(new Set());
     setTrackingPlayer(null);
@@ -498,6 +501,7 @@ function Replay3DContent() {
 
     if (target === null) return;
 
+    setLoopRange(null);
     setCurrentTimeMs(target);
     currentTimeRef.current = target;
   }, [qStartSeconds, maxTimeMs, players.length]);
@@ -1360,7 +1364,7 @@ function Replay3DContent() {
       const delta = now - lastTime;
       lastTime = now;
 
-      const next = Math.min(currentTimeRef.current + delta * playbackSpeedRef.current, maxTimeRef.current);
+      const next = advanceReplayTime(currentTimeRef.current + delta * playbackSpeedRef.current, maxTimeRef.current, loopRange);
       currentTimeRef.current = next;
 
       if (next >= maxTimeRef.current) {
@@ -1379,7 +1383,7 @@ function Replay3DContent() {
 
     animationId = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(animationId);
-  }, [isPlaying]);
+  }, [isPlaying, loopRange]);
 
   // 선수별 기절 시각과 기절을 끝내는 시각(부활·사망·재배치)을 한 번만 모아 둔다.
   const knockTimeline = useMemo(() => {
@@ -1953,7 +1957,12 @@ function Replay3DContent() {
         {!errorMsg && players.length > 0 && (
           <ReplayTimeline
             currentTimeMs={currentTimeMs}
-            setCurrentTimeMs={setCurrentTimeMs}
+            loopRange={loopRange} setLoopRange={setLoopRange}
+            setCurrentTimeMs={time => {
+              setLoopRange(null);
+              currentTimeRef.current = time;
+              setCurrentTimeMs(time);
+            }}
             maxTimeMs={maxTimeMs}
             isPlaying={isPlaying}
             setIsPlaying={setIsPlaying}

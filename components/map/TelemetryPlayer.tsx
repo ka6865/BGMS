@@ -1,4 +1,4 @@
-import { FightControls } from "@/components/replay/FightControls";
+import { FightControls, type LoopControls } from "@/components/replay/FightControls";
 import { useReplayKeys, REPLAY_SPEEDS } from "@/hooks/useReplayKeys";
 import React, { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
@@ -8,7 +8,7 @@ import { SQUAD_COLORS } from "../../lib/replay/squadColors";
 import { REPLAY_HELP_SEEN_KEY, buildReplayShareUrl, isHelpKey, isTypingTarget } from "../../lib/replay/replayShortcuts";
 import { ReplayHelpDialog } from "./telemetry/ReplayHelpDialog";
 
-interface TelemetryPlayerProps {
+interface TelemetryPlayerProps extends LoopControls {
   events: TelemetryEvent[];
   teamNames: string[];
   isPlaying: boolean;
@@ -118,6 +118,7 @@ function TelemetryPlayerPanel({
   onToggleAutoZoom,
   followPlayer,
   onFollowPlayerChange,
+  loopRange, setLoopRange,
   deathMs,
   fightStarts,
   onClose,
@@ -320,7 +321,7 @@ function TelemetryPlayerPanel({
         </div>
 
         <div className="ml-auto flex flex-wrap items-center gap-1.5">
-          <FightControls setSpeed={setPlaybackSpeed} deathMs={deathMs} setPlaying={setIsPlaying} speed={isPlaying ? playbackSpeed : 1} formatTime={formatTime} starts={fightStarts} time={currentTimeMs} seek={setCurrentTimeMs} />
+          <FightControls loopRange={loopRange} setLoopRange={setLoopRange} max={maxTimeMs} setSpeed={setPlaybackSpeed} deathMs={deathMs} setPlaying={setIsPlaying} speed={isPlaying ? playbackSpeed : 1} formatTime={formatTime} starts={fightStarts} time={currentTimeMs} seek={setCurrentTimeMs} />
 
           <button
             type="button"

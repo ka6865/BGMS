@@ -1,4 +1,5 @@
 // BGMS Refreshed V2
+import { advanceReplayTime, type ReplayLoop } from "@/lib/replay/replayShortcuts";
 import { useState, useEffect, useRef, useCallback, type SetStateAction } from "react";
 import { fetchTelemetryPayload, TelemetryFetchError } from "../lib/pubg-analysis/fetchTelemetryPayload";
 import type { TelemetryMode, TelemetryPlatform } from "../lib/pubg-analysis/telemetryIdentity";
@@ -116,6 +117,7 @@ export function useTelemetry(
   const [expiresAt, setExpiresAt] = useState<string | null>(null);
 
   const [isPlaying, setIsPlaying] = useState(false);
+  const [loopRange, setLoopRange] = useState<ReplayLoop | null>(null);
   const [playbackSpeed, setPlaybackSpeed] = useState(1);
   const [currentTimeMs, setUiTimeMs] = useState(0);
   const [maxTimeMs, setMaxTimeMs] = useState(0);
@@ -142,12 +144,14 @@ export function useTelemetry(
   }, []);
 
   const setCurrentTimeMs = useCallback((value: SetStateAction<number>) => {
+    setLoopRange(null);
     commitPlayhead(typeof value === "function" ? value(playheadRef.current.timeMs) : value);
   }, [commitPlayhead]);
 
   const resetTelemetryState = useCallback(() => {
     if (timerRef.current !== null) cancelAnimationFrame(timerRef.current);
     timerRef.current = null;
+    setLoopRange(null);
     setEvents([]);
     setTeammates([]);
     setTeamNames([]);
@@ -279,7 +283,7 @@ export function useTelemetry(
       const now = Date.now();
       const deltaMs = now - lastUpdateRef.current;
       lastUpdateRef.current = now;
-      const nextTime = Math.min(playheadRef.current.timeMs + deltaMs * playbackSpeed, maxTimeMs);
+      const nextTime = advanceReplayTime(playheadRef.current.timeMs + deltaMs * playbackSpeed, maxTimeMs, loopRange);
       const reachedEnd = nextTime >= maxTimeMs;
       playheadRef.current = { timeMs: nextTime, states: advanceRef.current(nextTime) };
       if (reachedEnd || now - lastUiCommitRef.current >= PLAYBACK_UI_INTERVAL_MS) {
@@ -300,7 +304,7 @@ export function useTelemetry(
       setUiTimeMs(playheadRef.current.timeMs);
       setCurrentStates(playheadRef.current.states);
     };
-  }, [isPlaying, playbackSpeed, maxTimeMs]);
+  }, [isPlaying, playbackSpeed, maxTimeMs, loopRange]);
 
   const advancePlayhead = useCallback((currentTimeMs: number): Record<string, PlayerState> => {
     if (events.length === 0) return {};
@@ -454,6 +458,7 @@ export function useTelemetry(
     expiresAt,
     isPlaying,
     setIsPlaying,
+    loopRange, setLoopRange,
     playbackSpeed,
     setPlaybackSpeed,
     currentTimeMs,
