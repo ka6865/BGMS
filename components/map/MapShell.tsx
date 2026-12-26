@@ -269,7 +269,7 @@ const MapShell = memo(({
     );
     // 전멸 뒤 lite에는 다른 선수의 부활 이벤트만 드문드문 남으므로 타임라인은 "전멸 + 30초"에서 끝낸다.
     const replayEndMs = liteReplayEndMs(playbackMode, squadWipeMs, maxTimeMs);
-    const reachedLiteEnd = !rankerLesson && shouldOfferFullMatch({ mode: playbackMode, squadWipeMs, currentTimeMs, maxTimeMs });
+    const reachedLiteEnd = !loopRange && !rankerLesson && shouldOfferFullMatch({ mode: playbackMode, squadWipeMs, currentTimeMs, maxTimeMs });
     useEffect(() => {
       if (!reachedLiteEnd) return;
       if (isPlaying) setIsPlaying(false);

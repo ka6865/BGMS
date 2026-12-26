@@ -18,7 +18,9 @@ const SECTIONS: { title: string; items: { term: string; text: string }[] }[] = [
       { term: "스페이스", text: "재생과 정지" },
       { term: "← →", text: `${seconds(REPLAY_STEP_MS)}초 뒤로·앞으로, Shift를 함께 누르면 ${seconds(REPLAY_LONG_STEP_MS)}초` },
       { term: "타임라인", text: "누른 시각으로 이동합니다. 처치·기절·아군 기절 표시를 눌러도 그 시각으로 갑니다." },
-      { term: "다음 교전", text: `다음 아군 교전 ${seconds(FIGHT_LEAD_IN_MS)}초 전부터 재생합니다.` },
+      { term: "이전·다음 교전", text: `아군 교전 시작 ${seconds(FIGHT_LEAD_IN_MS)}초 전으로 이동합니다.` },
+      { term: "사망 복기", text: "검색한 선수의 마지막 사망 15초 전부터 1배속으로 재생합니다." },
+      { term: "15초 반복", text: "현재 시각부터 15초를 반복합니다. 다른 시각으로 이동하면 해제됩니다." },
       { term: "링크", text: "지금 시각부터 재생되는 주소를 복사합니다. 좁은 화면에서는 설정 안에 있습니다." },
       { term: "?", text: "이 사용법을 엽니다." },
     ],
@@ -50,7 +52,6 @@ const SECTIONS: { title: string; items: { term: string; text: string }[] }[] = [
     items: [
       { term: "착탄·연막", text: "투척물이 떨어진 지점과 연막 범위는 기록에 없어 던진 위치만 보여 줍니다." },
       { term: "시야", text: "누가 누구를 봤는지는 기록에 없어 인지 범위는 거리와 최근 교전으로 추정한 값입니다." },
-      { term: "15초 반복", text: "현재 시각부터 15초를 반복합니다. 다른 시각으로 이동하면 해제됩니다." },
       { term: "이동", text: "약 10초 간격의 위치 기록과 피격 지점을 연결한 추정 경로입니다." },
       { term: "경기 끝", text: "기본 리플레이는 우리 팀 전멸 30초 뒤까지입니다. 끝에서 경기 끝까지 이어 볼 수 있습니다." },
     ],

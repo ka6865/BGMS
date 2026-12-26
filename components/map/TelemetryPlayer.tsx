@@ -246,7 +246,7 @@ function TelemetryPlayerPanel({
           onChange={e => setCurrentTimeMs(Number(e.target.value))}
           className="absolute inset-0 w-full h-full opacity-0 cursor-pointer touch-none appearance-none [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:w-px [&::-webkit-slider-thumb]:h-full [&::-moz-range-thumb]:w-px [&::-moz-range-thumb]:border-0" />
         <div 
-          className="absolute top-0 left-0 h-full pointer-events-none bg-[#F2A900] opacity-80" 
+          className="absolute top-0 left-0 h-full pointer-events-none bg-[#F2A900] opacity-80"
           style={{ width: `${progressPercent}%` }}
         />
         
