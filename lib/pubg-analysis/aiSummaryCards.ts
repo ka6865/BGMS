@@ -1556,7 +1556,7 @@ function exceedsDebateEvidence(card: SummaryCard, text: string): boolean {
   const question = card.debateQuestion;
   if (card.topicId === "initiative") {
     // 선제 타격 분모는 이미 먼저 맞힌 교전이다. 첫 명중 실패나 상대 생사는 알 수 없다.
-    if (/(?:선제|첫\s*(?:타격|발|명중)|먼저)[^.!?]{0,16}(?:못\s*맞[히혀혔추춰췄]|맞[히추]지\s*못|빗나|줄줄이\s*새)|(?:적|상대)(?:을|를)?\s*살려\s*보/u.test(text)) return true;
+    if (/(?:선제|첫\s*(?:타격|발|명중)|먼저)[^.!?]{0,16}(?:못\s*맞[히혀혔힌힐힘추춰췄춘출춤]|맞[히추]지\s*못|빗나|줄줄이\s*새)|(?:적|상대)(?:을|를)?\s*살려\s*보/u.test(text)) return true;
     const focus = initiativeFocus(question);
     if ((focus === "pressure" || (question && DEBATE_QUESTIONS.initiative_rate.includes(question)))
       && /반격|먼저\s*맞고|피격\s*후|첫\s*(?:발|탄)|초탄|먼저\s*맞히는\s*(?:성과|비율|확률|능력)/u.test(text)) return true;
@@ -1565,7 +1565,7 @@ function exceedsDebateEvidence(card: SummaryCard, text: string): boolean {
   }
   if (card.topicId === "survival") {
     // 사망 페이즈는 팀 내 탈락 순서나 매 경기의 결과를 알려 주지 않는다.
-    if (/자기장[^.!?]{0,16}(?:빨개|붉어|줄기|줄어들|좁아|한참\s*남|절반|반도)|(?:방|건물|안전\s*구역)에\s*들어가기(?:도)?\s*전/u.test(text)) return true;
+    if (/자기장[^.!?]{0,16}(?:빨개|붉어|줄기|줄어들|줄지도?\s*않|좁아|(?:한참|한창|아직)\s*남|절반|반도)|(?:방|건물|안전\s*구역)에\s*들어가기(?:도)?\s*전/u.test(text)) return true;
     return /(?:먼저|첫\s*번째|제일\s*빨리)\s*(?:바닥에\s*)?(?:눕|누워|누웠|죽|사망|탈락|쓰러)|자꾸|번번이|매번|매\s*경기|판마다|때마다|항상|일상|반복|반도\s*못/u.test(text);
   }
   if (card.topicId !== "initiative" && card.topicId !== "duel") return false;
@@ -1623,6 +1623,7 @@ function plainSpicyWords(text: string): string {
     .replace(/사출\s*(?:당하|되)(?=는|고|면|지|니|네|자|기|다|잖)/gu, "쫓겨나")
     .replace(/사출\s*(?:당한|된)/gu, "쫓겨난")
     .replace(/사출\s*(?:당할|될)/gu, "쫓겨날")
+    .replace(/맞다이(?=야|라|지|네|니|더|다|고)/gu, "맞대결이")
     .replace(/맞다이는/gu, "맞대결은")
     .replace(/맞다이가/gu, "맞대결이")
     .replace(/맞다이를/gu, "맞대결을")
