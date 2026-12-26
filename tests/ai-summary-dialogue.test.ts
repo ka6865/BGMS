@@ -157,9 +157,12 @@ describe("최근 요약 토론 장면 근거", () => {
 
   it("판정 방향과 맞는 가장 뚜렷한 장면을 고른다", async () => {
     const { pickSummaryCardScene } = await import("@/lib/pubg-analysis/aiSummaryScenes");
-    expect(pickSummaryCardScene("initiative", "spicy", matches)).toEqual({ matchId: "m2", clock: "5:00", text: "미라마 경기 5:00 교전: 상대가 먼저 쐈고 이 교전에서 우리 팀만 3명 쓰러졌습니다." });
-    expect(pickSummaryCardScene("initiative", "kind", matches)?.text).toBe("에란겔 경기 15:00 교전: 우리 팀이 먼저 쐈고 이 교전에서 적 3명을 쓰러뜨렸습니다.");
+    expect(pickSummaryCardScene("initiative", "spicy", matches)).toEqual({ matchId: "m2", clock: "5:00", text: "미라마 경기 5:00 교전: 첫 공격 기록은 상대 쪽이고 이 교전에서 우리 팀만 3명 쓰러졌습니다." });
+    expect(pickSummaryCardScene("initiative", "kind", matches)?.text).toBe("에란겔 경기 15:00 교전: 첫 공격 기록은 우리 팀 쪽이고 이 교전에서 적 3명이 쓰러졌습니다.");
     expect(pickSummaryCardScene("survival", "spicy", matches)?.text).toBe("미라마 경기 8:00에 쓰러져 경기가 끝났습니다.");
+    const solo = [{ ...matches[0], gameMode: "solo-fpp" }];
+    expect(pickSummaryCardScene("initiative", "spicy", solo)?.text).toContain("나만 쓰러졌습니다");
+    expect(pickSummaryCardScene("initiative", "kind", solo)?.text).toContain("첫 공격 기록은 내 쪽");
     // 무승부, 지원하지 않는 주제, 맞는 장면이 없으면 붙이지 않는다.
     expect(pickSummaryCardScene("initiative", "draw", matches)).toBeNull();
     expect(pickSummaryCardScene("firepower", "spicy", matches)).toBeNull();
@@ -300,14 +303,24 @@ describe("기록에 맞춘 토론 질문", () => {
     }
   });
 
-  it("압박 우위와 선제 열세가 함께 확인되면 반박과 재반박이 같은 논점을 다룬다", () => {
+  it("엇갈리는 지표는 판정 방향을 우선하고 무승부는 중립 질문으로 둔다", () => {
+    const card = (seconds: number) => buildSummaryCards({ topics: ["교전 주도권", "화력", "포지셔닝"], context, evidence: [
+      { ...metric("initiative_rate", "선제 타격 성공률", 80, 60, "%"), numerator: 8, denominator: 10 },
+      metric("pressure_index", "평균 압박 지수", 2.1, 3),
+      metric("reaction_latency", "반격 시간", seconds, 1, "s"),
+    ] })[0];
+    expect(card(1.3).debateQuestion).toMatch(/부족|더 걸렸/);
+    expect(card(1)).not.toHaveProperty("debateQuestion");
+  });
+
+  it.each(["다음 교전 후 기록을 확인해 봐.", "압박만 넣고 정작 선제 타격은 번번이 실패하고 있잖아.", "맞고 나서 멍하니 서 있던 건 어쩔 거야?"])("압박 우위와 선제 열세에 맞지 않는 반박을 대체한다: %s", spicyOpinion => {
     const cards = buildSummaryCards({ topics: ["교전 주도권", "화력", "포지셔닝"], context, evidence: [
       { ...metric("initiative_rate", "선제 타격 성공률", 60, 70, "%"), numerator: 6, denominator: 10 },
       metric("pressure_index", "평균 압박 지수", 3.6, 3),
     ] });
     expect(cards[0].debateQuestion).toContain("압박 지수는 높은데");
     const result = normalizeSummaryCardFinal({ signature: "압박", actionItems: [], debateIssues: cards.map(card => ({
-      topicId: card.topicId, evidenceIds: card.evidenceIds, kindOpinion: "기록을 확인했습니다.", spicyOpinion: "다음 교전 후 기록을 확인해 봐.",
+      topicId: card.topicId, evidenceIds: card.evidenceIds, kindOpinion: "기록을 확인했습니다.", spicyOpinion: card.topicId === "initiative" ? spicyOpinion : "다음 교전 후 기록을 확인해 봐.",
     })) }, cards, options)!;
     const card = result.final.cards[0];
     expect(card.spicyOpinion).toContain("압박감");

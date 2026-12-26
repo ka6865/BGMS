@@ -2337,6 +2337,8 @@ export async function POST(request: Request) {
               data: validJsonString
             }) + "\n"));
 
+            // 모델 대사가 칸 검증을 통과해 실제로 쓰인 비율. 배포 전후 비교용 운영 로그다.
+            if (idResult) console.info("[AI-SUMMARY] dialogue_adoption", JSON.stringify({ requestId, ...idResult.dialogueAdoption }));
             // 검증된 카드만 부분 완료로 제공하며, 해석이 하나도 없으면 실패한다.
             if (useIdCards && !idResult?.usable) {
               validationFailed = true;
@@ -2344,8 +2346,6 @@ export async function POST(request: Request) {
             }
             const partial = useIdCards && !idResult?.cacheable;
             if (partial) console.warn("[AI-SUMMARY] Partial interpretation:", idResult?.rejectReasons.join(","));
-            // 모델 대사가 칸 검증을 통과해 실제로 쓰인 비율. 배포 전후 비교용 운영 로그다.
-            if (idResult) console.info("[AI-SUMMARY] dialogue_adoption", JSON.stringify({ requestId, ...idResult.dialogueAdoption }));
 
             // 3. Write to DB Cache
             if (isRouteAborted() || generationSignal.signal.aborted) throw new Error("AI summary request was aborted");

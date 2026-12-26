@@ -14,11 +14,13 @@ export interface SummaryCardScene {
 type SceneMatch = {
   matchId?: unknown;
   mapName?: unknown;
+  gameMode?: unknown;
   stats?: { winPlace?: unknown };
   matchReport?: { fights?: unknown };
   timeline?: unknown;
 };
 
+const isSolo = (match: SceneMatch) => match.gameMode === "solo" || match.gameMode === "solo-fpp";
 const finite = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value);
 
 function fightsOf(match: SceneMatch): MatchFight[] {
@@ -51,7 +53,7 @@ function best(candidates: Candidate[], recentOrder?: ReadonlyMap<string, number>
 
 /**
  * 주제와 승자에 맞는 장면 하나. 지원하는 주제만 고른다.
- * - 교전 주도권: 매운맛 승이면 상대가 먼저 쏴 우리 팀만 쓰러진 교전, 다정 승이면 우리가 먼저 쏴 적만 쓰러진 교전.
+ * - 교전 주도권: 매운맛 승이면 첫 공격 기록이 상대 쪽이고 아군만 쓰러진 교전, 다정 승이면 그 반대.
  * - 생존 운영: 매운맛 승이면 가장 이른 내 사망.
  */
 export function pickSummaryCardScene(topicId: SummaryTopicId, winner: SummaryCard["winner"], matches: readonly unknown[], recentOrder?: ReadonlyMap<string, number>): SummaryCardScene | null {
@@ -62,8 +64,8 @@ export function pickSummaryCardScene(topicId: SummaryTopicId, winner: SummaryCar
     return best(list.flatMap((match) => fightsOf(match)
       .filter((fight) => fight.openedBy === wanted.openedBy && fight.outcome === wanted.outcome)
       .map((fight) => winner === "spicy"
-        ? { match, ms: fight.startMs, weight: fight.teamDowns, describe: () => ` 교전: 상대가 먼저 쐈고 이 교전에서 우리 팀만 ${fight.teamDowns}명 쓰러졌습니다.` }
-        : { match, ms: fight.startMs, weight: fight.enemyDowns, describe: () => ` 교전: 우리 팀이 먼저 쐈고 이 교전에서 적 ${fight.enemyDowns}명을 쓰러뜨렸습니다.` })
+        ? { match, ms: fight.startMs, weight: fight.teamDowns, describe: () => ` 교전: 첫 공격 기록은 상대 쪽이고 이 교전에서 ${isSolo(match) ? "나만" : `우리 팀만 ${fight.teamDowns}명`} 쓰러졌습니다.` }
+        : { match, ms: fight.startMs, weight: fight.enemyDowns, describe: () => ` 교전: 첫 공격 기록은 ${isSolo(match) ? "내" : "우리 팀"} 쪽이고 이 교전에서 적 ${fight.enemyDowns}명이 쓰러졌습니다.` })
       .filter((candidate) => candidate.weight > 0)), recentOrder);
   }
   if (topicId === "survival" && winner === "spicy") {

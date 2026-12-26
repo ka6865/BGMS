@@ -559,7 +559,7 @@ const DEBATE_QUESTIONS: Record<string, readonly [string, string]> = {
 };
 
 // 판정에 실제로 쓰인 가장 큰 차이만 논점으로 삼는다. 보조·보류 지표는 제외한다.
-function debateQuestion(evidence: readonly SummaryEvidence[]): string | undefined {
+function debateQuestion(evidence: SummaryEvidence[]): string | undefined {
   const ranked = evidence.flatMap(row => {
     const gap = favorableGap(row);
     return gap === null ? [] : [{ metric: row.metricId, gap }];
@@ -567,7 +567,8 @@ function debateQuestion(evidence: readonly SummaryEvidence[]): string | undefine
   const best = ranked.find(row => row.gap > 0);
   const worst = ranked.find(row => row.gap < 0);
   if (best?.metric === "pressure_index" && worst?.metric === "initiative_rate") return PRESSURE_DEBATE;
-  const first = ranked[0];
+  const winner = serverWinner({ evidence });
+  const first = winner === "kind" ? best : winner === "spicy" ? worst : undefined;
   return first && DEBATE_QUESTIONS[first.metric]?.[first.gap > 0 ? 0 : 1];
 }
 
@@ -1356,7 +1357,7 @@ export function summaryCardDebatePlan(card: SummaryCard): { serverWinner: Summar
 }
 
 // 유리·불리 지표가 섞이면 차이 크기의 합으로 승자를 정하고, 합이 drawMax 이내로 비등할 때만 무승부다.
-function serverWinner(card: SummaryCard): SummaryCard["winner"] {
+function serverWinner(card: Pick<SummaryCard, "evidence">): SummaryCard["winner"] {
   // 보조 지표는 isUnfavorable이 판정하지 않으므로 대표 지표의 판정을 뒤집지 않는다.
   const gaps = card.evidence.map(favorableGap).filter((gap): gap is number => gap !== null);
   if (!gaps.length) return null;
@@ -1444,7 +1445,16 @@ function groundedVerdict(cards: SummaryCard[], recent?: RecentPattern): string {
 const PROSE_FIELD_CODES = ["kind", "spicy"] as const;
 
 /** 반박 칸 채택 기록. 모델 대사가 검증을 통과해 실제로 쓰였는지 운영 로그로 확인한다. 재반박은 서버 문장이라 기록하지 않는다. */
+type OpinionDefect = "missing" | "null" | "type" | "blank";
+function opinionDefect(value: unknown): OpinionDefect | undefined {
+  if (value === undefined) return "missing";
+  if (value === null) return "null";
+  if (typeof value !== "string") return "type";
+  return value.trim() ? undefined : "blank";
+}
+
 export interface SummaryDialogueAdoption {
+  fieldIssues?: { topicId: SummaryTopicId; kind?: OpinionDefect; spicy?: OpinionDefect; candidate: boolean }[];
   rebuttal: { adopted: number; total: number };
   dropped: string[];
 }
@@ -1513,6 +1523,15 @@ function pickBySeed<T>(items: readonly T[], seed: string): T {
   return items[hash % items.length];
 }
 
+// 비교 평균에 못 미쳐도 관측한 성공까지 없던 일로 만들거나, 승률로 독립 교전 능력을 단정할 수 없다.
+function exceedsDebateEvidence(card: SummaryCard, text: string): boolean {
+  if (card.topicId === "duel") return /독립적(?:인|으로)?[^.!?]{0,16}(?:능력|실력)/u.test(text);
+  if (card.topicId !== "initiative") return false;
+  if (/적극적으로\s*전장에\s*개입/u.test(text)) return true;
+  return /(?:선제|먼저\s*맞)[^.!?]{0,32}(?:번번이|매번|항상|전부|모두)[^.!?]{0,12}(?:실패|놓치|졌|지네)/u.test(text)
+    && card.evidence.some(row => row.metricId === "initiative_rate" && (row.numerator ?? 0) > 0);
+}
+
 /**
  * 모델 대사 한 칸의 문제 사유. 통과하면 null.
  * 숫자·비교 문구는 서버 사실 문장이 맡으므로 대사에는 쓰지 않는다.
@@ -1529,7 +1548,7 @@ function dialogueCellIssue(text: string, rules: {
   if (/평균|비교/u.test(trimmed)) return "comparison";
   if (findDisallowedLatinWords(trimmed).length) return "latin";
   if (SPICY_FORMAL_ENDING.test(trimmed)) return "tone";
-  if (hasUnsupportedSummaryInference(trimmed) || hasUnsupportedSummaryAdvice(trimmed) || cardConclusionRuleId(trimmed, rules.card)) return "judgment";
+  if (exceedsDebateEvidence(rules.card, trimmed) || hasUnsupportedSummaryInference(trimmed) || hasUnsupportedSummaryAdvice(trimmed) || cardConclusionRuleId(trimmed, rules.card)) return "judgment";
   if ((rules.roast !== "strong" || rules.card.topicId === "utility") && hasStrongJab(trimmed)) return "intensity";
   if (rules.roast && rules.roast !== "weak" && /살짝|한\s*끗|조금|약간|미미|별\s*차이\s*없/u.test(trimmed)) return "intensity";
   if (rules.roast && /더\s*적극적으로|더\s*열심히|분발해|더\s*노력해/u.test(trimmed)) return "generic";
@@ -1636,12 +1655,8 @@ export function normalizeSummaryCardFinal(input: unknown, cards: readonly Summar
   const normalizedCards = serverCards.map((serverCard) => {
     const issue = providerByTopic.get(serverCard.topicId);
     if (!issue) return serverCard;
-    const kindOpinion = nonEmptyString(issue.kindOpinion);
-    const spicyOpinion = nonEmptyString(issue.spicyOpinion);
-    if (!kindOpinion || !spicyOpinion) {
-      reject(`${serverCard.topicId}:fields`);
-      return unavailableCard(serverCard, "AI 응답의 필수 해석 필드가 유효하지 않습니다.");
-    }
+    const kindOpinion = nonEmptyString(issue.kindOpinion) ?? "";
+    const spicyOpinion = nonEmptyString(issue.spicyOpinion) ?? "";
 
     const sanitized = [kindOpinion, spicyOpinion].map((text) => sanitizeRequiredText(text,
       (value) => options.sanitizeCardText ? options.sanitizeCardText(value, serverCard) : options.sanitizeText(value)));
@@ -1699,6 +1714,20 @@ export function normalizeSummaryCardFinal(input: unknown, cards: readonly Summar
       return ruleId ? [`${serverCard.topicId}:conclusion:${PROSE_FIELD_CODES[index]}:${ruleId}`] : [];
     });
     const unsupportedConclusion = conclusionReasons.length > 0;
+    // 한쪽 누락도 근거와 남은 의견을 검사한 뒤 진단만 남긴다. 응답·저장 정책은 유지한다.
+    if (!kindOpinion || !spicyOpinion) {
+      const kind = opinionDefect(issue.kindOpinion);
+      const spicy = opinionDefect(issue.spicyOpinion);
+      const defect = kind ?? spicy;
+      const remaining = sanitized[kind ? 1 : 0];
+      const candidate = Boolean(kind) !== Boolean(spicy) && (defect === "missing" || defect === "blank")
+        && serverCard.dataStatus === "comparable" && serverWinner(serverCard) !== null
+        && referencesValid && !issueHasForeignMode && !unsupportedConclusion
+        && !remaining.empty && !remaining.changed && !isNeutralText(remaining.value) && !exceedsDebateEvidence(serverCard, remaining.value);
+      (dialogueAdoption.fieldIssues ??= []).push({ topicId: serverCard.topicId, kind, spicy, candidate });
+      reject(`${serverCard.topicId}:fields`);
+      return unavailableCard(serverCard, "AI 응답의 필수 해석 필드가 유효하지 않습니다.");
+    }
     // 중립 의견은 서버 근거와 지표별 점검으로 대신하므로 카드를 숨기지 않는다.
     const rejected = issueHasForeignMode || !referencesValid || proseRejected || unsupportedConclusion;
     if (rejected) {
@@ -1730,7 +1759,7 @@ export function normalizeSummaryCardFinal(input: unknown, cards: readonly Summar
     const hold = serverCard.evidence.find(row => row.userValue !== null && row.unavailableReason);
     const neutralOpinion = comparison || (hold ? `${hold.label}: ${hold.unavailableReason}` : "비교 자료가 없어 관측 기록만 확인했습니다.");
     const providerKind = sanitizedTexts[0].replace(kindComparison, "").trim();
-    const kindUsable = hasFavorable && providerKind && !isNeutralText(providerKind) && !sanitized[0].changed
+    const kindUsable = hasFavorable && providerKind && !exceedsDebateEvidence(serverCard, providerKind) && !isNeutralText(providerKind) && !sanitized[0].changed
       && !/\d|평균|비교/u.test(providerKind) && !(hasUnfavorable && STRONG_PRAISE.test(providerKind)) && !hasUnsupportedSummaryInference(kindOpinion) && !hasUnsupportedSummaryAdvice(kindOpinion);
     const intensity = summaryCardIntensity(serverCard);
     sanitizedTexts[0] = [kindComparison, kindUsable ? providerKind : ""].filter(Boolean).join(" ") || (weak ? weakKindOpinion(weak, intensity.roast) : neutralOpinion);
@@ -1751,14 +1780,19 @@ export function normalizeSummaryCardFinal(input: unknown, cards: readonly Summar
       const cell = sanitized[1].changed ? { value: null, issue: "sanitized" }
         : pickDialogueCell(sanitizedTexts[1], { card: serverCard, roast: intensity.roast, mustConcede: !hasUnfavorable },
           [spicyComparison, kindComparison].filter(Boolean).map(toSummarySpicyBanmal).concat(conditionalCheckText(sanitizedTexts[1], true) || []));
-      const key = cell.value?.replace(/[\s.!?。！？]/gu, "");
-      if (key && usedRebuttals.has(key)) {
-        dialogueAdoption.dropped.push(`${serverCard.topicId}:rebuttal:duplicate`);
-      } else if (cell.value && key) {
-        usedRebuttals.add(key);
-        rebuttal = cell.value;
-        dialogueAdoption.rebuttal.adopted += 1;
-      } else dialogueAdoption.dropped.push(`${serverCard.topicId}:rebuttal:${cell.issue}`);
+      // 압박과 선제 성과의 대비를 다루는 카드에서 다른 주제의 반박이 끼어들지 않게 한다.
+      if (pressureDebate && cell.value && !/압박|선제|먼저 (?:때|맞)/u.test(cell.value)) {
+        dialogueAdoption.dropped.push(`${serverCard.topicId}:rebuttal:off_topic`);
+      } else {
+        const key = cell.value?.replace(/[\s.!?。！？]/gu, "");
+        if (key && usedRebuttals.has(key)) {
+          dialogueAdoption.dropped.push(`${serverCard.topicId}:rebuttal:duplicate`);
+        } else if (cell.value && key) {
+          usedRebuttals.add(key);
+          rebuttal = cell.value;
+          dialogueAdoption.rebuttal.adopted += 1;
+        } else dialogueAdoption.dropped.push(`${serverCard.topicId}:rebuttal:${cell.issue}`);
+      }
     }
     sanitizedTexts[1] = hasUnfavorable
       ? toSummarySpicyBanmal([spicyComparison, rebuttal ?? spicyJab, conditionalCheckText(sanitizedTexts[1], true) || metricCheck(serverCard)].filter(Boolean).join(" "))
