@@ -1536,7 +1536,7 @@ export const RecentAISummary = ({
         >
           <div className="flex flex-col gap-1 min-w-0">
             <span className="text-[11px] text-indigo-400 font-black tracking-wide">{card.topic || "분석 항목"}</span>
-            <h4 className="text-lg font-black text-white group-hover:text-indigo-300 transition-colors break-words">{card.question || "분석 내용 로드 중..."}</h4>
+            <h4 className="text-lg font-black text-white group-hover:text-indigo-300 transition-colors break-words">{card.debateQuestion || card.question || "분석 내용 로드 중..."}</h4>
           </div>
           <div className="flex items-center gap-4 shrink-0 ml-4">
             <div className={`px-3 py-1 rounded-full text-[11px] font-black uppercase tracking-tighter ${winner === "spicy" ? "bg-red-500/20 text-red-400 border border-red-500/30" :
@@ -1578,10 +1578,10 @@ export const RecentAISummary = ({
               </div>
             </div>
 
-            {interpretationReady && card.scene && (
+            {interpretationReady && (card.matchCase || card.scene) && (
               <p className="mt-4 flex flex-wrap items-center gap-2 text-xs text-gray-400">
-                <span className="shrink-0 rounded-full border border-indigo-400/30 bg-indigo-500/10 px-2 py-0.5 font-black text-indigo-300">장면 근거</span>
-                <span className="min-w-0 break-words">{card.scene.text}</span>
+                <span className="shrink-0 rounded-full border border-indigo-400/30 bg-indigo-500/10 px-2 py-0.5 font-black text-indigo-300">{card.matchCase ? "경기 사례" : "장면 근거"}</span>
+                <span className="min-w-0 break-words">{card.matchCase ?? card.scene?.text}</span>
               </p>
             )}
 
