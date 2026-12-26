@@ -1525,11 +1525,16 @@ function pickBySeed<T>(items: readonly T[], seed: string): T {
 
 // 비교 평균에 못 미쳐도 관측한 성공까지 없던 일로 만들거나, 승률로 독립 교전 능력을 단정할 수 없다.
 function exceedsDebateEvidence(card: SummaryCard, text: string): boolean {
-  if (card.topicId === "duel") return /독립적(?:인|으로)?[^.!?]{0,16}(?:능력|실력)/u.test(text);
-  if (card.topicId !== "initiative") return false;
-  if (/적극적으로\s*전장에\s*개입/u.test(text)) return true;
-  return /(?:선제|먼저\s*맞)[^.!?]{0,32}(?:번번이|매번|항상|전부|모두)[^.!?]{0,12}(?:실패|놓치|졌|지네)/u.test(text)
-    && card.evidence.some(row => row.metricId === "initiative_rate" && (row.numerator ?? 0) > 0);
+  if (card.topicId !== "initiative" && card.topicId !== "duel") return false;
+  const succeeded = card.evidence.some(row => row.metricId === "initiative_rate" && (row.numerator ?? 0) > 0);
+  return text.split(/[.!?。！？\n]/u).some(sentence => {
+    if (card.topicId === "duel") {
+      return /독립적|혼자서|혼자도/u.test(sentence) && /능력|실력/u.test(sentence);
+    }
+    if (/적극적/u.test(sentence) && /전장/u.test(sentence) && /개입/u.test(sentence)) return true;
+    return succeeded && /선제|먼저\s*맞/u.test(sentence)
+      && /번번이|매번|항상|전부|모두|한\s*번도/u.test(sentence);
+  });
 }
 
 /**

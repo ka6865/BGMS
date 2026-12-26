@@ -313,7 +313,29 @@ describe("기록에 맞춘 토론 질문", () => {
     expect(card(1)).not.toHaveProperty("debateQuestion");
   });
 
-  it.each(["다음 교전 후 기록을 확인해 봐.", "압박만 넣고 정작 선제 타격은 번번이 실패하고 있잖아.", "맞고 나서 멍하니 서 있던 건 어쩔 거야?"])("압박 우위와 선제 열세에 맞지 않는 반박을 대체한다: %s", spicyOpinion => {
+  it("다정 코치도 압박과 승률로 태도나 개인 능력을 단정하지 않는다", () => {
+    const cards = buildSummaryCards({ topics: ["교전 주도권", "1:1 결정력", "화력"], context, evidence: [
+      metric("pressure_index", "평균 압박 지수", 4, 3),
+      { ...metric("duel_win_rate", "1:1 교전 승률", 75, 50, "%"), numerator: 15, denominator: 20 },
+    ] });
+    const result = normalizeSummaryCardFinal({ signature: "압박", actionItems: [], debateIssues: cards.map(card => ({
+      topicId: card.topicId, evidenceIds: card.evidenceIds, spicyOpinion: "이번 기록은 인정할게.",
+      kindOpinion: card.topicId === "initiative" ? "전장에 적극적으로 개입했습니다." : "혼자서도 싸울 수 있는 실력이 증명됐습니다.",
+    })) }, cards, options)!;
+    for (const card of result.final.cards.slice(0, 2)) {
+      expect(card.winner).toBe("kind");
+      expect(card.kindOpinion).not.toMatch(/개입|실력/u);
+    }
+  });
+
+  it.each([
+    "다음 교전 후 기록을 확인해 봐.",
+    "압박만 넣고 정작 선제 타격은 번번이 실패하고 있잖아.",
+    "압박하면 뭐해, 번번이 선제 타격에 실패하는데.",
+    "압박은 잘 줬어도 선제 타격은 한 번도 성공 못 했네.",
+    "압박은 높아도 먼저 맞힌 교전은 모두 졌잖아.",
+    "맞고 나서 멍하니 서 있던 건 어쩔 거야?",
+  ])("압박 우위와 선제 열세에 맞지 않는 반박을 대체한다: %s", spicyOpinion => {
     const cards = buildSummaryCards({ topics: ["교전 주도권", "화력", "포지셔닝"], context, evidence: [
       { ...metric("initiative_rate", "선제 타격 성공률", 60, 70, "%"), numerator: 6, denominator: 10 },
       metric("pressure_index", "평균 압박 지수", 3.6, 3),
