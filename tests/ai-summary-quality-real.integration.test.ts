@@ -143,13 +143,13 @@ afterAll(async () => {
   vi.restoreAllMocks();
 });
 (enabled ? describe : describe.skip)('recent maximum ten match summary quality on frozen actual records', () => {
-  it('keeps the two-player fixture quality checks and captures one final outcome per response', async () => {
+  it('keeps the selected fixture quality checks and captures one final outcome per response', async () => {
     const configured = process.env.AI_SUMMARY_QUALITY_PLAYERS?.split(',').map(value => value.trim().toLowerCase()).filter(Boolean);
     const defaultPlayers = ['KangHeeSung_', 'MiaeQ_Q'].map(value => value.toLowerCase());
     const availablePlayers = [...new Set(audit.rows.filter(row => row.platform === 'steam').map(row => String(row.player_id).toLowerCase()))]
       .filter(player => audit.rows.filter(row => row.platform === 'steam' && String(row.player_id).toLowerCase() === player).length >= 10);
     const players = configured?.length ? configured : defaultPlayers.every(player => availablePlayers.includes(player)) ? defaultPlayers : availablePlayers.slice(0, 2);
-    expect(players).toHaveLength(2);
+    expect(players).toHaveLength(configured?.length === 1 ? 1 : 2);
     for (const nickname of players) {
       const rows = audit.rows.filter(row => row.platform === 'steam' && String(row.player_id).toLowerCase() === nickname);
       expect(rows.length).toBeGreaterThanOrEqual(10);

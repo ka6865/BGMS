@@ -74,6 +74,7 @@ export interface SummaryCard {
   topicId: SummaryTopicId;
   topic: string;
   question: string;
+  debateQuestion?: string;
   evidenceIds: string[];
   evidence: SummaryEvidence[];
   context: SummaryEvidenceContext;
@@ -86,6 +87,7 @@ export interface SummaryCard {
   counterOpinion?: string;
   /** 판정 방향과 맞는 경기 장면 근거. 서버가 기록에서 고르며 맞는 장면이 없으면 없다. */
   scene?: SummaryCardScene;
+  matchCase?: string;
   reason: string;
   evaluation: string;
   winner: "kind" | "spicy" | "draw" | null;
@@ -544,6 +546,40 @@ function topicQuestion(topicId: SummaryTopicId, dataStatus: SummaryDataStatus): 
     : definition.defaultQuestion;
 }
 
+const PRESSURE_DEBATE = "압박 지수는 높은데 선제 타격 성공률은 낮다면, 주도권을 잡았다고 볼 수 있을까?";
+const DEBATE_QUESTIONS: Record<string, readonly [string, string]> = {
+  damage_average: ["평균 피해량이 얼마나 앞섰고, 화력을 강점으로 볼 수 있을까?", "평균 피해량은 비슷한 조건의 평균보다 얼마나 낮았을까?"],
+  initiative_rate: ["먼저 맞힌 교전에서 승기를 얼마나 잘 잡았을까?", "먼저 맞힌 교전의 성공률은 얼마나 아쉬웠을까?"],
+  pressure_index: ["상대를 압박한 정도는 얼마나 돋보였을까?", "교전에서 상대에게 준 압박은 얼마나 부족했을까?"],
+  reaction_latency: ["첫 반격까지 걸린 시간은 얼마나 빨랐을까?", "첫 반격까지 얼마나 더 걸렸을까?"],
+  counter_failure_rate: ["먼저 맞고도 3초 안에 얼마나 잘 대응했을까?", "먼저 맞고 3초 안에 대응하지 못한 비율은 얼마나 높았을까?"],
+  duel_win_rate: ["1:1 교전 승률을 이번 기록의 강점으로 볼 수 있을까?", "1:1 교전 승률은 비교 평균에 얼마나 못 미쳤을까?"],
+  backup_latency: ["아군을 눕힌 적을 처치하기까지 얼마나 빨랐을까?", "아군을 눕힌 적을 처치하기까지 얼마나 더 걸렸을까?"],
+  isolation_average: ["고립 지수는 비교 평균보다 얼마나 낮았을까?", "고립 지수는 비교 평균보다 얼마나 높았을까?"],
+  death_phase: ["평균적으로 자기장 몇 단계까지 버텼을까?", "평균적으로 자기장 몇 단계나 일찍 탈락했을까?"],
+};
+
+function initiativeFocus(question?: string) {
+  if (!question) return;
+  if (question === PRESSURE_DEBATE) return "pressure";
+  if (DEBATE_QUESTIONS.reaction_latency.includes(question)) return "reaction_latency";
+  if (DEBATE_QUESTIONS.counter_failure_rate.includes(question)) return "counter_failure_rate";
+}
+
+// 판정에 실제로 쓰인 가장 큰 차이만 논점으로 삼는다. 보조·보류 지표는 제외한다.
+function debateQuestion(evidence: SummaryEvidence[]): string | undefined {
+  const ranked = evidence.flatMap(row => {
+    const gap = favorableGap(row);
+    return gap === null ? [] : [{ metric: row.metricId, gap }];
+  }).sort((a, b) => Math.abs(b.gap) - Math.abs(a.gap));
+  const best = ranked.find(row => row.gap > 0);
+  const worst = ranked.find(row => row.gap < 0);
+  if (best?.metric === "pressure_index" && worst?.metric === "initiative_rate") return PRESSURE_DEBATE;
+  const winner = serverWinner({ evidence });
+  const first = winner === "kind" ? best : winner === "spicy" ? worst : undefined;
+  return first && DEBATE_QUESTIONS[first.metric]?.[first.gap > 0 ? 0 : 1];
+}
+
 function cloneEvidence(evidence: SummaryEvidence): SummaryEvidence {
   return {
     ...evidence,
@@ -638,6 +674,8 @@ function validateCardCatalog(cards: readonly SummaryCard[]): SummaryCard[] | nul
     const expectedTopic = topicDefinitionForId(topicId)?.topic;
     if (!expectedTopic) return null;
     if (topic !== expectedTopic || question !== topicQuestion(topicId, derivedDataStatus)) return null;
+    const focus = card.debateQuestion === undefined ? undefined : debateQuestion(copiedEvidence);
+
     const analysisReason = card.analysisReason === undefined ? undefined : nonEmptyString(card.analysisReason);
     if (card.analysisReason !== undefined && !analysisReason) return null;
     const rawScene = card.scene as unknown;
@@ -652,6 +690,7 @@ function validateCardCatalog(cards: readonly SummaryCard[]): SummaryCard[] | nul
       topicId,
       topic,
       question,
+      ...(focus && card.debateQuestion === focus ? { debateQuestion: focus } : {}),
       evidenceIds: [...evidenceIds],
       evidence: copiedEvidence,
       context,
@@ -661,7 +700,9 @@ function validateCardCatalog(cards: readonly SummaryCard[]): SummaryCard[] | nul
       kindOpinion,
       spicyOpinion,
       ...(counterOpinion ? { counterOpinion } : {}),
-      ...(scene ? { scene } : {}),
+      ...(scene && topicId !== "initiative" ? { scene } : {}),
+      ...(winner && focus && focus === card.debateQuestion && initiativeFocus(focus) && nonEmptyString(card.matchCase)
+        ? { matchCase: card.matchCase as string } : {}),
       reason,
       evaluation,
       winner,
@@ -1006,12 +1047,14 @@ export function buildSummaryCards(input: {
       .map(cloneEvidence)
       .map((row) => OBSERVATION_ONLY_METRIC_IDS.has(row.metricId) ? observationOnlyEvidence(row) : row);
     const dataStatus = dataStatusForEvidence(topicEvidence);
+    const focus = debateQuestion(topicEvidence);
     const observedIds = topicEvidence.filter(isObservedEvidence).map((item) => item.id);
     const analysisStatus: SummaryAnalysisStatus = dataStatus === "unavailable" ? "unavailable" : "pending";
     return {
       topicId,
       topic: definition.topic,
       question: topicQuestion(topicId, dataStatus),
+      ...(focus ? { debateQuestion: focus } : {}),
       evidenceIds: observedIds,
       evidence: topicEvidence,
       context: cloneContext(context),
@@ -1143,13 +1186,24 @@ function observationOpinions(card: SummaryCard, comparison: string): { kind: str
  * 모두 불리한 카드의 다정한 의견. 차이 크기에 따라 말을 나눈다.
  * 이전에는 차이와 상관없이 "… 지표는 이번 관측에서 비교 평균에 못 미쳤습니다."가 운영 화력 카드 39장에 똑같이 나왔다(2026-12-06).
  */
+const PRESSURE_OPENING = "먼저 맞힌 뒤의 성과가 아쉬워도, 상대에게 준 압박까지 깎아내릴 이유는 없죠.";
+const DUEL_OPENING = "몇 판에서 크게 밀렸는지, 고르게 밀렸는지는 이 승률만으론 몰라요. 어떤 교전에서 차이가 났는지 나눠 볼까요?";
+const SURVIVAL_OPENING = "그래도 언제 쓰러졌는지와 왜 쓰러졌는지는 따로 봐야 해요.";
+// 모델이 자주 넘는 선을 카드 근거 옆에 적는다. 대사 필터(exceedsDebateEvidence)와 같은 기준이다.
+const SPICY_GUIDES: Partial<Record<SummaryTopicId, string>> = {
+  initiative: "이미 내가 먼저 맞힌 교전만 셉니다. 먼저 맞힌 뒤 성과와 압박의 차이만 비꼬세요. 압박에 준 점수를 마무리 성적에도 줄 수 있는지 다정 코치에게 되물어 보세요.",
+  duel: "맞대결 성적표를 놓고 말을 돌리는 다정 코치를 비꼬세요. 승률만으로 패배 원인, 교전 양상, 연패, 진 판 수를 단정하지 마세요.",
+  survival: "빠른 퇴장은 서버가 이미 설명합니다. 다정 코치에게 짧은 가정형 농담 하나로만 답하세요. 예를 들어 로비에 오래 있으면 무슨 황당한 일이 생길지 상상하세요. 실제 경기 상황이나 탈락 빈도는 쓰지 마세요.",
+};
+
 function weakKindOpinion(row: SummaryEvidence, intensity: SummaryIntensity | null): string {
   // 1:1은 주제 선정용 차이 보정과 별개로 실제 비교 방향과 표본을 알린다.
   if (row.metricId === "duel_win_rate") {
     const scope = row.userMatchCount ? `관측한 ${row.userMatchCount}경기의 ` : "";
-    return `${scope}1:1 평균 승률은 비교 평균보다 낮습니다. 경기마다 교전 횟수가 다를 수 있어 전체 전적도 함께 살펴보세요.`;
+    return `${scope}1:1 평균 승률은 비교 평균보다 낮습니다. ${DUEL_OPENING}`;
   }
   const comparison = buildSummaryCardComparisonText({ evidence: [row] });
+  if (row.metricId === "death_phase") return `${comparison} ${SURVIVAL_OPENING}`;
   if (intensity === "weak") return `${comparison} 다음 경기에서도 같은 차이가 나는지 지켜보세요.`;
   if (intensity === "strong") return `${comparison} 차이가 커서 다음 경기에서 가장 먼저 살펴볼 지표입니다.`;
   return `${comparison} 이번 복기에서 짚어볼 만한 차이입니다.`;
@@ -1318,13 +1372,20 @@ function strongestMetric(cards: readonly SummaryCard[]): SummaryEvidence | null 
 }
 
 /** 프롬프트에 넘기는 카드별 토론 계획. 승자와 강도는 서버가 정하고 모델은 말투만 맞춘다. */
-export function summaryCardDebatePlan(card: SummaryCard): { serverWinner: SummaryCard["winner"]; roastIntensity: SummaryIntensity | null; praiseIntensity: SummaryIntensity | null } {
+export function summaryCardDebatePlan(card: SummaryCard): { serverWinner: SummaryCard["winner"]; roastIntensity: SummaryIntensity | null; praiseIntensity: SummaryIntensity | null; kindOpening?: string; spicyGuide?: string } {
   const intensity = summaryCardIntensity(card);
-  return { serverWinner: card.dataStatus === "comparable" ? serverWinner(card) : null, roastIntensity: intensity.roast, praiseIntensity: intensity.praise };
+  const winner = card.dataStatus === "comparable" ? serverWinner(card) : null;
+  const kindOpening = card.debateQuestion === PRESSURE_DEBATE ? PRESSURE_OPENING
+    : winner === "spicy" && card.topicId === "duel" ? DUEL_OPENING
+    : winner === "spicy" && card.topicId === "survival" ? SURVIVAL_OPENING : undefined;
+  const spicyGuide = card.topicId === "survival" && intensity.roast === "weak"
+    ? "생존 차이가 작습니다. 탈락 시점이나 빈도를 과장하지 말고 다정 코치의 설명에 가볍게 반문하세요."
+    : SPICY_GUIDES[card.topicId];
+  return { serverWinner: winner, roastIntensity: intensity.roast, praiseIntensity: intensity.praise, ...(kindOpening ? { kindOpening, spicyGuide } : {}) };
 }
 
 // 유리·불리 지표가 섞이면 차이 크기의 합으로 승자를 정하고, 합이 drawMax 이내로 비등할 때만 무승부다.
-function serverWinner(card: SummaryCard): SummaryCard["winner"] {
+function serverWinner(card: Pick<SummaryCard, "evidence">): SummaryCard["winner"] {
   // 보조 지표는 isUnfavorable이 판정하지 않으므로 대표 지표의 판정을 뒤집지 않는다.
   const gaps = card.evidence.map(favorableGap).filter((gap): gap is number => gap !== null);
   if (!gaps.length) return null;
@@ -1412,8 +1473,17 @@ function groundedVerdict(cards: SummaryCard[], recent?: RecentPattern): string {
 const PROSE_FIELD_CODES = ["kind", "spicy"] as const;
 
 /** 반박 칸 채택 기록. 모델 대사가 검증을 통과해 실제로 쓰였는지 운영 로그로 확인한다. 재반박은 서버 문장이라 기록하지 않는다. */
+type OpinionDefect = "missing" | "null" | "type" | "blank";
+function opinionDefect(value: unknown): OpinionDefect | undefined {
+  if (value === undefined) return "missing";
+  if (value === null) return "null";
+  if (typeof value !== "string") return "type";
+  return value.trim() ? undefined : "blank";
+}
+
 export interface SummaryDialogueAdoption {
-  rebuttal: { adopted: number; total: number };
+  fieldIssues?: { topicId: SummaryTopicId; kind?: OpinionDefect; spicy?: OpinionDefect; candidate: boolean }[];
+  rebuttal: { adopted: number; total: number; recovered?: number };
   dropped: string[];
 }
 
@@ -1430,7 +1500,7 @@ function hasStrongJab(text: string): boolean {
   }
   return false;
 }
-const SPICY_FORMAL_ENDING = /(?:니다|세요|십시오)[.!?]?$/u;
+const SPICY_FORMAL_ENDING = /(?:니다|세요|십시오|시죠)[.!?]?$/u;
 const SPICY_CONCEDES = /인정/u;
 
 type CounterTopicLines = Readonly<Record<"kind" | "spicy", readonly string[]>>;
@@ -1481,6 +1551,50 @@ function pickBySeed<T>(items: readonly T[], seed: string): T {
   return items[hash % items.length];
 }
 
+// 비교 평균에 못 미쳐도 관측한 성공까지 없던 일로 만들거나, 승률로 독립 교전 능력을 단정할 수 없다.
+function exceedsDebateEvidence(card: SummaryCard, text: string): boolean {
+  // 같은 조건의 다른 플레이어와 비교한 값으로 시간에 따른 변화는 알 수 없다.
+  if (/(?:자꾸|점점|갈수록|계속|꾸준히)\s*(?:떨어|오르|올라|내려|하락|상승|낮아|높아|일찍|늦게)|(?:상승|하락)세/u.test(text)) return true;
+  if (/눈빛|동네북|앞만\s*보고\s*달|먼저\s*누워|쫓기기만|뒤로\s*갈수록/u.test(text)) return true;
+  if (/(?:팀원|동료|아군|우리\s*팀)[^.!?]{0,16}(?:멘탈|탓|때문|못해|못하|못했|실력)|팀\s*운(?!영)/u.test(text)) return true;
+  // 다정 코치의 변호를 놀리는 말과 플레이어가 핑계를 댔다고 꾸민 말을 구분한다.
+  const playerText = card.topicId === "duel"
+    ? text.replace(/(?:다정|착한맛)\s*코치(?:님)?의\s*핑계/gu, "코치의 변호")
+    : text;
+  if (/맨날|고정\s*코스|근성|핑계|변명|허세|입만\s*살|질질\s*짜|징징|맞다이\s*까|실력\s*(?:이\s*)?(?:부족|없|문제)|상습|이름도\s*못/u.test(playerText)) return true;
+  const question = card.debateQuestion;
+  if (card.topicId === "initiative") {
+    // 선제 타격 분모는 이미 먼저 맞힌 교전이다. 첫 명중 실패나 상대 생사는 알 수 없다.
+    if (/(?:선제|첫\s*(?:타격|발|명중)|먼저)[^.!?]{0,16}(?:못\s*맞[히혀혔힌힐힘추춰췄춘출춤]|맞[히추]지\s*못|빗나|줄줄이\s*새)|(?:적|상대)(?:을|를)?\s*살려\s*보/u.test(text)) return true;
+    const focus = initiativeFocus(question);
+    if ((focus === "pressure" || (question && DEBATE_QUESTIONS.initiative_rate.includes(question)))
+      && /반격|먼저\s*맞고|주도권\s*잡았다면서|피격\s*후|첫\s*(?:발|탄)|초탄|먼저\s*맞히는\s*(?:성과|비율|확률|능력)/u.test(text)) return true;
+    if ((focus === "reaction_latency" || focus === "counter_failure_rate")
+      && /선제|선공|먼저\s*(?:맞히|맞혀|맞힌|때리|때렸)/u.test(text)) return true;
+  }
+  if (card.topicId === "survival") {
+    // 사망 페이즈는 팀 내 탈락 순서나 매 경기의 결과를 알려 주지 않는다.
+    if (/(?:자주|수시로)\s*(?:가|오|들|퇴|눕|죽|나가)/u.test(text)) return true;
+    if (/자기장[^.!?]{0,16}(?:빨개|붉어|줄기|줄어들|줄지도?\s*않|좁아|(?:한참|한창|아직)\s*남|절반|반도)|(?:방|건물|안전\s*구역)에\s*들어가기(?:도)?\s*전/u.test(text)) return true;
+    return /(?:먼저|첫\s*번째|제일\s*빨리)\s*(?:바닥에\s*)?(?:눕|누워|누웠|죽|사망|탈락|쓰러)|자꾸|번번이|매번|매\s*경기|판마다|페이즈마다|때마다|항상|일상|반복|반도\s*못/u.test(text);
+  }
+  if (card.topicId !== "initiative" && card.topicId !== "duel") return false;
+  const succeeded = card.evidence.some(row => row.metricId === "initiative_rate" && (row.numerator ?? 0) > 0);
+  return text.split(/[.!?。！？\n]/u).some(sentence => {
+    if (card.topicId === "duel") {
+      if (/(?:힘싸움|에임|조준|자리\s*선택|피지컬|총싸움)[^.!?]{0,15}(?:에서\s*(?:진|졌|밀)|때문|탓|패인|부족해서)|마주치면\s*고개부터\s*숙/u.test(sentence)) return true;
+      if (/(?:매번|번번이|전부|모두|때마다)[^.!?]{0,24}(?:지고|지잖|졌|밀려|밀린|밀렸|패배|퍼\s*줬|내줬)/u.test(sentence)
+        && card.evidence.some(row => row.metricId === "duel_win_rate" && (evidenceNumericValue(row, "user") ?? 0) > 0)) return true;
+      if (/연패|(?:마주치|부딪히|붙)(?:면|기만\s*하면)\s*(?:지고|지는|지기|져|졌|밀리|녹|무릎)|맞대결마다|줄줄이|(?:다|전부|모두)\s*깨(?:져|진|졌)|매번|번번이|교전마다|교전\s*상황마다|계속\s*(?:밀리|밀려|지잖|졌)/u.test(sentence)) return true;
+      return /독립적|혼자서|혼자도/u.test(sentence) && /능력|실력/u.test(sentence);
+    }
+    if (/적극적/u.test(sentence) && /전장/u.test(sentence) && /개입/u.test(sentence)) return true;
+    if (succeeded && /(?:다|전부|모두)\s*(?:놓쳤|놓치|놓친|흘렸|흘려|흘리|날려|날렸|못\s*살|실패|졌)/u.test(sentence)) return true;
+    return succeeded && /선제|먼저\s*맞/u.test(sentence)
+      && /번번이|매번|항상|전부|모두|한\s*번도/u.test(sentence);
+  });
+}
+
 /**
  * 모델 대사 한 칸의 문제 사유. 통과하면 null.
  * 숫자·비교 문구는 서버 사실 문장이 맡으므로 대사에는 쓰지 않는다.
@@ -1489,16 +1603,20 @@ function dialogueCellIssue(text: string, rules: {
   card: SummaryCard;
   roast: SummaryIntensity | null;
   mustConcede?: boolean;
+  sanitized?: boolean;
 }): string | null {
   const trimmed = text.trim();
   if (!trimmed || isNeutralText(trimmed)) return "empty";
   if (trimmed.length > DIALOGUE_CELL_MAX_LENGTH) return "length";
   if (/\d/u.test(trimmed.replace(/1:1|3초/gu, ""))) return "number";
-  if (/평균|비교/u.test(trimmed)) return "comparison";
+  if (/평균|비교|기준치/u.test(trimmed)) return "comparison";
   if (findDisallowedLatinWords(trimmed).length) return "latin";
   if (SPICY_FORMAL_ENDING.test(trimmed)) return "tone";
-  if (hasUnsupportedSummaryInference(trimmed) || hasUnsupportedSummaryAdvice(trimmed) || cardConclusionRuleId(trimmed, rules.card)) return "judgment";
-  if ((rules.roast !== "strong" || rules.card.topicId === "utility") && hasStrongJab(trimmed)) return "intensity";
+  if (exceedsDebateEvidence(rules.card, trimmed) || hasUnsupportedSummaryInference(trimmed) || hasUnsupportedSummaryAdvice(trimmed) || cardConclusionRuleId(trimmed, rules.card)) return "judgment";
+  if (/사출/u.test(trimmed)) return "wording";
+  // 로비·퇴근은 배그에서 흔한 농담이라 중간 차이에서도 쓴다. 투척 카드와 작은 차이에서는 계속 막는다.
+  const jabText = rules.roast === "mid" && rules.card.topicId !== "utility" ? trimmed.replace(/로비|퇴근|귀가/gu, "") : trimmed;
+  if ((rules.roast !== "strong" || rules.card.topicId === "utility") && hasStrongJab(jabText)) return "intensity";
   if (rules.roast && rules.roast !== "weak" && /살짝|한\s*끗|조금|약간|미미|별\s*차이\s*없/u.test(trimmed)) return "intensity";
   if (rules.roast && /더\s*적극적으로|더\s*열심히|분발해|더\s*노력해/u.test(trimmed)) return "generic";
   if (rules.mustConcede && !SPICY_CONCEDES.test(trimmed)) return "direction";
@@ -1507,21 +1625,55 @@ function dialogueCellIssue(text: string, rules: {
 
 const DIALOGUE_CELL_MAX_SENTENCES = 2;
 
-/**
- * 대사 칸 후보. 서버가 붙이는 비교 문장(앞)과 점검 문장은 빼고 남은 덩어리 전체를 검증한다.
- * 캐시된 결과를 다시 정규화해도 같은 칸이 나오게 문장을 골라내지 않는다.
- */
-function pickDialogueCell(text: string | null, rules: Parameters<typeof dialogueCellIssue>[1], serverSentences: readonly string[] = []): { value: string | null; issue: string | null } {
+// 모델이 자주 쓰는 어려운 말과 속어. 쓰지 말라고 적으면 오히려 더 써서(실호출 12회 중 7회) 쉬운 말로 바꾼다.
+function plainSpicyWords(text: string): string {
+  // 빈도·범위를 삭제하면 부정문까지 뜻이 달라진다. 어휘만 바꾸고 과장은 판정 단계에서 거른다.
+  return text
+    .replace(/1대1/gu, "1:1")
+    .replace(/사출\s*(?:당했|됐|되었)/gu, "쫓겨났")
+    .replace(/사출\s*(?:당해|돼|되어)/gu, "쫓겨나")
+    .replace(/사출\s*(?:당하|되)(?=는|고|면|지|니|네|자|기|다|잖)/gu, "쫓겨나")
+    .replace(/사출\s*(?:당한|된)/gu, "쫓겨난")
+    .replace(/사출\s*(?:당할|될)/gu, "쫓겨날")
+    .replace(/맞다이(?=야|라|지|네|니|더|다|고)/gu, "맞대결이")
+    .replace(/맞다이는/gu, "맞대결은")
+    .replace(/맞다이가/gu, "맞대결이")
+    .replace(/맞다이를/gu, "맞대결을")
+    .replace(/맞다이(?!\s*까)/gu, "맞대결");
+}
+
+// 문장 전체가 근거 검사에서 탈락해도 단독으로 성립하는 주제별 농담은 다시 검사한다.
+// 임의의 절을 잘라내면 부정·조건의 의미가 바뀌므로 완결된 표현만 허용한다.
+const STANDALONE_JOKES: Partial<Record<SummaryTopicId, RegExp>> = {
+  survival: /^(?:이러다(?:가)?)?(?:자기장보다로비화면을더자주보겠어|로비에(?:집을?짓|텐트를?치)겠(?:어|네|다)|메인화면만닳도록구경하겠(?:어|네|다)|퇴장이너무빠른데또이유부터찾고있네)$/u,
+  duel: /^(?:또과정타령이네|(?:1:1|맞대결|정면승부)성적(?:표가|이)이모양인데(?:뭘더나눠|분석으로이겨보려고|교전양상을나눠서뭐해))$/u,
+  initiative: /^압박만(?:요란하게|거세게|잔뜩)?(?:넣으면|주면|거세면)뭐해$/u,
+};
+
+function pickDialogueCell(text: string | null, rules: Parameters<typeof dialogueCellIssue>[1], serverSentences: readonly string[] = []): { value: string | null; issue: string | null; recovered?: boolean } {
   if (!text) return { value: null, issue: "missing" };
-  let rest = text.trim();
+  let rest = plainSpicyWords(text.trim());
   for (const prefix of serverSentences) if (prefix && rest.startsWith(prefix)) rest = rest.slice(prefix.length).trim();
   const sentences = rest.split(/(?<=[.!?。！？])\s+|\n+/u).map(sentence => sentence.trim())
     .filter(sentence => sentence && !serverSentences.some(server => server.includes(sentence)));
   if (!sentences.length) return { value: null, issue: "empty" };
   if (sentences.length > DIALOGUE_CELL_MAX_SENTENCES) return { value: null, issue: "length" };
   const block = sentences.join(" ");
-  const issue = dialogueCellIssue(block, rules);
-  return issue ? { value: null, issue } : { value: block, issue: null };
+  const issue = rules.sanitized ? "sanitized" : dialogueCellIssue(block, rules);
+  if (!issue) return { value: block, issue: null };
+  const joke = rules.card.topicId === "initiative" && rules.card.debateQuestion !== PRESSURE_DEBATE
+    ? undefined : STANDALONE_JOKES[rules.card.topicId];
+  if (joke && (rules.roast === "mid" || rules.roast === "strong") && !rules.mustConcede) {
+    const parts = sentences.flatMap(sentence => {
+      const clauses = sentence.split(/[,，]\s*|(?:인데|는데|지만)\s+(?=메인\s*화면만|이러다)/u);
+      // 쉼표 앞이 그 자체로 끝나는 반문일 때만 물음표를 복원한다.
+      const first = clauses[0], last = clauses[clauses.length - 1];
+      return clauses.length > 1 && /뭐\s*해$|뭘\s*더\s*나눠$/u.test(first) ? [first + "?", last] : [last];
+    });
+    const value = parts.find(part => joke.test(part.replace(/\s/gu, "").replace(/[.!?。！？]+$/u, "")) && !dialogueCellIssue(part, rules));
+    if (value) return { value, issue: null, recovered: true };
+  }
+  return { value: null, issue };
 }
 
 export function normalizeSummaryCardFinal(input: unknown, cards: readonly SummaryCard[], options: {
@@ -1530,6 +1682,7 @@ export function normalizeSummaryCardFinal(input: unknown, cards: readonly Summar
   hasUnsupportedMode: (value: unknown) => boolean;
   onSchemaError?: (reason: string) => void;
   recentPattern?: RecentPattern;
+  matchCaseFor?: (focus: NonNullable<ReturnType<typeof initiativeFocus>>) => string | undefined;
   /** 판정이 난 카드에 붙일 경기 장면. 경기 기록을 가진 호출부가 넘긴다. */
   sceneFor?: (topicId: SummaryTopicId, winner: SummaryCard["winner"]) => SummaryCardScene | null;
 }): {
@@ -1604,12 +1757,8 @@ export function normalizeSummaryCardFinal(input: unknown, cards: readonly Summar
   const normalizedCards = serverCards.map((serverCard) => {
     const issue = providerByTopic.get(serverCard.topicId);
     if (!issue) return serverCard;
-    const kindOpinion = nonEmptyString(issue.kindOpinion);
-    const spicyOpinion = nonEmptyString(issue.spicyOpinion);
-    if (!kindOpinion || !spicyOpinion) {
-      reject(`${serverCard.topicId}:fields`);
-      return unavailableCard(serverCard, "AI 응답의 필수 해석 필드가 유효하지 않습니다.");
-    }
+    const kindOpinion = nonEmptyString(issue.kindOpinion) ?? "";
+    const spicyOpinion = nonEmptyString(issue.spicyOpinion) ?? "";
 
     const sanitized = [kindOpinion, spicyOpinion].map((text) => sanitizeRequiredText(text,
       (value) => options.sanitizeCardText ? options.sanitizeCardText(value, serverCard) : options.sanitizeText(value)));
@@ -1667,6 +1816,20 @@ export function normalizeSummaryCardFinal(input: unknown, cards: readonly Summar
       return ruleId ? [`${serverCard.topicId}:conclusion:${PROSE_FIELD_CODES[index]}:${ruleId}`] : [];
     });
     const unsupportedConclusion = conclusionReasons.length > 0;
+    // 한쪽 누락도 근거와 남은 의견을 검사한 뒤 진단만 남긴다. 응답·저장 정책은 유지한다.
+    if (!kindOpinion || !spicyOpinion) {
+      const kind = opinionDefect(issue.kindOpinion);
+      const spicy = opinionDefect(issue.spicyOpinion);
+      const defect = kind ?? spicy;
+      const remaining = sanitized[kind ? 1 : 0];
+      const candidate = Boolean(kind) !== Boolean(spicy) && (defect === "missing" || defect === "blank")
+        && serverCard.dataStatus === "comparable" && serverWinner(serverCard) !== null
+        && referencesValid && !issueHasForeignMode && !unsupportedConclusion
+        && !remaining.empty && !remaining.changed && !isNeutralText(remaining.value) && !exceedsDebateEvidence(serverCard, remaining.value);
+      (dialogueAdoption.fieldIssues ??= []).push({ topicId: serverCard.topicId, kind, spicy, candidate });
+      reject(`${serverCard.topicId}:fields`);
+      return unavailableCard(serverCard, "AI 응답의 필수 해석 필드가 유효하지 않습니다.");
+    }
     // 중립 의견은 서버 근거와 지표별 점검으로 대신하므로 카드를 숨기지 않는다.
     const rejected = issueHasForeignMode || !referencesValid || proseRejected || unsupportedConclusion;
     if (rejected) {
@@ -1698,12 +1861,16 @@ export function normalizeSummaryCardFinal(input: unknown, cards: readonly Summar
     const hold = serverCard.evidence.find(row => row.userValue !== null && row.unavailableReason);
     const neutralOpinion = comparison || (hold ? `${hold.label}: ${hold.unavailableReason}` : "비교 자료가 없어 관측 기록만 확인했습니다.");
     const providerKind = sanitizedTexts[0].replace(kindComparison, "").trim();
-    const kindUsable = hasFavorable && providerKind && !isNeutralText(providerKind) && !sanitized[0].changed
+    const kindUsable = hasFavorable && providerKind && !exceedsDebateEvidence(serverCard, providerKind) && !isNeutralText(providerKind) && !sanitized[0].changed
       && !/\d|평균|비교/u.test(providerKind) && !(hasUnfavorable && STRONG_PRAISE.test(providerKind)) && !hasUnsupportedSummaryInference(kindOpinion) && !hasUnsupportedSummaryAdvice(kindOpinion);
     const intensity = summaryCardIntensity(serverCard);
-    sanitizedTexts[0] = [kindComparison, kindUsable ? providerKind : ""].filter(Boolean).join(" ") || (weak ? weakKindOpinion(weak, intensity.roast) : neutralOpinion);
+    const pressureDebate = serverCard.debateQuestion === PRESSURE_DEBATE;
+    const kindArgument = pressureDebate
+      ? PRESSURE_OPENING
+      : kindUsable ? providerKind : "";
+    sanitizedTexts[0] = [kindComparison, kindArgument].filter(Boolean).join(" ") || (weak ? weakKindOpinion(weak, intensity.roast) : neutralOpinion);
     // 가장 크게 밀린 지표부터 놀린다. 강도는 그 차이 크기로 정한다.
-    const spicyJab = summaryCardSpicyJab(
+    const spicyJab = pressureDebate ? "압박은 잘 줬지. 근데 상대가 압박감 느꼈다고 알아서 죽어주냐?" : summaryCardSpicyJab(
       serverCard.evidence.filter(row => isUnfavorable(row) === true)
         .sort((a, b) => (favorableGap(a) ?? 0) - (favorableGap(b) ?? 0)).map(row => row.metricId),
       hasFavorable && !hasUnfavorable,
@@ -1715,44 +1882,63 @@ export function normalizeSummaryCardFinal(input: unknown, cards: readonly Summar
     let rebuttal: string | null = null;
     if (winner !== null) {
       dialogueAdoption.rebuttal.total += 1;
-      const cell = sanitized[1].changed ? { value: null, issue: "sanitized" }
-        : pickDialogueCell(sanitizedTexts[1], { card: serverCard, roast: intensity.roast, mustConcede: !hasUnfavorable },
-          [spicyComparison, kindComparison].filter(Boolean).map(toSummarySpicyBanmal).concat(conditionalCheckText(sanitizedTexts[1], true) || []));
-      const key = cell.value?.replace(/[\s.!?。！？]/gu, "");
-      if (key && usedRebuttals.has(key)) {
-        dialogueAdoption.dropped.push(`${serverCard.topicId}:rebuttal:duplicate`);
-      } else if (cell.value && key) {
-        usedRebuttals.add(key);
-        rebuttal = cell.value;
-        dialogueAdoption.rebuttal.adopted += 1;
-      } else dialogueAdoption.dropped.push(`${serverCard.topicId}:rebuttal:${cell.issue}`);
+      const cell = pickDialogueCell(sanitizedTexts[1], {
+        card: serverCard, roast: intensity.roast, mustConcede: !hasUnfavorable, sanitized: sanitized[1].changed,
+      }, [spicyComparison, kindComparison].filter(Boolean).map(toSummarySpicyBanmal).concat(conditionalCheckText(sanitizedTexts[1], true) || []));
+      // 압박과 선제 성과의 대비를 다루는 카드에서 다른 주제의 반박이 끼어들지 않게 한다.
+      if (pressureDebate && cell.value && !/압박|선제|먼저 (?:때|맞)/u.test(cell.value)) {
+        dialogueAdoption.dropped.push(`${serverCard.topicId}:rebuttal:off_topic`);
+      } else {
+        const key = cell.value?.replace(/[\s.!?。！？]/gu, "");
+        if (key && usedRebuttals.has(key)) {
+          dialogueAdoption.dropped.push(`${serverCard.topicId}:rebuttal:duplicate`);
+        } else if (cell.value && key) {
+          usedRebuttals.add(key);
+          rebuttal = cell.value;
+          dialogueAdoption.rebuttal.adopted += 1;
+          if (cell.recovered) dialogueAdoption.rebuttal.recovered = (dialogueAdoption.rebuttal.recovered ?? 0) + 1;
+        } else dialogueAdoption.dropped.push(`${serverCard.topicId}:rebuttal:${cell.issue}`);
+      }
     }
+    const proposedCheck = conditionalCheckText(sanitizedTexts[1], true);
+    const check = exceedsDebateEvidence(serverCard, proposedCheck) ? "" : proposedCheck;
     sanitizedTexts[1] = hasUnfavorable
-      ? toSummarySpicyBanmal([spicyComparison, rebuttal ?? spicyJab, conditionalCheckText(sanitizedTexts[1], true) || metricCheck(serverCard)].filter(Boolean).join(" "))
+      ? toSummarySpicyBanmal([spicyComparison, rebuttal ?? spicyJab, check || metricCheck(serverCard)].filter(Boolean).join(" "))
       : hasFavorable ? `${toSummarySpicyBanmal(kindComparison)} ${rebuttal ?? spicyJab}`
         : toSummarySpicyBanmal(serverCard.topicId === "positioning" && !hold
-          ? conditionalCheckText(sanitizedTexts[1], true) || cardCheck(serverCard.topicId) : neutralOpinion);
+          ? check || cardCheck(serverCard.topicId) : neutralOpinion);
     // 판정이 없는 1:1·유틸리티 카드는 두 코치가 같은 보류 사유를 되풀이하지 않게 관측값 사실과 점검으로 나눈다.
     const observed = !hasFavorable && !hasUnfavorable ? observationOpinions(serverCard, comparison) : null;
     if (observed) {
       sanitizedTexts[0] = observed.kind;
       sanitizedTexts[1] = observed.spicy;
     }
-    // 재반박 칸: 승자와 주제를 따라 서버 문장을 쓴다. 다시 정규화해도 같은 문장이 나오게 카드 식별자로 고른다.
-    const counterOpinion = winner === "spicy" && serverCard.topicId === "firepower" && sanitizedTexts[1].includes("포장지")
-      ? "화력 차이는 인정합니다. 포장지는 뜯었으니 이제 첫 유효타가 나온 거리부터 같이 보시죠."
-      : winner !== null
-      ? pickBySeed(counterLines(serverCard.topicId, winner), `${serverCard.context.contextId}:${serverCard.topicId}:counter`)
-      : undefined;
     const reason = buildSummaryCardFactText(serverCard);
     const evaluation = cardEvaluation(serverCard);
+    let matchCase: string | undefined;
     let scene: SummaryCardScene | null = null;
     try {
-      scene = winner !== null && options.sceneFor ? options.sceneFor(serverCard.topicId, winner) : null;
+      const focus = initiativeFocus(serverCard.debateQuestion);
+      if (winner && focus) matchCase = options.matchCaseFor?.(focus);
+      scene = winner !== null && serverCard.topicId !== "initiative" && options.sceneFor ? options.sceneFor(serverCard.topicId, winner) : null;
     } catch {
       // 장면은 보조 근거다. 고르지 못해도 지표 판정은 그대로 쓴다.
       scene = null;
     }
+    // 재반박 칸: 승자와 주제를 따라 서버 문장을 쓴다. 다시 정규화해도 같은 문장이 나오게 카드 식별자로 고른다.
+    const counterOpinion = pressureDebate && matchCase
+      ? "먼저 맞힌 교전 수가 같은 두 판인데 결과는 달랐죠. 성공이 더 많았던 판에선 첫 명중 뒤에 어떤 선택을 했을까요?"
+      : pressureDebate
+      ? "압박은 강점으로 인정하되, 먼저 맞힌 교전이 어떻게 끝났는지 따로 확인해 보죠."
+      : winner === "spicy" && serverCard.topicId === "duel"
+      ? "승률만으론 조준과 자리 선택 중 어디서 차이가 났는지 모르죠. 맞붙기 전 엄폐까지 몇 걸음이었나요?"
+      : winner === "spicy" && serverCard.topicId === "survival" && scene
+      ? "이 장면을 조금 앞에서 멈춰 보죠. 사망 직전에 빠져나갈 길이 있었나요?"
+      : winner === "spicy" && serverCard.topicId === "firepower" && sanitizedTexts[1].includes("포장지")
+      ? "화력 차이는 인정합니다. 포장지는 뜯었으니 이제 첫 유효타가 나온 거리부터 같이 보시죠."
+      : winner !== null
+      ? pickBySeed(counterLines(serverCard.topicId, winner), `${serverCard.context.contextId}:${serverCard.topicId}:counter`)
+      : undefined;
     const readyCard: SummaryCard = {
       ...serverCard,
       analysisStatus: "ready",
@@ -1760,6 +1946,7 @@ export function normalizeSummaryCardFinal(input: unknown, cards: readonly Summar
       spicyOpinion: sanitizedTexts[1],
       ...(counterOpinion ? { counterOpinion } : {}),
       ...(scene ? { scene } : {}),
+      ...(matchCase ? { matchCase } : {}),
       reason,
       evaluation,
       // 승패는 모델 선택이 아니라 비교 지표의 차이로 정한다.

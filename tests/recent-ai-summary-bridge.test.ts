@@ -1468,9 +1468,9 @@ describe("RecentAISummary callback bridge", () => {
 
     stream.push({ type: "visuals", data: { overallTier: "A" } });
     stream.push({ type: "cards", data: buildV2Cards() });
-    await waitFor(() => expect(screen.getByRole("button", { name: /화력은 비슷한 조건 평균과 비교해 어떤가/ })).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByRole("button", { name: /평균 피해량이 얼마나 앞섰고, 화력을 강점으로 볼 수 있을까/ })).toBeInTheDocument());
     fireEvent.click(screen.getByRole("button", { name: "상세 분석 리포트 펼치기" }));
-    fireEvent.click(screen.getByRole("button", { name: /화력은 비슷한 조건 평균과 비교해 어떤가/ }));
+    fireEvent.click(screen.getByRole("button", { name: /평균 피해량이 얼마나 앞섰고, 화력을 강점으로 볼 수 있을까/ }));
     expect(screen.getAllByText("AI 해석 준비 중").length).toBeGreaterThan(0);
 
     stream.push({ type: "final", data: JSON.stringify({
@@ -1525,7 +1525,7 @@ describe("RecentAISummary callback bridge", () => {
     expect(kindScoreLabel?.parentElement).toHaveTextContent("1");
     expect(screen.getByText("2개 항목은 비교 근거가 부족하거나 한쪽 판단을 지지하기 어려워 판정을 보류했습니다.")).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: /화력은 비슷한 조건 평균과 비교해 어떤가/ }));
+    fireEvent.click(screen.getByRole("button", { name: /평균 피해량이 얼마나 앞섰고, 화력을 강점으로 볼 수 있을까/ }));
     expect(screen.getByText(/화력 근거를 확인했습니다/)).toBeInTheDocument();
     expect(screen.getByText("300")).toBeInTheDocument();
     expect(screen.getByText("250")).toBeInTheDocument();
@@ -1557,11 +1557,11 @@ describe("RecentAISummary callback bridge", () => {
     await waitFor(() => expect(screen.getByRole("alert")).toBeInTheDocument());
     expect(screen.getByText("AI 해석을 표시할 수 없습니다.")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "다시 시도하기" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /화력은 비슷한 조건 평균과 비교해 어떤가/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /평균 피해량이 얼마나 앞섰고, 화력을 강점으로 볼 수 있을까/ })).toBeInTheDocument();
     expect(onSummaryChange.mock.calls.every(([summary]) => summary === null)).toBe(true);
 
     fireEvent.click(screen.getByRole("button", { name: "상세 분석 리포트 펼치기" }));
-    fireEvent.click(screen.getByRole("button", { name: /화력은 비슷한 조건 평균과 비교해 어떤가/ }));
+    fireEvent.click(screen.getByRole("button", { name: /평균 피해량이 얼마나 앞섰고, 화력을 강점으로 볼 수 있을까/ }));
     expect(screen.getByText("300")).toBeInTheDocument();
     expect(screen.getByText("250")).toBeInTheDocument();
   });
@@ -1583,7 +1583,7 @@ describe("RecentAISummary callback bridge", () => {
     await waitFor(() => expect(screen.getByRole("alert")).toBeInTheDocument());
 
     fireEvent.click(screen.getByRole("button", { name: "상세 분석 리포트 펼치기" }));
-    fireEvent.click(screen.getByRole("button", { name: /화력은 비슷한 조건 평균과 비교해 어떤가/ }));
+    fireEvent.click(screen.getByRole("button", { name: /평균 피해량이 얼마나 앞섰고, 화력을 강점으로 볼 수 있을까/ }));
     expect(screen.getByText(/화력 근거를 확인했습니다/)).toBeInTheDocument();
     expect(screen.getByText("2개 항목은 비교 근거가 부족하거나 한쪽 판단을 지지하기 어려워 판정을 보류했습니다.")).toBeInTheDocument();
     expect(onSummaryChange.mock.calls.every(([summary]) => summary === null)).toBe(true);
@@ -1605,7 +1605,7 @@ describe("RecentAISummary callback bridge", () => {
     for (let index = 0; index < 10; index += 1) await act(async () => { await Promise.resolve(); });
 
     expect(screen.queryByText("미완성 판결")).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /화력은 비슷한 조건 평균과 비교해 어떤가/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /평균 피해량이 얼마나 앞섰고, 화력을 강점으로 볼 수 있을까/ })).toBeInTheDocument();
     expect(onSummaryChange.mock.calls.every(([summary]) => summary === null)).toBe(true);
     expect(screen.getByText("AI 해석을 표시할 수 없습니다.")).toBeInTheDocument();
   });
@@ -1619,7 +1619,7 @@ describe("RecentAISummary callback bridge", () => {
     fireEvent.click(screen.getByRole("button", { name: /최근 최대 10경기 AI 끝장 토론 시작/ }));
     await waitFor(() => expect(screen.getByRole("alert")).toBeInTheDocument());
     fireEvent.click(screen.getByRole("button", { name: "상세 분석 리포트 펼치기" }));
-    fireEvent.click(screen.getByRole("button", { name: /화력은 비슷한 조건 평균과 비교해 어떤가/ }));
+    fireEvent.click(screen.getByRole("button", { name: /평균 피해량이 얼마나 앞섰고, 화력을 강점으로 볼 수 있을까/ }));
 
     expect(screen.getByText("300")).toBeInTheDocument();
     expect(screen.queryByText("선제 타격 효율")).not.toBeInTheDocument();
@@ -1641,11 +1641,11 @@ describe("RecentAISummary callback bridge", () => {
     const view = render(createElement(ObservePaint, { nickname: "Player_A" }));
     fireEvent.click(screen.getByRole("button", { name: /최근 최대 10경기 AI 끝장 토론 시작/ }));
     await waitFor(() => expect(screen.getByRole("alert")).toBeInTheDocument());
-    expect(screen.getByRole("button", { name: /화력은 비슷한 조건 평균과 비교해 어떤가/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /평균 피해량이 얼마나 앞섰고, 화력을 강점으로 볼 수 있을까/ })).toBeInTheDocument();
 
     view.rerender(createElement(ObservePaint, { nickname: "Player_B" }));
-    expect(beforePassiveReset).not.toContain("화력은 비슷한 조건 평균과 비교해 어떤가?");
-    expect(screen.queryByRole("button", { name: /화력은 비슷한 조건 평균과 비교해 어떤가/ })).not.toBeInTheDocument();
+    expect(beforePassiveReset).not.toContain("평균 피해량이 얼마나 앞섰고, 화력을 강점으로 볼 수 있을까?");
+    expect(screen.queryByRole("button", { name: /평균 피해량이 얼마나 앞섰고, 화력을 강점으로 볼 수 있을까/ })).not.toBeInTheDocument();
   });
   async function flushStream() {
     for (let index = 0; index < 15; index += 1) await act(async () => { await Promise.resolve(); });
@@ -1678,7 +1678,7 @@ describe("RecentAISummary callback bridge", () => {
     fireEvent.click(retry);
     expect(fetchMock).toHaveBeenCalledTimes(1);
     fireEvent.click(screen.getByRole("button", { name: "상세 분석 리포트 펼치기" }));
-    fireEvent.click(screen.getByRole("button", { name: /화력은 비슷한 조건 평균과 비교해 어떤가/ }));
+    fireEvent.click(screen.getByRole("button", { name: /평균 피해량이 얼마나 앞섰고, 화력을 강점으로 볼 수 있을까/ }));
     expect(screen.getByText(/화력 근거를 확인했습니다/)).toBeInTheDocument();
     expect(screen.getByText("착한맛 지지 항목")).toBeInTheDocument();
     expect(screen.getByText("300")).toBeInTheDocument();
@@ -1728,7 +1728,7 @@ describe("RecentAISummary callback bridge", () => {
     fireEvent.click(screen.getByRole("button", { name: /최근 최대 10경기 AI 끝장 토론 시작/ }));
     await flushStream();
     fireEvent.click(screen.getByRole("button", { name: "상세 분석 리포트 펼치기" }));
-    fireEvent.click(screen.getByRole("button", { name: /화력은 비슷한 조건 평균과 비교해 어떤가/ }));
+    fireEvent.click(screen.getByRole("button", { name: /평균 피해량이 얼마나 앞섰고, 화력을 강점으로 볼 수 있을까/ }));
     expect(screen.getByText(/화력 근거를 확인했습니다/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "다시 시도하기" }));
     await flushStream();
@@ -1791,7 +1791,7 @@ describe("RecentAISummary callback bridge", () => {
     fireEvent.click(screen.getByRole("button", { name: /최근 최대 10경기 AI 끝장 토론 시작/ }));
     await flushStream();
     expect(screen.getByRole("button", { name: "30초 후 다시 시도하기" })).toBeDisabled();
-    expect(screen.getByRole("button", { name: /화력은 비슷한 조건 평균과 비교해 어떤가/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /평균 피해량이 얼마나 앞섰고, 화력을 강점으로 볼 수 있을까/ })).toBeInTheDocument();
     await act(async () => { await vi.advanceTimersByTimeAsync(30_000); });
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(screen.getByRole("button", { name: "다시 시도하기" })).toBeEnabled();
@@ -1833,7 +1833,7 @@ describe("RecentAISummary callback bridge", () => {
     expect(screen.getByRole("button", { name: "30초 후 다시 시도하기" })).toBeDisabled();
     expect(screen.getByText(/분석 근거를 확인하지 못했습니다/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "상세 분석 리포트 펼치기" }));
-    fireEvent.click(screen.getByRole("button", { name: /화력은 비슷한 조건 평균과 비교해 어떤가/ }));
+    fireEvent.click(screen.getByRole("button", { name: /평균 피해량이 얼마나 앞섰고, 화력을 강점으로 볼 수 있을까/ }));
     expect(screen.getByText("300")).toBeInTheDocument();
     expect(screen.getByText("250")).toBeInTheDocument();
     expect(fetchMock).toHaveBeenCalledTimes(1);
