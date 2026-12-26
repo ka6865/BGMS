@@ -75,7 +75,10 @@ describe("관계", () => {
       [link("focus", "Alpha", "Beta", 4), link("focus", "Alpha", "Charlie", 4)], [link("revive", "Alpha", "Beta", 4), link("revive", "Beta", "Alpha", 4)]]) {
       expect(recap({ review: review({ links }) })).toBeNull();
     }
-    expect(row(recap({ review: review({ links: [link("focus", "Alpha", "Beta", 3, 5)] }) }), "영혼의 듀오")?.stat).toBe("관측 5판에서 5초 안에 같은 적을 맞힌 게 3번");
+    const input = { review: review({ links: [link("focus", "Alpha", "Beta", 3, 5)] }) };
+    expect(recap(input)?.quote).toBe("둘이 취향 참 한결같네. 3번이나 같은 놈을 골랐어.");
+    expect(recap(input, "mild")?.quote).toBeNull();
+    expect(row(recap(input), "영혼의 듀오")?.stat).toBe("관측 5판에서 5초 안에 같은 적을 맞힌 게 3번");
   });
   it("소생 합계와 개인 기록이 어긋나거나 관측한 판이 없으면 0회를 보장하지 않는다", () => {
     const match = (revives: number, links: unknown) => ({ matchId: "m", fullResult: { team: [{ name: "Alpha", playerId: "a" }, { name: "Beta", playerId: "b" }],
@@ -96,17 +99,46 @@ describe("시상과 카드", () => {
       expect(row(recap({ review: review({ members }) }), "오늘의 주인공")).toBeUndefined();
     }
   });
+  it.each([3, 4])("%i인 집중사격은 두 명을 표시하고 기록 후보가 AI 문구보다 우선한다", count => {
+    const members = ["Alpha", "Beta", "Gamma", "Delta"].slice(0, count).map(name => member(name));
+    const data = { matchCount: 10, review: review({ members, links: [link("focus", "Alpha", "Beta", 5)] }) };
+    const options = { style: "spicy" as const, teamLine: "AI 후보" };
+    expect(buildSquadRecap(data, options)?.quote).toContain("Alpha · Beta — 둘이");
+    const both = { ...data, matchesSummary: Array(10).fill({ winPlace: 5 }) };
+    const result = buildSquadRecap(both, options);
+    expect(result?.quote).toMatch(/Alpha · Beta|10판 0승/);
+    expect(buildSquadRecap(both, options)).toEqual(result);
+  });
   it("팀 흑역사는 실제 장면의 사망과 기절을 나눠 적고, 기절 뒤 사망은 한 번만 센다", () => {
     const team = ["Alpha", "Beta", "Gamma"].map(name => ({ name }));
     const event = (ts: number, type: string, victim: string) => ({ ts, type, victim });
     const causeScenes = extractSquadCauseScenes([{ matchId: "m", mapName: "Desert_Main", mapDisplayName: "미라마", fullResult: { team, timeline: [
       event(60_000, "TEAM_KNOCK", "Alpha"), event(65_000, "TEAM_DIED", "Alpha"), event(70_000, "TEAM_KNOCK", "Beta"), event(80_000, "TEAM_KNOCK", "Gamma")] as never } }]);
+    expect(recap({ causeScenes })?.quote).toContain("눕는 타이밍");
     const dark = row(recap({ causeScenes }), "팀 흑역사");
     expect(dark).toMatchObject({ name: "미라마 1:00" });
     expect(dark?.stat).toContain("사망 1명, 기절 2명");
     expect(recap({ causeScenes }, "mild")).toBeNull();
     const old = causeScenes.map(scene => ({ ...scene, metricSnapshot: { ...scene.metricSnapshot, collapseDeaths: undefined } })) as SquadCauseScene[];
     expect(recap({ causeScenes: old })).toBeNull();
+  });
+  it("같은 맵 우승과 20등 이하가 함께 확인된 매운맛에서만 순위 차이를 쓴다", () => {
+    const games = (mapName: string, winPlace: number) => ({ matchesSummary: [
+      { mapName: "Desert_Main", winPlace: 1 }, { mapName, winPlace }, { mapName: "Unknown", winPlace: 49 },
+    ] });
+    expect(recap(games("미라마", 20))?.quote).toContain("1등도 하고 20등");
+    expect(recap(games("미라마", 19))).toBeNull();
+    expect(recap(games("에란겔", 21))).toBeNull();
+    expect(recap(games("미라마", 20), "mild")).toBeNull();
+  });
+  it("10판 이상의 순위가 빠짐없이 확인된 무승 기록에만 쓴다", () => {
+    const games = (count: number, first = 3) => ({ matchesSummary: Array.from({ length: count }, (_, i) => ({ winPlace: i ? 2 : first })) });
+    expect(recap(games(13))?.quote).toBe("13판 0승. 한 판쯤은 너희가 이겨도 아무도 뭐라 안 해.");
+    expect(recap(games(9))).toBeNull();
+    expect(recap(games(10, 1))).toBeNull();
+    expect(recap(games(10, 0))).toBeNull();
+    expect(recap(games(10), "mild")).toBeNull();
+    expect(recap({ ...games(10), recordedSummary: { total: 12, matches: games(11).matchesSummary, wins: 0 } })).toBeNull();
   });
   it("착한맛은 불명예상과 비중 농담을 빼고 상 이름을 바꾼다", () => {
     const members = [member("Alpha", { knocks: 12, kills: 8, damage: 150 }), member("Beta", { knocks: 4, kills: 5, damage: 100 }), member("Gamma", { knocks: 3, kills: 2, damage: 50 })];

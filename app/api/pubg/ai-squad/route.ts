@@ -468,13 +468,14 @@ async function runSquadRoute(request: Request, requestId: string, startedAt: num
       benchmarkStats: canonicalBenchmarkStats,
       performance: canonicalPerformance,
       matchesSummary: canonicalMatchesSummary,
+      cardEvidence: { matchesSummary: squadData.matchesSummary, recordedSummary: squadData.recordedSummary },
       analyzedMatchCount: canonicalMatchCount,
       review: squadData.review,
     };
 
     // 결산 카드는 매번 현재 기록으로 만들어 응답에만 붙인다. AI 캐시에는 저장하지 않는다.
-    const withRecap = <T extends { roasts?: SquadAward[]; teamLine?: string }>(result: T) => {
-      const recap = buildSquadRecap(squadData, { style: policyCoachingStyle, roasts: result.roasts, teamLine: result.teamLine, matchesSummary: canonicalMatchesSummary });
+    const withRecap = <T extends { roasts?: SquadAward[]; teamLine?: string; overallOpinion?: string }>(result: T) => {
+      const recap = buildSquadRecap(squadData, { style: policyCoachingStyle, roasts: result.roasts, teamLine: result.teamLine, overallOpinion: result.overallOpinion, matchesSummary: canonicalMatchesSummary });
       return recap ? { ...result, recap } : result;
     };
 
@@ -565,6 +566,7 @@ async function runSquadRoute(request: Request, requestId: string, startedAt: num
       performance: canonicalPerformance,
       roleProfiles: canonicalRoleProfiles,
       review: policyOptions.review,
+      cardEvidence: policyOptions.cardEvidence,
       nickname,
       coachingStyle,
       squadGrade: canonicalGrade,

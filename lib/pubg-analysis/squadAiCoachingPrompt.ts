@@ -1,5 +1,5 @@
 import { varyReportTail, type SquadReview } from "./squadReview";
-import { formatSquadPunchlineBlock, selectSquadMemberPunchlines, selectSquadPunchlines, squadHighShareFloor } from "./squadPunchlines";
+import { type SquadCardEvidence, formatSquadPunchlineBlock, selectSquadMemberPunchlines, selectSquadPunchlines, squadHighShareFloor } from "./squadPunchlines";
 import { squadTeamLineMaterials, squadTeamLinePrompt } from "./squadTeamLine";
 import { buildSquadObservationBlock } from "./squadMemberDistribution";
 import { isSquadTradeLatencyEvaluable, SQUAD_MIN_TRADE_KILLS } from "./squadEvidenceSamples";
@@ -19,6 +19,7 @@ export interface SquadAiPromptInput {
   teamMode?: "duo" | "squad";
   // 경기별 순위 요약. 우승·최고 순위 재료를 만드는 데만 쓴다.
   matchesSummary?: any[];
+  cardEvidence?: SquadCardEvidence;
 }
 
 export interface SquadAiPromptResult {
@@ -245,7 +246,7 @@ The server adds these facts to coaching. Use them to choose a related team discu
 Based on the above performance data, write a tactical coaching report according to your designated persona.
 Use measured statistics and available benchmarks to provide concrete, quantitative facts (e.g. "평균 대비 X초 빠름") in every field except teamLines.
 
-${squadTeamLinePrompt(squadTeamLineMaterials(teamPunchlines, input.review, isMild ? "mild" : "spicy"), isMild ? "mild" : "spicy", { teamMode, matchesSummary }, roleProfiles.map((profile: any) => profile.name))}
+${squadTeamLinePrompt(squadTeamLineMaterials(teamPunchlines, input.review, isMild ? "mild" : "spicy", input.cardEvidence ?? input), isMild ? "mild" : "spicy", { teamMode, matchesSummary }, roleProfiles.map((profile: any) => profile.name))}
     `.trim();
 
   const evidenceRules = `

@@ -5,7 +5,7 @@ import { hasSquadFeedbackContent, isSquadWithheldCopy, SQUAD_SPICY_PASS_LINES, s
 import { selectSquadTeamLine, squadTeamLineMaterials, verifySquadTeamLine } from './squadTeamLine';
 import { isSquadTradeLatencyEvaluable } from './squadEvidenceSamples';
 import { SQUAD_INITIATIVE_MIN_ATTEMPTS, SQUAD_LOW_DAMAGE_MIN_MATCHES, friendlyFireLine, hasLowSurvivedDamage, squadMemberFaultFeedback, type SquadMemberRecords } from './squadMemberRecords';
-import { pickVariant, replaceRetiredJabs, squadCloserSeed, squadLineSeed, selectSquadMemberPunchlines, selectSquadPunchlines, squadMemberPraise, squadHighShareFloor, squadPunchlineJabVariants, squadSpicyCloser, squadOverallOpinion, toSpicySquadFact } from './squadPunchlines';
+import { type SquadCardEvidence, pickVariant, replaceRetiredJabs, squadCloserSeed, squadLineSeed, selectSquadMemberPunchlines, selectSquadPunchlines, squadMemberPraise, squadHighShareFloor, squadPunchlineJabVariants, squadSpicyCloser, squadOverallOpinion, toSpicySquadFact } from './squadPunchlines';
 
 const BACKUP_SPEED_PATTERN = /백업|트레이드|복수.*(?:속도|시간)|trade.?latency|backup/i;
 
@@ -37,6 +37,7 @@ export interface SquadEvidencePolicyOptions {
   performance?: { enemyDowns?: unknown; teamDowns?: unknown } | null;
   matchesSummary?: ReadonlyArray<{ winPlace?: unknown; matchId?: unknown }> | null;
   analyzedMatchCount?: number;
+  cardEvidence?: SquadCardEvidence;
 }
 
 // 살리지 않는 것이 맞는 상황이 많아 소생·연막의 비율과 능력 평가는 말하지 않는다. 횟수와 기절 후 대응 기록은 그대로 둔다.
@@ -367,6 +368,10 @@ export function applySquadEvidencePolicy<T>(result: T, stats: Record<string, unk
       return true;
     }).join(" ");
   }
+  // 이전 캐시는 한줄평으로 총평을 덮어썼다. 카드 후보는 그대로 재검증한다.
+  if (typeof data.teamLine === "string" && data.teamLine.trim() && data.overallOpinion === data.teamLine) {
+    output.overallOpinion = coachingStyle === "spicy" ? "" : "다음 경기에서도 지금의 호흡을 이어가 보세요.";
+  }
   // 총평이 다른 칸 문장을 그대로 반복하면 그 문장을 빼고, 남는 게 없으면 맛에 맞는 마무리 한마디를 쓴다.
   if (typeof output.overallOpinion === "string" && output.overallOpinion.trim()) {
     const used = new Set(["summary", "strength", "weakness", "coaching"].flatMap(field => typeof output[field] === "string"
@@ -385,9 +390,10 @@ export function applySquadEvidencePolicy<T>(result: T, stats: Record<string, unk
   const scopedPunchlines = teamPunchlines.map(item => scope && !["wins", "bestRank"].includes(item.metric)
     ? { ...item, fact: `${scope}${item.fact}` } : item);
   // 기절 후 대응과 연막 구출은 선택기에서 칭찬 재료만 만든다. 딜 분배는 재료가 아니다.
-  const gap = scopedPunchlines.find(item => item.kind === "roast");
-  // 요약·강점이 이미 말한 기록은 약점에서 되풀이하지 않고 행동만 남긴다.
+  const gaps = scopedPunchlines.filter(item => item.kind === "roast");
+  // 아직 보여 주지 않은 약점을 먼저 쓰고, 전부 나온 경우에는 행동만 남긴다.
   const stated = `${output.summary ?? ""}${output.strength ?? ""}`.replace(/\s+/gu, "");
+  const gap = gaps.find(item => !stated.includes(factCore(item.fact))) ?? gaps[0];
   const gapStated = Boolean(gap && stated.includes(factCore(gap.fact)));
   if (mildReview) {
     // 모델이 만든 약점과 과제 대신, 기준에 걸린 팀 기록 하나와 행동 하나만 쓴다. 해당 기록이 없으면 비운다.
@@ -406,11 +412,15 @@ export function applySquadEvidencePolicy<T>(result: T, stats: Record<string, unk
       .filter(sentence => !stories.some(story => repeatsStory(sentence, story))).join(" ");
   }
   if (coachingStyle === "spicy" && gap && typeof output.weakness === "string") {
-    const weakness = output.weakness.trim() ? output.weakness : gapStated ? "" : [toSpicySquadFact(gap.fact),
-      gap.jab && !String(output.summary).includes(gap.jab) ? gap.jab : ""].filter(Boolean).join(" ");
+    const repeated = gaps.filter(item => stated.includes(factCore(item.fact)));
+    const kept = output.weakness.split(/(?<=[.!?。！？])\s+/u)
+      .filter(sentence => !repeated.some(item => compact(sentence).includes(factCore(item.fact))
+        || jabSentences(item.id).includes(compact(sentence)))).join(" ").trim();
+    const weakness = kept || (gapStated ? "" : [toSpicySquadFact(gap.fact),
+      gap.jab && !String(output.summary).includes(gap.jab) ? gap.jab : ""].filter(Boolean).join(" "));
     output.weakness = weakness;
     // 약점이 이 격차를 말할 때만 코칭을 채운다. 코칭이 약점 문장을 반복해 위에서 빠졌어도 같은 기준으로 채운다.
-    if (typeof output.coaching === "string" && !output.coaching.trim() && (weakness ? weakness.replace(/\s+/gu, "").includes(factCore(gap.fact)) : gapStated)) {
+    if (typeof output.coaching === "string" && (weakness ? weakness.replace(/\s+/gu, "").includes(factCore(gap.fact)) : gapStated)) {
       const advice: Record<string, string> = {
         fight_balance_low: "먼저 누운 교전 하나만 골라서, 그때 다들 어디 서 있었는지 같이 돌려 봐.",
         knocks_many: "다음 경기에도 기절이 반복된다면, 쓰러지기 직전의 기록부터 함께 확인해 봐.",
@@ -424,7 +434,10 @@ export function applySquadEvidencePolicy<T>(result: T, stats: Record<string, unk
       } else if (options.teamMode === "squad" && roleProfiles.length >= 3) {
         advice.knocks_many = "첫 기절 직후 남은 팀원 중 누가 사선을 막고 누가 소생할 수 있었는지 확인해 봐.";
       }
-      output.coaching = advice[gap.id] ?? "";
+      // 이전 캐시의 고정 조언만 새 약점과 맞춘다. 모델 코칭은 유지한다.
+      if (!output.coaching.trim() || Object.values(advice).includes(output.coaching.trim())) {
+        output.coaching = advice[gap.id] ?? "";
+      }
     }
   }
   // 약점이 없더라도 선택기의 근거가 있으면 다음에 재현할 장면을 제안한다.
@@ -492,17 +505,17 @@ export function applySquadEvidencePolicy<T>(result: T, stats: Record<string, unk
   } else if (coachingStyle === "spicy" && typeof output.overallOpinion === "string") {
     output.overallOpinion = output.overallOpinion.trim() || "기록부는 여기까지야.";
   }
-  // 모델 한줄평은 기록과 대조해 통과한 것만 총평으로 쓴다. 통과하지 못하면 위에서 만든 총평이 남는다.
+  // 공유 카드의 한줄평과 보고서 총평은 별도로 유지한다.
   const lineStyle = coachingStyle === "spicy" || coachingStyle === "mild" ? coachingStyle : null;
   // review는 매운맛 전용이므로 프롬프트와 같은 원본 기록을 넘긴다.
-  const lineMaterials = lineStyle ? squadTeamLineMaterials(teamPunchlines, options.review, lineStyle) : [];
+  const lineMaterials = lineStyle ? squadTeamLineMaterials(teamPunchlines, options.review, lineStyle, options.cardEvidence ?? options) : [];
   const teamLine = lineStyle && selectSquadTeamLine(data, closerSeed, value => {
     const line = verifySquadTeamLine(value, lineMaterials, roleProfiles.map(profile => profile.name), lineStyle);
-    return line && !["summary", "strength", "weakness", "coaching"].some(field => typeof output[field] === "string" && compact(output[field] as string).includes(compact(line))) ? line : null;
+    return line && !["summary", "strength", "weakness", "coaching", "overallOpinion"].some(field => typeof output[field] === "string" && compact(output[field] as string).includes(compact(line))) ? line : null;
   });
   // 고르지 않은 후보는 응답과 캐시에 남기지 않는다.
   delete output.teamLines;
-  if (teamLine) output.teamLine = output.overallOpinion = teamLine;
+  if (teamLine) output.teamLine = teamLine;
   else delete output.teamLine;
   const contributions = review && squadContributions(review);
   const mildPraise = mildReview && squadMildPraise(mildReview);

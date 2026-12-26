@@ -1,8 +1,8 @@
 import type { SquadCauseScene } from "./squadCauseScenes";
 import { SQUAD_ANALYSIS_MATCH_LIMIT } from "./squadAiContract";
-import { pickVariant, squadCloserSeed } from "./squadPunchlines";
+import { pickVariant, squadCloserSeed, winlessCardCount } from "./squadPunchlines";
 import type { RecordedMatch, RecordedSquadSummary } from "./squadRecordedMatches";
-import { squadContributions, squadHero, squadSignature, type SquadAward, type SquadReview } from "./squadReview";
+import { squadContributions, squadHero, squadMapLabel, squadSignature, type SquadAward, type SquadReview } from "./squadReview";
 import { normalizeName } from "./utils";
 
 export type SquadDamageTrend = { name: string; previous: number; recent: number; basis: "recorded" | "detail" };
@@ -82,7 +82,7 @@ function heroRow(members: SquadReview["members"], analyzed: number): SquadRecapR
   return best ? [{ tone: "good", hero: true, title: "오늘의 주인공", name: best.name, stat: `분석 ${analyzed}판 중 한 경기 최다 킬 · ${best.game} ${best.kills}킬` }] : [];
 }
 
-function relationRows(links: SquadReview["links"], revivesComplete: boolean, spicy: boolean): SquadRecapRow[] {
+function relationRows(links: SquadReview["links"], revivesComplete: boolean, spicy: boolean) {
   // 공동 1위이거나 한 번 차이면 한 쌍만 골라 부르지 않는다.
   const top = (kind: "revive" | "focus") => {
     const [first, second] = links.filter(link => link.kind === kind).sort((a, b) => b.count - a.count);
@@ -101,7 +101,7 @@ function relationRows(links: SquadReview["links"], revivesComplete: boolean, spi
   const focus = top("focus");
   if (focus) rows.push({ tone: "team", title: "영혼의 듀오", name: `${focus.from} · ${focus.to}`,
     stat: `관측 ${focus.matches}판에서 5초 안에 같은 적을 맞힌 게 ${focus.count}번` });
-  return rows;
+  return { relations: rows, focus };
 }
 
 /** 공유용 결산 카드. 근거가 없는 줄은 만들지 않고, 보여 줄 줄이 하나도 없으면 null이다. 착한맛은 놀림과 하락 기록을 뺀다. */
@@ -113,7 +113,8 @@ export function buildSquadRecap(data: {
   recapFacts?: SquadRecapFacts;
   recordedSummary?: RecordedSquadSummary | null;
   causeScenes?: readonly SquadCauseScene[];
-}, options: { style: "spicy" | "mild"; roasts?: readonly SquadAward[]; teamLine?: string; matchesSummary?: Parameters<typeof squadCloserSeed>[0]["matchesSummary"] }): SquadRecap | null {
+  matchesSummary?: readonly { mapName?: string; winPlace: number }[];
+}, options: { style: "spicy" | "mild"; roasts?: readonly SquadAward[]; teamLine?: string; overallOpinion?: string; matchesSummary?: Parameters<typeof squadCloserSeed>[0]["matchesSummary"] }): SquadRecap | null {
   const { review, recapFacts, recordedSummary } = data;
   if (!review?.members?.length) return null;
   const spicy = options.style === "spicy";
@@ -139,14 +140,29 @@ export function buildSquadRecap(data: {
       .filter(([count]) => count).map(([count, label]) => `${label} ${count}명`).join(", ")}. ${pickVariant(COLLAPSE_LINES, seed)}` }] : [];
 
   const hero = heroRow(review.members, data.matchCount);
-  const relations = relationRows(review.links, recapFacts?.revivesComplete === true, spicy);
+  const { relations, focus } = relationRows(review.links, recapFacts?.revivesComplete === true, spicy);
   // 메신저에서 한 장으로 읽히도록 여섯 줄을 넘기지 않는다. 상 하나까지 넣고 자리가 남을 때만 불명예상을, 그다음 나머지 상을 넣는다.
   let room = MAX_ROWS - hero.length - relations.length - trends.length - collapse.length - Math.min(1, awards.length);
   const roasts = (spicy ? options.roasts ?? [] : []).slice(0, Math.min(1, room)).map((roast): SquadRecapRow => ({ ...roast, tone: "roast" }));
   room -= roasts.length;
   const rows = [...hero, ...awards.slice(0, Math.min(3, 1 + room)), ...relations, ...trends, ...roasts, ...collapse];
-  // 기록과 대조를 마친 AI 한줄평을 먼저 쓰고, 없을 때만 준비된 문구를 쓴다.
-  const quote = options.teamLine ?? squadSignature(review, options.style, seed);
+  // 순위만 있는 기본 전적은 맵별 비교에 쓰지 않는다.
+  const lines: string[] = [];
+  if (spicy) {
+    if (scene) lines.push("팀워크가 이렇게 좋은데 왜 눕는 타이밍만 맞췄냐.");
+    if (focus) lines.push(`${members.length > 2 ? `${focus.from} · ${focus.to} — ` : ""}둘이 취향 참 한결같네. ${focus.count}번이나 같은 놈을 골랐어.`);
+    const games = data.matchesSummary ?? [];
+    const winless = winlessCardCount(data);
+    if (winless) {
+      lines.push(`${winless}판 0승. 한 판쯤은 너희가 이겨도 아무도 뭐라 안 해.`);
+    }
+    const won = new Set(games.filter(game => game.winPlace === 1).map(game => squadMapLabel(game.mapName)).filter(Boolean));
+    const worst = Math.max(0, ...games.filter(game => won.has(squadMapLabel(game.mapName)) && Number.isSafeInteger(game.winPlace))
+      .map(game => game.winPlace));
+    if (worst >= 20) lines.push(`같은 맵에서 1등도 하고 ${worst}등도 하고. 너희 실력은 매판 랜덤이냐?`);
+  }
+  const candidate = pickVariant(lines, seed) ?? options.teamLine ?? squadSignature(review, options.style, seed);
+  const quote = candidate && options.overallOpinion?.includes(candidate) ? null : candidate;
   if (!rows.length && !quote) return null;
   return {
     style: options.style, members, grade: data.squadGrade ?? null, analyzed: data.matchCount,

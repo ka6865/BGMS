@@ -1,7 +1,7 @@
 import { UNSUPPORTED_PLAY_INTENT } from "./aiCoachingQuality";
 import { hasUnsupportedSummaryInference } from "./aiSummaryJudgment";
 import { hasUnsupportedSquadAbility } from "./squadAiPolicy";
-import { pickVariant, squadCloserSeed, type SquadPunchline } from "./squadPunchlines";
+import { type SquadCardEvidence, pickVariant, squadCloserSeed, winlessCardCount, type SquadPunchline } from "./squadPunchlines";
 import { squadCountLeader, squadHero, type SquadReview } from "./squadReview";
 
 type Style = "spicy" | "mild";
@@ -30,9 +30,10 @@ const TEAM_MATERIALS: Record<string, { topic: Topic; cue: string; expect?: RegEx
 };
 
 /** 한줄평에 쓸 수 있는 기록. 착한맛에는 아쉬운 기록을 넘기지 않는다. */
-export function squadTeamLineMaterials(punchlines: readonly SquadPunchline[], review: SquadReview | undefined, style: Style): TeamLineMaterial[] {
+export function squadTeamLineMaterials(punchlines: readonly SquadPunchline[], review: SquadReview | undefined, style: Style,
+  evidence?: SquadCardEvidence): TeamLineMaterial[] {
   const materials = punchlines.flatMap((item): TeamLineMaterial[] =>
-    TEAM_MATERIALS[item.id] && (style === "spicy" || item.kind === "hype") ? [TEAM_MATERIALS[item.id]] : []);
+    (item.id !== "wins_zero" || (evidence && winlessCardCount(evidence))) && TEAM_MATERIALS[item.id] && (style === "spicy" || item.kind === "hype") ? [TEAM_MATERIALS[item.id]] : []);
   const members = review?.members ?? [];
   for (const [key, topic, label] of [["knocks", "knock", "상대를 가장 많이 눕힌 사람"], ["assists", "assist", "어시스트가 가장 많은 사람"], ["revives", "revive", "팀원을 가장 많이 살린 사람"]] as const) {
     const leader = squadCountLeader(members, key);
@@ -94,7 +95,8 @@ const UNSUPPORTED = [
   /딜|피해량|데미지|대미지|화력|캐리|비중/u,
   /병신|새끼|멍청|바보|한심|쓰레기|노답|극혐|발컨|발로|트롤|민폐|짐짝|구멍|버스|셔틀|노예|하인|심부름|따까리|시다바리|호구|무능|못하는\s*(?:팀|놈|애)|꺼져|닥쳐|죽어/u,
   // 돈 이야기에 빗댄 농담은 쓰지 않는다
-  /영수증|보험|정산|청구|장부|더치페이|이자|지분|도장|치킨값|월급|배당/u,
+  /지갑|영수증|보험|정산|청구|장부|더치페이|이자|지분|도장|치킨값|월급|배당/u,
+  /숟가락|아메리카노|요리사|식사 시간/u,
   // 보고서 말투와 상투어
   /닉네임|기록했|기록하였|데이터|지표|수치|평균|분석|통계|측정|관측|효율|시너지|환상의|완벽|최고의|팀워크|찰떡|드림팀|화이팅|파이팅|앞으로가\s*기대|기대됩니다|인상적|돋보|발휘|트집|흠잡|나무랄/u,
 ];

@@ -38,6 +38,20 @@ export interface SquadPunchlineInput {
 export const SQUAD_PUNCHLINE_LIMIT = 5;
 export const SQUAD_PUNCHLINE_KIND_LIMIT = 3;
 
+// 카드의 무승 표현은 순위가 빠지기 전 원본으로 확인한다. 본문 약점 기준은 별개다.
+export type SquadCardEvidence = {
+  matchesSummary?: readonly { winPlace?: unknown }[] | null;
+  recordedSummary?: { total: number; wins: number; matches: readonly { winPlace: number }[] } | null;
+};
+export function winlessCardCount(data: SquadCardEvidence) {
+  const { recordedSummary: recorded, matchesSummary: details } = data;
+  const games = recorded?.matches ?? details ?? [];
+  if (games.length < 10 || (recorded && (recorded.total !== games.length || recorded.wins !== 0))
+    || details?.some(game => game.winPlace === 1)) return 0;
+  return games.every(({ winPlace }) => typeof winPlace === "number" && Number.isSafeInteger(winPlace) && winPlace > 1) ? games.length : 0;
+}
+
+
 // 백업 속도·구조율·연막 기록의 표본 기준은 squadEvidenceSamples와 공유한다.
 const MIN_TRADE_KILLS = SQUAD_MIN_TRADE_KILLS;
 const MIN_KNOCKS = SQUAD_MIN_KNOCKS;
