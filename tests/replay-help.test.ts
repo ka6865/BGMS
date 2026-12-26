@@ -96,3 +96,11 @@ it("3D도 5초 이동과 저배속을 지원하고 입력 필드의 키는 무�
   expect(seek).toHaveBeenCalledTimes(2);
   expect(screen.getByText("0.25x")).toBeTruthy();
 });
+
+it("교전 시작 3초 전에서 이전 교전을 누르면 한 단계 더 이동한다", async () => {
+  const { FightControls } = await import("@/components/replay/FightControls");
+  const seek = vi.fn();
+  render(React.createElement(FightControls, { starts: [8000, 48000], time: 45000, speed: 1, formatTime: String, seek }));
+  fireEvent.click(screen.getByText("이전 교전"));
+  expect(seek).toHaveBeenCalledWith(5000);
+});
