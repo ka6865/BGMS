@@ -47,7 +47,7 @@ import {
   type VehicleCluster,
 } from "@/lib/replay/replay3dHelpers";
 import { heightmapElevationMeters, heightmapUrl, threeToHeightmapPixel } from "@/lib/heightmapCoords";
-import { buildReplayTracks, sampleCombatSegment } from "@/lib/replay/replayInterpolation";
+import { buildReplayTracks, sampleCombatSegment, samplePosition } from "@/lib/replay/replayInterpolation";
 import { MAX_POSITION_INTERPOLATION_GAP_MS } from "@/lib/pubg-analysis/telemetryContract";
 import { isCombatDamageCause } from "@/lib/pubg-analysis/replayEventKinds";
 import { SQUAD_COLORS, enemyTeamColor } from "@/lib/replay/squadColors";
@@ -622,7 +622,7 @@ function Replay3DContent() {
               name,
               color,
               waypoints,
-              track: tracks.get(lowerName),
+              track: tracks.get(lowerName)?.length ? tracks.get(lowerName) : waypoints,
               isTeam,
               teamId,
               deathTimeMs: dTimes.length > 0 ? dTimes[dTimes.length - 1] : null,
@@ -1171,7 +1171,7 @@ function Replay3DContent() {
       playerDropLinesRef.current[player.name] = dropLine;
 
       // 마지막 꼭짓점 하나를 현재 위치로 덮어 경로 끝이 마커에 붙도록 원본 좌표를 따로 둔다.
-      const points = player.waypoints.map(wp => convertTo3D(wp.x, wp.y, wp.z, altitudeScale));
+      const points = (player.track ?? player.waypoints).map(wp => convertTo3D(wp.x, wp.y, wp.z ?? samplePosition(player.waypoints, wp.t)?.z ?? 0, altitudeScale));
       const lineGeo = new THREE.BufferGeometry().setFromPoints(points);
       lineGeo.setDrawRange(0, 0);
       const line = new THREE.Line(lineGeo, new THREE.LineBasicMaterial({
@@ -1492,7 +1492,7 @@ function Replay3DContent() {
       if (vehicleModel) vehicleModel.visible = showsModel && !isFlying;
       if (planeModel) planeModel.visible = showsModel && isAboard;
       if (showsModel) {
-        const heading = getHeadingAt(player.waypoints, currentTimeMs);
+        const heading = getHeadingAt(player.track ?? player.waypoints, currentTimeMs);
         if (heading !== null) {
           if (vehicleModel) vehicleModel.rotation.y = heading;
           if (planeModel) planeModel.rotation.y = heading;
@@ -1547,9 +1547,10 @@ function Replay3DContent() {
         const array = lineAttr.array as Float32Array;
         const previousHead = line.userData.headIndex as number;
         if (previousHead >= 0) array.set(original.subarray(previousHead * 3, previousHead * 3 + 3), previousHead * 3);
-        const segment = findWaypointSegment(player.waypoints, isDead && deathTimeMs !== null ? deathTimeMs : currentTimeMs);
-        const headIndex = Math.min(segment + 1, player.waypoints.length - 1);
-        if (currentTimeMs < player.waypoints[0].t) {
+        const path = player.track ?? player.waypoints;
+        const segment = findWaypointSegment(path, isDead && deathTimeMs !== null ? deathTimeMs : currentTimeMs);
+        const headIndex = Math.min(segment + 1, path.length - 1);
+        if (currentTimeMs < path[0].t) {
           line.geometry.setDrawRange(0, 0);
           line.userData.headIndex = -1;
         } else {
