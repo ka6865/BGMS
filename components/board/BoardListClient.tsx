@@ -124,7 +124,7 @@ export default function BoardListClient({
   };
 
   const listPath = buildPageLink(currentPage);
-  useEffect(() => rememberBoardList(listPath), [listPath]);
+  useEffect(() => rememberBoardList(listPath, posts.map((post) => post.id)), [listPath, posts]);
 
   return (
     <div className="w-full flex justify-center pb-20">

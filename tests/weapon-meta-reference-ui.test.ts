@@ -74,17 +74,19 @@ it('shows category shares instead of the near-constant overall share by default'
  const point={date:'2026-09-09',period:'pre',scope:'category',player_match_count:100};
  const daily=[['ALL',100],['DMR',40],['AR',70]].map(([category,count])=>({...point,weapon_name:category,weapon_category:category,weapon_pick_count:count}));
  const trend=[...daily,{...daily[2],date:'2026-09-10',weapon_pick_count:50}];
- const shares=[['AR','pre',70],['AR','post',75],['DMR','pre',40]].map(([weapon_category,period,weapon_pick_count])=>({weapon_category,period,weapon_pick_count,player_match_count:100}));
- vi.stubGlobal('fetch',vi.fn().mockResolvedValue(Response.json({...data,dailyWeaponTrend:trend,scopePickShares:shares})));
+ const shares=[['ALL','pre',100],['ALL','post',100],['AR','pre',70],['AR','post',75],['DMR','pre',40]].map(([weapon_category,period,weapon_pick_count])=>({weapon_category,period,weapon_pick_count,player_match_count:100}));
+ vi.stubGlobal('fetch',vi.fn().mockResolvedValue(Response.json({...data,weapons:[...data.weapons,{...data.weapons[0],weapon_name:'Mini14',weapon_category:'DMR'}],dailyWeaponTrend:trend,scopePickShares:shares})));
  render(createElement(WeaponMetaDashboard));
  const items=within(await screen.findByLabelText('분류별 채용률')).getAllByRole('listitem');
- expect(items.map(item=>item.textContent)).toEqual([expect.stringMatching(/^AR.*70\.0%.*75\.0%.*\+5\.0%p$/),expect.stringMatching(/^DMR.*40\.0%.*자료 없음$/)]);
+ expect(items.map(item=>item.textContent)).toEqual([expect.stringMatching(/^AR.*70\.0%.*75\.0%.*\+5\.0%p$/),expect.stringMatching(/^DMR.*40\.0%.*0\.0%.*-40\.0%p$/)]);
  const rows=()=>JSON.parse(screen.getByTestId('chart-rows').textContent!);
  // 9월 10일에는 DMR 행이 없다. 표본은 있으므로 빈칸이 아니라 0%다.
  expect(rows()).toEqual([{label:'09/09',player_match_count:100,AR:70,DMR:40},{label:'09/10',player_match_count:100,AR:50,DMR:0}]);
  fireEvent.change(screen.getByLabelText('무기 분류'),{target:{value:'AR'}});
  expect(screen.queryByLabelText('분류별 채용률')).toBeNull();
  expect(rows().map((row:{weapon_pick_share:number})=>row.weapon_pick_share)).toEqual([70,50]);
+ fireEvent.change(screen.getByLabelText('무기 분류'),{target:{value:'DMR'}});
+ expect(rows().map((row:{weapon_pick_share:number})=>row.weapon_pick_share)).toEqual([40,0]);
 });
 
 it('retries a failed ranker report in the standalone loadout tab', async () => {

@@ -423,7 +423,7 @@ export default function BoardDetailClient({
             if (error) throw error;
           }
           toast.success("삭제되었습니다.");
-          router.push(boardListPath(postBasePath(post.category)));
+          router.push(boardListPath(postBasePath(post.category), post.id));
         } catch {
           toast.error("삭제 실패");
         }
@@ -481,7 +481,7 @@ export default function BoardDetailClient({
       toast.success("삭제되었습니다.");
       setGuestDeleteModal(null);
       if (targetType === 'post') {
-        router.push(boardListPath(postBasePath(post.category)));
+        router.push(boardListPath(postBasePath(post.category), post.id));
       } else {
         fetchComments();
       }
@@ -725,7 +725,7 @@ export default function BoardDetailClient({
           />
 
           <div className="mt-[40px] flex gap-[10px]">
-            <button onClick={() => router.push(boardListPath(postBasePath(post.category)))} className="flex-1 p-[12px] bg-[#333] text-white border-none rounded-[4px] hover:bg-[#444] transition-colors text-[14px]">
+            <button onClick={() => router.push(boardListPath(postBasePath(post.category), post.id))} className="flex-1 p-[12px] bg-[#333] text-white border-none rounded-[4px] hover:bg-[#444] transition-colors text-[14px]">
               목록으로
             </button>
 
