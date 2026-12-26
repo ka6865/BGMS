@@ -49,10 +49,10 @@ export function initiativeCase(
     const { counterObservedMatches: observed, counterFailureMatches: missed } = stats;
     if (!observed) return;
     if (focus === "counter_failure_rate") {
-      if (!missed) return `비교 가능한 ${observed}경기 모두 피격 후 3초 안에 반격 명중이 기록됐습니다.`;
+      if (!missed) return `비교 가능한 ${observed}경기 모두 피격 후 3초 안에 반격을 명중한 기록이 한 번 이상 있습니다.`;
       return `피격 후 반격을 비교할 수 있는 ${observed}경기 중 ${missed}경기에서 3초 안에 반격 명중이 기록되지 않았습니다.`;
     }
-    if (!missed) return `비교 가능한 ${observed}경기 모두 피격 후 3초 안에 반격을 명중해 평균에 포함했습니다.`;
+    if (!missed) return `비교 가능한 ${observed}경기 모두 피격 후 3초 안에 반격을 한 번 이상 명중해 평균에 포함했습니다.`;
     if (observed > missed) return `피격 기록을 비교할 수 있는 ${observed}경기 중 3초 안에 반격을 명중한 ${observed - missed}경기만 평균에 포함했습니다.`;
     return;
   }

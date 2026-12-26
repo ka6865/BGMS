@@ -175,7 +175,7 @@ describe("최근 요약 토론 장면 근거", () => {
     expect(initiativeCase("counter_failure_rate", rows, order, aggregateMatches(rows))).toContain("2경기 중 1경기");
     expect(initiativeCase("reaction_latency", rows, order, aggregateMatches(rows))).toContain("명중한 1경기");
     const allHit = rows.slice(1, 2);
-    expect(initiativeCase("counter_failure_rate", allHit, order, aggregateMatches(allHit))).toContain("1경기 모두");
+    expect(initiativeCase("counter_failure_rate", allHit, order, aggregateMatches(allHit))).toContain("1경기 모두 피격 후 3초 안에 반격을 명중한 기록이 한 번 이상");
     expect(initiativeCase("reaction_latency", allHit, order, aggregateMatches(allHit))).not.toContain("경기만");
     expect(initiativeCase("reaction_latency", rows.slice(0, 1), order, aggregateMatches(rows.slice(0, 1)))).toBeUndefined();
   });
