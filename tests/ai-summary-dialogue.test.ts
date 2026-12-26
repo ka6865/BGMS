@@ -429,6 +429,32 @@ describe("선제 성과와 반격, 교전 승률과 사망 순서를 구분하�
   });
 
   it.each([
+    ["initiative", "압박은 잔뜩 넣어놓고 선제 타격을 못 맞혀서 적을 살려보내면 무슨 소용이야?"],
+    ["initiative", "압박은 좋은데 먼저 맞히지 못했잖아."],
+    ["initiative", "압박만 잔뜩 넣으면 뭐 해? 정작 먼저 맞히는 성과는 아래인데."],
+    ["initiative", "압박만 거세면 뭐 해, 첫발 명중 싸움에서 밀려놓고 멋진 척하기는."],
+    ["initiative", "압박만 잔뜩 넣으면 뭐 해, 정작 먼저 맞히는 타격은 죄다 흘리고 다녔는데."],
+    ["initiative", "압박만 요란하고 첫 타격은 줄줄이 새는데?"],
+    ["initiative", "먼저 맞히고도 상대를 살려 보냈잖아."],
+    ["duel", "그냥 힘싸움에서 진 게 팩트인데."],
+    ["duel", "에임이 부족해서 진 거잖아."],
+    ["survival", "자기장 빨개지기도 전에 로비로 사출당하는 걸 뭘 더 따져."],
+    ["survival", "자기장이 한참 남았는데 벌써 누워버리면 의미가 있나?"],
+    ["survival", "매번 일찍 죽는 건 아니잖아?"],
+    ["survival", "자기장 반도 못 가고 로비로 사출당하네."],
+    ["survival", "매번 일찍 로비로 사출되는 건 어떻게 설명할 건데?"],
+  ])("%s 근거가 없거나 고치면 뜻이 바뀌는 문장은 통째로 대체한다: %s", (topicId, spicyOpinion) => {
+    const render = (text: string) => {
+      const debateIssues = provider.debateIssues.map(row => row.topicId === topicId ? { ...row, spicyOpinion: text } : row);
+      return normalizeSummaryCardFinal({ ...provider, debateIssues }, cards, options)!.final.cards.find(card => card.topicId === topicId)!;
+    };
+    const card = render(spicyOpinion);
+    expect(card.analysisStatus).toBe("ready");
+    // 기존 조언 필터가 다른 점검 행동을 붙일 수 있으므로 반박 본문을 비교한다.
+    expect(card.spicyOpinion.split(" 다음 ")[0]).toBe(render("비교 평균을 확인하세요.").spicyOpinion.split(" 다음 ")[0]);
+  });
+
+  it.each([
     ["initiative", "선제 타격은 왜 다 흘려보낸 거야?"],
     ["initiative", "마무리를 못 해서 기회를 다 날려버리면 무슨 소용이야?"],
     ["initiative", "마무리를 못 지어서 킬로그에 이름도 못 올리는데."],
@@ -455,9 +481,10 @@ describe("선제 성과와 반격, 교전 승률과 사망 순서를 구분하�
   it.each([
     ["survival", "일찍 로비로 사출되는데 무슨 원인 분석이야?", "일찍 로비로 쫓겨나는데 무슨 원인 분석이야?"],
     ["survival", "벌써 로비로 사출당하는 중인데 이유부터 찾아?", "벌써 로비로 쫓겨나는 중인데 이유부터 찾아?"],
-    ["survival", "매번 일찍 로비로 사출되는 건 어떻게 설명할 건데?", "낮아. 일찍 로비로 쫓겨나는 건 어떻게 설명할 건데?"],
-    ["survival", "자기장 반도 못 가고 로비로 사출당하네.", "자기장 끝까지 못 가고 로비로 쫓겨나네."],
+    ["survival", "로비로 사출되었는데 원인부터 찾아?", "로비로 쫓겨났는데 원인부터 찾아?"],
+    ["survival", "벌써 로비로 사출돼서 짐 싸는 거야?", "벌써 로비로 쫓겨나서 짐 싸는 거야?"],
     ["survival", "이렇게 빨리 사출됐는데 이유부터 찾아?", "이렇게 빨리 쫓겨났는데 이유부터 찾아?"],
+    ["duel", "맞다이는 성적표를 안 보냐?", "맞대결은 성적표를 안 보냐?"],
     ["duel", "맞다이 성적이 이런데 무슨 분석이야?", "맞대결 성적이 이런데 무슨 분석이야?"],
   ])("%s 어려운 말과 속어를 쉬운 말로 바꾼다: %s", (topicId, spicyOpinion, plain) => {
     const debateIssues = provider.debateIssues.map(row => row.topicId === topicId ? { ...row, spicyOpinion } : row);
@@ -469,7 +496,7 @@ describe("선제 성과와 반격, 교전 승률과 사망 순서를 구분하�
     ["duel", "정면 승부 성적이 처지는데 무슨 교전 분석이야?"],
     ["survival", "벌써 로비행인데 이유부터 찾고 있어?"],
     ["survival", "남들 싸우는데 혼자 퇴근 준비야?"],
-    ["survival", "자기장이 한참 남았는데 벌써 누워버리면 의미가 있나?"],
+    ["initiative", "압박은 좋은데 먼저 맞히고도 끝맺음을 못 내면 무슨 소용이야?"],
   ])("%s 근거 안에서 받아친 대사는 그대로 쓴다: %s", (topicId, spicyOpinion) => {
     const debateIssues = provider.debateIssues.map(row => row.topicId === topicId ? { ...row, spicyOpinion } : row);
     const result = normalizeSummaryCardFinal({ ...provider, debateIssues }, cards, options)!;

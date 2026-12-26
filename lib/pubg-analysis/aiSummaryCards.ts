@@ -1191,9 +1191,9 @@ const DUEL_OPENING = "몇 판에서 크게 밀렸는지, 고르게 밀렸는지�
 const SURVIVAL_OPENING = "그래도 언제 쓰러졌는지와 왜 쓰러졌는지는 따로 봐야 해요.";
 // 모델이 자주 넘는 선을 카드 근거 옆에 적는다. 대사 필터(exceedsDebateEvidence)와 같은 기준이다.
 const SPICY_GUIDES: Partial<Record<SummaryTopicId, string>> = {
-  initiative: "압박은 셌는데 먼저 맞히고도 못 끝낸 엇박자를 비꼬세요. 다 놓쳤다·번번이 실패했다는 말과 반격 이야기는 근거가 없습니다.",
-  duel: "정면 승부 성적을 놔두고 말을 돌리는 다정 코치를 비꼬세요. 교전마다 졌다·계속 밀린다·진 판이 더 많다는 말과 솔로 킬 비중은 근거가 없습니다.",
-  survival: "여러 판을 합쳐 보니 퇴장이 이른데도 이유부터 찾자는 다정 코치를 비꼬세요. 판마다 어땠는지와 팀에서 누가 먼저 쓰러졌는지는 모르니 매번·항상·먼저 눕는다고 하지 마세요. 로비행·짐 싸기·집에 가기 같은 쉬운 농담은 좋습니다.",
+  initiative: "이미 내가 먼저 맞힌 교전만 셉니다. 먼저 맞힌 뒤 성과와 압박의 차이만 비꼬세요. 압박에 준 점수를 마무리 성적에도 줄 수 있는지 다정 코치에게 되물어 보세요.",
+  duel: "맞대결 성적표를 놓고 말을 돌리는 다정 코치를 비꼬세요. 승률만으로 패배 원인, 교전 양상, 연패, 진 판 수를 단정하지 마세요.",
+  survival: "퇴장이 이른데도 이유부터 찾자는 다정 코치에게 짐 싸기나 로비행에 빗대어 답하세요. 평균 사망 단계만 알 수 있으니 특정 장면, 자기장 상태, 빈도, 탈락 순서를 꾸미지 마세요.",
 };
 
 function weakKindOpinion(row: SummaryEvidence, intensity: SummaryIntensity | null): string {
@@ -1554,28 +1554,32 @@ function exceedsDebateEvidence(card: SummaryCard, text: string): boolean {
   if (/(?:자꾸|점점|갈수록|계속|꾸준히)\s*(?:떨어|오르|올라|내려|하락|상승|낮아|높아|일찍|늦게)|(?:상승|하락)세/u.test(text)) return true;
   if (/근성|핑계|변명|허세|입만\s*살|질질\s*짜|징징|맞다이\s*까|실력\s*(?:이\s*)?(?:부족|없|문제)|상습|이름도\s*못/u.test(text)) return true;
   const question = card.debateQuestion;
-  if (question && card.topicId === "initiative") {
+  if (card.topicId === "initiative") {
+    // 선제 타격 분모는 이미 먼저 맞힌 교전이다. 첫 명중 실패나 상대 생사는 알 수 없다.
+    if (/(?:선제|첫\s*(?:타격|발|명중)|먼저)[^.!?]{0,16}(?:못\s*맞[히혀혔추춰췄]|맞[히추]지\s*못|빗나|줄줄이\s*새)|(?:적|상대)(?:을|를)?\s*살려\s*보/u.test(text)) return true;
     const focus = initiativeFocus(question);
-    if ((focus === "pressure" || DEBATE_QUESTIONS.initiative_rate.includes(question))
-      && /반격|먼저\s*맞고|피격\s*후/u.test(text)) return true;
+    if ((focus === "pressure" || (question && DEBATE_QUESTIONS.initiative_rate.includes(question)))
+      && /반격|먼저\s*맞고|피격\s*후|첫\s*(?:발|탄)|초탄|먼저\s*맞히는\s*(?:성과|비율|확률|능력)/u.test(text)) return true;
     if ((focus === "reaction_latency" || focus === "counter_failure_rate")
       && /선제|선공|먼저\s*(?:맞히|맞혀|맞힌|때리|때렸)/u.test(text)) return true;
   }
   if (card.topicId === "survival") {
     // 사망 페이즈는 팀 내 탈락 순서나 매 경기의 결과를 알려 주지 않는다.
-    return /(?:먼저|첫\s*번째|제일\s*빨리)\s*(?:바닥에\s*)?(?:눕|누워|누웠|죽|사망|탈락|쓰러)|번번이|매번|매\s*경기|판마다|때마다|항상|일상|반복|반도\s*못/u.test(text);
+    if (/자기장[^.!?]{0,16}(?:빨개|붉어|줄기|줄어들|좁아|한참\s*남|절반|반도)|(?:방|건물|안전\s*구역)에\s*들어가기(?:도)?\s*전/u.test(text)) return true;
+    return /(?:먼저|첫\s*번째|제일\s*빨리)\s*(?:바닥에\s*)?(?:눕|누워|누웠|죽|사망|탈락|쓰러)|자꾸|번번이|매번|매\s*경기|판마다|때마다|항상|일상|반복|반도\s*못/u.test(text);
   }
   if (card.topicId !== "initiative" && card.topicId !== "duel") return false;
   const succeeded = card.evidence.some(row => row.metricId === "initiative_rate" && (row.numerator ?? 0) > 0);
   return text.split(/[.!?。！？\n]/u).some(sentence => {
     if (card.topicId === "duel") {
+      if (/(?:힘싸움|에임|조준|자리\s*선택|피지컬|총싸움)[^.!?]{0,15}(?:에서\s*(?:진|졌|밀)|때문|탓|패인|부족해서)|마주치면\s*고개부터\s*숙/u.test(sentence)) return true;
       if (/(?:매번|번번이|전부|모두|때마다)[^.!?]{0,24}(?:지고|졌|밀려|밀린|밀렸|패배|퍼\s*줬|내줬)/u.test(sentence)
         && card.evidence.some(row => row.metricId === "duel_win_rate" && (evidenceNumericValue(row, "user") ?? 0) > 0)) return true;
       if (/연패|(?:마주치|부딪히|붙)(?:면|기만\s*하면)\s*(?:지고|지는|지기|져|졌|밀리|녹|무릎)|줄줄이|(?:다|전부|모두)\s*깨져|매번|번번이|교전마다|교전\s*상황마다|계속\s*(?:밀리|밀려|지잖|졌)/u.test(sentence)) return true;
       return /독립적|혼자서|혼자도/u.test(sentence) && /능력|실력/u.test(sentence);
     }
     if (/적극적/u.test(sentence) && /전장/u.test(sentence) && /개입/u.test(sentence)) return true;
-    if (succeeded && /(?:다|전부|모두)\s*(?:놓쳤|놓치|놓친|흘렸|흘려|날려|날렸|못\s*살|실패|졌)/u.test(sentence)) return true;
+    if (succeeded && /(?:다|전부|모두)\s*(?:놓쳤|놓치|놓친|흘렸|흘려|흘리|날려|날렸|못\s*살|실패|졌)/u.test(sentence)) return true;
     return succeeded && /선제|먼저\s*맞/u.test(sentence)
       && /번번이|매번|항상|전부|모두|한\s*번도/u.test(sentence);
   });
@@ -1611,16 +1615,17 @@ function dialogueCellIssue(text: string, rules: {
 const DIALOGUE_CELL_MAX_SENTENCES = 2;
 
 // 모델이 자주 쓰는 어려운 말과 속어. 쓰지 말라고 적으면 오히려 더 써서(실호출 12회 중 7회) 쉬운 말로 바꾼다.
-function plainSpicyWords(text: string, topicId: SummaryTopicId): string {
-  // 사망 페이즈는 평균이라 빈도와 절반 여부를 모른다. 농담은 살리고 그 말만 뺀다.
-  const grounded = topicId === "survival"
-    ? text.replace(/(?:매번|항상|번번이|자꾸)\s+/gu, "").replace(/반도\s*못\s*(?=가|버티)/gu, "끝까지 못 ")
-    : text;
-  return grounded
-    .replace(/사출\s*(?:당하|되)/gu, "쫓겨나")
+function plainSpicyWords(text: string): string {
+  // 빈도·범위를 삭제하면 부정문까지 뜻이 달라진다. 어휘만 바꾸고 과장은 판정 단계에서 거른다.
+  return text
+    .replace(/사출\s*(?:당했|됐|되었)/gu, "쫓겨났")
+    .replace(/사출\s*(?:당해|돼|되어)/gu, "쫓겨나")
+    .replace(/사출\s*(?:당하|되)(?=는|고|면|지|니|네|자|기|다|잖)/gu, "쫓겨나")
     .replace(/사출\s*(?:당한|된)/gu, "쫓겨난")
     .replace(/사출\s*(?:당할|될)/gu, "쫓겨날")
-    .replace(/사출\s*(?:당했|됐|되었)/gu, "쫓겨났")
+    .replace(/맞다이는/gu, "맞대결은")
+    .replace(/맞다이가/gu, "맞대결이")
+    .replace(/맞다이를/gu, "맞대결을")
     .replace(/맞다이(?!\s*까)/gu, "맞대결");
 }
 
@@ -1630,7 +1635,7 @@ function plainSpicyWords(text: string, topicId: SummaryTopicId): string {
  */
 function pickDialogueCell(text: string | null, rules: Parameters<typeof dialogueCellIssue>[1], serverSentences: readonly string[] = []): { value: string | null; issue: string | null } {
   if (!text) return { value: null, issue: "missing" };
-  let rest = plainSpicyWords(text.trim(), rules.card.topicId);
+  let rest = plainSpicyWords(text.trim());
   for (const prefix of serverSentences) if (prefix && rest.startsWith(prefix)) rest = rest.slice(prefix.length).trim();
   const sentences = rest.split(/(?<=[.!?。！？])\s+|\n+/u).map(sentence => sentence.trim())
     .filter(sentence => sentence && !serverSentences.some(server => server.includes(sentence)));
