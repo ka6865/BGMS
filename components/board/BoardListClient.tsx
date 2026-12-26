@@ -6,6 +6,7 @@ import Link from "next/link";
 import { Post } from "@/types/board";
 import { PenLine } from "lucide-react";
 import { trackEvent } from "@/lib/analytics";
+import { rememberBoardList } from "@/lib/board/listLocation";
 import PostItem from "./PostItem";
 import BoardSearch from "./BoardSearch";
 import BoardPagination from "./BoardPagination";
@@ -121,6 +122,9 @@ export default function BoardListClient({
     params.set("page", page.toString());
     return `/board?${params.toString()}`;
   };
+
+  const listPath = buildPageLink(currentPage);
+  useEffect(() => rememberBoardList(listPath), [listPath]);
 
   return (
     <div className="w-full flex justify-center pb-20">

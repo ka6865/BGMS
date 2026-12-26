@@ -143,12 +143,20 @@ export default function MatchPageClient({
 
   return (
     <main className="mx-auto min-h-screen max-w-5xl px-4 pb-32 pt-6 text-white">
-      <Link
-        className="inline-flex min-h-11 items-center text-sm text-white/70"
-        href={`/stats/${platform}/${encodeURIComponent(nickname)}/encounters?matchId=${encodeURIComponent(matchId)}`}
-      >
-        ← 이 경기의 만난 상대
-      </Link>
+      <nav aria-label="경기 이동" className="flex flex-wrap gap-x-5">
+        <Link
+          className="inline-flex min-h-11 items-center text-sm text-white/70"
+          href={`/stats/${platform}/${encodeURIComponent(nickname)}`}
+        >
+          ← 전적으로 돌아가기
+        </Link>
+        <Link
+          className="inline-flex min-h-11 items-center text-sm text-white/70"
+          href={`/stats/${platform}/${encodeURIComponent(nickname)}/encounters?matchId=${encodeURIComponent(matchId)}`}
+        >
+          이 경기의 만난 상대
+        </Link>
+      </nav>
       <h1 className="my-5 break-all text-xl font-bold">{nickname}의 경기 기록</h1>
       {error ? (
         <p role="alert" className="py-8 text-sm text-amber-200">{error}</p>
