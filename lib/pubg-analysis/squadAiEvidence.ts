@@ -519,12 +519,15 @@ export function applySquadEvidencePolicy<T>(result: T, stats: Record<string, unk
   else delete output.teamLine;
   const contributions = review && squadContributions(review);
   const mildPraise = mildReview && squadMildPraise(mildReview);
+  // 화면 문단 구분은 아래에서 현재 근거로만 만든다. 모델이나 캐시가 넘긴 값은 쓰지 않는다.
+  delete output.coachingParts;
   if (review && typeof output.coaching === "string") {
     // 실제 장면 하나, 맵 이야기(최대 둘), 팀원 관계 하나를 쓴다. 근거가 없는 고정 숙제는 붙이지 않는다.
     const { clip, stories } = review;
     const replay = clip && varyReportTail(`${clip.fact}. ${clip.question}`);
-    const detail = [replay, ...(Array.isArray(stories) ? stories.map(varyReportTail) : []), contributions?.pair].filter(Boolean);
+    const detail = [replay, ...(Array.isArray(stories) ? stories.map(varyReportTail) : []), contributions?.pair].filter((text): text is string => Boolean(text));
     if (detail.length) output.coaching = detail.join(" ");
+    if (detail.length > 1) output.coachingParts = detail;
   }
   // 모델이나 캐시가 넘긴 수상자는 신뢰하지 않고 현재 팀 기록으로 매번 확정한다.
   if (contributions?.awards.length) output.awards = contributions.awards;
@@ -548,7 +551,9 @@ export function applySquadEvidencePolicy<T>(result: T, stats: Record<string, unk
     // 낮은 비중도 중립 기록으로 확정해 모델의 과찬과 잘못된 수치를 남기지 않는다.
     const memberPunchlines = new Map(selectSquadMemberPunchlines({ roleProfiles }).map(item => [item.name, item]));
     const usedReviews = new Set<string>();
-    output.memberFeedbacks = data.memberFeedbacks.map((member) => {
+    output.memberFeedbacks = data.memberFeedbacks.map((source) => {
+      const member = { ...source };
+      delete member.adviceParts;
       const profile = roleProfiles.find(profile => profile.name.toLowerCase() === String(member.name).toLowerCase());
       const checkShare = (value: unknown) => {
         const cleaned = cleanMember(value);
@@ -570,10 +575,10 @@ export function applySquadEvidencePolicy<T>(result: T, stats: Record<string, unk
         const life = !praise ? review?.members.find(m => m.name === profile?.name) : undefined;
         const advice = fixed.advice || memberReview(profile?.records, coachingStyle === "spicy", usedReviews, lineSeed + member.name, life);
         const friendly = friendlyFireLine(profile?.records, coachingStyle === "spicy", lineSeed + member.name);
-        return { ...member, praise, fault: fixed.fault, advice: [friendly, advice].filter(Boolean).join(" ") };
+        return { ...member, praise, fault: fixed.fault, advice: [friendly, advice].filter(Boolean).join(" "), ...(friendly && advice ? { adviceParts: [friendly, advice] } : {}) };
       }
       return { ...member, praise, fault: checkShare(member.fault), advice: checkShare(member.advice) };
     });
   }
-  return output as T & { awards?: SquadAward[]; roasts?: SquadAward[] };
+  return output as T & { awards?: SquadAward[]; roasts?: SquadAward[]; coachingParts?: string[] };
 }

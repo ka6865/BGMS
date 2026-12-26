@@ -91,6 +91,7 @@ interface TeammateFeedback {
   praise: string;
   fault: string;
   advice: string;
+  adviceParts?: string[];
 }
 
 interface AiFeedback {
@@ -99,6 +100,7 @@ interface AiFeedback {
   strength: string;
   weakness: string;
   coaching: string;
+  coachingParts?: string[];
   memberFeedbacks?: TeammateFeedback[];
   overallOpinion?: string;
   awards?: SquadAward[];
@@ -107,6 +109,22 @@ interface AiFeedback {
 }
 
 type ShareTarget = "report" | "recap";
+
+// 서버가 알려 준 문단 경계만 쓴다. 경계가 없는 예전 응답은 한 문단 그대로 보여 준다.
+function FeedbackText({ text, parts, className }: { text: string; parts?: string[]; className: string }) {
+  return (
+    <div className="space-y-3">
+      {(parts?.length ? parts : [text]).map((part, index) => (
+        <p key={index} className={className}>
+          {/* "15 대 2"는 붙여 두고, 이어 쓴 닉네임은 가운뎃점 뒤에서 먼저 줄을 바꾼다. */}
+          {part.replace(/(\d) 대 (?=\d)/gu, "$1\u00a0대\u00a0").split(/(?<=·)/u).map((piece, i) => (
+            <React.Fragment key={i}>{i > 0 && <wbr />}{piece}</React.Fragment>
+          ))}
+        </p>
+      ))}
+    </div>
+  );
+}
 
 interface TeamGroup {
   groupKey: string;
@@ -935,7 +953,7 @@ export default function SquadAnalysisPanel({
 
       {/* AI Coaching Section */}
       {analysisData && (
-        <div className="rounded-xl border border-purple-500/10 bg-purple-950/5 p-6 space-y-6">
+        <div className="space-y-6 sm:rounded-xl sm:border sm:border-purple-500/10 sm:bg-purple-950/5 sm:p-6">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div className="flex items-center gap-3">
               <div className="p-2 rounded-lg bg-purple-500/10 text-purple-400">
@@ -1002,7 +1020,7 @@ export default function SquadAnalysisPanel({
 
           {/* AI Result View */}
           {aiFeedback && (
-            <div className="space-y-4 pt-4 border-t border-purple-500/10 break-keep">
+            <div className="space-y-4 pt-4 border-t border-purple-500/10 break-keep [overflow-wrap:anywhere]">
               {aiFeedback.recap && (
                 <section aria-label={`${teamLabel} 결산 카드`} className="space-y-3">
                   <SquadRecapCard recap={aiFeedback.recap} teamLabel={teamLabel} cardRef={recapCardRef} />
@@ -1033,48 +1051,48 @@ export default function SquadAnalysisPanel({
               {/* 캡처 타겟 박스 (resultCardRef) */}
               <div
                 ref={resultCardRef}
-                className="p-6 rounded-2xl bg-[#0c0a1f] border border-purple-500/20 shadow-xl flex flex-col gap-6"
+                className="p-4 sm:p-6 rounded-2xl bg-[#0c0a1f] border border-purple-500/20 shadow-xl flex flex-col gap-6"
               >
                 <div className="flex flex-col md:grid md:grid-cols-12 gap-6">
                   {/* Grade Shield */}
-                  <div className="w-full md:col-span-3 flex flex-col items-center justify-center text-center p-5 rounded-2xl bg-purple-950/15 border border-purple-500/10 h-fit min-w-0 md:min-w-[180px] shrink-0">
+                  <div className="w-full md:col-span-3 flex flex-col items-center justify-center text-center p-3 sm:p-5 rounded-2xl bg-purple-950/15 border border-purple-500/10 h-fit min-w-0 md:min-w-[180px] shrink-0">
                     <span className="text-xs text-purple-400 font-bold tracking-wide">최근 팀 성적</span>
                     <div className="relative flex items-center justify-center h-20 w-20 my-3">
                       <Award className="h-16 w-16 text-purple-500" />
                       <span className="absolute text-xl font-black text-white">{aiFeedback.squadGrade || "보류"}</span>
                     </div>
-                    <p className="text-xs text-zinc-200 font-semibold max-w-[200px] break-keep text-center leading-relaxed">{aiFeedback.summary}</p>
+                    <p className="text-sm text-zinc-200 font-semibold md:max-w-[200px] break-keep text-balance text-center leading-relaxed">{aiFeedback.summary}</p>
                   </div>
      
                   {/* Detail Content */}
                   <div className="w-full md:col-span-9 space-y-4 min-w-0">
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 empty:hidden">
                       {hasSquadFeedbackContent(aiFeedback.strength) && (
-                        <div className={`rounded-lg bg-zinc-950/40 p-4 border border-zinc-800/40 ${hasSquadFeedbackContent(aiFeedback.weakness) ? "" : "sm:col-span-2"}`}>
-                          <h5 className="text-xs font-bold text-green-400 mb-1 flex items-center gap-1.5">
+                        <div className={`rounded-lg bg-zinc-950/40 p-3 sm:p-4 border border-zinc-800/40 ${hasSquadFeedbackContent(aiFeedback.weakness) ? "" : "sm:col-span-2"}`}>
+                          <h5 className="text-sm font-bold text-green-400 mb-1 flex items-center gap-1.5">
                             <span className="h-1.5 w-1.5 rounded-full bg-green-400" />
                             {teamLabel} 협동 강점
                           </h5>
-                          <p className="text-xs text-zinc-200 leading-relaxed font-medium">{aiFeedback.strength}</p>
+                          <p className="text-sm text-zinc-200 leading-relaxed font-medium">{aiFeedback.strength}</p>
                         </div>
                       )}
                       {hasSquadFeedbackContent(aiFeedback.weakness) && (
-                        <div className={`rounded-lg bg-zinc-950/40 p-4 border border-zinc-800/40 ${hasSquadFeedbackContent(aiFeedback.strength) ? "" : "sm:col-span-2"}`}>
-                          <h5 className="text-xs font-bold text-red-400 mb-1 flex items-center gap-1.5">
+                        <div className={`rounded-lg bg-zinc-950/40 p-3 sm:p-4 border border-zinc-800/40 ${hasSquadFeedbackContent(aiFeedback.strength) ? "" : "sm:col-span-2"}`}>
+                          <h5 className="text-sm font-bold text-red-400 mb-1 flex items-center gap-1.5">
                             <span className="h-1.5 w-1.5 rounded-full bg-red-400" />
                             {teamLabel} {coachingStyle === "mild" ? "함께 점검할 기록" : "취약점"}
                           </h5>
-                          <p className="text-xs text-zinc-200 leading-relaxed font-medium">{aiFeedback.weakness}</p>
+                          <p className="text-sm text-zinc-200 leading-relaxed font-medium">{aiFeedback.weakness}</p>
                         </div>
                       )}
                     </div>
      
                     {hasSquadFeedbackContent(aiFeedback.coaching) && (
-                      <div className="rounded-lg bg-purple-950/10 p-4 border border-purple-500/10">
-                        <h5 className="text-xs font-bold text-purple-300 mb-1">
+                      <div className="rounded-lg bg-purple-950/10 p-3 sm:p-4 border border-purple-500/10">
+                        <h5 className="text-sm font-bold text-purple-300 mb-1">
                           <InlineIconLabel icon="info" iconSize={13}>전술적 개선 코칭 제안</InlineIconLabel>
                         </h5>
-                        <p className="text-xs text-zinc-100 leading-relaxed font-medium">{aiFeedback.coaching}</p>
+                        <FeedbackText text={aiFeedback.coaching} parts={aiFeedback.coachingParts} className="text-sm text-zinc-100 leading-relaxed font-medium" />
                       </div>
                     )}
                   </div>
@@ -1082,16 +1100,16 @@ export default function SquadAnalysisPanel({
                   {/* 팀원 개별 피드백 */}
                   {visibleMembers && visibleMembers.length > 0 && (
                     <div className="col-span-12 border-t border-purple-500/10 pt-6 space-y-4">
-                      <h5 className="font-bold text-zinc-200 text-xs flex items-center gap-2">
+                      <h5 className="font-bold text-zinc-200 text-sm flex items-center gap-2">
                         <span className="h-1.5 w-1.5 rounded-full bg-purple-500" />
                         <InlineIconLabel icon="team" iconSize={13}>팀원 개별 AI 평가 및 피드백</InlineIconLabel>
                       </h5>
                       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                         {visibleMembers.map((member) => (
-                          <div key={member.name} className="rounded-xl border border-zinc-800/50 bg-zinc-950/40 p-4 space-y-3.5 shadow-sm">
-                            <div className="flex justify-between items-center border-b border-zinc-900 pb-2">
-                              <span className="font-bold text-purple-300 text-xs">{member.name}</span>
-                              <span className="text-[11px] bg-purple-500/15 border border-purple-500/20 text-purple-400 font-black px-2 py-0.5 rounded">
+                          <div key={member.name} className="rounded-xl border border-zinc-800/50 bg-zinc-950/40 p-3 sm:p-4 space-y-3.5 shadow-sm">
+                            <div className="flex justify-between items-center gap-3 border-b border-zinc-900 pb-2">
+                              <span className="min-w-0 font-bold text-purple-300 text-sm">{member.name}</span>
+                              <span className="shrink-0 text-xs bg-purple-500/15 border border-purple-500/20 text-purple-400 font-black px-2 py-0.5 rounded">
                                 {String(member.name).toLowerCase().replace(/[^a-zA-Z0-9_]/g, "") === nickname.toLowerCase().replace(/[^a-zA-Z0-9_]/g, "") ? "나" : "팀원"}
                               </span>
                             </div>
@@ -1099,31 +1117,31 @@ export default function SquadAnalysisPanel({
                             <div className="space-y-2.5">
                               {/* 칭찬할 점: 칭찬할 재료가 없으면 칸을 만들지 않는다 */}
                               {hasSquadFeedbackContent(member.praise) && (
-                                <div className="text-[11px] leading-relaxed">
+                                <div className="text-sm leading-relaxed">
                                   <div className="font-bold text-green-400 flex items-center gap-1 mb-0.5">
                                     <InlineIconLabel icon="check" iconSize={12}>칭찬할 점</InlineIconLabel>
                                   </div>
-                                  <p className="text-zinc-300 pl-1 font-medium">{member.praise}</p>
+                                  <p className="text-zinc-300 font-medium">{member.praise}</p>
                                 </div>
                               )}
 
                               {/* 못한 점: 근거가 없어 넘긴 문장뿐이면 칸을 만들지 않는다 */}
                               {hasSquadFeedbackContent(member.fault) && (
-                                <div className="text-[11px] leading-relaxed">
+                                <div className="text-sm leading-relaxed">
                                   <div className="font-bold text-red-400 flex items-center gap-1 mb-0.5">
                                     <InlineIconLabel icon="alert" iconSize={12}>못한 점</InlineIconLabel>
                                   </div>
-                                  <p className="text-zinc-300 pl-1 font-medium">{member.fault}</p>
+                                  <p className="text-zinc-300 font-medium">{member.fault}</p>
                                 </div>
                               )}
                               
                               {/* 피드백 */}
                               {hasSquadFeedbackContent(member.advice) && (
-                                <div className="text-[11px] leading-relaxed">
+                                <div className="text-sm leading-relaxed">
                                   <div className="font-bold text-purple-400 flex items-center gap-1 mb-0.5">
                                     <InlineIconLabel icon="info" iconSize={12}>개인 피드백</InlineIconLabel>
                                   </div>
-                                  <p className="text-zinc-300 pl-1 font-medium">{member.advice}</p>
+                                  <FeedbackText text={member.advice} parts={member.adviceParts} className="text-zinc-300 font-medium" />
                                 </div>
                               )}
                             </div>
@@ -1136,12 +1154,12 @@ export default function SquadAnalysisPanel({
                   {/* 팀 전체 총평 */}
                   {aiFeedback.overallOpinion && (
                     <div className="col-span-12 border-t border-purple-500/10 pt-4">
-                      <div className="rounded-xl bg-gradient-to-r from-purple-950/20 to-zinc-950/60 p-5 border border-purple-500/15 shadow-md">
-                        <h5 className="text-xs font-bold text-purple-300 mb-2 flex items-center gap-2">
+                      <div className="rounded-xl bg-gradient-to-r from-purple-950/20 to-zinc-950/60 p-3 sm:p-5 border border-purple-500/15 shadow-md">
+                        <h5 className="text-sm font-bold text-purple-300 mb-2 flex items-center gap-2">
                           <Flame className="h-4 w-4 text-purple-400 fill-purple-400/20" />
                           팀 전체 총평 (AI 코치의 한마디)
                         </h5>
-                        <p className="text-xs text-zinc-200 leading-relaxed font-semibold">{aiFeedback.overallOpinion}</p>
+                        <p className="text-sm text-zinc-200 leading-relaxed font-semibold">{aiFeedback.overallOpinion}</p>
                       </div>
                     </div>
                   )}
@@ -1157,10 +1175,10 @@ export default function SquadAnalysisPanel({
                       </h5>
                       <ul className={`mt-3 grid grid-cols-1 gap-3 ${items.length > 1 ? "md:grid-cols-2" : ""}`}>
                         {items.map(award => (
-                          <li key={award.name} className={`min-w-0 rounded-xl border p-4 ${card}`}>
+                          <li key={award.name} className={`min-w-0 rounded-xl border p-3 sm:p-4 ${card}`}>
                             <p className={`text-xs font-bold ${color}`}>{award.title}</p>
                             <p className="mt-1 text-sm font-bold text-zinc-50 [overflow-wrap:anywhere]">{award.name}</p>
-                            <p className="mt-1 text-xs leading-relaxed text-zinc-300">{award.stat}</p>
+                            <p className="mt-1 text-sm leading-relaxed text-zinc-300">{award.stat}</p>
                           </li>
                         ))}
                       </ul>

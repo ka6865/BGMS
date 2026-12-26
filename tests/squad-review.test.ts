@@ -42,6 +42,28 @@ describe("팀 장면과 경기별 기여", () => {
     expect(mild).not.toHaveProperty("awards");
     expect(JSON.stringify(mild)).not.toMatch(/에란겔 18:32|시상식|포복 훈련 교관/);
   });
+  it("문단 경계는 현재 근거로만 만들고 모델이나 캐시가 넘긴 값은 버린다", () => {
+    const review = buildSquadReview(matches, names, [scene]);
+    const players = profiles.map((p, i) => ({ ...p, records: { ...p.records,
+      initiative: { attempts:34, successes:23, matches:10 }, ...(i === 0 ? { friendlyKnocks: { count:1, matches:10 } } : {}) } }));
+    const injected = { ...source, coachingParts:["주입"], memberFeedbacks:source.memberFeedbacks.map(m => ({ ...m, adviceParts:["주입", "주입"] })) };
+    const run = (value: typeof source, coachingStyle: "spicy" | "mild", withReview = true) => applySquadEvidencePolicy(value, {}, null, undefined, players,
+      { ...(withReview ? { review } : {}), coachingStyle, teamMode:"duo" }) as typeof injected;
+    const result = run(injected, "spicy");
+    expect(result.coachingParts.length).toBeGreaterThan(1);
+    expect(result.coachingParts.join(" ")).toBe(result.coaching);
+    expect(result.memberFeedbacks[0].adviceParts).toHaveLength(2);
+    expect(result.memberFeedbacks[0].adviceParts.join(" ")).toBe(result.memberFeedbacks[0].advice);
+    // 아군 기절 기록이 없는 팀원은 나눌 문단이 없다.
+    expect(result.memberFeedbacks[1]).not.toHaveProperty("adviceParts");
+    expect(run(result, "spicy")).toEqual(result);
+    // 경계가 없던 예전 캐시도 같은 결과가 된다.
+    expect(run(source, "spicy")).toEqual(result);
+    for (const other of [run(injected, "mild"), run(injected, "spicy", false)]) {
+      expect(other).not.toHaveProperty("coachingParts");
+      expect(JSON.stringify(other)).not.toContain("주입");
+    }
+  });
   it("같은 경기 구성은 순서와 캐시 재처리에 무관하고 새 경기에서는 조언 후보가 달라질 수 있다", () => {
     const ids = Array.from({length:10}, (_, i) => `match-${i}`);
     const run = (matches: string[], input = source, successes = 23) => {
