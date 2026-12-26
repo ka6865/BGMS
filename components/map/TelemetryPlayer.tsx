@@ -1,9 +1,10 @@
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import { useReplayKeys, REPLAY_SPEEDS } from "@/hooks/useReplayKeys";
+import React, { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
 import { InlineIconLabel } from "@/components/common/InlineIconLabel";
 import { TelemetryEvent } from "../../hooks/useTelemetry";
 import { SQUAD_COLORS } from "../../lib/replay/squadColors";
-import { REPLAY_HELP_SEEN_KEY, buildReplayShareUrl, isActivationTarget, isHelpKey, isTypingTarget, replayKeyAction } from "../../lib/replay/replayShortcuts";
+import { REPLAY_HELP_SEEN_KEY, buildReplayShareUrl, isHelpKey, isTypingTarget } from "../../lib/replay/replayShortcuts";
 import { ReplayHelpDialog } from "./telemetry/ReplayHelpDialog";
 
 interface TelemetryPlayerProps {
@@ -141,28 +142,7 @@ function TelemetryPlayerPanel({
 
   const progressPercent = maxTimeMs > 0 ? (currentTimeMs / maxTimeMs) * 100 : 0;
 
-  // 키보드 조작은 최신 재생 상태를 ref로 읽어 리스너를 한 번만 등록한다.
-  const keyStateRef = useRef({ isPlaying, currentTimeMs, maxTimeMs, setIsPlaying, setCurrentTimeMs });
-  useEffect(() => {
-    keyStateRef.current = { isPlaying, currentTimeMs, maxTimeMs, setIsPlaying, setCurrentTimeMs };
-  });
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.metaKey || event.ctrlKey || event.altKey || isTypingTarget(event.target)) return;
-      const action = replayKeyAction(event.key, event.shiftKey);
-      if (!action || (action.kind === "toggle" && isActivationTarget(event.target))) return;
-      event.preventDefault();
-      const state = keyStateRef.current;
-      if (action.kind === "toggle") {
-        if (!state.isPlaying && state.currentTimeMs >= state.maxTimeMs && state.maxTimeMs > 0) state.setCurrentTimeMs(0);
-        state.setIsPlaying(!state.isPlaying);
-        return;
-      }
-      state.setCurrentTimeMs(Math.min(state.maxTimeMs, Math.max(0, state.currentTimeMs + action.deltaMs)));
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, []);
+  useReplayKeys({ isPlaying, currentTimeMs, maxTimeMs, setIsPlaying, setCurrentTimeMs });
 
   const copyMomentLink = async () => {
     const url = buildReplayShareUrl(window.location.href, currentTimeMs);
@@ -390,11 +370,7 @@ function TelemetryPlayerPanel({
             onChange={(e) => setPlaybackSpeed(Number(e.target.value))}
             className="h-8 bg-[#222] text-[#F2A900] text-xs font-bold border border-[#444] rounded px-1.5 outline-none"
           >
-            <option value={1}>1x</option>
-            <option value={5}>5x</option>
-            <option value={10}>10x</option>
-            <option value={30}>30x</option>
-            <option value={60}>60x</option>
+            {REPLAY_SPEEDS.map(speed => <option key={speed} value={speed}>{speed}x</option>)}
           </select>
 
           <button

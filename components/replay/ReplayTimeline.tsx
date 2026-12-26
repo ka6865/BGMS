@@ -1,3 +1,4 @@
+import { useReplayKeys, REPLAY_SPEEDS } from "@/hooks/useReplayKeys";
 import React from "react";
 import { Play, Pause, RotateCcw } from "lucide-react";
 import { PlayerTrajectory } from "@/types/replay3d";
@@ -27,6 +28,7 @@ export default function ReplayTimeline({
   players,
   formatTime
 }: ReplayTimelineProps) {
+  useReplayKeys({ isPlaying, currentTimeMs, maxTimeMs, setIsPlaying, setCurrentTimeMs });
   return (
     <div className="absolute bottom-0 left-0 right-0 bg-[#161b22]/96 backdrop-blur-md border-t border-[#30363d] z-10 select-none pb-[max(1.25rem,env(safe-area-inset-bottom))] md:pb-0 touch-none">
       
@@ -95,6 +97,7 @@ export default function ReplayTimeline({
         {/* 1. 슬라이더 (모바일에선 1열 풀 배치로 넉넉하게 스크러빙) */}
         <div className="w-full md:flex-1 order-1 md:order-2 px-1 md:px-4">
           <input
+            aria-label="재생 위치"
             type="range"
             min={0}
             max={maxTimeMs}
@@ -112,7 +115,11 @@ export default function ReplayTimeline({
           {/* 재생 버튼 & 리셋 */}
           <div className="flex items-center gap-2">
             <button
-              onClick={() => setIsPlaying(!isPlaying)}
+              aria-label={isPlaying ? "일시정지" : "재생"}
+              onClick={() => {
+                if (!isPlaying && currentTimeMs >= maxTimeMs) setCurrentTimeMs(0);
+                setIsPlaying(!isPlaying);
+              }}
               className="w-10 h-10 md:w-9 md:h-9 flex items-center justify-center bg-[#ff9f0a] hover:bg-[#e08b00] active:scale-95 text-[#0d1117] rounded-full transition-all cursor-pointer shadow-lg"
             >
               {isPlaying ? (
@@ -122,6 +129,7 @@ export default function ReplayTimeline({
               )}
             </button>
             <button
+              aria-label="처음으로"
               onClick={() => {
                 setIsPlaying(false);
                 setCurrentTimeMs(0);
@@ -141,11 +149,12 @@ export default function ReplayTimeline({
 
           {/* 배속 선택 */}
           <select
+            aria-label="재생 배속"
             value={playbackSpeed}
             onChange={(e) => setPlaybackSpeed(Number(e.target.value))}
             className="bg-[#21262d] text-[#ff9f0a] text-[11px] font-bold border border-[#30363d] rounded-lg px-2 py-2 md:py-1.5 outline-none cursor-pointer"
           >
-            {[1, 2, 4, 8, 16, 32].map((s) => (
+            {REPLAY_SPEEDS.map((s) => (
               <option key={s} value={s}>
                 {s}x
               </option>
