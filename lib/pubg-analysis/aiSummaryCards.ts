@@ -1186,14 +1186,18 @@ function observationOpinions(card: SummaryCard, comparison: string): { kind: str
  * 모두 불리한 카드의 다정한 의견. 차이 크기에 따라 말을 나눈다.
  * 이전에는 차이와 상관없이 "… 지표는 이번 관측에서 비교 평균에 못 미쳤습니다."가 운영 화력 카드 39장에 똑같이 나왔다(2026-12-06).
  */
+const PRESSURE_OPENING = "먼저 맞힌 뒤의 성과가 아쉬워도, 상대에게 준 압박까지 깎아내릴 이유는 없죠.";
+const DUEL_OPENING = "한 판에서 몇 번을 싸워도 그 판의 비중은 같아요. 어떤 교전에서 차이가 났는지 나눠 볼까요?";
+const SURVIVAL_OPENING = "그래도 언제 쓰러졌는지와 왜 쓰러졌는지는 따로 봐야 해요.";
+
 function weakKindOpinion(row: SummaryEvidence, intensity: SummaryIntensity | null): string {
   // 1:1은 주제 선정용 차이 보정과 별개로 실제 비교 방향과 표본을 알린다.
   if (row.metricId === "duel_win_rate") {
     const scope = row.userMatchCount ? `관측한 ${row.userMatchCount}경기의 ` : "";
-    return `${scope}1:1 평균 승률은 비교 평균보다 낮습니다. 한 판에서 몇 번을 싸워도 그 판의 비중은 같아요. 어떤 교전에서 차이가 났는지 나눠 볼까요?`;
+    return `${scope}1:1 평균 승률은 비교 평균보다 낮습니다. ${DUEL_OPENING}`;
   }
   const comparison = buildSummaryCardComparisonText({ evidence: [row] });
-  if (row.metricId === "death_phase") return `${comparison} 그래도 언제 쓰러졌는지와 왜 쓰러졌는지는 따로 봐야 해요.`;
+  if (row.metricId === "death_phase") return `${comparison} ${SURVIVAL_OPENING}`;
   if (intensity === "weak") return `${comparison} 다음 경기에서도 같은 차이가 나는지 지켜보세요.`;
   if (intensity === "strong") return `${comparison} 차이가 커서 다음 경기에서 가장 먼저 살펴볼 지표입니다.`;
   return `${comparison} 이번 복기에서 짚어볼 만한 차이입니다.`;
@@ -1362,9 +1366,13 @@ function strongestMetric(cards: readonly SummaryCard[]): SummaryEvidence | null 
 }
 
 /** 프롬프트에 넘기는 카드별 토론 계획. 승자와 강도는 서버가 정하고 모델은 말투만 맞춘다. */
-export function summaryCardDebatePlan(card: SummaryCard): { serverWinner: SummaryCard["winner"]; roastIntensity: SummaryIntensity | null; praiseIntensity: SummaryIntensity | null } {
+export function summaryCardDebatePlan(card: SummaryCard): { serverWinner: SummaryCard["winner"]; roastIntensity: SummaryIntensity | null; praiseIntensity: SummaryIntensity | null; kindOpening?: string } {
   const intensity = summaryCardIntensity(card);
-  return { serverWinner: card.dataStatus === "comparable" ? serverWinner(card) : null, roastIntensity: intensity.roast, praiseIntensity: intensity.praise };
+  const winner = card.dataStatus === "comparable" ? serverWinner(card) : null;
+  const kindOpening = card.debateQuestion === PRESSURE_DEBATE ? PRESSURE_OPENING
+    : winner === "spicy" && card.topicId === "duel" ? DUEL_OPENING
+    : winner === "spicy" && card.topicId === "survival" ? SURVIVAL_OPENING : undefined;
+  return { serverWinner: winner, roastIntensity: intensity.roast, praiseIntensity: intensity.praise, ...(kindOpening ? { kindOpening } : {}) };
 }
 
 // 유리·불리 지표가 섞이면 차이 크기의 합으로 승자를 정하고, 합이 drawMax 이내로 비등할 때만 무승부다.
@@ -1536,8 +1544,17 @@ function pickBySeed<T>(items: readonly T[], seed: string): T {
 
 // 비교 평균에 못 미쳐도 관측한 성공까지 없던 일로 만들거나, 승률로 독립 교전 능력을 단정할 수 없다.
 function exceedsDebateEvidence(card: SummaryCard, text: string): boolean {
+  // 같은 조건의 다른 플레이어와 비교한 값으로 시간에 따른 변화는 알 수 없다.
+  if (/(?:자꾸|점점|갈수록|계속|꾸준히)\s*(?:떨어|오르|올라|내려|하락|상승|낮아|높아)|(?:상승|하락)세/u.test(text)) return true;
   if (/근성|핑계|변명|허세|입만\s*살/u.test(text)) return true;
-  if (card.debateQuestion === PRESSURE_DEBATE && /반격|먼저\s*맞고|피격\s*후/u.test(text)) return true;
+  const question = card.debateQuestion;
+  if (question && card.topicId === "initiative") {
+    const focus = initiativeFocus(question);
+    if ((focus === "pressure" || DEBATE_QUESTIONS.initiative_rate.includes(question))
+      && /반격|먼저\s*맞고|피격\s*후/u.test(text)) return true;
+    if ((focus === "reaction_latency" || focus === "counter_failure_rate")
+      && /선제|선공|먼저\s*(?:맞히|맞혀|맞힌|때리|때렸)/u.test(text)) return true;
+  }
   if (card.topicId === "survival") {
     // 사망 페이즈는 팀 내 탈락 순서나 매 경기의 결과를 알려 주지 않는다.
     return /(?:먼저|첫\s*번째|제일\s*빨리)\s*(?:눕|누워|누웠|죽|사망|탈락|쓰러)|매번|매\s*경기|판마다|항상/u.test(text);
@@ -1550,6 +1567,7 @@ function exceedsDebateEvidence(card: SummaryCard, text: string): boolean {
       return /독립적|혼자서|혼자도/u.test(sentence) && /능력|실력/u.test(sentence);
     }
     if (/적극적/u.test(sentence) && /전장/u.test(sentence) && /개입/u.test(sentence)) return true;
+    if (succeeded && /(?:다|전부|모두)\s*(?:놓쳤|놓치|실패|졌)/u.test(sentence)) return true;
     return succeeded && /선제|먼저\s*맞/u.test(sentence)
       && /번번이|매번|항상|전부|모두|한\s*번도/u.test(sentence);
   });
@@ -1788,7 +1806,7 @@ export function normalizeSummaryCardFinal(input: unknown, cards: readonly Summar
     const intensity = summaryCardIntensity(serverCard);
     const pressureDebate = serverCard.debateQuestion === PRESSURE_DEBATE;
     const kindArgument = pressureDebate
-      ? "먼저 맞힌 뒤의 성과가 아쉬워도, 상대에게 준 압박까지 깎아내릴 이유는 없죠."
+      ? PRESSURE_OPENING
       : kindUsable ? providerKind : "";
     sanitizedTexts[0] = [kindComparison, kindArgument].filter(Boolean).join(" ") || (weak ? weakKindOpinion(weak, intensity.roast) : neutralOpinion);
     // 가장 크게 밀린 지표부터 놀린다. 강도는 그 차이 크기로 정한다.
@@ -1821,7 +1839,8 @@ export function normalizeSummaryCardFinal(input: unknown, cards: readonly Summar
         } else dialogueAdoption.dropped.push(`${serverCard.topicId}:rebuttal:${cell.issue}`);
       }
     }
-    const check = exceedsDebateEvidence(serverCard, sanitizedTexts[1]) ? "" : conditionalCheckText(sanitizedTexts[1], true);
+    const proposedCheck = conditionalCheckText(sanitizedTexts[1], true);
+    const check = exceedsDebateEvidence(serverCard, proposedCheck) ? "" : proposedCheck;
     sanitizedTexts[1] = hasUnfavorable
       ? toSummarySpicyBanmal([spicyComparison, rebuttal ?? spicyJab, check || metricCheck(serverCard)].filter(Boolean).join(" "))
       : hasFavorable ? `${toSummarySpicyBanmal(kindComparison)} ${rebuttal ?? spicyJab}`

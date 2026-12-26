@@ -1,7 +1,7 @@
 import { aggregateMatches } from "@/lib/pubg-analysis/matchAggregate";
 import { initiativeCase, pickSummaryCardScene } from "@/lib/pubg-analysis/aiSummaryScenes";
 import { describe, expect, it } from "vitest";
-import { buildSummaryCards, normalizeSummaryCardFinal, parseSummaryCards, summaryCardIntensity, type SummaryEvidenceInput } from "@/lib/pubg-analysis/aiSummaryCards";
+import { buildSummaryCards, normalizeSummaryCardFinal, parseSummaryCards, summaryCardIntensity, summaryCardDebatePlan, type SummaryEvidenceInput } from "@/lib/pubg-analysis/aiSummaryCards";
 
 const context = { contextId: "dialogue", gameMode: "squad", matchType: "competitive", tier: "B", userMatchCount: 5, benchmarkSampleCount: 40, filterVersion: 8, populationVersion: 1 };
 const options = { sanitizeText: (value: string) => value, hasUnsupportedMode: () => false };
@@ -365,6 +365,7 @@ describe("기록에 맞춘 토론 질문", () => {
     "압박하면 뭐해, 번번이 선제 타격에 실패하는데.",
     "압박은 잘 줬어도 선제 타격은 한 번도 성공 못 했네.",
     "압박은 높아도 먼저 맞힌 교전은 모두 졌잖아.",
+    "압박만 주고 실속은 다 놓쳤는데 그 숫자가 무슨 소용이야?",
     "맞고 나서 멍하니 서 있던 건 어쩔 거야?",
   ])("압박 우위와 선제 열세에 맞지 않는 반박을 대체한다: %s", spicyOpinion => {
     const cards = buildSummaryCards({ topics: ["교전 주도권", "화력", "포지셔닝"], context, evidence: [
@@ -403,6 +404,11 @@ describe("선제 성과와 반격, 교전 승률과 사망 순서를 구분하�
   it("표시한 경기 사례만 재반박에 연결하고 동일 응답을 다시 읽어도 유지한다", () => {
     const result = normalizeSummaryCardFinal(provider, cards, withCases)!.final;
     const [pressure, duel, survival] = result.cards;
+    for (const card of result.cards) {
+      const { kindOpening } = summaryCardDebatePlan(card);
+      expect(kindOpening).toBeTruthy();
+      expect(card.kindOpinion).toContain(kindOpening);
+    }
     expect(pressure.kindOpinion).toContain("상대에게 준 압박");
     expect(pressure.spicyOpinion).toContain("압박감");
     expect(pressure.counterOpinion).toContain("두 판");
@@ -412,6 +418,25 @@ describe("선제 성과와 반격, 교전 승률과 사망 순서를 구분하�
     expect(parseSummaryCards(result)?.map(c => c.counterOpinion)).toEqual(result.cards.map(c => c.counterOpinion));
     const again = normalizeSummaryCardFinal(result, cards, withCases)!.final;
     expect(again.cards.map(c => c.counterOpinion)).toEqual(result.cards.map(c => c.counterOpinion));
+  });
+
+  it.each(["교전 승률이 자꾸 떨어지는데 언제까지 좋게만 볼 거야?", "승률이 갈수록 낮아지네.", "승률이 하락세잖아."])("비교를 시계열로 해석한 대사를 버린다: %s", spicyOpinion => {
+    const debateIssues = provider.debateIssues.map(row => row.topicId === "duel" ? { ...row, spicyOpinion } : row);
+    const result = normalizeSummaryCardFinal({ ...provider, debateIssues }, cards, options)!;
+    expect(result.final.cards[1].winner).toBe("spicy");
+    expect(result.final.cards[1].spicyOpinion).not.toContain(spicyOpinion);
+  });
+
+  it.each([
+    [metric("initiative_rate", "선제 타격 성공률", 40, 70, "%"), "선제 타격이 그 모양이면 반격부터 다시 배워야지."],
+    [metric("reaction_latency", "반격 소요 시간", 2, 1, "s"), "먼저 맞혀 놓고 왜 뒤가 비어?"],
+    [metric("counter_failure_rate", "3초 내 대응 실패율", 80, 20, "%"), "선제 타격을 이렇게 놓치면 누가 겁먹겠어?"],
+  ] as const)("단일 논점과 반대되는 반박을 제외한다: %s", (row, spicyOpinion) => {
+    const single = buildSummaryCards({ topics: ["교전 주도권", "1:1 결정력", "생존 운영"], context, evidence: [row] });
+    const debateIssues = single.map(card => ({ topicId: card.topicId, evidenceIds: card.evidenceIds, kindOpinion: "기록을 확인했습니다.", spicyOpinion }));
+    const result = normalizeSummaryCardFinal({ ...provider, debateIssues }, single, options)!;
+    expect(result.final.cards[0].winner).toBe("spicy");
+    expect(result.final.cards[0].spicyOpinion).not.toContain(spicyOpinion);
   });
 
   it("경기 사례가 없으면 특정 장면이나 두 판을 언급하지 않는다", () => {
