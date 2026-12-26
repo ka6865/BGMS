@@ -17,7 +17,7 @@ import { getWeaponDisplayName } from "@/lib/pubg-analysis/constants";
 import { fetchTelemetryPayload } from "@/lib/pubg-analysis/fetchTelemetryPayload";
 import { parseTelemetryPlatform } from "@/lib/pubg-analysis/telemetryIdentity";
 import { svgIcon } from "@/lib/ui/icon-svg";
-import { samplePosition, sampleHealth, toPositionTrack } from "@/lib/replay/replayInterpolation";
+import { samplePosition, sampleHealth, buildReplayTracks, type PositionSample, toPositionTrack } from "@/lib/replay/replayInterpolation";
 import { SQUAD_COLORS } from "@/lib/replay/squadColors";
 
 const skullMarkerSvg = svgIcon("skull", { color: "currentColor", size: 13 });
@@ -79,11 +79,11 @@ import { toCalibratedCoords as toLeafletCoords } from "@/utils/coordinate";
 
 // 위치 보간은 지도 리플레이와 같은 규칙(긴 공백은 잇지 않음)을 쓴다.
 const interpolatePosition = (
-  posEvs: { relativeTimeMs: number; x: number; y: number }[],
+  track: PositionSample[],
   timeMs: number,
   mapName?: string
 ): [number, number] | null => {
-  const pos = samplePosition(toPositionTrack(posEvs), timeMs);
+  const pos = samplePosition(track, timeMs);
   return pos ? toLeafletCoords(pos.x, pos.y, mapName) : null;
 };
 
@@ -456,6 +456,8 @@ export default function Squad2DMap({ matchId, nickname, platform, mapName, focus
       engagedEnemyTeamIds.add(targetEnemyTeamId);
     }
 
+    const tracks = buildReplayTracks(events.filter((e: any) => e.relativeTimeMs >= startMs && e.relativeTimeMs <= endMs));
+    const trackFor = (positions: any[]) => tracks.get(positions[0]?.name?.trim().toLowerCase()) ?? toPositionTrack(positions);
     const playerPaths = teamNames.map((name: string, idx: number) => {
       const posEvs = events.filter(
         (ev: any) =>
@@ -472,6 +474,7 @@ export default function Squad2DMap({ matchId, nickname, platform, mapName, focus
         color: SQUAD_COLORS[idx % SQUAD_COLORS.length],
         coords,
         posEvs,
+        track: trackFor(posEvs),
       };
     });
 
@@ -509,6 +512,7 @@ export default function Squad2DMap({ matchId, nickname, platform, mapName, focus
         return {
           name,
           posEvs: sortedEvs,
+          track: trackFor(sortedEvs),
           health: lastEv.health ?? 100,
           isSameSquad,
         };
@@ -583,6 +587,7 @@ export default function Squad2DMap({ matchId, nickname, platform, mapName, focus
       bounds: mapBounds,
       enemies,
       attackerPosEvs,
+      attackerTrack: trackFor(attackerPosEvs),
       knocks,
       combatEvents, startMs, endMs,
     };
@@ -822,7 +827,7 @@ export default function Squad2DMap({ matchId, nickname, platform, mapName, focus
 
   // 1. 재생 시점 기준 아군들의 실시간 위치 및 상태 계산
   const computedPlayers = paths.map((p: any) => {
-    const pos = interpolatePosition(p.posEvs, playbackTimeMs, mapName);
+    const pos = interpolatePosition(p.track, playbackTimeMs, mapName);
     const status = getPlayerStatusAtTime(telemetry.events, p.name, playbackTimeMs);
     const vehicleId = getVehicleIdAtTime(p.posEvs, playbackTimeMs);
     return {
@@ -835,18 +840,18 @@ export default function Squad2DMap({ matchId, nickname, platform, mapName, focus
 
   // 2. 재생 시점 기준 공격자의 실시간 위치 계산
   const attackerCurrentPos = firstKnock && firstKnock.attacker
-    ? interpolatePosition(attackerPosEvs, playbackTimeMs, mapName)
+    ? interpolatePosition(mapData.attackerTrack, playbackTimeMs, mapName)
     : null;
 
   // 3. 재생 시점 기준 주변 적들의 실시간 위치 및 상태 계산
   const computedEnemies = enemies.map((e: any) => {
-    const pos = interpolatePosition(e.posEvs, playbackTimeMs, mapName);
+    const pos = interpolatePosition(e.track, playbackTimeMs, mapName);
     const status = getPlayerStatusAtTime(telemetry.events, e.name, playbackTimeMs);
     const vehicleId = getVehicleIdAtTime(e.posEvs, playbackTimeMs);
     return {
       ...e,
       // 체력은 보간하지 않고 재생 시각까지 마지막으로 관측된 값을 쓴다.
-      health: sampleHealth(toPositionTrack(e.posEvs), playbackTimeMs) ?? e.health,
+      health: sampleHealth(e.track, playbackTimeMs) ?? e.health,
       currentPos: pos,
       status,
       vehicleId,

@@ -568,25 +568,21 @@ function Replay3DContent() {
         }
       });
 
-      const allPlayerNames = new Set<string>();
+      const positionsByName = new Map<string, any[]>();
       events.forEach((ev: any) => {
         const type = ev._T || ev.type || "";
         const pName = ev.name || ev.character?.name;
         if ((type === "position" || type === "LogPlayerPosition") && pName) {
-          allPlayerNames.add(pName.trim());
+          const key = pName.trim().toLowerCase();
+          const positions = positionsByName.get(key) ?? [];
+          positions.push(ev);
+          positionsByName.set(key, positions);
         }
       });
 
-      allPlayerNames.forEach((name) => {
-        const lowerName = name.toLowerCase();
+      positionsByName.forEach((posEvs, lowerName) => {
+        const name = (posEvs[0].name || posEvs[0].character.name).trim();
         const isTeam = lowerTeamNames.has(lowerName);
-
-        const posEvs = events.filter((ev: any) => {
-          const type = ev._T || ev.type || "";
-          const pName = (ev.name || ev.character?.name || "").trim().toLowerCase();
-          return (type === "position" || type === "LogPlayerPosition") && pName === lowerName;
-        });
-
         if (posEvs.length > 0) {
           const waypoints = posEvs.map((ev: any) => {
             const loc = ev.location || ev;
@@ -1650,7 +1646,7 @@ function Replay3DContent() {
   }, [trackingPlayer, selectedMap]);
 
   useEffect(() => {
-    updateReplayScene(currentTimeMs);
+    renderStateVersionRef.current += 1;
   }, [currentTimeMs, updateReplayScene]);
 
   // 재생 시간 포맷터 (분:초)
