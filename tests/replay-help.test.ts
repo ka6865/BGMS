@@ -115,3 +115,10 @@ it("3D 교전 대상이 없어도 시점 복구가 가능하다", async () => {
   fireEvent.click(screen.getByText("시점 초기화"));
   expect(onFrameScene).toHaveBeenCalledWith(false);
 });
+
+it("2D 슬라이더를 드래그해 재생 시간을 변경한다", () => {
+  const seek = vi.fn();
+  render(React.createElement(TelemetryPlayer, { ...playerProps, setCurrentTimeMs: seek }));
+  fireEvent.change(screen.getByLabelText("재생 위치"), { target: { value: "12500" } });
+  expect(seek).toHaveBeenCalledWith(12500);
+});

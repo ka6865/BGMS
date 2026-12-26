@@ -180,7 +180,7 @@ function TelemetryPlayerPanel({
 
   if (isMinimized) {
     return (
-      <div className="absolute bottom-4 sm:bottom-8 left-1/2 transform -translate-x-1/2 w-max bg-[#1a1a1a]/95 backdrop-blur shadow-2xl rounded-full border border-[#444] z-[5000] flex items-center justify-between text-white font-sans px-4 py-2 gap-6">
+      <div className="absolute bottom-[max(1rem,env(safe-area-inset-bottom))] sm:bottom-8 max-h-[85dvh] left-1/2 transform -translate-x-1/2 w-max bg-[#1a1a1a]/95 backdrop-blur shadow-2xl rounded-full border border-[#444] z-[5000] flex items-center justify-between text-white font-sans px-4 py-2 gap-6">
         <div className="flex items-center gap-3">
           <button 
             onClick={() => {
@@ -222,7 +222,7 @@ function TelemetryPlayerPanel({
   }
 
   return (
-    <div className="absolute bottom-4 sm:bottom-8 left-1/2 transform -translate-x-1/2 w-[95%] sm:w-[560px] bg-[#1a1a1a]/95 backdrop-blur shadow-2xl rounded-2xl border border-[#333] z-[5000] flex flex-col overflow-hidden text-white font-sans">
+    <div className="absolute bottom-[max(1rem,env(safe-area-inset-bottom))] sm:bottom-8 max-h-[85dvh] left-1/2 transform -translate-x-1/2 w-[95%] sm:w-[560px] bg-[#1a1a1a]/95 backdrop-blur shadow-2xl rounded-2xl border border-[#333] z-[5000] flex flex-col overflow-y-auto overscroll-contain [&>*]:shrink-0 text-white font-sans">
       
       {/* 처음 방문한 사람에게만 한 번 보이는 사용법 안내 */}
       {showHelpHint && (
@@ -236,14 +236,14 @@ function TelemetryPlayerPanel({
         </button>
       )}
       {/* 타임라인 슬라이더 영역 */}
-      <div className="relative w-full h-6 sm:h-8 bg-[#111] cursor-pointer group" onClick={(e) => {
-        const rect = e.currentTarget.getBoundingClientRect();
-        const clickX = e.clientX - rect.left;
-        const newTime = (clickX / rect.width) * maxTimeMs;
-        setCurrentTimeMs(newTime);
-      }}>
+      <div className="relative w-full h-11 bg-[#111] focus-within:ring-2 focus-within:ring-inset focus-within:ring-amber-400">
+        <input type="range" min={0} max={maxTimeMs} value={currentTimeMs}
+          aria-label="재생 위치" aria-valuetext={formatTime(currentTimeMs)}
+          onPointerUp={e => e.currentTarget.blur()}
+          onChange={e => setCurrentTimeMs(Number(e.target.value))}
+          className="absolute inset-0 w-full h-full opacity-0 cursor-pointer touch-none" />
         <div 
-          className="absolute top-0 left-0 h-full bg-[#F2A900] opacity-80" 
+          className="absolute top-0 left-0 h-full pointer-events-none bg-[#F2A900] opacity-80" 
           style={{ width: `${progressPercent}%` }}
         />
         
@@ -279,7 +279,7 @@ function TelemetryPlayerPanel({
           return (
             <div 
               key={`event-${i}-${relMs}`}
-              className="absolute top-1/2 -translate-y-1/2 w-[3px] h-3 rounded-sm pointer-events-none transition-all duration-300 pointer-events-auto hover:w-2 hover:h-4 hover:z-[6000] cursor-help"
+              className="absolute top-1/2 -translate-y-1/2 w-[3px] h-3 rounded-sm transition-all duration-300 pointer-events-auto hover:w-2 hover:h-4 hover:z-[6000] cursor-help"
               style={{ 
                 left: `${ratio * 100}%`, 
                 backgroundColor: markerColor,
@@ -302,7 +302,7 @@ function TelemetryPlayerPanel({
           <button
             onClick={() => setIsPlaying(!isPlaying)}
             aria-label={isPlaying ? "일시정지" : "재생"}
-            className="w-9 h-9 flex items-center justify-center bg-[#F2A900] rounded-full text-black hover:bg-yellow-400 hover:scale-105 active:scale-95 transition-all"
+            className="w-11 h-11 flex items-center justify-center bg-[#F2A900] rounded-full text-black hover:bg-yellow-400 hover:scale-105 active:scale-95 transition-all"
           >
             {isPlaying ? (
               <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/></svg>
@@ -345,7 +345,7 @@ function TelemetryPlayerPanel({
               aria-label="따라갈 선수"
               value={followPlayer ?? ""}
               onChange={(e) => onFollowPlayerChange(e.target.value || null)}
-              className="h-8 max-w-[7.5rem] bg-[#222] text-xs font-bold border border-[#444] rounded px-1.5 outline-none text-white"
+              className="h-11 max-w-[7.5rem] bg-[#222] text-xs font-bold border border-[#444] rounded px-1.5 outline-none text-white"
             >
               <option value="">따라가기 끔</option>
               {teamNames.map((name) => (
@@ -360,7 +360,7 @@ function TelemetryPlayerPanel({
             aria-label="재생 배속"
             value={playbackSpeed}
             onChange={(e) => setPlaybackSpeed(Number(e.target.value))}
-            className="h-8 bg-[#222] text-[#F2A900] text-xs font-bold border border-[#444] rounded px-1.5 outline-none"
+            className="h-11 bg-[#222] text-[#F2A900] text-xs font-bold border border-[#444] rounded px-1.5 outline-none"
           >
             {REPLAY_SPEEDS.map(speed => <option key={speed} value={speed}>{speed}x</option>)}
           </select>
@@ -370,7 +370,7 @@ function TelemetryPlayerPanel({
             aria-expanded={isExpanded}
             aria-label="리플레이 설정"
             title="선수·필터·레이어 설정"
-            className={`w-8 h-8 flex items-center justify-center rounded border transition-colors ${isExpanded ? "border-[#ddd] text-white bg-white/10" : "border-[#444] text-gray-400 hover:text-white"}`}
+            className={`w-11 h-11 flex items-center justify-center rounded border transition-colors ${isExpanded ? "border-[#ddd] text-white bg-white/10" : "border-[#444] text-gray-400 hover:text-white"}`}
           >
             <svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor"><path d="M3 17v2h6v-2H3zM3 5v2h10V5H3zm10 16v-2h8v-2h-8v-2h-2v6h2zM7 9v2H3v2h4v2h2V9H7zm14 4v-2H11v2h10zm-6-4h2V7h4V5h-4V3h-2v6z"/></svg>
           </button>
@@ -379,7 +379,7 @@ function TelemetryPlayerPanel({
             onClick={onClose}
             aria-label="재생 종료"
             title="재생 종료"
-            className="w-8 h-8 flex items-center justify-center rounded bg-red-500/20 text-red-400 hover:bg-red-500 hover:text-white transition-colors"
+            className="w-11 h-11 flex items-center justify-center rounded bg-red-500/20 text-red-400 hover:bg-red-500 hover:text-white transition-colors"
           >
             <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor"><path d="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12 19 6.41z"/></svg>
           </button>

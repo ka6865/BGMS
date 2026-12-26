@@ -1226,7 +1226,7 @@ export default function Squad2DMap({ matchId, nickname, platform, mapName, focus
           dragging={!isMobile}
           scrollWheelZoom={!isMobile}
           doubleClickZoom={!isMobile}
-          touchZoom={!isMobile}
+          touchZoom
         >
           <MapUpdater center={currentCenter} />
           <TileLayer
@@ -1276,7 +1276,7 @@ export default function Squad2DMap({ matchId, nickname, platform, mapName, focus
         <div className="flex items-center gap-3">
           <span className="font-mono text-[9px] text-zinc-500 font-bold">{isOverview ? formatTime(startMs) : `${((startMs - T) / 1000).toFixed(1)}s`}</span>
           <input
-            type="range"
+            aria-label="스쿼드 재생 위치" type="range"
             min={startMs}
             max={endMs}
             value={playbackTimeMs}
