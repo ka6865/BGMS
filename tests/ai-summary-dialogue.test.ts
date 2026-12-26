@@ -381,3 +381,41 @@ describe("기록에 맞춘 토론 질문", () => {
     expect(parseSummaryCards(result.final)).not.toBeNull();
   });
 });
+
+describe("선제 성과와 반격, 교전 승률과 사망 순서를 구분하는 토론", () => {
+  const cards = buildSummaryCards({ topics: ["교전 주도권", "1:1 결정력", "생존 운영"], context, evidence: [
+    { ...metric("initiative_rate", "선제 타격 성공률", 60, 70, "%"), numerator: 6, denominator: 10 },
+    metric("pressure_index", "평균 압박 지수", 3.6, 3),
+    metric("duel_win_rate", "1:1 교전 승률", 43, 60, "%"),
+    metric("death_phase", "평균 사망 페이즈", 4.6, 5.24),
+  ] });
+  const provider = { signature: "압박", actionItems: [], debateIssues: cards.map((card, i) => ({
+    topicId: card.topicId, evidenceIds: card.evidenceIds, kindOpinion: "기록을 확인했습니다.",
+    spicyOpinion: [
+      "압박은 강해도 선제 타격이 처지는데 반격 타이밍부터 다시 배워야겠어.",
+      "교전 상황마다 계속 밀려나는데 언제까지 근성 타령만 할 거야?",
+      "살아남는 페이즈가 이 모양인데 매번 먼저 눕는 이유가 다 있지.",
+    ][i],
+  })) };
+  const withCases = { ...options, matchCaseFor: () => "최근 두 경기의 선제 타격 기록",
+    sceneFor: (id: string) => id === "survival" ? { matchId: "a", clock: "6:49", text: "6:49에 사망했습니다." } : null };
+
+  it("표시한 경기 사례만 재반박에 연결하고 동일 응답을 다시 읽어도 유지한다", () => {
+    const result = normalizeSummaryCardFinal(provider, cards, withCases)!.final;
+    const [pressure, duel, survival] = result.cards;
+    expect(pressure.kindOpinion).toContain("상대에게 준 압박");
+    expect(pressure.spicyOpinion).toContain("압박감");
+    expect(pressure.counterOpinion).toContain("두 판");
+    expect(duel.counterOpinion).toContain("엄폐");
+    expect(survival.counterOpinion).toContain("이 장면");
+    for (const card of result.cards) expect(card.spicyOpinion).not.toMatch(/반격 타이밍|근성|계속 밀려|먼저 눕/);
+    expect(parseSummaryCards(result)?.map(c => c.counterOpinion)).toEqual(result.cards.map(c => c.counterOpinion));
+    const again = normalizeSummaryCardFinal(result, cards, withCases)!.final;
+    expect(again.cards.map(c => c.counterOpinion)).toEqual(result.cards.map(c => c.counterOpinion));
+  });
+
+  it("경기 사례가 없으면 특정 장면이나 두 판을 언급하지 않는다", () => {
+    const result = normalizeSummaryCardFinal(provider, cards, options)!.final;
+    for (const card of result.cards) expect(card.counterOpinion).not.toMatch(/두 판|이 장면/);
+  });
+});
