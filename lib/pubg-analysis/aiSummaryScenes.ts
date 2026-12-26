@@ -3,6 +3,7 @@
 import type { aggregateMatches } from "./matchAggregate";
 import { formatMatchClock } from "./matchReportView";
 import type { SummaryCard, SummaryTopicId } from "./aiSummaryCards";
+import { normalizeName } from "./utils";
 import { MAP_NAMES } from "./constants";
 
 export interface SummaryCardScene {
@@ -15,7 +16,7 @@ type SceneMatch = {
   matchId?: unknown;
   mapName?: unknown;
   gameMode?: unknown;
-  stats?: { winPlace?: unknown };
+  stats?: { winPlace?: unknown; name?: unknown };
   initiativeSampleCount?: unknown;
   initiative_rate?: unknown;
   matchReport?: { death?: { timeMs?: unknown; nearestTeammateM?: unknown; teamsInLastMinute?: unknown } };
@@ -41,15 +42,17 @@ export function initiativeCase(
   focus: "pressure" | "reaction_latency" | "counter_failure_rate",
   matches: readonly SceneMatch[],
   recentOrder: ReadonlyMap<string, number>,
-  stats: Pick<ReturnType<typeof aggregateMatches>, "totalInitiativeSuccess" | "totalInitiativeAttempts" | "counterFailureMatches" | "counterObservedMatches">,
+  stats: Pick<ReturnType<typeof aggregateMatches>, "metricMatchCounts" | "totalInitiativeSuccess" | "totalInitiativeAttempts" | "counterFailureMatches" | "counterObservedMatches">,
 ): string | undefined {
   if (focus !== "pressure") {
     // 실패율은 교전 수가 아니라 3초 안에 반격 명중이 한 번도 없던 경기의 비율이다.
     const { counterObservedMatches: observed, counterFailureMatches: missed } = stats;
     if (!observed) return;
     if (focus === "counter_failure_rate") {
+      if (!missed) return `비교 가능한 ${observed}경기 모두 피격 후 3초 안에 반격 명중이 기록됐습니다.`;
       return `피격 후 반격을 비교할 수 있는 ${observed}경기 중 ${missed}경기에서 3초 안에 반격 명중이 기록되지 않았습니다.`;
     }
+    if (!missed) return `비교 가능한 ${observed}경기 모두 피격 후 3초 안에 반격을 명중해 평균에 포함했습니다.`;
     if (observed > missed) return `피격 기록을 비교할 수 있는 ${observed}경기 중 3초 안에 반격을 명중한 ${observed - missed}경기만 평균에 포함했습니다.`;
     return;
   }
@@ -67,7 +70,7 @@ export function initiativeCase(
   rows.sort((a, b) => b.attempts - a.attempts || a.order - b.order);
   for (const a of rows) {
     const b = rows.find(row => row.attempts === a.attempts && row.order !== a.order && row.successes !== a.successes);
-    if (b) return `비교한 ${matches.length}경기에서 내가 먼저 맞힌 교전 ${total}번 중 ${success}번이 성공으로 기록됐습니다. ${a.label} ${a.successes}/${a.attempts}회 · ${b.label} ${b.successes}/${b.attempts}회`;
+    if (b) return `비교한 ${stats.metricMatchCounts.initiative_rate}경기에서 내가 먼저 맞힌 교전 ${total}번 중 ${success}번이 성공으로 기록됐습니다. ${a.label} ${a.successes}/${a.attempts}회 · ${b.label} ${b.successes}/${b.attempts}회`;
   }
 }
 
@@ -79,7 +82,16 @@ export function pickSummaryCardScene(topicId: SummaryTopicId, winner: SummaryCar
     if (typeof match?.matchId !== "string" || !match.matchId || !Array.isArray(match.timeline)) continue;
     const timeline = match.timeline;
     const death = timeline.find((event) => event?.type === "DIED" && finite(event.ts));
-    if (!death || death.ts < 0 || death.ts >= earliest || timeline.some(event => event?.type === "RECALL" && finite(event.ts) && event.ts > death.ts)) continue;
+    if (!death || death.ts < 0 || death.ts >= earliest) continue;
+    const player = typeof death.playerName === "string" && death.playerName.trim() ? death.playerName : match.stats?.name;
+    if (timeline.some(event => {
+      if (!finite(event?.ts) || event.ts <= death.ts) return false;
+      if (event.type === "RECALL") return true;
+      if (event.type !== "REDEPLOY") return false;
+      // isMe에는 복귀를 요청한 사람도 포함된다. 복귀 대상이 불명확하면 장면을 생략한다.
+      return typeof player !== "string" || !player.trim() || typeof event.victim !== "string" || !event.victim.trim()
+        || normalizeName(player) === normalizeName(event.victim);
+    })) continue;
     earliest = death.ts;
     const clock = formatMatchClock(earliest);
     const report = match.matchReport?.death;

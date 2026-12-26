@@ -1596,8 +1596,8 @@ export function normalizeSummaryCardFinal(input: unknown, cards: readonly Summar
   hasUnsupportedMode: (value: unknown) => boolean;
   onSchemaError?: (reason: string) => void;
   recentPattern?: RecentPattern;
-  /** 판정이 난 카드에 붙일 경기 장면. 경기 기록을 가진 호출부가 넘긴다. */
   matchCaseFor?: (focus: NonNullable<ReturnType<typeof initiativeFocus>>) => string | undefined;
+  /** 판정이 난 카드에 붙일 경기 장면. 경기 기록을 가진 호출부가 넘긴다. */
   sceneFor?: (topicId: SummaryTopicId, winner: SummaryCard["winner"]) => SummaryCardScene | null;
 }): {
   final: Record<string, unknown> & { schemaVersion: 2; cards: SummaryCard[]; analysisStatus: "complete" | "partial" };

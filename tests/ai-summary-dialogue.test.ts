@@ -160,6 +160,8 @@ describe("최근 요약 토론 장면 근거", () => {
     expect(text).toContain("11번 중 6번");
     expect(text).toContain("최근 1번째 판 2/3회 · 최근 2번째 판 0/3회");
     expect(text).not.toContain("등");
+    const partial = [...rows.slice(0, 2), { matchId: "empty" }, { matchId: "zero", initiativeSampleCount: 0 }];
+    expect(initiativeCase("pressure", partial, order, aggregateMatches(partial))).toContain("비교한 3경기");
     const tied = [game("a", 1, 0), game("b", 1, 100), game("c", 2, 50), game("d", 2, 50)];
     expect(initiativeCase("pressure", tied, order, aggregateMatches(tied))).toBeUndefined();
     expect(pickSummaryCardScene("initiative", "spicy", rows)).toBeNull();
@@ -172,6 +174,9 @@ describe("최근 요약 토론 장면 근거", () => {
     const rows = [reply(0), reply(2), { ...reply(0), tradeStats: undefined }, { tradeStats: {} }].map((row, i) => ({ ...row, matchId: String(i) }));
     expect(initiativeCase("counter_failure_rate", rows, order, aggregateMatches(rows))).toContain("2경기 중 1경기");
     expect(initiativeCase("reaction_latency", rows, order, aggregateMatches(rows))).toContain("명중한 1경기");
+    const allHit = rows.slice(1, 2);
+    expect(initiativeCase("counter_failure_rate", allHit, order, aggregateMatches(allHit))).toContain("1경기 모두");
+    expect(initiativeCase("reaction_latency", allHit, order, aggregateMatches(allHit))).not.toContain("경기만");
     expect(initiativeCase("reaction_latency", rows.slice(0, 1), order, aggregateMatches(rows.slice(0, 1)))).toBeUndefined();
   });
 
@@ -186,6 +191,15 @@ describe("최근 요약 토론 장면 근거", () => {
     match.gameMode = "duo";
     match.matchReport.death.timeMs++;
     expect(scene()).not.toContain("팀");
+  });
+
+  it("재투입 대상이 본인이거나 알 수 없으면 장면을 생략하고 팀원만 복귀하면 유지한다", () => {
+    const scene = (victim?: string) => pickSummaryCardScene("survival", "spicy", [{ matchId: "a", timeline: [
+      { type: "DIED", ts: 10000, playerName: "Player" }, { type: "REDEPLOY", ts: 11000, victim, isMe: true },
+    ] }]);
+    expect(scene("player")).toBeNull();
+    expect(scene()).toBeNull();
+    expect(scene("ally")).not.toBeNull();
   });
 
   it("장면에 최근 몇 번째 판·맵·순위를 붙이고, 재투입된 사망은 경기가 끝난 장면으로 쓰지 않는다", async () => {
