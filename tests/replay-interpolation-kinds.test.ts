@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildReplayTracks, buildPositionTracks, samplePosition, sampleHealth, toPositionTrack } from "@/lib/replay/replayInterpolation";
+import { sampleCombatSegment, buildReplayTracks, buildPositionTracks, samplePosition, sampleHealth, toPositionTrack } from "@/lib/replay/replayInterpolation";
 import { classifyDamageCause, classifyThrowable, isCombatDamageCause } from "@/lib/pubg-analysis/replayEventKinds";
 
 const position = (name: string, relativeTimeMs: number, x: number, health?: number) =>
@@ -75,4 +75,6 @@ it("피격 위치를 반영하되 체력과 장기 공백, 실제 위치 표본�
   expect(track?.map(p => p.t)).toEqual([0, 5000, 10000, 500000]);
   expect(samplePosition(track, 5000)?.x).toBe(8);
   expect(sampleHealth(track, 5000)).toBe(90);
+  expect(sampleCombatSegment(track, 0, 10000, 5000)?.x).toBe(8);
+  expect(sampleCombatSegment(track?.slice(0, 2), 0, 5000, 2500)).toBeNull();
 });

@@ -45,6 +45,7 @@ export function buildPositionTracks(events: readonly unknown[]): Map<string, Pos
 /** 피격 좌표는 인접한 위치 관측 사이의 평면 이동만 보정한다. */
 export function buildReplayTracks(events: readonly unknown[]) {
   const tracks = buildPositionTracks(events);
+  tracks.forEach((track, key) => tracks.set(key, track.filter(p => p.x !== 0 || p.y !== 0)));
   const additions = new Map<string, Map<number, PositionSample>>();
   for (const raw of events) {
     const event = raw as PositionEvent;
@@ -132,4 +133,12 @@ export function collectMatchPlayerNames(events: readonly unknown[]): Set<string>
     if (track.some((sample) => sample.t >= 0)) names.add(name);
   });
   return names;
+}
+
+/** 피격 표본이 없는 구간은 기존 3D 곡선을 유지한다. */
+export function sampleCombatSegment(track: readonly PositionSample[] | undefined, start: number, end: number, time: number) {
+  if (!track || end - start > 15_000) return null;
+  const index = lastIndexAtOrBefore(track, start);
+  if (index < 0 || track[index].t !== start || !track[index + 1] || track[index + 1].t >= end) return null;
+  return samplePosition(track, time);
 }

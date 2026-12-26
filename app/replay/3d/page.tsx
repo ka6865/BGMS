@@ -47,7 +47,7 @@ import {
   type VehicleCluster,
 } from "@/lib/replay/replay3dHelpers";
 import { heightmapElevationMeters, heightmapUrl, threeToHeightmapPixel } from "@/lib/heightmapCoords";
-import { buildReplayTracks, samplePosition } from "@/lib/replay/replayInterpolation";
+import { buildReplayTracks, sampleCombatSegment } from "@/lib/replay/replayInterpolation";
 import { MAX_POSITION_INTERPOLATION_GAP_MS } from "@/lib/pubg-analysis/telemetryContract";
 import { isCombatDamageCause } from "@/lib/pubg-analysis/replayEventKinds";
 import { SQUAD_COLORS, enemyTeamColor } from "@/lib/replay/squadColors";
@@ -807,7 +807,7 @@ function Replay3DContent() {
       const smooth = ratio === 0
         ? p1
         : interpolateSmooth(pts, i, time, MAX_POSITION_INTERPOLATION_GAP_MS, SMOOTHING_MAX_UNITS_PER_MS);
-      const { x, y } = !isBoarding && player.track ? samplePosition(player.track, time) ?? smooth : smooth;
+      const { x, y } = isBoarding ? smooth : sampleCombatSegment(player.track, p1.t, p2.t, time) ?? smooth;
       const z = smooth.z;
       // Health is an observation, not a continuously interpolated value.
       // Use the most recent sample at or before the current frame so a
