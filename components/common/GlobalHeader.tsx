@@ -193,6 +193,16 @@ export default function GlobalHeader() {
         {/* 데스크톱 네비게이션 */}
         {!isMobile && (
           <nav className="flex items-center gap-0.5 ml-4 overflow-x-auto no-scrollbar">
+            {/* 폭이 좁은 화면에서는 지도 7개를 선택 상자로 묶어 나머지 메뉴가 잘리지 않게 한다. */}
+            <select
+              aria-label="지도 선택"
+              value={activeMapId}
+              onChange={(event) => router.push(`/maps/${event.target.value.toLowerCase()}`)}
+              className="min-[1160px]:hidden shrink-0 h-8 px-1.5 rounded-lg bg-black/10 font-extrabold text-[11px] text-black"
+            >
+              <option value="" disabled>지도</option>
+              {MAP_LIST.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}
+            </select>
             {MAP_LIST.map((m) => {
               const isActive = activeMapId.toLowerCase() === m.id.toLowerCase();
               return (
@@ -201,8 +211,8 @@ export default function GlobalHeader() {
                   href={`/maps/${m.id.toLowerCase()}`}
                   prefetch={false}
                   aria-current={isActive ? "page" : undefined}
-                  className={`shrink-0 relative inline-flex items-center h-8 px-3 rounded-lg font-extrabold text-[11px] uppercase whitespace-nowrap transition-all tracking-wide ${
-                    isActive ? "bg-black/90 text-white shadow-sm" : "text-black/60 hover:bg-black/10 hover:text-black/80"
+                  className={`hidden min-[1160px]:inline-flex shrink-0 relative items-center h-8 px-3 rounded-lg font-extrabold text-[11px] uppercase whitespace-nowrap transition-all tracking-wide ${
+                    isActive ? "bg-black/90 text-white shadow-sm" : "text-black/75 hover:bg-black/10 hover:text-black"
                   }`}
                 >
                   {m.label}
@@ -210,13 +220,13 @@ export default function GlobalHeader() {
                 </Link>
               );
             })}
-            <div className="w-[1.5px] h-3.5 bg-black/15 mx-2 rounded-full shrink-0" />
+            <div className="w-[1.5px] h-3.5 bg-black/15 mx-1 min-[1160px]:mx-2 rounded-full shrink-0" />
 
             <Link
               href="/stats"
               aria-current={isStatsActive ? "page" : undefined}
-              className={`shrink-0 relative inline-flex items-center h-8 px-3 rounded-lg font-extrabold text-[11px] uppercase whitespace-nowrap transition-all tracking-wide ${
-                isStatsActive ? "bg-black/90 text-accent shadow-sm" : "text-black/60 hover:bg-black/10 hover:text-black/80"
+              className={`shrink-0 relative inline-flex items-center h-8 px-2 min-[1160px]:px-3 rounded-lg font-extrabold text-[11px] uppercase whitespace-nowrap transition-all tracking-wide ${
+                isStatsActive ? "bg-black/90 text-accent shadow-sm" : "text-black/75 hover:bg-black/10 hover:text-black"
               }`}
             >
               AI 전적 검색
@@ -226,8 +236,8 @@ export default function GlobalHeader() {
             <Link
               href="/board"
               aria-current={isBoardActive ? "page" : undefined}
-              className={`shrink-0 relative inline-flex items-center h-8 px-3 rounded-lg font-extrabold text-[11px] uppercase whitespace-nowrap transition-all tracking-wide ${
-                isBoardActive ? "bg-black/90 text-accent shadow-sm" : "text-black/60 hover:bg-black/10 hover:text-black/80"
+              className={`shrink-0 relative inline-flex items-center h-8 px-2 min-[1160px]:px-3 rounded-lg font-extrabold text-[11px] uppercase whitespace-nowrap transition-all tracking-wide ${
+                isBoardActive ? "bg-black/90 text-accent shadow-sm" : "text-black/75 hover:bg-black/10 hover:text-black"
               }`}
             >
               커뮤니티
@@ -237,8 +247,8 @@ export default function GlobalHeader() {
             <Link
               href="/rankings"
               aria-current={isRankingsActive ? "page" : undefined}
-              className={`shrink-0 relative inline-flex items-center h-8 px-3 rounded-lg font-extrabold text-[11px] uppercase whitespace-nowrap transition-all tracking-wide ${
-                isRankingsActive ? "bg-black/90 text-accent shadow-sm" : "text-black/60 hover:bg-black/10 hover:text-black/80"
+              className={`shrink-0 relative inline-flex items-center h-8 px-2 min-[1160px]:px-3 rounded-lg font-extrabold text-[11px] uppercase whitespace-nowrap transition-all tracking-wide ${
+                isRankingsActive ? "bg-black/90 text-accent shadow-sm" : "text-black/75 hover:bg-black/10 hover:text-black"
               }`}
             >
               랭킹
@@ -249,8 +259,8 @@ export default function GlobalHeader() {
               href="/weapons"
               prefetch={false}
               aria-current={isWeaponsActive ? "page" : undefined}
-              className={`shrink-0 relative inline-flex items-center h-8 px-3 rounded-lg font-extrabold text-[11px] uppercase whitespace-nowrap transition-all tracking-wide ${
-                isWeaponsActive ? "bg-black/90 text-accent shadow-sm" : "text-black/60 hover:bg-black/10 hover:text-black/80"
+              className={`shrink-0 relative inline-flex items-center h-8 px-2 min-[1160px]:px-3 rounded-lg font-extrabold text-[11px] uppercase whitespace-nowrap transition-all tracking-wide ${
+                isWeaponsActive ? "bg-black/90 text-accent shadow-sm" : "text-black/75 hover:bg-black/10 hover:text-black"
               }`}
             >
               도감 및 메타
@@ -261,8 +271,8 @@ export default function GlobalHeader() {
               href="/backpack"
               prefetch={false}
               aria-current={isBackpackActive ? "page" : undefined}
-              className={`shrink-0 relative inline-flex items-center h-8 px-3 rounded-lg font-extrabold text-[11px] uppercase whitespace-nowrap transition-all tracking-wide ${
-                isBackpackActive ? "bg-black/90 text-accent shadow-sm" : "text-black/60 hover:bg-black/10 hover:text-black/80"
+              className={`shrink-0 relative inline-flex items-center h-8 px-2 min-[1160px]:px-3 rounded-lg font-extrabold text-[11px] uppercase whitespace-nowrap transition-all tracking-wide ${
+                isBackpackActive ? "bg-black/90 text-accent shadow-sm" : "text-black/75 hover:bg-black/10 hover:text-black"
               }`}
             >
               가방 시뮬
@@ -273,22 +283,22 @@ export default function GlobalHeader() {
               href="/crates"
               prefetch={false}
               aria-current={isCratesActive ? "page" : undefined}
-              className={`shrink-0 relative inline-flex items-center h-8 px-3 rounded-lg font-extrabold text-[11px] uppercase whitespace-nowrap transition-all tracking-wide ${
-                isCratesActive ? "bg-black/90 text-accent shadow-sm" : "text-black/60 hover:bg-black/10 hover:text-black/80"
+              className={`shrink-0 relative inline-flex items-center h-8 px-2 min-[1160px]:px-3 rounded-lg font-extrabold text-[11px] uppercase whitespace-nowrap transition-all tracking-wide ${
+                isCratesActive ? "bg-black/90 text-accent shadow-sm" : "text-black/75 hover:bg-black/10 hover:text-black"
               }`}
             >
               상자 시뮬
               {isCratesActive && <span className="absolute bottom-[3px] left-1/2 -translate-x-1/2 w-1 h-1 rounded-full bg-accent" />}
             </Link>
 
-            <div className="w-[1.5px] h-3.5 bg-black/15 mx-2 rounded-full shrink-0" />
+            <div className="w-[1.5px] h-3.5 bg-black/15 mx-1 min-[1160px]:mx-2 rounded-full shrink-0" />
 
             <Link
               href="/support"
               prefetch={false}
               aria-current={isSupportActive ? "page" : undefined}
-              className={`shrink-0 relative inline-flex items-center h-8 px-3 rounded-lg font-extrabold text-[11px] uppercase whitespace-nowrap transition-all tracking-wide ${
-                isSupportActive ? "bg-black/90 text-accent" : "text-black/60 hover:bg-black/10 hover:text-black/80"
+              className={`shrink-0 relative inline-flex items-center h-8 px-2 min-[1160px]:px-3 rounded-lg font-extrabold text-[11px] uppercase whitespace-nowrap transition-all tracking-wide ${
+                isSupportActive ? "bg-black/90 text-accent" : "text-black/75 hover:bg-black/10 hover:text-black"
               }`}
             >
               고객센터

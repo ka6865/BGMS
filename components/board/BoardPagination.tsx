@@ -28,7 +28,7 @@ export default function BoardPagination({
       )}
 
       {pageNumbers.map(num => (
-        <Link key={num} href={buildPageLink(num)} prefetch={false}>
+        <Link key={num} href={buildPageLink(num)} prefetch={false} aria-label={`${num}페이지`} aria-current={currentPage === num ? "page" : undefined}>
           <div className={`w-8 h-8 flex items-center justify-center rounded-lg text-[13px] transition-colors ${
             currentPage === num 
             ? 'border-[#F2A900] bg-[#F2A900] text-black font-bold' 
