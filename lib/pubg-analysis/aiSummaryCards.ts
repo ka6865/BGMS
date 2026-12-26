@@ -1193,7 +1193,7 @@ const SURVIVAL_OPENING = "그래도 언제 쓰러졌는지와 왜 쓰러졌는�
 const SPICY_GUIDES: Partial<Record<SummaryTopicId, string>> = {
   initiative: "압박은 셌는데 먼저 맞히고도 못 끝낸 엇박자를 비꼬세요. 다 놓쳤다·번번이 실패했다는 말과 반격 이야기는 근거가 없습니다.",
   duel: "정면 승부 성적을 놔두고 말을 돌리는 다정 코치를 비꼬세요. 교전마다 졌다·계속 밀린다·진 판이 더 많다는 말과 솔로 킬 비중은 근거가 없습니다.",
-  survival: "여러 판을 합쳐 보니 퇴장이 이른데도 이유부터 찾자는 다정 코치를 비꼬세요. 판마다 어땠는지와 팀에서 누가 먼저 쓰러졌는지는 모르니 매번·항상·먼저 눕는다고 하지 마세요. 로비라는 말도 쓰지 마세요.",
+  survival: "여러 판을 합쳐 보니 퇴장이 이른데도 이유부터 찾자는 다정 코치를 비꼬세요. 판마다 어땠는지와 팀에서 누가 먼저 쓰러졌는지는 모르니 매번·항상·먼저 눕는다고 하지 마세요. 로비행·짐 싸기·집에 가기 같은 쉬운 농담은 좋습니다.",
 };
 
 function weakKindOpinion(row: SummaryEvidence, intensity: SummaryIntensity | null): string {
@@ -1552,7 +1552,7 @@ function pickBySeed<T>(items: readonly T[], seed: string): T {
 function exceedsDebateEvidence(card: SummaryCard, text: string): boolean {
   // 같은 조건의 다른 플레이어와 비교한 값으로 시간에 따른 변화는 알 수 없다.
   if (/(?:자꾸|점점|갈수록|계속|꾸준히)\s*(?:떨어|오르|올라|내려|하락|상승|낮아|높아|일찍|늦게)|(?:상승|하락)세/u.test(text)) return true;
-  if (/근성|핑계|변명|허세|입만\s*살|질질\s*짜|징징|맞다이/u.test(text)) return true;
+  if (/근성|핑계|변명|허세|입만\s*살|질질\s*짜|징징|맞다이\s*까|실력\s*(?:이\s*)?(?:부족|없|문제)|상습|이름도\s*못/u.test(text)) return true;
   const question = card.debateQuestion;
   if (question && card.topicId === "initiative") {
     const focus = initiativeFocus(question);
@@ -1571,7 +1571,7 @@ function exceedsDebateEvidence(card: SummaryCard, text: string): boolean {
     if (card.topicId === "duel") {
       if (/(?:매번|번번이|전부|모두|때마다)[^.!?]{0,24}(?:지고|졌|밀려|밀린|밀렸|패배|퍼\s*줬|내줬)/u.test(sentence)
         && card.evidence.some(row => row.metricId === "duel_win_rate" && (evidenceNumericValue(row, "user") ?? 0) > 0)) return true;
-      if (/연패|(?:마주치|부딪히|붙)(?:면|기만\s*하면)\s*(?:지고|지는|져|졌)|매번|번번이|교전마다|교전\s*상황마다|계속\s*(?:밀리|밀려|지잖|졌)/u.test(sentence)) return true;
+      if (/연패|(?:마주치|부딪히|붙)(?:면|기만\s*하면)\s*(?:지고|지는|지기|져|졌|밀리|녹|무릎)|줄줄이|(?:다|전부|모두)\s*깨져|매번|번번이|교전마다|교전\s*상황마다|계속\s*(?:밀리|밀려|지잖|졌)/u.test(sentence)) return true;
       return /독립적|혼자서|혼자도/u.test(sentence) && /능력|실력/u.test(sentence);
     }
     if (/적극적/u.test(sentence) && /전장/u.test(sentence) && /개입/u.test(sentence)) return true;
@@ -1598,7 +1598,10 @@ function dialogueCellIssue(text: string, rules: {
   if (findDisallowedLatinWords(trimmed).length) return "latin";
   if (SPICY_FORMAL_ENDING.test(trimmed)) return "tone";
   if (exceedsDebateEvidence(rules.card, trimmed) || hasUnsupportedSummaryInference(trimmed) || hasUnsupportedSummaryAdvice(trimmed) || cardConclusionRuleId(trimmed, rules.card)) return "judgment";
-  if ((rules.roast !== "strong" || rules.card.topicId === "utility") && hasStrongJab(trimmed)) return "intensity";
+  if (/사출/u.test(trimmed)) return "wording";
+  // 로비·퇴근은 배그에서 흔한 농담이라 중간 차이에서도 쓴다. 투척 카드와 작은 차이에서는 계속 막는다.
+  const jabText = rules.roast === "mid" && rules.card.topicId !== "utility" ? trimmed.replace(/로비|퇴근|귀가/gu, "") : trimmed;
+  if ((rules.roast !== "strong" || rules.card.topicId === "utility") && hasStrongJab(jabText)) return "intensity";
   if (rules.roast && rules.roast !== "weak" && /살짝|한\s*끗|조금|약간|미미|별\s*차이\s*없/u.test(trimmed)) return "intensity";
   if (rules.roast && /더\s*적극적으로|더\s*열심히|분발해|더\s*노력해/u.test(trimmed)) return "generic";
   if (rules.mustConcede && !SPICY_CONCEDES.test(trimmed)) return "direction";
@@ -1607,13 +1610,27 @@ function dialogueCellIssue(text: string, rules: {
 
 const DIALOGUE_CELL_MAX_SENTENCES = 2;
 
+// 모델이 자주 쓰는 어려운 말과 속어. 쓰지 말라고 적으면 오히려 더 써서(실호출 12회 중 7회) 쉬운 말로 바꾼다.
+function plainSpicyWords(text: string, topicId: SummaryTopicId): string {
+  // 사망 페이즈는 평균이라 빈도와 절반 여부를 모른다. 농담은 살리고 그 말만 뺀다.
+  const grounded = topicId === "survival"
+    ? text.replace(/(?:매번|항상|번번이|자꾸)\s+/gu, "").replace(/반도\s*못\s*(?=가|버티)/gu, "끝까지 못 ")
+    : text;
+  return grounded
+    .replace(/사출\s*(?:당하|되)/gu, "쫓겨나")
+    .replace(/사출\s*(?:당한|된)/gu, "쫓겨난")
+    .replace(/사출\s*(?:당할|될)/gu, "쫓겨날")
+    .replace(/사출\s*(?:당했|됐|되었)/gu, "쫓겨났")
+    .replace(/맞다이(?!\s*까)/gu, "맞대결");
+}
+
 /**
  * 대사 칸 후보. 서버가 붙이는 비교 문장(앞)과 점검 문장은 빼고 남은 덩어리 전체를 검증한다.
  * 캐시된 결과를 다시 정규화해도 같은 칸이 나오게 문장을 골라내지 않는다.
  */
 function pickDialogueCell(text: string | null, rules: Parameters<typeof dialogueCellIssue>[1], serverSentences: readonly string[] = []): { value: string | null; issue: string | null } {
   if (!text) return { value: null, issue: "missing" };
-  let rest = text.trim();
+  let rest = plainSpicyWords(text.trim(), rules.card.topicId);
   for (const prefix of serverSentences) if (prefix && rest.startsWith(prefix)) rest = rest.slice(prefix.length).trim();
   const sentences = rest.split(/(?<=[.!?。！？])\s+|\n+/u).map(sentence => sentence.trim())
     .filter(sentence => sentence && !serverSentences.some(server => server.includes(sentence)));

@@ -431,12 +431,19 @@ describe("선제 성과와 반격, 교전 승률과 사망 순서를 구분하�
   it.each([
     ["initiative", "선제 타격은 왜 다 흘려보낸 거야?"],
     ["initiative", "마무리를 못 해서 기회를 다 날려버리면 무슨 소용이야?"],
+    ["initiative", "마무리를 못 지어서 킬로그에 이름도 못 올리는데."],
+    ["survival", "일찌감치 로비로 쫓겨나는 게 상습적이네."],
+    ["duel", "일대일에서 무너진 건 실력 부족이야."],
+    ["duel", "정면 승부 다 깨져놓고 무슨 분석 타령이야?"],
     ["duel", "맞대결만 하면 질질 짜는 거 아니야?"],
     ["duel", "정면 승부는 매번 이 모양이야?"],
     ["duel", "마주치면 지고 보는데 과정 탓만 하면 뭐 해?"],
     ["duel", "정면 승부 성적이 뼈아픈데 자꾸 다른 데로 시선 돌리지 마시죠."],
     ["survival", "페이즈가 바뀔 때마다 일찍 집에 가기 바빴잖아."],
     ["duel", "그냥 부딪힐 때마다 밀린 거지."],
+    ["survival", "로비 사출이 이르네."],
+    ["duel", "맞다이 까면 이 모양이야?"],
+    ["duel", "마주치기만 하면 무릎 꿇는 게 현실이잖아?"],
     ["survival", "퇴장하는 게 일상인데 무슨 원인 분석이야?"],
     ["survival", "자기장 반도 못 가고 무슨 원인 분석이야?"],
   ])("%s 평균으로 모든 판을 단정한 대사를 버린다: %s", (topicId, spicyOpinion) => {
@@ -446,7 +453,22 @@ describe("선제 성과와 반격, 교전 승률과 사망 순서를 구분하�
   });
 
   it.each([
+    ["survival", "일찍 로비로 사출되는데 무슨 원인 분석이야?", "일찍 로비로 쫓겨나는데 무슨 원인 분석이야?"],
+    ["survival", "벌써 로비로 사출당하는 중인데 이유부터 찾아?", "벌써 로비로 쫓겨나는 중인데 이유부터 찾아?"],
+    ["survival", "매번 일찍 로비로 사출되는 건 어떻게 설명할 건데?", "낮아. 일찍 로비로 쫓겨나는 건 어떻게 설명할 건데?"],
+    ["survival", "자기장 반도 못 가고 로비로 사출당하네.", "자기장 끝까지 못 가고 로비로 쫓겨나네."],
+    ["survival", "이렇게 빨리 사출됐는데 이유부터 찾아?", "이렇게 빨리 쫓겨났는데 이유부터 찾아?"],
+    ["duel", "맞다이 성적이 이런데 무슨 분석이야?", "맞대결 성적이 이런데 무슨 분석이야?"],
+  ])("%s 어려운 말과 속어를 쉬운 말로 바꾼다: %s", (topicId, spicyOpinion, plain) => {
+    const debateIssues = provider.debateIssues.map(row => row.topicId === topicId ? { ...row, spicyOpinion } : row);
+    const result = normalizeSummaryCardFinal({ ...provider, debateIssues }, cards, options)!;
+    expect(result.final.cards.find(card => card.topicId === topicId)?.spicyOpinion).toContain(plain);
+  });
+
+  it.each([
     ["duel", "정면 승부 성적이 처지는데 무슨 교전 분석이야?"],
+    ["survival", "벌써 로비행인데 이유부터 찾고 있어?"],
+    ["survival", "남들 싸우는데 혼자 퇴근 준비야?"],
     ["survival", "자기장이 한참 남았는데 벌써 누워버리면 의미가 있나?"],
   ])("%s 근거 안에서 받아친 대사는 그대로 쓴다: %s", (topicId, spicyOpinion) => {
     const debateIssues = provider.debateIssues.map(row => row.topicId === topicId ? { ...row, spicyOpinion } : row);
