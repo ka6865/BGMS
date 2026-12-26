@@ -13,6 +13,8 @@ interface ReplayHUDProps {
   isSidebarOpen: boolean;
   onToggleSidebar: () => void;
   // 카메라가 따라가는 선수. 없으면 기본 선수를 다시 따라가는 버튼을 보인다.
+  canFrameCombat: boolean;
+  onFrameScene: (combat: boolean) => void;
   followName: string | null;
   onToggleFollow: () => void;
 }
@@ -25,6 +27,8 @@ export default function ReplayHUD({
   formatTime,
   isSidebarOpen,
   onToggleSidebar,
+  canFrameCombat,
+  onFrameScene,
   followName,
   onToggleFollow,
 }: ReplayHUDProps) {
@@ -76,6 +80,12 @@ export default function ReplayHUD({
         <span className="truncate">{followName ?? "선수 따라가기"}</span>
         {followName && <X className="h-3 w-3 shrink-0 text-[#8b949e]" />}
       </button>
+
+      <div className="pointer-events-auto flex rounded-lg bg-zinc-900/95 text-xs">
+        <button className="min-h-11 px-2" onClick={() => onFrameScene(false)}>시점 초기화</button>
+        <button className="min-h-11 px-2 text-amber-400 disabled:text-zinc-400" disabled={!canFrameCombat}
+          title="기본 선수의 최근 15초 명중 상대와 함께 보기" onClick={() => onFrameScene(true)}>교전 시점</button>
+      </div>
 
       {/* 자기장 수축 경고 배지 */}
       {zones.length > 0 &&

@@ -104,3 +104,14 @@ it("교전 시작 3초 전에서 이전 교전을 누르면 한 단계 더 이�
   fireEvent.click(screen.getByText("이전 교전"));
   expect(seek).toHaveBeenCalledWith(5000);
 });
+
+it("3D 교전 대상이 없어도 시점 복구가 가능하다", async () => {
+  const { default: HUD } = await import("@/components/replay/ReplayHUD");
+  const onFrameScene = vi.fn();
+  render(React.createElement(HUD, { ...playerProps, aliveCount: 2, zones: [], onBack: noop, formatTime: String,
+    isSidebarOpen: false, onToggleSidebar: noop, followName: null, onToggleFollow: noop, canFrameCombat: false, onFrameScene }));
+  fireEvent.click(screen.getByText("교전 시점"));
+  expect(onFrameScene).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByText("시점 초기화"));
+  expect(onFrameScene).toHaveBeenCalledWith(false);
+});

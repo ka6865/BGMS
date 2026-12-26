@@ -1737,6 +1737,38 @@ function Replay3DContent() {
     ?? players.find((p) => p.isTeam)?.name
     ?? null;
 
+  const recentHit = damageEvents.findLast(ev => ev.type === "damage" &&
+    ev.relativeTimeMs <= currentTimeMs && currentTimeMs - ev.relativeTimeMs <= 15_000 &&
+    (ev.attackerName === defaultFollowName || ev.victimName === defaultFollowName) &&
+    !hiddenPlayers.has(ev.attackerName) && !hiddenPlayers.has(ev.victimName) &&
+    players.some(p => p.name === ev.attackerName) && players.some(p => p.name === ev.victimName));
+
+  const frameScene = (combat: boolean) => {
+    const controls = controlsRef.current;
+    if (!controls) return;
+    const camera = controls.object;
+    if (combat) {
+      if (!recentHit || !(camera instanceof THREE.PerspectiveCamera)) return;
+      const a = playerMeshesRef.current[recentHit.attackerName]?.position;
+      const b = playerMeshesRef.current[recentHit.victimName]?.position;
+      if (!a || !b) return;
+      controls.target.lerpVectors(a, b, 0.5);
+      const distance = Math.max(3, a.distanceTo(b) * 2.5 / Math.min(1, camera.aspect));
+      camera.position.copy(controls.target);
+      camera.position.y += distance;
+      camera.position.z += 0.01;
+      setIsPlaying(false);
+    } else {
+      controls.target.set(0, 0, 0);
+      camera.position.set(0, 12, 16);
+    }
+    followTargetRef.current = null;
+    followEntryRef.current = null;
+    setTrackingPlayer(null);
+    controls.update();
+    renderStateVersionRef.current += 1;
+  };
+
   // 생존자 수 계산 (사망 시간 기준)
   const aliveCount = players.filter(p =>
     getActiveDeathTime(p.deathTimes, p.redeployTimes, currentTimeMs) === null
@@ -1801,7 +1833,7 @@ function Replay3DContent() {
         aria-expanded={isSidebarOpen} aria-label="선수 패널"
         onClick={() => setIsSidebarOpen(o => !o)}
         className="hidden md:flex fixed md:absolute top-1/2 -translate-y-1/2 z-50 w-5 h-14 items-center justify-center bg-[#21262d] border border-[#30363d] rounded-r-lg text-[#8b949e] hover:text-[#ff9f0a] hover:bg-[#30363d] transition-all cursor-pointer"
-        style={{ left: isSidebarOpen ? "288px" : "0px", transition: "left 0.3s" }}
+        style={{ left: isSidebarOpen ? "288px" : "0px" }}
       >
         {isSidebarOpen ? <ChevronLeft className="w-3.5 h-3.5" /> : <ChevronRight className="w-3.5 h-3.5" />}
       </button>
@@ -1827,6 +1859,8 @@ function Replay3DContent() {
             formatTime={formatTime}
             isSidebarOpen={isSidebarOpen}
             onToggleSidebar={() => setIsSidebarOpen(o => !o)}
+            canFrameCombat={!!recentHit}
+            onFrameScene={frameScene}
             followName={trackingPlayer}
             onToggleFollow={() => setTrackingPlayer(trackingPlayer ? null : defaultFollowName)}
           />
