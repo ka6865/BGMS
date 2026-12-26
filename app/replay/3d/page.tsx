@@ -1759,12 +1759,18 @@ function Replay3DContent() {
       camera.position.z += 0.01;
       setIsPlaying(false);
     } else {
-      controls.target.set(0, 0, 0);
-      camera.position.set(0, 12, 16);
+      const home = defaultFollowName && playerMeshesRef.current[defaultFollowName];
+      if (home) {
+        controls.target.copy(home.position);
+        if (defaultFollowName && hiddenPlayers.has(defaultFollowName)) togglePlayer(defaultFollowName);
+      } else {
+        controls.target.set(0, 0, 0);
+      }
+      camera.position.set(0, 12, 16).add(controls.target);
     }
     followTargetRef.current = null;
     followEntryRef.current = null;
-    setTrackingPlayer(null);
+    setTrackingPlayer(combat ? null : defaultFollowName);
     controls.update();
     renderStateVersionRef.current += 1;
   };
