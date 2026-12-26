@@ -238,10 +238,10 @@ function TelemetryPlayerPanel({
       {/* 타임라인 슬라이더 영역 */}
       <div className="relative w-full h-11 bg-[#111] focus-within:ring-2 focus-within:ring-inset focus-within:ring-amber-400">
         <input type="range" min={0} max={maxTimeMs} value={currentTimeMs}
-          aria-label="재생 위치" aria-valuetext={formatTime(currentTimeMs)}
+          data-replay-time="" aria-label="재생 위치" aria-valuetext={formatTime(currentTimeMs)}
           onPointerUp={e => e.currentTarget.blur()}
           onChange={e => setCurrentTimeMs(Number(e.target.value))}
-          className="absolute inset-0 w-full h-full opacity-0 cursor-pointer touch-none" />
+          className="absolute inset-0 w-full h-full opacity-0 cursor-pointer touch-none appearance-none [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:w-px [&::-webkit-slider-thumb]:h-full [&::-moz-range-thumb]:w-px [&::-moz-range-thumb]:border-0" />
         <div 
           className="absolute top-0 left-0 h-full pointer-events-none bg-[#F2A900] opacity-80" 
           style={{ width: `${progressPercent}%` }}

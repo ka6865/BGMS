@@ -84,16 +84,18 @@ describe("재생 패널의 사용법 진입", () => {
   });
 });
 
-it("3D도 5초 이동과 저배속을 지원하고 입력 필드의 키는 무시한다", async () => {
+it("3D도 5초 이동과 저배속을 지원하고 배속 필드의 키는 무시한다", async () => {
   const { default: Timeline } = await import("@/components/replay/ReplayTimeline");
   const seek = vi.fn();
   render(React.createElement(Timeline, { ...playerProps, setCurrentTimeMs: seek, players: [], timelineMarkers: [], formatTime: String }));
   fireEvent.keyDown(window, { key: "ArrowRight" });
   expect(seek).toHaveBeenCalledWith(5000);
   fireEvent.keyDown(screen.getByLabelText("재생 위치"), { key: "ArrowRight" });
-  expect(seek).toHaveBeenCalledTimes(1);
-  fireEvent.click(screen.getByText("다음 교전"));
   expect(seek).toHaveBeenCalledTimes(2);
+  fireEvent.keyDown(screen.getByLabelText("재생 배속"), { key: "ArrowRight" });
+  expect(seek).toHaveBeenCalledTimes(2);
+  fireEvent.click(screen.getByText("다음 교전"));
+  expect(seek).toHaveBeenCalledTimes(3);
   expect(screen.getByText("0.25x")).toBeTruthy();
 });
 

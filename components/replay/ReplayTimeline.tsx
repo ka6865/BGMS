@@ -101,7 +101,7 @@ export default function ReplayTimeline({
         {/* 1. 슬라이더 (모바일에선 1열 풀 배치로 넉넉하게 스크러빙) */}
         <div className="w-full md:flex-1 order-1 md:order-2 min-w-0 px-1 md:px-4">
           <input
-            aria-label="재생 위치" aria-valuetext={formatTime(currentTimeMs)}
+            data-replay-time="" aria-label="재생 위치" aria-valuetext={formatTime(currentTimeMs)}
             onPointerUp={e => e.currentTarget.blur()}
             type="range"
             min={0}

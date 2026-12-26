@@ -17,7 +17,8 @@ export function useReplayKeys({ isPlaying, currentTimeMs, maxTimeMs, setIsPlayin
   });
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey || isTypingTarget(event.target)) return;
+      const timeline = event.target instanceof HTMLInputElement && event.target.hasAttribute("data-replay-time");
+      if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey || (!timeline && isTypingTarget(event.target))) return;
       const action = replayKeyAction(event.key, event.shiftKey);
       if (!action || (action.kind === "toggle" && isActivationTarget(event.target))) return;
       event.preventDefault();
