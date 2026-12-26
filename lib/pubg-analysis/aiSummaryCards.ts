@@ -1187,8 +1187,14 @@ function observationOpinions(card: SummaryCard, comparison: string): { kind: str
  * 이전에는 차이와 상관없이 "… 지표는 이번 관측에서 비교 평균에 못 미쳤습니다."가 운영 화력 카드 39장에 똑같이 나왔다(2026-12-06).
  */
 const PRESSURE_OPENING = "먼저 맞힌 뒤의 성과가 아쉬워도, 상대에게 준 압박까지 깎아내릴 이유는 없죠.";
-const DUEL_OPENING = "한 판에서 몇 번을 싸워도 그 판의 비중은 같아요. 어떤 교전에서 차이가 났는지 나눠 볼까요?";
+const DUEL_OPENING = "몇 판에서 크게 밀렸는지, 고르게 밀렸는지는 이 승률만으론 몰라요. 어떤 교전에서 차이가 났는지 나눠 볼까요?";
 const SURVIVAL_OPENING = "그래도 언제 쓰러졌는지와 왜 쓰러졌는지는 따로 봐야 해요.";
+// 모델이 자주 넘는 선을 카드 근거 옆에 적는다. 대사 필터(exceedsDebateEvidence)와 같은 기준이다.
+const SPICY_GUIDES: Partial<Record<SummaryTopicId, string>> = {
+  initiative: "압박은 셌는데 먼저 맞히고도 못 끝낸 엇박자를 비꼬세요. 다 놓쳤다·번번이 실패했다는 말과 반격 이야기는 근거가 없습니다.",
+  duel: "정면 승부 성적을 놔두고 말을 돌리는 다정 코치를 비꼬세요. 교전마다 졌다·계속 밀린다·진 판이 더 많다는 말과 솔로 킬 비중은 근거가 없습니다.",
+  survival: "여러 판을 합쳐 보니 퇴장이 이른데도 이유부터 찾자는 다정 코치를 비꼬세요. 판마다 어땠는지와 팀에서 누가 먼저 쓰러졌는지는 모르니 매번·항상·먼저 눕는다고 하지 마세요. 로비라는 말도 쓰지 마세요.",
+};
 
 function weakKindOpinion(row: SummaryEvidence, intensity: SummaryIntensity | null): string {
   // 1:1은 주제 선정용 차이 보정과 별개로 실제 비교 방향과 표본을 알린다.
@@ -1366,13 +1372,13 @@ function strongestMetric(cards: readonly SummaryCard[]): SummaryEvidence | null 
 }
 
 /** 프롬프트에 넘기는 카드별 토론 계획. 승자와 강도는 서버가 정하고 모델은 말투만 맞춘다. */
-export function summaryCardDebatePlan(card: SummaryCard): { serverWinner: SummaryCard["winner"]; roastIntensity: SummaryIntensity | null; praiseIntensity: SummaryIntensity | null; kindOpening?: string } {
+export function summaryCardDebatePlan(card: SummaryCard): { serverWinner: SummaryCard["winner"]; roastIntensity: SummaryIntensity | null; praiseIntensity: SummaryIntensity | null; kindOpening?: string; spicyGuide?: string } {
   const intensity = summaryCardIntensity(card);
   const winner = card.dataStatus === "comparable" ? serverWinner(card) : null;
   const kindOpening = card.debateQuestion === PRESSURE_DEBATE ? PRESSURE_OPENING
     : winner === "spicy" && card.topicId === "duel" ? DUEL_OPENING
     : winner === "spicy" && card.topicId === "survival" ? SURVIVAL_OPENING : undefined;
-  return { serverWinner: winner, roastIntensity: intensity.roast, praiseIntensity: intensity.praise, ...(kindOpening ? { kindOpening } : {}) };
+  return { serverWinner: winner, roastIntensity: intensity.roast, praiseIntensity: intensity.praise, ...(kindOpening ? { kindOpening, spicyGuide: SPICY_GUIDES[card.topicId] } : {}) };
 }
 
 // 유리·불리 지표가 섞이면 차이 크기의 합으로 승자를 정하고, 합이 drawMax 이내로 비등할 때만 무승부다.
@@ -1491,7 +1497,7 @@ function hasStrongJab(text: string): boolean {
   }
   return false;
 }
-const SPICY_FORMAL_ENDING = /(?:니다|세요|십시오)[.!?]?$/u;
+const SPICY_FORMAL_ENDING = /(?:니다|세요|십시오|시죠)[.!?]?$/u;
 const SPICY_CONCEDES = /인정/u;
 
 type CounterTopicLines = Readonly<Record<"kind" | "spicy", readonly string[]>>;
@@ -1546,7 +1552,7 @@ function pickBySeed<T>(items: readonly T[], seed: string): T {
 function exceedsDebateEvidence(card: SummaryCard, text: string): boolean {
   // 같은 조건의 다른 플레이어와 비교한 값으로 시간에 따른 변화는 알 수 없다.
   if (/(?:자꾸|점점|갈수록|계속|꾸준히)\s*(?:떨어|오르|올라|내려|하락|상승|낮아|높아|일찍|늦게)|(?:상승|하락)세/u.test(text)) return true;
-  if (/근성|핑계|변명|허세|입만\s*살/u.test(text)) return true;
+  if (/근성|핑계|변명|허세|입만\s*살|질질\s*짜|징징|맞다이/u.test(text)) return true;
   const question = card.debateQuestion;
   if (question && card.topicId === "initiative") {
     const focus = initiativeFocus(question);
@@ -1557,19 +1563,19 @@ function exceedsDebateEvidence(card: SummaryCard, text: string): boolean {
   }
   if (card.topicId === "survival") {
     // 사망 페이즈는 팀 내 탈락 순서나 매 경기의 결과를 알려 주지 않는다.
-    return /(?:먼저|첫\s*번째|제일\s*빨리)\s*(?:바닥에\s*)?(?:눕|누워|누웠|죽|사망|탈락|쓰러)|번번이|매번|매\s*경기|판마다|항상/u.test(text);
+    return /(?:먼저|첫\s*번째|제일\s*빨리)\s*(?:바닥에\s*)?(?:눕|누워|누웠|죽|사망|탈락|쓰러)|번번이|매번|매\s*경기|판마다|때마다|항상|일상|반복|반도\s*못/u.test(text);
   }
   if (card.topicId !== "initiative" && card.topicId !== "duel") return false;
   const succeeded = card.evidence.some(row => row.metricId === "initiative_rate" && (row.numerator ?? 0) > 0);
   return text.split(/[.!?。！？\n]/u).some(sentence => {
     if (card.topicId === "duel") {
-      if (/(?:매번|번번이|전부|모두|때마다)[^.!?]{0,24}(?:지고|졌|밀려|패배|퍼\s*줬|내줬)/u.test(sentence)
+      if (/(?:매번|번번이|전부|모두|때마다)[^.!?]{0,24}(?:지고|졌|밀려|밀린|밀렸|패배|퍼\s*줬|내줬)/u.test(sentence)
         && card.evidence.some(row => row.metricId === "duel_win_rate" && (evidenceNumericValue(row, "user") ?? 0) > 0)) return true;
-      if (/연패|교전마다|교전\s*상황마다|계속\s*(?:밀리|밀려|지잖|졌)/u.test(sentence)) return true;
+      if (/연패|(?:마주치|부딪히|붙)(?:면|기만\s*하면)\s*(?:지고|지는|져|졌)|매번|번번이|교전마다|교전\s*상황마다|계속\s*(?:밀리|밀려|지잖|졌)/u.test(sentence)) return true;
       return /독립적|혼자서|혼자도/u.test(sentence) && /능력|실력/u.test(sentence);
     }
     if (/적극적/u.test(sentence) && /전장/u.test(sentence) && /개입/u.test(sentence)) return true;
-    if (succeeded && /(?:다|전부|모두)\s*(?:놓쳤|놓치|실패|졌)/u.test(sentence)) return true;
+    if (succeeded && /(?:다|전부|모두)\s*(?:놓쳤|놓치|놓친|흘렸|흘려|날려|날렸|못\s*살|실패|졌)/u.test(sentence)) return true;
     return succeeded && /선제|먼저\s*맞/u.test(sentence)
       && /번번이|매번|항상|전부|모두|한\s*번도/u.test(sentence);
   });

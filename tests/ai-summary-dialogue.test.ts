@@ -405,7 +405,8 @@ describe("선제 성과와 반격, 교전 승률과 사망 순서를 구분하�
     const result = normalizeSummaryCardFinal(provider, cards, withCases)!.final;
     const [pressure, duel, survival] = result.cards;
     for (const card of result.cards) {
-      const { kindOpening } = summaryCardDebatePlan(card);
+      const { kindOpening, spicyGuide } = summaryCardDebatePlan(card);
+      expect(spicyGuide).toBeTruthy();
       expect(kindOpening).toBeTruthy();
       expect(card.kindOpinion).toContain(kindOpening);
     }
@@ -425,6 +426,32 @@ describe("선제 성과와 반격, 교전 승률과 사망 순서를 구분하�
     const result = normalizeSummaryCardFinal({ ...provider, debateIssues }, cards, options)!;
     expect(result.final.cards[1].winner).toBe("spicy");
     expect(result.final.cards[1].spicyOpinion).not.toContain(spicyOpinion);
+  });
+
+  it.each([
+    ["initiative", "선제 타격은 왜 다 흘려보낸 거야?"],
+    ["initiative", "마무리를 못 해서 기회를 다 날려버리면 무슨 소용이야?"],
+    ["duel", "맞대결만 하면 질질 짜는 거 아니야?"],
+    ["duel", "정면 승부는 매번 이 모양이야?"],
+    ["duel", "마주치면 지고 보는데 과정 탓만 하면 뭐 해?"],
+    ["duel", "정면 승부 성적이 뼈아픈데 자꾸 다른 데로 시선 돌리지 마시죠."],
+    ["survival", "페이즈가 바뀔 때마다 일찍 집에 가기 바빴잖아."],
+    ["duel", "그냥 부딪힐 때마다 밀린 거지."],
+    ["survival", "퇴장하는 게 일상인데 무슨 원인 분석이야?"],
+    ["survival", "자기장 반도 못 가고 무슨 원인 분석이야?"],
+  ])("%s 평균으로 모든 판을 단정한 대사를 버린다: %s", (topicId, spicyOpinion) => {
+    const debateIssues = provider.debateIssues.map(row => row.topicId === topicId ? { ...row, spicyOpinion } : row);
+    const result = normalizeSummaryCardFinal({ ...provider, debateIssues }, cards, options)!;
+    expect(result.final.cards.find(card => card.topicId === topicId)?.spicyOpinion).not.toContain(spicyOpinion);
+  });
+
+  it.each([
+    ["duel", "정면 승부 성적이 처지는데 무슨 교전 분석이야?"],
+    ["survival", "자기장이 한참 남았는데 벌써 누워버리면 의미가 있나?"],
+  ])("%s 근거 안에서 받아친 대사는 그대로 쓴다: %s", (topicId, spicyOpinion) => {
+    const debateIssues = provider.debateIssues.map(row => row.topicId === topicId ? { ...row, spicyOpinion } : row);
+    const result = normalizeSummaryCardFinal({ ...provider, debateIssues }, cards, options)!;
+    expect(result.final.cards.find(card => card.topicId === topicId)?.spicyOpinion).toContain(spicyOpinion);
   });
 
   it.each([
