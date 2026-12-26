@@ -2,7 +2,9 @@
 import DOMPurify from "dompurify";
 import { describe, expect, it } from "vitest";
 import { prepareBoardContent } from "@/lib/board/contentHtml";
-import { sanitizeBoardHtml } from "@/lib/board/sanitizeHtml";
+import { ALLOWED_ATTRIBUTES, ALLOWED_TAGS, sanitizeBoardHtml } from "@/lib/board/sanitizeHtml";
+
+const purify = (html: string) => DOMPurify.sanitize(html, { ALLOWED_TAGS: [...ALLOWED_TAGS], ALLOWED_ATTR: [...ALLOWED_ATTRIBUTES] });
 
 const handlers = (html: string) => {
   const root = new DOMParser().parseFromString(html, "text/html").body;
@@ -21,9 +23,13 @@ describe("게시글 본문 다듬기", () => {
   ])("속성이나 글자 속 태그가 실제 속성으로 풀리지 않는다: %s", (raw) => {
     const server = sanitizeBoardHtml(raw);
     expect(handlers(prepareBoardContent(server, "제목"))).toEqual([]);
-    expect(handlers(prepareBoardContent(DOMPurify.sanitize(server), "제목"))).toEqual([]);
-    expect(handlers(prepareBoardContent(DOMPurify.sanitize(raw), "제목"))).toEqual([]);
+    expect(handlers(prepareBoardContent(purify(server), "제목"))).toEqual([]);
+    expect(handlers(prepareBoardContent(purify(raw), "제목"))).toEqual([]);
     expect(sanitizeBoardHtml(server)).toBe(server);
+  });
+
+  it("허용되지 않은 pre 안의 서식은 태그 글자로 드러나지 않는다", () => {
+    expect(sanitizeBoardHtml('<pre><strong onclick="x">안내</strong><br>둘째 줄</pre>')).toBe("<strong>안내</strong><br>둘째 줄");
   });
 
   it("alt 안의 주소가 아니라 실제 src 로 축소본을 만든다", () => {

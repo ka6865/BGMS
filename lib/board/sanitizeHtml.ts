@@ -206,7 +206,7 @@ export function sanitizeBoardHtml(html: string | null | undefined): string {
   const root = parse(html, {
     lowerCaseTagName: false,
     comment: true,
-    blockTextElements: { script: false, noscript: false, style: false, pre: true },
+    blockTextElements: { script: false, noscript: false, style: false },
   });
 
   for (const child of [...root.childNodes]) {
