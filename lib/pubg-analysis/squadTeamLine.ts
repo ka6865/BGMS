@@ -1,7 +1,7 @@
 import { UNSUPPORTED_PLAY_INTENT } from "./aiCoachingQuality";
 import { hasUnsupportedSummaryInference } from "./aiSummaryJudgment";
 import { hasUnsupportedSquadAbility } from "./squadAiPolicy";
-import { pickVariant, squadCloserSeed, type SquadPunchline } from "./squadPunchlines";
+import { type SquadCardEvidence, pickVariant, squadCloserSeed, winlessCardCount, type SquadPunchline } from "./squadPunchlines";
 import { squadCountLeader, squadHero, type SquadReview } from "./squadReview";
 
 type Style = "spicy" | "mild";
@@ -30,9 +30,10 @@ const TEAM_MATERIALS: Record<string, { topic: Topic; cue: string; expect?: RegEx
 };
 
 /** 한줄평에 쓸 수 있는 기록. 착한맛에는 아쉬운 기록을 넘기지 않는다. */
-export function squadTeamLineMaterials(punchlines: readonly SquadPunchline[], review: SquadReview | undefined, style: Style): TeamLineMaterial[] {
+export function squadTeamLineMaterials(punchlines: readonly SquadPunchline[], review: SquadReview | undefined, style: Style,
+  evidence?: SquadCardEvidence): TeamLineMaterial[] {
   const materials = punchlines.flatMap((item): TeamLineMaterial[] =>
-    TEAM_MATERIALS[item.id] && (style === "spicy" || item.kind === "hype") ? [TEAM_MATERIALS[item.id]] : []);
+    (item.id !== "wins_zero" || (evidence && winlessCardCount(evidence))) && TEAM_MATERIALS[item.id] && (style === "spicy" || item.kind === "hype") ? [TEAM_MATERIALS[item.id]] : []);
   const members = review?.members ?? [];
   for (const [key, topic, label] of [["knocks", "knock", "상대를 가장 많이 눕힌 사람"], ["assists", "assist", "어시스트가 가장 많은 사람"], ["revives", "revive", "팀원을 가장 많이 살린 사람"]] as const) {
     const leader = squadCountLeader(members, key);

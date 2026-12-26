@@ -67,6 +67,24 @@ describe("스쿼드 서버 응답 품질", () => {
     expect(applySquadEvidencePolicy(once, stats, null, undefined, [], options)).toEqual(once);
   });
 
+  it.each(["duo", "squad"] as const)("%s 옛 기절 조언과 중복 약점을 새 무승 약점에 맞춘다", teamMode => {
+    const options = { teamMode, coachingStyle: "spicy", benchmarkStats: { avgTeammateKnocks: 4 },
+      matchesSummary: Array.from({ length: 10 }, () => ({ winPlace: 4 })) };
+    const stats = { totalTeammateKnocks: 30, observedMatchCount: 3 };
+    const run = (input: typeof source) => applySquadEvidencePolicy(input, stats, null, undefined, [], options);
+    const first = run(source);
+    expect(first.weakness).toContain("기절");
+    const summary = first.weakness.split(". ")[0] + ".";
+    for (const input of [{ coaching: first.coaching }, { weakness: "이 팀은 말이지, " + summary }]) {
+      const result = run({ ...source, summary, ...input });
+      expect(result.weakness).toContain("우승 기록이 0회");
+      expect(result.weakness).not.toContain("기절");
+      expect(result.coaching).toContain("우승이 없다면");
+      expect(run(result)).toEqual(result);
+    }
+    expect(run({ ...source, summary, coaching: "마지막 장면을 확인해 봐." }).coaching).toBe("마지막 장면을 확인해 봐.");
+  });
+
   it("첫 약점이 요약에 나오면 별도로 확인된 다음 약점을 쓴다", () => {
     const options = { coachingStyle: "spicy", performance, matchesSummary: Array.from({ length: 5 }, () => ({ winPlace: 4 })) };
     const run = (input: typeof source) => applySquadEvidencePolicy(input, {}, null, undefined, [], options);

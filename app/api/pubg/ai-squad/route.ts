@@ -468,6 +468,7 @@ async function runSquadRoute(request: Request, requestId: string, startedAt: num
       benchmarkStats: canonicalBenchmarkStats,
       performance: canonicalPerformance,
       matchesSummary: canonicalMatchesSummary,
+      cardEvidence: { matchesSummary: squadData.matchesSummary, recordedSummary: squadData.recordedSummary },
       analyzedMatchCount: canonicalMatchCount,
       review: squadData.review,
     };
@@ -565,6 +566,7 @@ async function runSquadRoute(request: Request, requestId: string, startedAt: num
       performance: canonicalPerformance,
       roleProfiles: canonicalRoleProfiles,
       review: policyOptions.review,
+      cardEvidence: policyOptions.cardEvidence,
       nickname,
       coachingStyle,
       squadGrade: canonicalGrade,

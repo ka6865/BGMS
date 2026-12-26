@@ -16,7 +16,7 @@ const names = ["Ace", "Ace_King", "Bravo", "Charlie"];
 const team = review([member("Ace"), member("Ace_King", { knocks: 14 }), member("Bravo", { revives: 6 }), member("Charlie")]);
 const punch = (id: string, kind: "roast" | "hype", metric = "wins"): SquadPunchline => ({ id, kind, metric, fact: `${id} 사실입니다.` }) as SquadPunchline;
 const check = (line: unknown, items: SquadPunchline[], style: "spicy" | "mild" = "spicy") =>
-  verifySquadTeamLine(line, squadTeamLineMaterials(items, team, style), names, style);
+  verifySquadTeamLine(line, squadTeamLineMaterials(items, team, style, { matchesSummary: Array(10).fill({ winPlace: 3 }) }), names, style);
 const zero = punch("wins_zero", "roast"), slow = punch("backup_slow", "roast", "avgTradeLatency"), high = punch("knock_response_high", "hype", "knockResponse");
 
 describe("AI 한줄평 기록 대조", () => {
@@ -89,6 +89,27 @@ describe("AI 한줄평 보고서와 카드 연결", () => {
     {}, null, undefined, profiles as never, { teamMode: "squad", coachingStyle, matchesSummary: matches, review: team });
   const card = (output: any) => buildSquadRecap({ teamMode: "squad", matchCount: 10, review: team }, { style: "spicy", teamLine: output.teamLine, overallOpinion: output.overallOpinion, matchesSummary: matches });
 
+  it.each(["duo", "squad"] as const)("%s 순위 누락이나 상세 우승이 있으면 무승 한줄평을 제외한다", teamMode => {
+    const input = { summary: "", strength: "", weakness: "", coaching: "", overallOpinion: "", teamLine: line };
+    const verify = (games: typeof matches, raw = games, details = games) => applySquadEvidencePolicy(input, {}, null, undefined, [],
+      { teamMode, coachingStyle: "spicy", matchesSummary: games, cardEvidence: {
+        recordedSummary: { total: raw.length, matches: raw, wins: 0 }, matchesSummary: details } });
+    expect(verify(matches.slice(0, 5))).not.toHaveProperty("teamLine");
+    expect(verify(matches, [...matches, { matchId: "missing", winPlace: 0 }])).not.toHaveProperty("teamLine");
+    expect(verify(matches, matches, [{ matchId: "won", winPlace: 1 }])).not.toHaveProperty("teamLine");
+    expect(verify(matches).teamLine).toBe(line);
+  });
+  it.each([["spicy", "Ace 어시스트는 알람 시계 같네."], ["mild", "Ace 님의 어시스트는 든든한 우산 같습니다."]])("%s 옛 캐시에서 총평 없이 한줄평만 남은 경우", (coachingStyle, value) => {
+    const helper = review([member("Ace", { assists: 8 }), member("Bravo")]);
+    const input = { summary: "", strength: "", weakness: "", coaching: "", overallOpinion: value, teamLine: value };
+    const apply = (raw: typeof input) => applySquadEvidencePolicy(raw, {}, null, undefined, profiles as never,
+      { teamMode: "duo", coachingStyle, matchesSummary: matches.slice(0, 3), review: helper });
+    const once = apply(input);
+    expect(once.teamLine).toBe(value);
+    expect(once.overallOpinion).not.toBe(value);
+    expect(once.overallOpinion).not.toBe("");
+    expect(apply(once)).toEqual(once);
+  });
   it("통과한 문장은 카드에만 나오고 캐시를 다시 읽어도 같다", () => {
     const once = run({ teamLines: ["치킨까지 10판이면 충분하겠네.", line, "치킨은 겨우 한 번 봤네."] });
     expect(once).not.toHaveProperty("teamLines");

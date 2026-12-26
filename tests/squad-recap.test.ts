@@ -99,6 +99,16 @@ describe("시상과 카드", () => {
       expect(row(recap({ review: review({ members }) }), "오늘의 주인공")).toBeUndefined();
     }
   });
+  it.each([3, 4])("%i인 집중사격은 두 명을 표시하고 기록 후보가 AI 문구보다 우선한다", count => {
+    const members = ["Alpha", "Beta", "Gamma", "Delta"].slice(0, count).map(name => member(name));
+    const data = { matchCount: 10, review: review({ members, links: [link("focus", "Alpha", "Beta", 5)] }) };
+    const options = { style: "spicy" as const, teamLine: "AI 후보" };
+    expect(buildSquadRecap(data, options)?.quote).toContain("Alpha · Beta — 둘이");
+    const both = { ...data, matchesSummary: Array(10).fill({ winPlace: 5 }) };
+    const result = buildSquadRecap(both, options);
+    expect(result?.quote).toMatch(/Alpha · Beta|10판 0승/);
+    expect(buildSquadRecap(both, options)).toEqual(result);
+  });
   it("팀 흑역사는 실제 장면의 사망과 기절을 나눠 적고, 기절 뒤 사망은 한 번만 센다", () => {
     const team = ["Alpha", "Beta", "Gamma"].map(name => ({ name }));
     const event = (ts: number, type: string, victim: string) => ({ ts, type, victim });

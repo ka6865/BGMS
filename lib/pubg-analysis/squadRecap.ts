@@ -1,6 +1,6 @@
 import type { SquadCauseScene } from "./squadCauseScenes";
 import { SQUAD_ANALYSIS_MATCH_LIMIT } from "./squadAiContract";
-import { pickVariant, squadCloserSeed } from "./squadPunchlines";
+import { pickVariant, squadCloserSeed, winlessCardCount } from "./squadPunchlines";
 import type { RecordedMatch, RecordedSquadSummary } from "./squadRecordedMatches";
 import { squadContributions, squadHero, squadMapLabel, squadSignature, type SquadAward, type SquadReview } from "./squadReview";
 import { normalizeName } from "./utils";
@@ -150,12 +150,11 @@ export function buildSquadRecap(data: {
   const lines: string[] = [];
   if (spicy) {
     if (scene) lines.push("팀워크가 이렇게 좋은데 왜 눕는 타이밍만 맞췄냐.");
-    if (focus) lines.push(`둘이 취향 참 한결같네. ${focus.count}번이나 같은 놈을 골랐어.`);
+    if (focus) lines.push(`${members.length > 2 ? `${focus.from} · ${focus.to} — ` : ""}둘이 취향 참 한결같네. ${focus.count}번이나 같은 놈을 골랐어.`);
     const games = data.matchesSummary ?? [];
-    const results = recordedSummary?.matches ?? games;
-    if (results.length >= 10 && (!recordedSummary || (recordedSummary.total === results.length && recordedSummary.wins === 0))
-      && results.every(game => Number.isSafeInteger(game.winPlace) && game.winPlace > 1) && !games.some(game => game.winPlace === 1)) {
-      lines.push(`${results.length}판 0승. 한 판쯤은 너희가 이겨도 아무도 뭐라 안 해.`);
+    const winless = winlessCardCount(data);
+    if (winless) {
+      lines.push(`${winless}판 0승. 한 판쯤은 너희가 이겨도 아무도 뭐라 안 해.`);
     }
     const won = new Set(games.filter(game => game.winPlace === 1).map(game => squadMapLabel(game.mapName)).filter(Boolean));
     const worst = Math.max(0, ...games.filter(game => won.has(squadMapLabel(game.mapName)) && Number.isSafeInteger(game.winPlace))
