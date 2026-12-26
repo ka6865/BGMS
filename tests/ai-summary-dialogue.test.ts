@@ -450,10 +450,11 @@ describe("선제 성과와 반격, 교전 승률과 사망 순서를 구분하�
   });
 
   it("생존 차이가 작거나 유리하면 과장 뒤 로비 농담을 복구하지 않는다", () => {
-    for (const phase of [4.9, 7]) {
+    for (const phase of [4.72, 4.9, 7]) {
       const sample = buildSummaryCards({ topics: ["교전 주도권", "1:1 결정력", "생존 운영"], context, evidence: [
         metric("death_phase", "평균 사망 페이즈", phase, 5.24),
       ] });
+      if (phase === 4.72) expect(summaryCardDebatePlan(sample[2])).toMatchObject({ roastIntensity: "weak", spicyGuide: expect.stringContaining("가볍게") });
       const debateIssues = sample.map(card => ({ topicId: card.topicId, evidenceIds: card.evidenceIds,
         kindOpinion: "기록을 확인했습니다.", spicyOpinion: "매번 먼저 눕잖아. 이러다 로비에 집 짓겠어." }));
       const result = normalizeSummaryCardFinal({ ...provider, debateIssues }, sample, options)!;
@@ -469,10 +470,13 @@ describe("선제 성과와 반격, 교전 승률과 사망 순서를 구분하�
     ["duel", "너는 핑계만 대는 거야?"],
     ["duel", "맨날 일대일 싸움에서 구멍이 뚫리는데 무슨 원인을 찾아."],
     ["duel", "다정 코치 핑계 대지 마."],
+    ["duel", "다정 코치, 핑계만 대는 애 편들지 마."],
+    ["duel", "다정 코치는 핑계 대는 버릇부터 고치라는데?"],
+    ["survival", "팀원 멘탈이 약해서 졌잖아."],
   ])("%s 부정문·다른 주제·플레이어 탓은 복구하지 않는다", (topicId, spicyOpinion) => {
     const debateIssues = provider.debateIssues.map(row => row.topicId === topicId ? { ...row, spicyOpinion } : row);
     const result = normalizeSummaryCardFinal({ ...provider, debateIssues }, cards, options)!;
-    expect(result.final.cards.find(c => c.topicId === topicId)?.spicyOpinion).not.toMatch(/집 짓|텐트|핑계|맨날/);
+    expect(result.final.cards.find(c => c.topicId === topicId)?.spicyOpinion).not.toMatch(/집 짓|텐트|핑계|맨날|팀원 멘탈/);
     expect(result.dialogueAdoption.rebuttal.recovered).toBeUndefined();
   });
 

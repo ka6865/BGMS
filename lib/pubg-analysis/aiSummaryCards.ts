@@ -1378,7 +1378,10 @@ export function summaryCardDebatePlan(card: SummaryCard): { serverWinner: Summar
   const kindOpening = card.debateQuestion === PRESSURE_DEBATE ? PRESSURE_OPENING
     : winner === "spicy" && card.topicId === "duel" ? DUEL_OPENING
     : winner === "spicy" && card.topicId === "survival" ? SURVIVAL_OPENING : undefined;
-  return { serverWinner: winner, roastIntensity: intensity.roast, praiseIntensity: intensity.praise, ...(kindOpening ? { kindOpening, spicyGuide: SPICY_GUIDES[card.topicId] } : {}) };
+  const spicyGuide = card.topicId === "survival" && intensity.roast === "weak"
+    ? "생존 차이가 작습니다. 탈락 시점이나 빈도를 과장하지 말고 다정 코치의 설명에 가볍게 반문하세요."
+    : SPICY_GUIDES[card.topicId];
+  return { serverWinner: winner, roastIntensity: intensity.roast, praiseIntensity: intensity.praise, ...(kindOpening ? { kindOpening, spicyGuide } : {}) };
 }
 
 // 유리·불리 지표가 섞이면 차이 크기의 합으로 승자를 정하고, 합이 drawMax 이내로 비등할 때만 무승부다.
@@ -1553,9 +1556,10 @@ function exceedsDebateEvidence(card: SummaryCard, text: string): boolean {
   // 같은 조건의 다른 플레이어와 비교한 값으로 시간에 따른 변화는 알 수 없다.
   if (/(?:자꾸|점점|갈수록|계속|꾸준히)\s*(?:떨어|오르|올라|내려|하락|상승|낮아|높아|일찍|늦게)|(?:상승|하락)세/u.test(text)) return true;
   if (/눈빛|동네북|앞만\s*보고\s*달|먼저\s*누워|쫓기기만|뒤로\s*갈수록/u.test(text)) return true;
+  if (/(?:팀원|동료|아군|우리\s*팀)[^.!?]{0,16}(?:멘탈|탓|때문|못해|못하|못했|실력)|팀\s*운(?!영)/u.test(text)) return true;
   // 다정 코치의 변호를 놀리는 말과 플레이어가 핑계를 댔다고 꾸민 말을 구분한다.
   const playerText = card.topicId === "duel"
-    ? text.replace(/(?:다정|착한맛)\s*코치(?:님)?(?:의|가|이|는|은|야|,)\s*핑계/gu, "코치의 변호")
+    ? text.replace(/(?:다정|착한맛)\s*코치(?:님)?의\s*핑계/gu, "코치의 변호")
     : text;
   if (/맨날|고정\s*코스|근성|핑계|변명|허세|입만\s*살|질질\s*짜|징징|맞다이\s*까|실력\s*(?:이\s*)?(?:부족|없|문제)|상습|이름도\s*못/u.test(playerText)) return true;
   const question = card.debateQuestion;
