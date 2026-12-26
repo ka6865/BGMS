@@ -74,6 +74,7 @@ export interface SummaryCard {
   topicId: SummaryTopicId;
   topic: string;
   question: string;
+  debateQuestion?: string;
   evidenceIds: string[];
   evidence: SummaryEvidence[];
   context: SummaryEvidenceContext;
@@ -544,6 +545,32 @@ function topicQuestion(topicId: SummaryTopicId, dataStatus: SummaryDataStatus): 
     : definition.defaultQuestion;
 }
 
+const PRESSURE_DEBATE = "압박 지수는 높은데 선제 타격 성공률은 낮다면, 주도권을 잡았다고 볼 수 있을까?";
+const DEBATE_QUESTIONS: Record<string, readonly [string, string]> = {
+  damage_average: ["평균 피해량이 얼마나 앞섰고, 화력을 강점으로 볼 수 있을까?", "평균 피해량은 비슷한 조건의 평균보다 얼마나 낮았을까?"],
+  initiative_rate: ["먼저 맞힌 교전에서 승기를 얼마나 잘 잡았을까?", "먼저 맞힌 교전의 성공률은 얼마나 아쉬웠을까?"],
+  pressure_index: ["상대를 압박한 정도는 얼마나 돋보였을까?", "교전에서 상대에게 준 압박은 얼마나 부족했을까?"],
+  reaction_latency: ["첫 반격까지 걸린 시간은 얼마나 빨랐을까?", "첫 반격까지 얼마나 더 걸렸을까?"],
+  counter_failure_rate: ["먼저 맞고도 3초 안에 얼마나 잘 대응했을까?", "먼저 맞고 3초 안에 대응하지 못한 비율은 얼마나 높았을까?"],
+  duel_win_rate: ["1:1 교전 승률을 이번 기록의 강점으로 볼 수 있을까?", "1:1 교전 승률은 비교 평균에 얼마나 못 미쳤을까?"],
+  backup_latency: ["아군을 눕힌 적을 처치하기까지 얼마나 빨랐을까?", "아군을 눕힌 적을 처치하기까지 얼마나 더 걸렸을까?"],
+  isolation_average: ["고립 지수는 비교 평균보다 얼마나 낮았을까?", "고립 지수는 비교 평균보다 얼마나 높았을까?"],
+  death_phase: ["평균적으로 자기장 몇 단계까지 버텼을까?", "평균적으로 자기장 몇 단계나 일찍 탈락했을까?"],
+};
+
+// 판정에 실제로 쓰인 가장 큰 차이만 논점으로 삼는다. 보조·보류 지표는 제외한다.
+function debateQuestion(evidence: readonly SummaryEvidence[]): string | undefined {
+  const ranked = evidence.flatMap(row => {
+    const gap = favorableGap(row);
+    return gap === null ? [] : [{ metric: row.metricId, gap }];
+  }).sort((a, b) => Math.abs(b.gap) - Math.abs(a.gap));
+  const best = ranked.find(row => row.gap > 0);
+  const worst = ranked.find(row => row.gap < 0);
+  if (best?.metric === "pressure_index" && worst?.metric === "initiative_rate") return PRESSURE_DEBATE;
+  const first = ranked[0];
+  return first && DEBATE_QUESTIONS[first.metric]?.[first.gap > 0 ? 0 : 1];
+}
+
 function cloneEvidence(evidence: SummaryEvidence): SummaryEvidence {
   return {
     ...evidence,
@@ -638,6 +665,8 @@ function validateCardCatalog(cards: readonly SummaryCard[]): SummaryCard[] | nul
     const expectedTopic = topicDefinitionForId(topicId)?.topic;
     if (!expectedTopic) return null;
     if (topic !== expectedTopic || question !== topicQuestion(topicId, derivedDataStatus)) return null;
+    const focus = card.debateQuestion === undefined ? undefined : debateQuestion(copiedEvidence);
+
     const analysisReason = card.analysisReason === undefined ? undefined : nonEmptyString(card.analysisReason);
     if (card.analysisReason !== undefined && !analysisReason) return null;
     const rawScene = card.scene as unknown;
@@ -652,6 +681,7 @@ function validateCardCatalog(cards: readonly SummaryCard[]): SummaryCard[] | nul
       topicId,
       topic,
       question,
+      ...(focus && card.debateQuestion === focus ? { debateQuestion: focus } : {}),
       evidenceIds: [...evidenceIds],
       evidence: copiedEvidence,
       context,
@@ -1006,12 +1036,14 @@ export function buildSummaryCards(input: {
       .map(cloneEvidence)
       .map((row) => OBSERVATION_ONLY_METRIC_IDS.has(row.metricId) ? observationOnlyEvidence(row) : row);
     const dataStatus = dataStatusForEvidence(topicEvidence);
+    const focus = debateQuestion(topicEvidence);
     const observedIds = topicEvidence.filter(isObservedEvidence).map((item) => item.id);
     const analysisStatus: SummaryAnalysisStatus = dataStatus === "unavailable" ? "unavailable" : "pending";
     return {
       topicId,
       topic: definition.topic,
       question: topicQuestion(topicId, dataStatus),
+      ...(focus ? { debateQuestion: focus } : {}),
       evidenceIds: observedIds,
       evidence: topicEvidence,
       context: cloneContext(context),
@@ -1703,7 +1735,8 @@ export function normalizeSummaryCardFinal(input: unknown, cards: readonly Summar
     const intensity = summaryCardIntensity(serverCard);
     sanitizedTexts[0] = [kindComparison, kindUsable ? providerKind : ""].filter(Boolean).join(" ") || (weak ? weakKindOpinion(weak, intensity.roast) : neutralOpinion);
     // 가장 크게 밀린 지표부터 놀린다. 강도는 그 차이 크기로 정한다.
-    const spicyJab = summaryCardSpicyJab(
+    const pressureDebate = serverCard.debateQuestion === PRESSURE_DEBATE;
+    const spicyJab = pressureDebate ? "압박은 잘 줬지. 근데 상대가 압박감 느꼈다고 알아서 죽어주냐?" : summaryCardSpicyJab(
       serverCard.evidence.filter(row => isUnfavorable(row) === true)
         .sort((a, b) => (favorableGap(a) ?? 0) - (favorableGap(b) ?? 0)).map(row => row.metricId),
       hasFavorable && !hasUnfavorable,
@@ -1739,7 +1772,9 @@ export function normalizeSummaryCardFinal(input: unknown, cards: readonly Summar
       sanitizedTexts[1] = observed.spicy;
     }
     // 재반박 칸: 승자와 주제를 따라 서버 문장을 쓴다. 다시 정규화해도 같은 문장이 나오게 카드 식별자로 고른다.
-    const counterOpinion = winner === "spicy" && serverCard.topicId === "firepower" && sanitizedTexts[1].includes("포장지")
+    const counterOpinion = pressureDebate
+      ? "압박은 강점으로 인정하되, 먼저 맞힌 교전이 어떻게 끝났는지 따로 확인해 보죠."
+      : winner === "spicy" && serverCard.topicId === "firepower" && sanitizedTexts[1].includes("포장지")
       ? "화력 차이는 인정합니다. 포장지는 뜯었으니 이제 첫 유효타가 나온 거리부터 같이 보시죠."
       : winner !== null
       ? pickBySeed(counterLines(serverCard.topicId, winner), `${serverCard.context.contextId}:${serverCard.topicId}:counter`)

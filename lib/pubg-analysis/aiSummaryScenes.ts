@@ -62,8 +62,8 @@ export function pickSummaryCardScene(topicId: SummaryTopicId, winner: SummaryCar
     return best(list.flatMap((match) => fightsOf(match)
       .filter((fight) => fight.openedBy === wanted.openedBy && fight.outcome === wanted.outcome)
       .map((fight) => winner === "spicy"
-        ? { match, ms: fight.startMs, weight: fight.teamDowns, describe: () => ` 교전: 상대가 먼저 쏴서 우리 팀만 ${fight.teamDowns}명 쓰러졌습니다.` }
-        : { match, ms: fight.startMs, weight: fight.enemyDowns, describe: () => ` 교전: 우리가 먼저 쏴서 적 ${fight.enemyDowns}명을 쓰러뜨렸습니다.` })
+        ? { match, ms: fight.startMs, weight: fight.teamDowns, describe: () => ` 교전: 상대가 먼저 쐈고 이 교전에서 우리 팀만 ${fight.teamDowns}명 쓰러졌습니다.` }
+        : { match, ms: fight.startMs, weight: fight.enemyDowns, describe: () => ` 교전: 우리 팀이 먼저 쐈고 이 교전에서 적 ${fight.enemyDowns}명을 쓰러뜨렸습니다.` })
       .filter((candidate) => candidate.weight > 0)), recentOrder);
   }
   if (topicId === "survival" && winner === "spicy") {

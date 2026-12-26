@@ -157,8 +157,8 @@ describe("최근 요약 토론 장면 근거", () => {
 
   it("판정 방향과 맞는 가장 뚜렷한 장면을 고른다", async () => {
     const { pickSummaryCardScene } = await import("@/lib/pubg-analysis/aiSummaryScenes");
-    expect(pickSummaryCardScene("initiative", "spicy", matches)).toEqual({ matchId: "m2", clock: "5:00", text: "미라마 경기 5:00 교전: 상대가 먼저 쏴서 우리 팀만 3명 쓰러졌습니다." });
-    expect(pickSummaryCardScene("initiative", "kind", matches)?.text).toBe("에란겔 경기 15:00 교전: 우리가 먼저 쏴서 적 3명을 쓰러뜨렸습니다.");
+    expect(pickSummaryCardScene("initiative", "spicy", matches)).toEqual({ matchId: "m2", clock: "5:00", text: "미라마 경기 5:00 교전: 상대가 먼저 쐈고 이 교전에서 우리 팀만 3명 쓰러졌습니다." });
+    expect(pickSummaryCardScene("initiative", "kind", matches)?.text).toBe("에란겔 경기 15:00 교전: 우리 팀이 먼저 쐈고 이 교전에서 적 3명을 쓰러뜨렸습니다.");
     expect(pickSummaryCardScene("survival", "spicy", matches)?.text).toBe("미라마 경기 8:00에 쓰러져 경기가 끝났습니다.");
     // 무승부, 지원하지 않는 주제, 맞는 장면이 없으면 붙이지 않는다.
     expect(pickSummaryCardScene("initiative", "draw", matches)).toBeNull();
@@ -283,5 +283,35 @@ describe("판정 없는 관측 카드의 두 코치 의견 (2026-12-06 운영 �
       const card = build([observed("duel_win_rate", "1:1 교전 승률", 62.5, "%", { numerator: 2.5, denominator: 4 })])("duel");
       expect(`${card.kindOpinion} ${card.spicyOpinion}`).not.toMatch(/2\.5번|1\.5번/u);
     });
+  });
+});
+
+describe("기록에 맞춘 토론 질문", () => {
+  it("보조 킬 지표로 화력의 판정을 바꾸지 않고 구버전·변조 질문은 기본 질문으로 표시한다", () => {
+    const cards = buildSummaryCards({ topics: ["화력", "교전 주도권", "포지셔닝"], context, evidence: [
+      metric("damage_average", "평균 화력", 250, 400), metric("kills_average", "평균 킬", 10, 1),
+    ] });
+    expect(cards[0].debateQuestion).toContain("낮았을까");
+    expect(parseSummaryCards(cards)?.[0].debateQuestion).toBe(cards[0].debateQuestion);
+    for (const debateQuestion of [undefined, "근거 없는 질문"]) {
+      const parsed = parseSummaryCards([{ ...cards[0], debateQuestion }, ...cards.slice(1)]);
+      expect(parsed?.[0].question).toBe(cards[0].question);
+      expect(parsed?.[0].debateQuestion).toBeUndefined();
+    }
+  });
+
+  it("압박 우위와 선제 열세가 함께 확인되면 반박과 재반박이 같은 논점을 다룬다", () => {
+    const cards = buildSummaryCards({ topics: ["교전 주도권", "화력", "포지셔닝"], context, evidence: [
+      { ...metric("initiative_rate", "선제 타격 성공률", 60, 70, "%"), numerator: 6, denominator: 10 },
+      metric("pressure_index", "평균 압박 지수", 3.6, 3),
+    ] });
+    expect(cards[0].debateQuestion).toContain("압박 지수는 높은데");
+    const result = normalizeSummaryCardFinal({ signature: "압박", actionItems: [], debateIssues: cards.map(card => ({
+      topicId: card.topicId, evidenceIds: card.evidenceIds, kindOpinion: "기록을 확인했습니다.", spicyOpinion: "다음 교전 후 기록을 확인해 봐.",
+    })) }, cards, options)!;
+    const card = result.final.cards[0];
+    expect(card.spicyOpinion).toContain("압박감");
+    expect(card.counterOpinion).toContain("먼저 맞힌 교전");
+    expect(parseSummaryCards(result.final)).not.toBeNull();
   });
 });

@@ -1621,7 +1621,7 @@ export async function POST(request: Request) {
       // includes latest-ten and best-five/minority-mode aggregates which are
       // useful for visual panels, but are not evidence for these cards.
       userPrompt = `\n### [SERVER_CARD_PLAN_V2]\n${JSON.stringify(serverCards.map((card) => ({
-        topicId: card.topicId, topic: card.topic, question: card.question,
+        topicId: card.topicId, topic: card.topic, question: card.debateQuestion ?? card.question,
         evidenceIds: card.evidenceIds,
         evidence: card.evidence.filter((row) => card.evidenceIds.includes(row.id)),
         context: card.context, serverComparison: buildSummaryCardComparisonText(card),

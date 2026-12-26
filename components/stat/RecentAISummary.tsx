@@ -1536,7 +1536,7 @@ export const RecentAISummary = ({
         >
           <div className="flex flex-col gap-1 min-w-0">
             <span className="text-[11px] text-indigo-400 font-black tracking-wide">{card.topic || "분석 항목"}</span>
-            <h4 className="text-lg font-black text-white group-hover:text-indigo-300 transition-colors break-words">{card.question || "분석 내용 로드 중..."}</h4>
+            <h4 className="text-lg font-black text-white group-hover:text-indigo-300 transition-colors break-words">{card.debateQuestion || card.question || "분석 내용 로드 중..."}</h4>
           </div>
           <div className="flex items-center gap-4 shrink-0 ml-4">
             <div className={`px-3 py-1 rounded-full text-[11px] font-black uppercase tracking-tighter ${winner === "spicy" ? "bg-red-500/20 text-red-400 border border-red-500/30" :

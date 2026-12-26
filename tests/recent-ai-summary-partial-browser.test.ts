@@ -141,7 +141,7 @@ async function clickText(page: Page, text: string) {
       expect(ledger.records).toHaveLength(1);
       expect(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)).toBe(false);
       await clickText(page, "상세 분석 리포트 펼치기");
-      await clickText(page, "화력은 비슷한 조건 평균과 비교해 어떤가");
+      await clickText(page, "평균 피해량이 얼마나 앞섰고");
       await page.waitForFunction(() => document.body.innerText.includes("확인된 화력 해석입니다."));
       expect(await page.evaluate(() => document.body.innerText)).toContain("점수대 S/B+/B/C+");
       expect(await page.evaluate(() => document.body.innerText)).toContain("비교 표본 575건");
