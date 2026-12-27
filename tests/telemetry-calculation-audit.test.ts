@@ -341,3 +341,10 @@ it('리플레이 기절 별칭과 재배치·착지·좌석 근거를 구분한�
     {type:'landing',z:3}, {type:'ride',seatIndex:0}
   ]);
 });
+
+it('기록된 어시스트만 이름을 연결한다', () => {
+  const {state}=positionSetup();
+  state.actorNamesById = new Map([['account.a','helper']]);
+  new MapReplayHandler(state).handleEvent({_T:'LogPlayerKillV2',victim:{name:'enemy'},assists_AccountId:['account.a','account.b']},1000,1000);
+  expect(state.mapEvents.at(-1).assistants.map((a: any) => a.name)).toEqual(['helper',undefined]);
+});

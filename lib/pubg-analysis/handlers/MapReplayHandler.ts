@@ -6,7 +6,7 @@ const actorLocation = (actor: any) => actor?.location ?? actor?.loc;
 // 공유 원본은 누락 z도 0으로 정규화하므로 추가 근거에는 확정 가능한 높이만 넣는다.
 const altitude = (loc: any) => Number.isFinite(loc?.z) && loc.z !== 0 ? loc.z / 100 : undefined;
 
- /**
+/**
  * [V26.0] MapReplayHandler
  * 지도 시각화를 위한 경로 데이터 및 특수 효과(폭발, 연막 등) 이벤트를 처리합니다.
  */
@@ -202,7 +202,7 @@ export class MapReplayHandler extends BaseHandler {
     const assistantAccountIds = e.assists_AccountId ?? e.assistantAccountIds;
     const assistants = Array.isArray(assistantAccountIds) ? assistantAccountIds.map((aid: string) => ({
       accountId: aid,
-      name: "Unknown" // 실제 이름은 나중에 매핑 가능
+      name: this.state.actorNamesById?.get(aid)
     })) : [];
 
     let vX = null, vY = null;
