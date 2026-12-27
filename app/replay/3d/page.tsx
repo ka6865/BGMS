@@ -1426,16 +1426,17 @@ function Replay3DContent() {
 
       // 다중 사망 및 블루칩 부활 기록을 종합한 실시간 사망 판정
       const deathTimeMs = getActiveDeathTime(player.deathTimes, player.redeployTimes, currentTimeMs);
+      const knock = knockTimeline[player.name];
       const isDead = deathTimeMs !== null || shouldMarkPlayerDeadFromHealth(
         player.deathTimes,
         player.redeployTimes,
         currentTimeMs,
         state.health,
         state.healthSampleTimeMs,
+        knock,
       );
       const isInVehicle = !isDead && !!state.vehicleId;
       const isFlying = isInVehicle && isAirplane(state.vehicleId);
-      const knock = knockTimeline[player.name];
       const isGroggy = !isDead && !!knock && isGroggyAt(knock.groggy, knock.ends, currentTimeMs);
 
       // 사망한 선수는 사망 시점 위치에 고정한다.

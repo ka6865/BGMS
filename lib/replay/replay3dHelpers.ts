@@ -114,15 +114,18 @@ export function shouldMarkPlayerDeadFromHealth(
   currentTimeMs: number,
   health: unknown,
   healthSampleTimeMs?: number | null,
+  knock?: { groggy: number[]; ends: number[] },
 ): boolean {
   if (!isFiniteNumber(health) || health > 0 || !isFiniteNumber(currentTimeMs)) return false;
 
+  if (knock && isGroggyAt(knock.groggy, knock.ends, currentTimeMs)) return false;
   const latestDeath = latestPastTime(deathTimes, currentTimeMs);
   const latestRedeploy = latestPastTime(redeployTimes, currentTimeMs);
   if (!isFiniteNumber(healthSampleTimeMs)) {
     return latestDeath === null || latestRedeploy === null || latestDeath > latestRedeploy;
   }
   if (healthSampleTimeMs > currentTimeMs) return false;
+  if (knock?.ends.some(end => end >= healthSampleTimeMs && end <= currentTimeMs)) return false;
 
   // A position sample from before the latest create/redeploy belongs to the
   // previous life. Ignore its zero health, but treat any observation after
