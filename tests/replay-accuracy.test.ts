@@ -61,3 +61,16 @@ it.each(["Miramar", "Erangel", "Taego"])("%s 원점 보정을 전체 타일에 �
   const [y, x] = toCalibratedCoords(237, 6891, map);
   expect([237 + dx - 4096, 6891 + 4096 - lat]).toEqual([x - 4096, 4096 - y]);
 });
+
+it("승하차와 공격 시점의 좌표를 적용하고 수송기 순간 이동은 제외한다", () => {
+  const player = { name: "p", y: 1 };
+  const track = buildReplayTracks([
+    { ...player, type: "position", relativeTimeMs: 0, x: 1 },
+    { ...player, type: "ride", relativeTimeMs: 100, x: 9, vehicle: "UAZ" },
+    { ...player, type: "leave", relativeTimeMs: 300, x: 31, vehicle: "UAZ" },
+    { type: "damage", relativeTimeMs: 400, attackerName: "P", attackerX: 32, attackerY: 1, damage: 2 },
+    { ...player, type: "ride", relativeTimeMs: 500, x: 5000, vehicle: "C130" },
+    { ...player, type: "position", relativeTimeMs: 1000, x: 33 },
+  ]).get("p");
+  expect(track?.map(p => p.x)).toEqual([1, 9, 31, 32, 33]);
+});

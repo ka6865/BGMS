@@ -42,25 +42,30 @@ export function buildPositionTracks(events: readonly unknown[]): Map<string, Pos
   return tracks;
 }
 
-/** 피격 좌표는 인접한 위치 관측 사이의 평면 이동만 보정한다. */
+/** 교전·승하차 좌표는 인접한 위치 관측 사이의 평면 이동만 보정한다. */
 export function buildReplayTracks(events: readonly unknown[]) {
   const tracks = buildPositionTracks(events);
   tracks.forEach((track, key) => tracks.set(key, track.filter(p => p.x !== 0 || p.y !== 0)));
   const additions = new Map<string, Map<number, PositionSample>>();
-  for (const raw of events) {
-    const event = raw as PositionEvent;
-    if (event?.type !== "damage" || typeof event.victimName !== "string" ||
-        !isFiniteNumber(event.damage) || event.damage <= 0) continue;
-    const key = event.victimName.trim().toLowerCase();
+  function add(name: unknown, event: PositionEvent) {
+    if (typeof name !== "string") return;
+    const key = name.trim().toLowerCase();
     const track = tracks.get(key);
     const point = toSample(event);
-    if (!track || !point || point.x <= 0 || point.y <= 0 || point.x > 8192 || point.y > 8192) continue;
+    if (!track || !point || point.x <= 0 || point.y <= 0 || point.x > 8192 || point.y > 8192) return;
     const { t, x, y } = point;
     const i = lastIndexAtOrBefore(track, t);
-    if (i < 0 || !track[i + 1] || track[i].t === t || track[i + 1].t - track[i].t > 15_000) continue;
+    if (i < 0 || !track[i + 1] || track[i].t === t || track[i + 1].t - track[i].t > 15_000) return;
     const points = additions.get(key) ?? new Map<number, PositionSample>();
     points.set(t, { t, x, y });
     additions.set(key, points);
+  }
+  for (const raw of events) {
+    const event = raw as PositionEvent & { vehicle?: string; attackerName?: unknown; attackerX?: unknown; attackerY?: unknown };
+    if ((event?.type === "ride" || event?.type === "leave") && !/aircraft|c130/i.test(event.vehicle ?? "")) add(event.name, event);
+    if (event?.type !== "damage" || !isFiniteNumber(event.damage) || event.damage <= 0) continue;
+    add(event.attackerName, { relativeTimeMs: event.relativeTimeMs, x: event.attackerX, y: event.attackerY });
+    add(event.victimName, event);
   }
   additions.forEach((points, key) => {
     const track = tracks.get(key)!;
@@ -156,7 +161,7 @@ export function collectMatchPlayerNames(events: readonly unknown[]): Set<string>
   return names;
 }
 
-/** 피격 표본이 없는 구간은 기존 3D 곡선을 유지한다. */
+/** 추가 표본이 없는 구간은 기존 3D 곡선을 유지한다. */
 export function sampleCombatSegment(track: readonly PositionSample[] | undefined, start: number, end: number, time: number) {
   if (!track || end - start > 15_000) return null;
   const index = lastIndexAtOrBefore(track, start);
