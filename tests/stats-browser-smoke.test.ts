@@ -949,6 +949,8 @@ describeBrowser("stats browser smoke", () => {
         const query = new URLSearchParams({ playback: identity.matchId, nickname: "You1shuo1-_-", platform: "steam", mode: "full", t: "782" });
         await page.goto(baseUrl + "/maps/erangel?" + query, { waitUntil: "domcontentloaded" });
         await page.waitForSelector("[data-event-ms]", { visible: true });
+        await page.waitForFunction(() =>
+          document.querySelector<HTMLSelectElement>('[aria-label="따라갈 선수"]')?.value.toLowerCase() === "you1shuo1-_-");
         await page.waitForFunction(() => Array.from(document.querySelectorAll("span")).some(el => {
           if (el.textContent !== "tinney_dad") return false;
           const r = el.getBoundingClientRect();

@@ -325,7 +325,8 @@ const MapShell = memo(({
       setIsInstructionDismissed(false);
     }, [activeMode]);
 
-    const requestedFollow = searchParams?.get("follow")?.toLowerCase();
+    // follow=는 사용자가 직접 추적을 끈 상태다. 생략한 일반 전적 링크만 검색 선수를 따라간다.
+    const requestedFollow = (searchParams?.get("follow") ?? (rankerLesson ? null : playbackNickname))?.trim().toLowerCase();
     const requestedSpeed = Number(searchParams?.get("speed"));
     useEffect(() => {
       if (REPLAY_SPEEDS.includes(requestedSpeed)) setPlaybackSpeed(requestedSpeed);

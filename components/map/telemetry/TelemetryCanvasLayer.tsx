@@ -235,11 +235,14 @@ export const TelemetryCanvasLayer = ({
 
     // 낮은 화면에서는 상단 상태줄과 플레이어 사이에 선수를 둔다. CRS.Simple의 위도는 위쪽이 양수다.
     const focusCenter = (target: [number, number], zoom: number): [number, number] => {
-      if (window.innerHeight > 480) return target;
+      if (window.innerHeight > 480 && window.innerWidth >= 768) return target;
       const panel = document.querySelector("[data-replay-panel]");
       if (!panel) return target;
-      const top = panel.getBoundingClientRect().top - map.getContainer().getBoundingClientRect().top;
-      const lift = Math.max(0, map.getSize().y / 2 - Math.max(76, (top + 48) / 2));
+      const origin = map.getContainer().getBoundingClientRect().top;
+      const top = panel.getBoundingClientRect().top - origin;
+      const feed = document.querySelector("[data-replay-feed]")?.getBoundingClientRect();
+      const upper = feed && feed.left < window.innerWidth / 2 ? Math.max(48, feed.bottom - origin) : 48;
+      const lift = map.getSize().y / 2 - Math.max(76, (top + Math.min(upper, top - 100)) / 2);
       return [target[0] - lift / 2 ** zoom, target[1]];
     };
 
