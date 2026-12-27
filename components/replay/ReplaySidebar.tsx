@@ -5,6 +5,7 @@ import { awaitingReplayPosition, getActiveDeathTime } from "@/lib/replay/replay3
 
 interface ReplaySidebarProps {
   isOpen: boolean;
+  onClose: () => void;
   players: PlayerTrajectory[];
   hiddenPlayers: Set<string>;
   trackingPlayer: string | null;
@@ -28,7 +29,7 @@ interface ReplaySidebarProps {
 }
 
 export default function ReplaySidebar({
-  isOpen,
+  isOpen, onClose,
   players,
   hiddenPlayers,
   trackingPlayer,
@@ -116,6 +117,8 @@ export default function ReplaySidebar({
       }`}
       style={{ height: "100%" }}
     >
+      <button type="button" data-sidebar-close="" onClick={onClose}
+        className="md:hidden min-h-11 shrink-0 rounded-lg border border-[#455162] text-sm font-bold">선수 패널 닫기</button>
       {/* 헤더 */}
       <div className="flex items-center justify-between border-b border-[#30363d] pb-3 shrink-0">
         <div className="flex items-center gap-2">
@@ -150,6 +153,7 @@ export default function ReplaySidebar({
           {FILTERS.map(({ label, active, toggle, activeColor }) => (
             <button
               key={label}
+              aria-pressed={active}
               onClick={toggle}
               className="flex-1 flex items-center justify-center gap-1 min-h-11 py-1.5 rounded-lg border text-[11px] font-bold transition-all cursor-pointer"
               style={{

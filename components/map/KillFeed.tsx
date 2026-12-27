@@ -158,14 +158,16 @@ export default function KillFeed({ events, currentTimeMs, teamNames, playbackSpe
       {/* 보기 필터 토글 */}
       <div className="flex justify-end gap-1 mb-0.5">
         <button
+          aria-pressed={!showOnlyTeam}
           onClick={() => setShowOnlyTeam(false)}
-          className={`px-2 py-0.5 text-[11px] font-bold rounded transition-colors ${!showOnlyTeam ? 'bg-[#F2A900] text-black' : 'bg-black/60 text-white/40 hover:text-white/60'}`}
+          className={`min-h-11 min-w-11 px-2 py-0.5 text-[11px] font-bold rounded transition-colors ${!showOnlyTeam ? 'bg-[#F2A900] text-black' : 'bg-black/60 text-white/40 hover:text-white/60'}`}
         >
           전체
         </button>
         <button
+          aria-pressed={showOnlyTeam}
           onClick={() => setShowOnlyTeam(true)}
-          className={`px-2 py-0.5 text-[11px] font-bold rounded transition-colors ${showOnlyTeam ? 'bg-blue-600 text-white' : 'bg-black/60 text-white/40 hover:text-white/60'}`}
+          className={`min-h-11 min-w-11 px-2 py-0.5 text-[11px] font-bold rounded transition-colors ${showOnlyTeam ? 'bg-blue-600 text-white' : 'bg-black/60 text-white/40 hover:text-white/60'}`}
         >
           아군만
         </button>

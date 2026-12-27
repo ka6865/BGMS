@@ -408,7 +408,7 @@ function TelemetryPlayerPanel({
               type="button"
               onClick={copyMomentLink}
               aria-label="이 장면 링크 복사"
-              className="h-8 px-3 rounded border border-[#444] text-[11px] font-bold text-gray-300"
+              className="h-11 px-3 rounded border border-[#444] text-[11px] font-bold text-gray-300"
             >
               {formatTime(currentTimeMs)} 장면 링크 복사
             </button>
@@ -416,7 +416,7 @@ function TelemetryPlayerPanel({
               type="button"
               onClick={onOpenHelp}
               aria-label="리플레이 사용법"
-              className="ml-2 h-8 px-3 rounded border border-[#444] text-[11px] font-bold text-gray-300"
+              className="ml-2 h-11 px-3 rounded border border-[#444] text-[11px] font-bold text-gray-300"
             >
               사용법
             </button>
@@ -457,9 +457,10 @@ function TelemetryPlayerPanel({
             return (
               <button
                 key={name}
+                aria-pressed={!isHidden}
                 onClick={() => onTogglePlayer(name)}
                 title={isHidden ? `${name} 표시` : `${name} 숨기기`}
-                className="flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full border transition-all whitespace-nowrap"
+                className="min-h-11 flex items-center gap-1 text-[11px] font-bold px-2 py-0.5 rounded-full border transition-all whitespace-nowrap"
                 style={{
                   backgroundColor: isHidden ? "rgba(40,40,40,0.8)" : `${color}28`,
                   borderColor: isHidden ? "#444" : color,
@@ -510,6 +511,7 @@ function TelemetryPlayerPanel({
         </div>
         <div className="h-3 w-px bg-white/10 mx-1" />
         <button 
+          aria-pressed={showOnlyTeam}
           onClick={() => setShowOnlyTeam(!showOnlyTeam)}
           className={`min-h-11 text-[11px] font-bold px-2 py-1 rounded transition-all border ${showOnlyTeam ? 'bg-blue-600 text-white border-blue-400' : 'bg-[#333] text-gray-500 border-transparent hover:border-gray-500'}`}
         >
@@ -523,9 +525,10 @@ function TelemetryPlayerPanel({
         <div className="flex items-center gap-2 flex-wrap">
           {/* 자기장 토글 */}
           <button
+            aria-pressed={showZone}
             onClick={onToggleZone}
             title={showZone ? "자기장 숨기기" : "자기장 표시"}
-            className="flex items-center gap-1 text-[10px] font-bold px-2 py-1 rounded border transition-all whitespace-nowrap"
+            className="min-h-11 flex items-center gap-1 text-[11px] font-bold px-2 py-1 rounded border transition-all whitespace-nowrap"
             style={{
               backgroundColor: showZone ? "rgba(59,130,246,0.2)" : "rgba(40,40,40,0.8)",
               borderColor: showZone ? "#3b82f6" : "#444",
@@ -537,9 +540,10 @@ function TelemetryPlayerPanel({
 
           {/* 교전 흔적 토글 */}
           <button
+            aria-pressed={showCombatDots}
             onClick={onToggleCombatDots}
             title="교전 흔적 점 표시/숨기기"
-            className="flex items-center gap-1 text-[10px] font-bold px-2 py-1 rounded border transition-all whitespace-nowrap"
+            className="min-h-11 flex items-center gap-1 text-[11px] font-bold px-2 py-1 rounded border transition-all whitespace-nowrap"
             style={{
               backgroundColor: showCombatDots ? "rgba(120,120,120,0.3)" : "rgba(40,40,40,0.8)",
               borderColor: showCombatDots ? "#999" : "#444",
@@ -551,9 +555,10 @@ function TelemetryPlayerPanel({
 
           {/* 발사 이펙트 토글 */}
           <button
+            aria-pressed={showShotDots}
             onClick={onToggleShotDots}
-            title="아군 발사 이펙트 표시/숨기기"
-            className="flex items-center gap-1 text-[10px] font-bold px-2 py-1 rounded border transition-all whitespace-nowrap"
+            title="모든 선수의 발사·피해 효과 표시/숨기기"
+            className="min-h-11 flex items-center gap-1 text-[11px] font-bold px-2 py-1 rounded border transition-all whitespace-nowrap"
             style={{
               backgroundColor: showShotDots ? "rgba(242,169,0,0.2)" : "rgba(40,40,40,0.8)",
               borderColor: showShotDots ? "#F2A900" : "#444",
@@ -565,9 +570,10 @@ function TelemetryPlayerPanel({
 
           {/* 이름 표시 토글 */}
           <button
+            aria-pressed={showPlayerNames}
             onClick={onTogglePlayerNames}
             title={showPlayerNames ? "아군·따라가는 선수·최근 교전 상대만 이름 표시" : "모든 선수 이름 표시"}
-            className="flex items-center gap-1 text-[10px] font-bold px-2 py-1 rounded border transition-all whitespace-nowrap"
+            className="min-h-11 flex items-center gap-1 text-[11px] font-bold px-2 py-1 rounded border transition-all whitespace-nowrap"
             style={{
               backgroundColor: showPlayerNames ? "rgba(255,255,255,0.1)" : "rgba(40,40,40,0.8)",
               borderColor: showPlayerNames ? "#ddd" : "#444",
@@ -579,9 +585,10 @@ function TelemetryPlayerPanel({
 
           {/* 비행기 경로 토글 */}
           <button
+            aria-pressed={showFlightPath}
             onClick={onToggleFlightPath}
             title={showFlightPath ? "비행기 경로 숨기기" : "비행기 경로 표시"}
-            className="flex items-center gap-1 text-[10px] font-bold px-2 py-1 rounded border transition-all whitespace-nowrap"
+            className="min-h-11 flex items-center gap-1 text-[11px] font-bold px-2 py-1 rounded border transition-all whitespace-nowrap"
             style={{
               backgroundColor: showFlightPath ? "rgba(255,255,255,0.1)" : "rgba(40,40,40,0.8)",
               borderColor: showFlightPath ? "#ddd" : "#444",
@@ -605,7 +612,7 @@ function TelemetryPlayerPanel({
               disabled={!followPlayer}
               aria-pressed={item.on}
               title={followPlayer ? item.title : "따라갈 선수를 고르면 쓸 수 있습니다"}
-              className="flex items-center gap-1 text-[10px] font-bold px-2 py-1 rounded border transition-all whitespace-nowrap disabled:opacity-40"
+              className="min-h-11 flex items-center gap-1 text-[11px] font-bold px-2 py-1 rounded border transition-all whitespace-nowrap disabled:opacity-40"
               style={{
                 backgroundColor: item.on && followPlayer ? "rgba(56,189,248,0.15)" : "rgba(40,40,40,0.8)",
                 borderColor: item.on && followPlayer ? "#38bdf8" : "#444",
@@ -620,7 +627,7 @@ function TelemetryPlayerPanel({
           <button 
             onClick={() => setIsMinimized(true)}
             title="타임라인 리모컨 숨기기"
-            className="flex items-center gap-1.5 px-2.5 h-8 rounded bg-[#333] hover:bg-[#444] transition-colors text-xs font-bold text-gray-300"
+            className="flex items-center gap-1.5 px-2.5 h-11 rounded bg-[#333] hover:bg-[#444] transition-colors text-xs font-bold text-gray-300"
           >
             <InlineIconLabel icon="chevronDown" iconSize={12}>패널 숨기기</InlineIconLabel>
           </button>

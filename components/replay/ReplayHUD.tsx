@@ -50,6 +50,7 @@ export default function ReplayHUD({
           className="pointer-events-auto h-11 w-11 rounded-lg border border-[#444] bg-[#161b22] text-xs font-bold text-[#ff9f0a]">2D</button>}
         {/* 모바일 전용 사이드바 토글 버튼 */}
         <button
+          aria-expanded={isSidebarOpen} aria-label="선수 패널"
           onClick={onToggleSidebar}
           title={isSidebarOpen ? "패널 닫기" : "패널 열기"}
           className="pointer-events-auto md:hidden flex items-center justify-center w-11 h-11 bg-[#161b22]/95 backdrop-blur border border-[#30363d] hover:border-[#ff9f0a] text-[#8b949e] hover:text-[#ff9f0a] rounded-lg transition-all cursor-pointer shadow-lg"

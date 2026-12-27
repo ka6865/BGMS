@@ -406,6 +406,7 @@ function Replay3DContent() {
   // 현재 카메라가 고정 추적 중인 플레이어 닉네임
   const [trackingPlayer, setTrackingPlayer] = useState<string | null>(null);
   // 사이드바 접기/펼치기 (모바일 대응)
+  const [isNarrow, setIsNarrow] = useState(false);
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
   const [showNames, setShowNames] = useState(true);
 
@@ -480,11 +481,35 @@ function Replay3DContent() {
 
   useEffect(() => {
     const mobile = window.matchMedia(COMPACT_QUERY);
+    const narrow = window.matchMedia(MOBILE_QUERY);
+    const syncWidth = () => setIsNarrow(narrow.matches);
+    syncWidth();
+    narrow.addEventListener("change", syncWidth);
     const applyViewportMode = () => setIsSidebarOpen(!mobile.matches);
     applyViewportMode();
     mobile.addEventListener("change", applyViewportMode);
-    return () => mobile.removeEventListener("change", applyViewportMode);
+    return () => {
+      mobile.removeEventListener("change", applyViewportMode);
+      narrow.removeEventListener("change", syncWidth);
+    };
   }, []);
+
+  useEffect(() => {
+    if (!isSidebarOpen || !isNarrow) return;
+    const trigger = containerRef.current?.querySelector<HTMLButtonElement>('[title="패널 닫기"], [title="패널 열기"]');
+    document.querySelector<HTMLButtonElement>("[data-sidebar-close]")?.focus();
+    const close = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        setIsSidebarOpen(false);
+      }
+    };
+    window.addEventListener("keydown", close);
+    return () => {
+      window.removeEventListener("keydown", close);
+      trigger?.focus();
+    };
+  }, [isNarrow, isSidebarOpen]);
 
   useEffect(() => {
     isPlayingRef.current = isPlaying;
@@ -1860,6 +1885,7 @@ function Replay3DContent() {
       {/* 1. 사이드바 (플레이어 목록 & 텔레메트리 검색 폼) */}
       <ReplaySidebar
         isOpen={isSidebarOpen}
+        onClose={() => setIsSidebarOpen(false)}
         players={players}
         hiddenPlayers={hiddenPlayers}
         trackingPlayer={trackingPlayer}
@@ -1891,7 +1917,7 @@ function Replay3DContent() {
       </button>
 
       {/* ── 뷰포트 ── */}
-      <div ref={containerRef} className="flex-1 relative bg-[#0d1117] min-w-0">
+      <div ref={containerRef} inert={isNarrow && isSidebarOpen} className="flex-1 relative bg-[#0d1117] min-w-0">
         <canvas ref={canvasRef} className="w-full h-full block cursor-grab active:cursor-grabbing" />
 
         {webglFailed && selectedMap && (
