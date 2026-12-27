@@ -55,6 +55,11 @@ export function isCombatDamageCause(cause: unknown): boolean {
     || cause === "other";
 }
 
+/** 구형 기록도 양수 피해는 교전 근거지만, 총격선에는 gun 원인이 별도로 필요하다. */
+export function isCombatDamage(damage: unknown, cause: unknown): boolean {
+  return typeof damage === "number" && Number.isFinite(damage) && damage > 0 && isCombatDamageCause(cause);
+}
+
 /** 투척 무기 itemId(예: Item_Weapon_SmokeBomb_C)를 종류로 분류한다. 투척물이 아니면 null. */
 export function classifyThrowable(itemId: unknown): ReplayThrowableKind | null {
   const value = typeof itemId === "string" ? itemId.toLowerCase() : "";

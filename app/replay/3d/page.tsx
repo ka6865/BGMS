@@ -56,7 +56,7 @@ import { heightmapElevationMeters, heightmapUrl, threeToHeightmapPixel } from "@
 import { collectTeamEngagements, findFightStarts } from "@/lib/replay/replayEngagements";
 import { buildVehicleTracks, vehicleAt, approachDeath, buildReplayTracks, sampleCombatSegment, samplePosition } from "@/lib/replay/replayInterpolation";
 import { MAX_POSITION_INTERPOLATION_GAP_MS } from "@/lib/pubg-analysis/telemetryContract";
-import { isCombatDamageCause } from "@/lib/pubg-analysis/replayEventKinds";
+import { isCombatDamage } from "@/lib/pubg-analysis/replayEventKinds";
 import { SQUAD_COLORS, enemyTeamColor } from "@/lib/replay/squadColors";
 import { metersPerUnit } from "@/lib/replay/replayCamera";
 
@@ -647,9 +647,9 @@ function Replay3DContent() {
       // 3) 전체 재생 시간 산출
       // 3) 총탄 트레이서용 데미지 공격/피해 및 전투 이벤트 필터링
       const parsedDamageEvs = events.filter((ev: any) => 
-        // 트레이서는 실제 총격 등 교전 피해만 그린다. 자기 피해·출혈·자기장, 폭발·화염(탄도가 아님)은 제외한다.
-        (ev.type === "damage" && ev.attackerX != null && ev.attackerName !== ev.victimName
-          && isCombatDamageCause(ev.cause) && !["grenade", "explosion", "fire"].includes(ev.cause)) ||
+        // 교전 카메라는 양수 피해를, 아래 트레이서는 그중 총격만 사용한다.
+        (ev.type === "damage" && ev.attackerName && ev.victimName && ev.attackerName !== ev.victimName
+          && isCombatDamage(ev.damage, ev.cause)) ||
         ev.type === "kill" ||
         ev.type === "groggy" ||
         ev.type === "revive"
@@ -1598,7 +1598,8 @@ function Replay3DContent() {
       const ev = damageEvents[index];
       const elapsed = currentTimeMs - ev.relativeTimeMs;
       if (elapsed < 0) break;
-      if (ev.type !== "damage") continue;
+      if (ev.type !== "damage" || ev.cause !== "gun") continue;
+      if (![ev.attackerX, ev.attackerY, ev.x, ev.y].every(Number.isFinite)) continue;
       if (hiddenPlayers.has(ev.attackerName) && hiddenPlayers.has(ev.victimName)) continue;
       const tracer = tracerPool[tracerIndex++];
       const tracerAttr = tracer.geometry.attributes.position;

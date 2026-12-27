@@ -6,7 +6,7 @@ import { useMap } from "react-leaflet";
 import L from "leaflet";
 import { toCalibratedCoords } from "../../../utils/coordinate";
 import { buildReplayTracks, samplePosition, type PositionSample } from "../../../lib/replay/replayInterpolation";
-import { classifyThrowable, isCombatDamageCause, type ReplayThrowableKind } from "../../../lib/pubg-analysis/replayEventKinds";
+import { classifyThrowable, isCombatDamage, type ReplayThrowableKind } from "../../../lib/pubg-analysis/replayEventKinds";
 import { collectTeamEngagements, recentOpponents, type ReplayEngagement } from "../../../lib/replay/replayEngagements";
 import { canFollowPosition, AUTO_ZOOM_HOLD_MS, SPEED_WINDOW_MS, autoZoomFor, isKnownEnemy, isZoomKey, metersPerUnit, nextAutoZoom, speedMetersPerSecond } from "../../../lib/replay/replayCamera";
 
@@ -514,6 +514,7 @@ export const TelemetryCanvasLayer = ({
           }
 
           if (type === "damage") {
+            if (!isCombatDamage(ev.damage, ev.cause)) return;
             // 폭발·화염은 자기 투척물에 맞은 경우도 실제 피해 위치이므로 그린다.
             if (ev.cause === "grenade" || ev.cause === "explosion" || ev.cause === "fire") {
               if (ageMs < BLAST_MARKER_MS) drawBlastMarker(ctx, pt.x, pt.y, ev.cause, ageMs / BLAST_MARKER_MS, labels);
@@ -521,7 +522,7 @@ export const TelemetryCanvasLayer = ({
             }
             // 자기장·낙하처럼 공격자와 피해자가 같은 피해는 명중선을 그리지 않는다.
             if (!ev.attackerName || ev.attackerName === ev.victimName) return;
-            if (!isCombatDamageCause(ev.cause) || ageMs >= HIT_LINE_MS) return;
+            if (ev.cause !== "gun" || ageMs >= HIT_LINE_MS) return;
             if (!Number.isFinite(ev.attackerX) || !Number.isFinite(ev.attackerY)) return;
             const from = getPoint(ev.attackerY, ev.attackerX);
             const op = 1 - ageMs / HIT_LINE_MS;
