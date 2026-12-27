@@ -276,8 +276,8 @@ const MapShell = memo(({
     useEffect(() => {
       if (!reachedLiteEnd) return;
       if (isPlaying) setIsPlaying(false);
-      // 링크의 t나 고배속 재생으로 lite 끝을 넘으면 끝 시각으로 맞춘다.
-      if (currentTimeMs > replayEndMs) setCurrentTimeMs(replayEndMs);
+      // 종료 허용 구간에서 멈춰도 다음 재생이 처음부터 시작되도록 끝에 맞춘다.
+      if (currentTimeMs !== replayEndMs) setCurrentTimeMs(replayEndMs);
     }, [reachedLiteEnd, isPlaying, setIsPlaying, currentTimeMs, replayEndMs, setCurrentTimeMs]);
     const [isFullMatchOfferDismissed, setIsFullMatchOfferDismissed] = useState(false);
     const offerFullMatch = reachedLiteEnd && !isPlaying && !isFullMatchOfferDismissed;

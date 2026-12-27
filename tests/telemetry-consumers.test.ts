@@ -46,6 +46,7 @@ describe("텔레메트리 소비자 계약", () => {
     expect(mapShellSource).toContain('query.set("mode", "full")');
     expect(mapShellSource).toContain('setReplayMoment(query, Math.min(playheadRef.current.timeMs, replayEndMs), playbackSpeed, followPlayer)');
     expect(mapShellSource).toContain("shouldOfferFullMatch");
+    expect(mapShellSource).toContain("if (currentTimeMs !== replayEndMs) setCurrentTimeMs(replayEndMs)");
   });
 
   it("MapShell이 완전한 playback identity를 fail-closed 검증하고 hook에 전달한다", () => {

@@ -45,3 +45,7 @@ describe("lite 리플레이 이어 보기", () => {
     expect(shouldWarmFullMatch({ ...base, squadWipeMs: null, currentTimeMs: 999_000 })).toBe(false);
   });
 });
+
+it("lite 종료 200ms 전에도 종료 안내와 끝 시각 보정을 적용한다", () => {
+  expect(shouldOfferFullMatch({ mode:"lite", squadWipeMs:60000, currentTimeMs:89800, maxTimeMs:120000 })).toBe(true);
+});
