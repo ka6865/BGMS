@@ -1821,18 +1821,18 @@ function Replay3DContent() {
       });
   };
   const openMap = () => { if (selectedMap) router.push(sceneUrl(selectedMap)); };
-  const [shareStatus, setShareStatus] = useState("");
+  const [shareStatus, setShareStatus] = useState<{ label: string } | null>(null);
   useEffect(() => {
     if (!shareStatus) return;
-    const timer = setTimeout(() => setShareStatus(""), 2500);
+    const timer = setTimeout(() => setShareStatus(null), 2500);
     return () => clearTimeout(timer);
   }, [shareStatus]);
   const shareScene = async () => {
     try {
       await navigator.clipboard.writeText(new URL(sceneUrl(null), window.location.href).href);
-      setShareStatus("복사됨");
+      setShareStatus({ label: "복사됨" });
     } catch {
-      setShareStatus("실패");
+      setShareStatus({ label: "실패" });
     }
   };
 
@@ -1923,7 +1923,7 @@ function Replay3DContent() {
             maxTimeMs={maxTimeMs}
             aliveCount={aliveCount}
             zones={zones}
-            onShare={shareScene} shareStatus={shareStatus}
+            onShare={shareScene} shareStatus={shareStatus?.label}
             onMap={selectedMap ? openMap : undefined}
             onBack={() => {
               if (window.history.length > 1) {
