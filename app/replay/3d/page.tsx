@@ -4,7 +4,6 @@ import { hitWindowMs, lastReplayEvent } from "@/lib/replay/orderedEvents";
 import { advanceReplayTime, type ReplayLoop } from "@/lib/replay/replayShortcuts";
 import { toCalibratedCoords } from "@/utils/coordinate";
 import { REPLAY_SPEEDS } from "@/hooks/useReplayKeys";
-import { toast } from "sonner";
 import { readReplayView, replayViewUrl } from "@/lib/pubg-analysis/replay3dRequest";
 import React, { useCallback, useEffect, useMemo, useRef, useState, Suspense } from "react";
 import { useSearchParams, useRouter } from "next/navigation";
@@ -1822,12 +1821,18 @@ function Replay3DContent() {
       });
   };
   const openMap = () => { if (selectedMap) router.push(sceneUrl(selectedMap)); };
+  const [shareStatus, setShareStatus] = useState("");
+  useEffect(() => {
+    if (!shareStatus) return;
+    const timer = setTimeout(() => setShareStatus(""), 2500);
+    return () => clearTimeout(timer);
+  }, [shareStatus]);
   const shareScene = async () => {
     try {
       await navigator.clipboard.writeText(new URL(sceneUrl(null), window.location.href).href);
-      toast.success("3D 장면 링크를 복사했습니다");
+      setShareStatus("복사됨");
     } catch {
-      toast.error("링크를 복사하지 못했습니다");
+      setShareStatus("실패");
     }
   };
 
@@ -1918,7 +1923,7 @@ function Replay3DContent() {
             maxTimeMs={maxTimeMs}
             aliveCount={aliveCount}
             zones={zones}
-            onShare={shareScene}
+            onShare={shareScene} shareStatus={shareStatus}
             onMap={selectedMap ? openMap : undefined}
             onBack={() => {
               if (window.history.length > 1) {

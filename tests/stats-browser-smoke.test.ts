@@ -1021,6 +1021,11 @@ describeBrowser("stats browser smoke", () => {
           await page.waitForFunction(expected =>
             document.querySelector<HTMLInputElement>("[data-replay-time]")?.valueAsNumber === expected, {}, first);
         }
+        await page.evaluate(() => Object.defineProperty(navigator, "clipboard", {
+          configurable: true, value: { writeText: async (url: string) => { document.body.dataset.copiedUrl = url; } },
+        }));
+        await page.tap('[aria-label="3D 장면 링크 복사"]');
+        await page.waitForFunction(() => document.body.dataset.copiedUrl?.includes("/replay/3d?"));
         await page.tap('button[title="패널 열기"]');
         await page.waitForSelector("[data-sidebar-close]", { visible: true });
         await page.keyboard.press("Escape");

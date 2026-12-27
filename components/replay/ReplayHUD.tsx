@@ -8,6 +8,7 @@ interface ReplayHUDProps {
   maxTimeMs: number;
   aliveCount: number;
   zones: ZoneState[];
+  shareStatus?: string;
   onShare?: () => void;
   onMap?: () => void;
   onBack: () => void;
@@ -26,7 +27,7 @@ export default function ReplayHUD({
   currentTimeMs,
   aliveCount,
   zones,
-  onMap, onShare,
+  onMap, onShare, shareStatus,
   onBack,
   formatTime,
   isSidebarOpen,
@@ -51,7 +52,10 @@ export default function ReplayHUD({
         {onMap && <button onClick={onMap} aria-label="이 장면을 2D로 보기"
           className="pointer-events-auto h-11 w-11 rounded-lg border border-[#444] bg-[#161b22] text-xs font-bold text-[#ff9f0a]">2D</button>}
         {onShare && <button type="button" onClick={onShare} aria-label="3D 장면 링크 복사" title="장면 링크 복사"
-          className="pointer-events-auto grid h-11 w-11 place-items-center rounded-lg border border-[#444] bg-[#161b22] text-amber-400"><Link2 size={17} /></button>}
+          className="pointer-events-auto grid h-11 w-11 place-items-center rounded-lg border border-[#444] bg-[#161b22] text-amber-400 text-xs">
+          <span role="status" className={shareStatus ? "" : "sr-only"}>{shareStatus && <><span className="sr-only">장면 링크 복사 결과 </span>{shareStatus}</>}</span>
+          {!shareStatus && <Link2 size={17} />}
+        </button>}
         {/* 모바일 전용 사이드바 토글 버튼 */}
         <button
           aria-expanded={isSidebarOpen} aria-label="선수 패널"
