@@ -422,3 +422,12 @@ describe("telemetry contract", () => {
     });
   });
 });
+
+it("공유 원본의 이전 0은 미확정, 신규 관측 0은 실측으로 읽는다", () => {
+  const event = { _T: "LogPlayerPosition", character: { location: { x: 1, y: 2, z: 0 } } };
+  const [legacy, fresh] = filterTelemetryEvents([event, projectTelemetryEvent(event)], {
+    mode: "full", fromSharedSource: true, teamNames: new Set(), teamAccountIds: new Set(),
+  });
+  expect(legacy.character).toEqual({ location: { x: 1, y: 2 } });
+  expect(fresh.character).toMatchObject({ location: { z: 0, zeroObserved: true } });
+});

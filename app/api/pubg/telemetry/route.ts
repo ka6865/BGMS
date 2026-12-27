@@ -399,7 +399,7 @@ export async function GET(request: Request) {
         await releaseTelemetryMapCacheRow(reservedRow, deps);
         return upstreamIdentityMismatch();
       }
-      const events = filterTelemetryEvents(telemetryEvents, { mode: "full", teamNames, teamAccountIds });
+      const events = filterTelemetryEvents(telemetryEvents, { mode: "full", teamNames, teamAccountIds, fromSharedSource: !!sharedSource });
       if (!events.length || !containsTelemetryAccountEvidence(events, playerId)) {
         await releaseTelemetryMapCacheRow(reservedRow, deps);
         return upstreamIdentityMismatch();
