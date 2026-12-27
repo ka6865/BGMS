@@ -661,9 +661,14 @@ export const TelemetryCanvasLayer = ({
         ctx.fillRect(-barWidth / 2, radius + 4, barWidth * hpPct, 4);
 
         if (!isGroggy && p.teamId != null) {
-          ctx.font = `bold ${radius * 0.9}px Pretendard`; ctx.fillStyle = "#ffffff";
+          ctx.font = `bold ${Math.max(10, radius)}px Pretendard, sans-serif`; ctx.fillStyle = "#ffffff";
           ctx.textAlign = "center"; ctx.textBaseline = "middle";
-          ctx.fillText(p.teamId.toString(), 0, 0);
+          ctx.lineJoin = "round";
+          ctx.strokeStyle = "#111111";
+          ctx.lineWidth = 2.5;
+          const number = String(p.teamId);
+          ctx.strokeText(number, 0, 0, radius * 1.65);
+          ctx.fillText(number, 0, 0, radius * 1.65);
         }
 
         ctx.restore();
