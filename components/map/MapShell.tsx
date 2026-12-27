@@ -14,7 +14,7 @@ import { metersPerUnit } from "../../lib/replay/replayCamera";
 import getApiUrl from "../../lib/api-config";
 import { collectMatchPlayerNames } from "../../lib/replay/replayInterpolation";
 import { REPLAY_SPEEDS } from "@/hooks/useReplayKeys";
-import { replayViewUrl, setReplayMoment } from "@/lib/pubg-analysis/replay3dRequest";
+import { readReplayView, replayViewUrl, setReplayMoment } from "@/lib/pubg-analysis/replay3dRequest";
 import { resolve3DMapCapability } from "@/lib/replay/mapCapabilities";
 import TelemetryPlayer from "./TelemetryPlayer";
 import KillFeed from "./KillFeed";
@@ -243,13 +243,23 @@ const MapShell = memo(({
     }, []);
     // Canvas는 playheadRef로 매 프레임 그리므로, 이 객체는 UI 갱신 주기(약 250ms)에만 바뀌게 고정한다.
     const isTelemetryActive = !!playbackId && !playbackIdentityError;
+    const viewQuery = searchParams?.toString() ?? "";
+    const view = useMemo(() => readReplayView(viewQuery, maxTimeMs), [viewQuery, maxTimeMs]);
+    const centerReader = useRef<(() => { lat: number; lng: number }) | null>(null);
+    useEffect(() => {
+      if (!playbackId || !safeTelemetryEvents.length) return;
+      setHiddenPlayers(view.hidden);
+      setShowZone(view.zone);
+      setLoopRange(view.loop);
+    }, [playbackId, safeTelemetryEvents, view, setLoopRange]);
     const telemetryData = useMemo(() => ({
+      centerReader, initialCenter: view.center,
       isActive: isTelemetryActive, isPlaying, playheadRef: isTelemetryActive ? playheadRef : undefined,
       mapName: activeMapId || "Erangel", events: safeTelemetryEvents, currentTimeMs, currentStates: safeCurrentStates,
       teamNames: safeTeamNames, zoneEvents: safeZoneEvents, showZone, showCombatDots, showShotDots, hiddenPlayers, showPlayerNames, showFlightPath,
       nickname: playbackNickname, followPlayer, onFollowCancel: cancelFollow, showVision, autoZoom, onAutoZoomCancel: cancelAutoZoom,
     }), [
-      isTelemetryActive, isPlaying, playheadRef, activeMapId, safeTelemetryEvents, currentTimeMs, safeCurrentStates,
+      view.center, isTelemetryActive, isPlaying, playheadRef, activeMapId, safeTelemetryEvents, currentTimeMs, safeCurrentStates,
       safeTeamNames, safeZoneEvents, showZone, showCombatDots, showShotDots, hiddenPlayers, showPlayerNames, showFlightPath,
       playbackNickname, followPlayer, cancelFollow, showVision, autoZoom, cancelAutoZoom,
     ]);
@@ -774,7 +784,9 @@ const MapShell = memo(({
                     deathMs={deathMs} fightStarts={fightStarts}
                     on3D={playbackPlatform && playbackNickname && !rankerLesson && resolve3DMapCapability(activeMapId)
                       ? () => router.push(replayViewUrl(null, playbackId, playbackNickname, playbackPlatform,
-                        Math.min(playheadRef.current.timeMs, replayEndMs), playbackSpeed, followPlayer)) : undefined}
+                        Math.min(playheadRef.current.timeMs, replayEndMs), playbackSpeed, followPlayer, {
+                          center: centerReader.current?.(), hidden: hiddenPlayers, zone: showZone, loop: loopRange,
+                        })) : undefined}
                     onClose={() => {
                       if (rankerLesson) { router.push("/learn"); return; }
                       const p = new URLSearchParams(searchParams?.toString() || "");
@@ -787,6 +799,7 @@ const MapShell = memo(({
                       p.delete("t");
                       p.delete("speed");
                       p.delete("follow");
+                      for (const key of ["center", "loop", "hide", "zone"]) p.delete(key);
                       router.push(`/maps/${(activeMapId || "Erangel").toLowerCase()}?${p.toString()}`);
                     }}
                   />

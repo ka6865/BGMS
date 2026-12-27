@@ -737,6 +737,15 @@ export const TelemetryCanvasLayer = ({
     };
   }, [map]);
 
+  useEffect(() => {
+    const reader = telemetryData.centerReader;
+    if (!reader || !map) return;
+    reader.current = () => map.getCenter();
+    const center = telemetryData.initialCenter;
+    if (center) map.setView([center.lat, center.lng], Math.max(map.getZoom(), FOLLOW_MIN_ZOOM), { animate: false });
+    return () => { reader.current = null; };
+  }, [map, telemetryData.centerReader, telemetryData.initialCenter]);
+
   // 지도 effect가 followStartRef를 연결한 뒤에 실행되도록 그 아래에 둔다.
   const followPlayer: string | null = telemetryData.followPlayer ?? null;
   useEffect(() => {

@@ -75,7 +75,7 @@ it("승하차와 공격 시점의 좌표를 적용하고 수송기 순간 이동
   expect(track?.map(p => p.x)).toEqual([1, 9, 31, 32, 33]);
 });
 
-import { replayViewUrl, setReplayMoment, parseReplayStartMs } from "@/lib/pubg-analysis/replay3dRequest";
+import { readReplayView, replayViewUrl, setReplayMoment, parseReplayStartMs } from "@/lib/pubg-analysis/replay3dRequest";
 it.each([null, "Miramar"])("화면 전환 %s에서 경기와 추적 대상을 구분한다", map => {
   const url = new URL(replayViewUrl(map, "abc", "A", "steam", 15345, 8, "B&2"), "https://example.test");
   expect(url.searchParams.get(map ? "playback" : "matchId")).toBe("abc");
@@ -116,4 +116,13 @@ it("위치 보기와 교전 시점이 복귀 이전 좌표를 사용하지 않�
 it("첫 좌표가 오기 전에는 미래 위치를 미리 그리지 않는다", () => {
   const player = { name: "p", color: "red", waypoints: [{ t: 741, x: 5, y: 8, z: 1200 }] };
   expect([0, 741, 740].map(t => awaitingReplayPosition(player, t))).toEqual([true, false, true]);
+});
+
+it.each([null, "Erangel"])("모드 전환 시 자유 시점과 유효한 반복·필터를 보존한다 %s", map => {
+  const view = { center: { lat: 4200, lng: 3100 }, hidden: ["A&B", "C"], zone: false, loop: { start: 5000, end: 20000 } };
+  const query = (follow: string | null) => new URL(replayViewUrl(map, "m", "n", "steam", 7900, 2, follow, view), "https://example.test").search;
+  expect(readReplayView(query(null), 21000)).toEqual(view);
+  expect(readReplayView(query("C"), 21000).center).toBeUndefined();
+  expect(readReplayView(query(null), 19000).loop).toBeNull();
+  expect(readReplayView("follow=&center=,9000&loop=0&t=16", 50000)).toEqual({ hidden: [], zone: true, loop: null });
 });

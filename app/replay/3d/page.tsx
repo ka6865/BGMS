@@ -3,7 +3,7 @@
 import { advanceReplayTime, type ReplayLoop } from "@/lib/replay/replayShortcuts";
 import { toCalibratedCoords } from "@/utils/coordinate";
 import { REPLAY_SPEEDS } from "@/hooks/useReplayKeys";
-import { replayViewUrl } from "@/lib/pubg-analysis/replay3dRequest";
+import { readReplayView, replayViewUrl } from "@/lib/pubg-analysis/replay3dRequest";
 import React, { useCallback, useEffect, useMemo, useRef, useState, Suspense } from "react";
 import { useSearchParams, useRouter } from "next/navigation";
 import * as THREE from "three";
@@ -376,6 +376,8 @@ function Replay3DContent() {
   const [players, setPlayers] = useState<PlayerTrajectory[]>([]);
   const [zones, setZones] = useState<ZoneState[]>([]);
   const [maxTimeMs, setMaxTimeMs] = useState(300000); // 5분 기본값
+  const viewQuery = searchParams.toString();
+  const view = useMemo(() => readReplayView(viewQuery, maxTimeMs), [viewQuery, maxTimeMs]);
   const [selectedMap, setSelectedMap] = useState<Supported3DMapId | null>(null);
   const convertTo3D = useMemo(() => {
     const [lat, dx] = toCalibratedCoords(0, 0, selectedMap ?? "unknown");
@@ -512,10 +514,12 @@ function Replay3DContent() {
 
     if (target === null) return;
 
-    setLoopRange(null);
+    setLoopRange(view.loop);
+    setShowBluezone(view.zone);
+    setHiddenPlayers(new Set(view.hidden));
     setCurrentTimeMs(target);
     currentTimeRef.current = target;
-  }, [qStartSeconds, maxTimeMs, players.length]);
+  }, [qStartSeconds, maxTimeMs, players.length, view]);
 
   useEffect(() => {
     renderStateVersionRef.current += 1;
@@ -902,6 +906,12 @@ function Replay3DContent() {
     controls.minDistance = 2;
     controls.maxDistance = 160;
     controls.screenSpacePanning = false;
+    if (view.center) {
+      const unit = THREE_MAP_SIZE / 8192;
+      controls.target.set((view.center.lng - 4096) * unit, 0, (4096 - view.center.lat) * unit);
+      camera.position.add(controls.target);
+      controls.update();
+    }
     controlsRef.current = controls;
 
     // [E] 조명 배치. 위성 지도 색이 그대로 보이도록 밝은 환경광 위주로 둔다.
@@ -1353,7 +1363,7 @@ function Replay3DContent() {
       if (sceneRef.current === scene) sceneRef.current = null;
       if (controlsRef.current === controls) controlsRef.current = null;
     };
-  }, [convertTo3D, players, selectedMap, carePackages]);
+  }, [convertTo3D, players, selectedMap, carePackages, view.center]);
 
   // 5. 재생 시간 경과 틱 관리
   useEffect(() => {
@@ -1788,6 +1798,17 @@ function Replay3DContent() {
     renderStateVersionRef.current += 1;
   };
 
+  const openMap = () => {
+    if (!selectedMap) return;
+    const target = controlsRef.current?.target;
+    const unit = 8192 / THREE_MAP_SIZE;
+    router.push(replayViewUrl(selectedMap, matchId, nickname, platform,
+      currentTimeRef.current, playbackSpeed, trackingPlayer, {
+        center: target && { lat: 4096 - target.z * unit, lng: 4096 + target.x * unit },
+        hidden: [...hiddenPlayers], zone: showBluezone, loop: loopRange,
+      }));
+  };
+
   // 생존자 수 계산 (사망 시간 기준)
   const aliveCount = players.filter(p =>
     getActiveDeathTime(p.deathTimes, p.redeployTimes, currentTimeMs) === null
@@ -1860,8 +1881,7 @@ function Replay3DContent() {
           <div role="alert" className="absolute inset-0 z-30 flex flex-col items-center justify-center gap-4 bg-[#0d1117] p-5 text-center">
             <p>이 환경에서는 3D 지도를 열 수 없습니다. 브라우저의 WebGL 설정을 확인해 주세요.</p>
             <button type="button" className="min-h-11 rounded-lg bg-[#ff9f0a] px-4 font-bold text-black"
-              onClick={() => router.push(replayViewUrl(selectedMap, matchId, nickname, platform,
-                currentTimeRef.current, playbackSpeed, trackingPlayer))}>2D로 보기</button>
+              onClick={openMap}>2D로 보기</button>
           </div>
         )}
 
@@ -1872,8 +1892,7 @@ function Replay3DContent() {
             maxTimeMs={maxTimeMs}
             aliveCount={aliveCount}
             zones={zones}
-            onMap={selectedMap ? () => router.push(replayViewUrl(selectedMap, matchId, nickname, platform,
-              currentTimeRef.current, playbackSpeed, trackingPlayer)) : undefined}
+            onMap={selectedMap ? openMap : undefined}
             onBack={() => {
               if (window.history.length > 1) {
                 router.back();
