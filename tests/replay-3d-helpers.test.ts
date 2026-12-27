@@ -14,6 +14,7 @@ import {
   matchCarePackageLandings,
   normalizeReplayZoneEvents,
   sampleTerrainHeight,
+  sampleReplayZone,
   shouldMarkPlayerDeadFromHealth,
 } from "@/lib/replay/replay3dHelpers";
 
@@ -232,4 +233,14 @@ it.each([[60,30],[60,60],[120,30],[144,60]])("%iHz에서 목표 %i회 렌더를 
   }
   expect(count).toBe(fps * 10);
   expect(nextRenderDeadline(60000, due, 1000 / fps)).toBe(60000 + 1000 / fps);
+});
+
+it("흰 원은 발표 시각에만 바뀌며 파란 원은 계속 이동한다", () => {
+  const zones = [
+    { t: 1000, whiteX: 0, whiteY: 0, whiteRadius: 0, blueX: 20, blueY: 30, blueRadius: 400 },
+    { t: 11000, whiteX: 3516, whiteY: 2973, whiteRadius: 1921, blueX: 40, blueY: 50, blueRadius: 300 },
+  ];
+  expect(sampleReplayZone(zones, 0).blueRadius).toBe(0);
+  expect(sampleReplayZone(zones, 6000)).toMatchObject({ whiteRadius: 0, whiteX: 0, blueX: 30, blueRadius: 350 });
+  expect(sampleReplayZone(zones, 11000)).toEqual(zones[1]);
 });

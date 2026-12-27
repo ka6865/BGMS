@@ -46,6 +46,7 @@ import {
   lowerBoundByTime,
   matchCarePackageLandings,
   normalizeReplayZoneEvents,
+  sampleReplayZone,
   sampleTerrainHeight,
   shouldMarkPlayerDeadFromHealth,
   type ReplayZoneEvent,
@@ -847,32 +848,7 @@ function Replay3DContent() {
     };
   }, [convertTo3D]);
 
-  // 3. 자기장 속성 선형 보간 계산 함수
-  const getInterpolatedZone = useCallback((time: number) => {
-    if (zones.length === 0) {
-      return { t: time, whiteX: 4096, whiteY: 4096, whiteRadius: 0, blueX: 4096, blueY: 4096, blueRadius: 0 };
-    }
-    if (time <= zones[0].t) return zones[0];
-    if (time >= zones[zones.length - 1].t) return zones[zones.length - 1];
-
-    for (let i = 0; i < zones.length - 1; i++) {
-      const z1 = zones[i];
-      const z2 = zones[i + 1];
-      if (time >= z1.t && time <= z2.t) {
-        const ratio = (time - z1.t) / (z2.t - z1.t);
-        return {
-          t: time,
-          whiteX: z1.whiteX + (z2.whiteX - z1.whiteX) * ratio,
-          whiteY: z1.whiteY + (z2.whiteY - z1.whiteY) * ratio,
-          whiteRadius: z1.whiteRadius + (z2.whiteRadius - z1.whiteRadius) * ratio,
-          blueX: z1.blueX + (z2.blueX - z1.blueX) * ratio,
-          blueY: z1.blueY + (z2.blueY - z1.blueY) * ratio,
-          blueRadius: z1.blueRadius + (z2.blueRadius - z1.blueRadius) * ratio
-        };
-      }
-    }
-    return zones[0];
-  }, [zones]);
+  const getInterpolatedZone = useCallback((time: number) => sampleReplayZone(zones, time), [zones]);
 
   // 4. Three.js Engine 마운트 및 렌더 룹 설정
   useEffect(() => {

@@ -453,3 +453,22 @@ export function awaitingReplayPosition(player: PlayerTrajectory, time: number) {
   if (death === null || returned === null || returned < death) return false;
   return !player.track?.some(p => p.lifeStart !== undefined && p.t > death && p.t <= time);
 }
+
+/** 흰 원은 발표된 위치에 고정하고 이동하는 파란 원만 보간한다. */
+export function sampleReplayZone(zones: readonly ZoneState[], time: number): ZoneState {
+  if (!zones.length || time < zones[0].t) {
+    return { t: time, whiteX: 4096, whiteY: 4096, whiteRadius: 0, blueX: 4096, blueY: 4096, blueRadius: 0 };
+  }
+  let index = findWaypointSegment(zones, time);
+  while (zones[index + 1]?.t <= time) index++;
+  const current = zones[index];
+  const next = zones[index + 1];
+  if (!next) return current;
+  const ratio = (time - current.t) / (next.t - current.t);
+  return {
+    ...current, t: time,
+    blueX: current.blueX + (next.blueX - current.blueX) * ratio,
+    blueY: current.blueY + (next.blueY - current.blueY) * ratio,
+    blueRadius: current.blueRadius + (next.blueRadius - current.blueRadius) * ratio,
+  };
+}
