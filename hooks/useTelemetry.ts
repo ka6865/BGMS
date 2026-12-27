@@ -59,6 +59,7 @@ export interface PlayerState {
   vehicleUniqueId?: string;
   // 부활한 뒤 첫 위치 기록이 오기 전까지는 사망 지점이 남아 있으므로 그리지 않는다.
   awaitingPosition?: boolean;
+  returnedAtMs?: number;
   lastUpdateMs?: number;
   lastDeathMs?: number;
   deathX?: number; 
@@ -369,6 +370,7 @@ export function useTelemetry(
           futurePosRef.current[pname] = null;
 
           // 🎯 차량 동승 유령 버그 해결: LogPlayerPosition 이벤트의 vehicleId 존재 여부에 맞춰 실시간 상태 보정
+          if (s.awaitingPosition) s.returnedAtMs = ev.relativeTimeMs;
           s.awaitingPosition = false;
           if (ev.vehicleId) {
             s.isInVehicle = true;

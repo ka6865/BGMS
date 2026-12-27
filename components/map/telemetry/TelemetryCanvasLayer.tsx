@@ -8,7 +8,7 @@ import { toCalibratedCoords } from "../../../utils/coordinate";
 import { buildReplayTracks, samplePosition, type PositionSample } from "../../../lib/replay/replayInterpolation";
 import { classifyThrowable, isCombatDamageCause, type ReplayThrowableKind } from "../../../lib/pubg-analysis/replayEventKinds";
 import { collectTeamEngagements, recentOpponents, type ReplayEngagement } from "../../../lib/replay/replayEngagements";
-import { AUTO_ZOOM_HOLD_MS, SPEED_WINDOW_MS, autoZoomFor, isKnownEnemy, isZoomKey, metersPerUnit, nextAutoZoom, speedMetersPerSecond } from "../../../lib/replay/replayCamera";
+import { canFollowPosition, AUTO_ZOOM_HOLD_MS, SPEED_WINDOW_MS, autoZoomFor, isKnownEnemy, isZoomKey, metersPerUnit, nextAutoZoom, speedMetersPerSecond } from "../../../lib/replay/replayCamera";
 
 // 따라가기를 시작할 때 맞추는 최소 줌(CRS.Simple, 0이 원본 해상도). 기본 화면(-3)보다 8배 확대다.
 const FOLLOW_MIN_ZOOM = 0;
@@ -227,7 +227,7 @@ export const TelemetryCanvasLayer = ({
       const timeMs = playhead?.timeMs ?? dataRef.current?.currentTimeMs ?? 0;
       const target = name.trim().toLowerCase();
       const state = Object.values(states).find((p: any) => typeof p?.name === "string" && p.name.trim().toLowerCase() === target) as any;
-      if (!state || state.isDead) return null;
+      if (!canFollowPosition(state)) return null;
       const pos = getInterpolatedPos(state.name, timeMs) || { x: state.x, y: state.y };
       if (!Number.isFinite(pos.x) || !Number.isFinite(pos.y) || pos.x < 0 || pos.y < 0) return null;
       return toCalibratedCoords(pos.x, pos.y, dataRef.current.mapName);
@@ -237,6 +237,9 @@ export const TelemetryCanvasLayer = ({
     const applyAutoZoom = (name: string, target: L.LatLngExpression) => {
       const playhead = dataRef.current?.playheadRef?.current;
       const timeMs = playhead?.timeMs ?? dataRef.current?.currentTimeMs ?? 0;
+      const states = playhead?.states ?? dataRef.current?.currentStates;
+      const returnedAt = states?.[name.trim().toLowerCase()]?.returnedAtMs;
+      if (returnedAt != null && timeMs - returnedAt < SPEED_WINDOW_MS) return;
       const now = performance.now();
       // 줌 애니메이션 중 setView는 Leaflet이 무시하므로, 끝난 뒤에 다시 판단한다.
       if (zoomingRef.current || now - lastAutoZoomAtRef.current < AUTO_ZOOM_HOLD_MS) return;
@@ -451,7 +454,7 @@ export const TelemetryCanvasLayer = ({
       const followedState = followed
         ? Object.values(states).find((p: any) => String(p?.name || "").trim().toLowerCase() === followed) as any
         : null;
-      const followedPos = dataRef.current.showVision && followedState && !followedState.isDead
+      const followedPos = dataRef.current.showVision && canFollowPosition(followedState)
         ? getInterpolatedPos(followed, currentTimeMs) || { x: followedState.x, y: followedState.y }
         : null;
       const isUnknown = (player: any) => {

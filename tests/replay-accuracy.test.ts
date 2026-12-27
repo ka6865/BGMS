@@ -98,3 +98,10 @@ it("시작 수송기는 첫 관측 거리가 멀어도 한 대로 그린다", ()
   expect(joinVehicleCluster(clusters, { ...a, name: "B", x: 10 }).seat).toBe(1);
   expect(joinVehicleCluster(clusters, { ...a, name: "C", x: 10, vehicleId: "RedeployAircraft_C" }).seat).toBe(0);
 });
+
+import { canFollowPosition } from "@/lib/replay/replayCamera";
+it("복귀 대기 중에는 카메라와 시야 기준 좌표가 없다", () => {
+  expect(canFollowPosition({isDead:false, awaitingPosition:true})).toBe(false);
+  expect(canFollowPosition({isDead:true})).toBe(false);
+  expect(canFollowPosition({isDead:false})).toBe(true);
+});

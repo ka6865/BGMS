@@ -71,3 +71,7 @@ export function nextAutoZoom(currentZoom: number, targetZoom: number): number | 
 export function isZoomKey(key: string): boolean {
   return key === "+" || key === "-" || key === "=" || key === "_" || key === "Add" || key === "Subtract";
 }
+
+export function canFollowPosition(state?: { isDead: boolean; awaitingPosition?: boolean }) {
+  return !!state && !state.isDead && !state.awaitingPosition;
+}
