@@ -31,3 +31,17 @@ it("사망 직전 피격에도 지상 높이를 보존하고 다음 생명까지
   expect(samplePosition(track, 8000)?.z).toBe(30);
   expect(approachDeath(track?.filter(p => p.t !== 2000), 4000)?.x).toBe(5);
 });
+
+import { buildVehicleTracks, vehicleAt } from "@/lib/replay/replayInterpolation";
+it("위치 기록 사이의 짧은 승하차와 사망을 되감아도 재현한다", () => {
+  const track = buildVehicleTracks([
+    { type: "ride", relativeTimeMs: 100, name: "p", vehicle: "car", vehicleUniqueId: "2" },
+    { type: "leave", relativeTimeMs: 150, name: "p" },
+    { type: "ride", relativeTimeMs: 200, name: "p", vehicle: "car" },
+    { type: "kill", relativeTimeMs: 210, victim: "p" },
+  ]).get("p");
+  expect(vehicleAt(track, 210)?.id).toBeNull();
+  expect(vehicleAt(track, 150)?.id).toBeNull();
+  expect(vehicleAt(track, 100)?.unique).toBe("2");
+  expect(vehicleAt(track, 99)).toBeNull();
+});

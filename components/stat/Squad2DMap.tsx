@@ -17,7 +17,7 @@ import { getWeaponDisplayName } from "@/lib/pubg-analysis/constants";
 import { fetchTelemetryPayload } from "@/lib/pubg-analysis/fetchTelemetryPayload";
 import { parseTelemetryPlatform } from "@/lib/pubg-analysis/telemetryIdentity";
 import { svgIcon } from "@/lib/ui/icon-svg";
-import { samplePosition, sampleHealth, buildReplayTracks, type PositionSample, toPositionTrack } from "@/lib/replay/replayInterpolation";
+import { buildVehicleTracks, vehicleAt, samplePosition, sampleHealth, buildReplayTracks, type PositionSample, toPositionTrack } from "@/lib/replay/replayInterpolation";
 import { SQUAD_COLORS } from "@/lib/replay/squadColors";
 
 const skullMarkerSvg = svgIcon("skull", { color: "currentColor", size: 13 });
@@ -98,23 +98,6 @@ const interpolateRawPosition = (
 
 // 특정 시점의 플레이어 상태를 반환하는 함수
 const getPlayerStatusAtTime = replayPlayerStatus;
-
-// 특정 시간(playbackTimeMs)과 가장 가까운 위치 이벤트에서 vehicleId 조회
-const getVehicleIdAtTime = (posEvs: any[], timeMs: number): string | null => {
-  if (!posEvs || posEvs.length === 0) return null;
-  let closestEv = posEvs[0];
-  let minDiff = Math.abs(posEvs[0].relativeTimeMs - timeMs);
-  
-  for (const ev of posEvs) {
-    const diff = Math.abs(ev.relativeTimeMs - timeMs);
-    if (diff < minDiff) {
-      minDiff = diff;
-      closestEv = ev;
-    }
-  }
-  
-  return minDiff < 3000 ? (closestEv.vehicleId || null) : null;
-};
 
 // 공격자 이름을 정제하여 환경 요인이나 시스템 킬일 경우 적합한 한글 명칭으로 변환합니다.
 const getCleanAttackerName = (attacker: string): string => {
@@ -593,7 +576,7 @@ export default function Squad2DMap({ matchId, nickname, platform, mapName, focus
       firstKnock: activeKnock,
       bounds: mapBounds,
       enemies,
-      attackerPosEvs,
+      vehicles: buildVehicleTracks(events),
       attackerTrack: trackFor(attackerPosEvs),
       knocks,
       combatEvents, startMs, endMs,
@@ -830,13 +813,14 @@ export default function Squad2DMap({ matchId, nickname, platform, mapName, focus
     );
   }
 
-  const { paths, firstKnock, enemies, knocks, attackerPosEvs } = mapData;
+  const { paths, firstKnock, enemies, knocks } = mapData;
+  const vehicleFor = (name: string) => vehicleAt(mapData.vehicles.get(name?.trim().toLowerCase()), playbackTimeMs)?.id;
 
   // 1. 재생 시점 기준 아군들의 실시간 위치 및 상태 계산
   const computedPlayers = paths.map((p: any) => {
     const pos = interpolatePosition(p.track, playbackTimeMs, mapName);
     const status = getPlayerStatusAtTime(telemetry.events, p.name, playbackTimeMs);
-    const vehicleId = getVehicleIdAtTime(p.posEvs, playbackTimeMs);
+    const vehicleId = vehicleFor(p.name);
     return {
       ...p,
       currentPos: pos,
@@ -854,7 +838,7 @@ export default function Squad2DMap({ matchId, nickname, platform, mapName, focus
   const computedEnemies = enemies.map((e: any) => {
     const pos = interpolatePosition(e.track, playbackTimeMs, mapName);
     const status = getPlayerStatusAtTime(telemetry.events, e.name, playbackTimeMs);
-    const vehicleId = getVehicleIdAtTime(e.posEvs, playbackTimeMs);
+    const vehicleId = vehicleFor(e.name);
     return {
       ...e,
       // 체력은 보간하지 않고 재생 시각까지 마지막으로 관측된 값을 쓴다.
@@ -984,7 +968,7 @@ export default function Squad2DMap({ matchId, nickname, platform, mapName, focus
       : toLeafletCoords(firstKnock.victimX, firstKnock.victimY, mapName);
 
     const attackerPos = attackerCurrentPos || toLeafletCoords(firstKnock.x, firstKnock.y, mapName);
-    const attackerVehicleId = getVehicleIdAtTime(attackerPosEvs, playbackTimeMs);
+    const attackerVehicleId = vehicleFor(firstKnock.attacker);
     const attackerIsInVehicle = !!attackerVehicleId;
     const attackerBadgeHtml = attackerIsInVehicle 
       ? `<div class="absolute -bottom-1 -right-1 w-3.5 h-3.5 bg-zinc-950 border border-zinc-800 rounded-full flex items-center justify-center text-[8px] shadow-md z-[1001]">${vehicleMarkerSvg}</div>`

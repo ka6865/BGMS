@@ -49,7 +49,7 @@ import {
 } from "@/lib/replay/replay3dHelpers";
 import { heightmapElevationMeters, heightmapUrl, threeToHeightmapPixel } from "@/lib/heightmapCoords";
 import { collectTeamEngagements, findFightStarts } from "@/lib/replay/replayEngagements";
-import { approachDeath, buildReplayTracks, sampleCombatSegment, samplePosition } from "@/lib/replay/replayInterpolation";
+import { buildVehicleTracks, vehicleAt, approachDeath, buildReplayTracks, sampleCombatSegment, samplePosition } from "@/lib/replay/replayInterpolation";
 import { MAX_POSITION_INTERPOLATION_GAP_MS } from "@/lib/pubg-analysis/telemetryContract";
 import { isCombatDamageCause } from "@/lib/pubg-analysis/replayEventKinds";
 import { SQUAD_COLORS, enemyTeamColor } from "@/lib/replay/squadColors";
@@ -545,6 +545,7 @@ function Replay3DContent() {
 
       // 1) 전체 플레이어 이름 추출 및 적군/아군 동선 구분
       const tracks = buildReplayTracks(events);
+      const vehicles = buildVehicleTracks(events);
       const parsedPlayers: PlayerTrajectory[] = [];
       const lowerTeamNames = new Set((teamNames || []).map((n: string) => n.trim().toLowerCase()));
 
@@ -622,6 +623,7 @@ function Replay3DContent() {
               name,
               color,
               waypoints,
+              vehicles: vehicles.get(lowerName),
               track: tracks.get(lowerName)?.length ? tracks.get(lowerName) : waypoints,
               isTeam,
               teamId,
@@ -1435,8 +1437,10 @@ function Replay3DContent() {
         state.healthSampleTimeMs,
         knock,
       );
-      const isInVehicle = !isDead && !!state.vehicleId;
-      const isFlying = isInVehicle && isAirplane(state.vehicleId);
+      const vehicle = vehicleAt(player.vehicles, currentTimeMs);
+      const vehicleId = player.vehicles ? vehicle?.id : state.vehicleId;
+      const isInVehicle = !isDead && !!vehicleId;
+      const isFlying = isInVehicle && isAirplane(vehicleId);
       const isGroggy = !isDead && !!knock && isGroggyAt(knock.groggy, knock.ends, currentTimeMs);
 
       // 사망한 선수는 사망 시점 위치에 고정한다.
@@ -1468,20 +1472,15 @@ function Replay3DContent() {
       const isHidden = hiddenPlayers.has(player.name);
       group.visible = !isHidden;
 
-      // 위치 표본이 드물어 뛰어내린 뒤에도 다음 표본까지 수송기 상태가 남으므로,
-      // 구간 양 끝이 모두 수송기일 때만 탑승 중으로 본다.
-      const segmentIndex = findWaypointSegment(player.waypoints, currentTimeMs);
-      const nextWaypoint = player.waypoints[segmentIndex + 1];
-      const isAboard = isFlying && isAirplane(player.waypoints[segmentIndex]?.vehicleId)
-        && (!nextWaypoint || isAirplane(nextWaypoint.vehicleId));
-      const isRiding = isAboard || (isInVehicle && !isFlying);
+      const isAboard = isFlying;
+      const isRiding = isInVehicle;
       let seat = 0;
       // 숨긴 선수는 그룹째 안 보이므로 묶음에서 빼서, 보이는 동승자가 차량 모형을 갖게 한다.
       if (isRiding && !isHidden) {
         const joined = joinVehicleCluster(vehicleClusters, {
           name: player.name,
-          vehicleId: state.vehicleId ?? "",
-          uniqueId: state.vehicleUniqueId,
+          vehicleId: vehicleId ?? "",
+          uniqueId: vehicle ? vehicle.unique : state.vehicleUniqueId,
           x: position.x,
           z: position.z,
           previousAnchor: vehicleAnchorsRef.current.get(player.name),

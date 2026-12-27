@@ -575,10 +575,10 @@ export const TelemetryCanvasLayer = ({
 
         if (p.isInVehicle && p.vehicleId) {
           // 같은 차종 여러 대가 한 대로 묶이지 않도록 차량 인스턴스 ID를 우선 쓴다.
-          const vehicleKey = p.vehicleUniqueId || p.vehicleId;
+          const vehicleKey = p.vehicleUniqueId || p.name;
           if (handledVehicles.has(vehicleKey)) return;
           handledVehicles.add(vehicleKey);
-          const occupants = Object.values(states).filter((o: any) => !o.isDead && !o.awaitingPosition && !hidden(o.name) && (o.vehicleUniqueId || o.vehicleId) === vehicleKey) as any[];
+          const occupants = Object.values(states).filter((o: any) => !o.isDead && !o.awaitingPosition && !hidden(o.name) && (o.vehicleUniqueId || o.name) === vehicleKey) as any[];
           
           const isAirplane = p.vehicleId.toLowerCase().includes("aircraft") || p.vehicleId.toLowerCase().includes("c130");
           const vehicleUnknown = occupants.length > 0 && occupants.every(isUnknown);

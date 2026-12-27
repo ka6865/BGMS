@@ -92,7 +92,7 @@ export function buildReplayTracks(events: readonly unknown[]) {
 }
 
 /** timeMs 이하인 마지막 표본의 위치. 없으면 -1. */
-function lastIndexAtOrBefore(track: readonly PositionSample[], timeMs: number): number {
+function lastIndexAtOrBefore(track: readonly { t: number }[], timeMs: number): number {
   let low = 0;
   let high = track.length - 1;
   let found = -1;
@@ -170,4 +170,26 @@ export function approachDeath(track: readonly PositionSample[] | undefined, time
   if (i < 0 || !track[i + 1]?.death) return null;
   const point = samplePosition(track, time);
   return point && { ...point, z: point.z ?? track[i + 1].z };
+}
+
+export type VehicleSample = { t: number; id: string | null; unique: string | null };
+
+export function buildVehicleTracks(events: readonly any[]) {
+  const tracks = new Map<string, VehicleSample[]>();
+  for (const e of events) {
+    if (!["ride", "leave", "position", "kill", "create"].includes(e?.type) || !isFiniteNumber(e.relativeTimeMs)) continue;
+    const name = e.type === "kill" ? e.victim : e.name;
+    if (typeof name !== "string") continue;
+    const key = name.trim().toLowerCase();
+    const track = tracks.get(key) ?? [];
+    const id = e.type === "position" ? e.vehicleId : e.type === "ride" ? e.vehicle : null;
+    track.push({ t: e.relativeTimeMs, id: id || null, unique: id && e.vehicleUniqueId != null ? String(e.vehicleUniqueId) : null });
+    tracks.set(key, track);
+  }
+  tracks.forEach(track => track.sort((a, b) => a.t - b.t));
+  return tracks;
+}
+
+export function vehicleAt(track: readonly VehicleSample[] | undefined, time: number) {
+  return track?.[lastIndexAtOrBefore(track, time)] ?? null;
 }
