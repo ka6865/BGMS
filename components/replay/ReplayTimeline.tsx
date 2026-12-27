@@ -146,7 +146,7 @@ export default function ReplayTimeline({
           </div>
 
           {/* 시간 표시 */}
-          <div className="font-mono text-[11px] sm:text-xs sm:text-sm font-bold whitespace-nowrap">
+          <div className="font-mono text-[11px] sm:text-sm font-bold whitespace-nowrap">
             <span className="text-[#ff9f0a]">{formatTime(currentTimeMs)}</span>
             <span className="text-[#484f58] mx-1">/</span>
             <span className="text-[#8b949e]">{formatTime(maxTimeMs)}</span>
