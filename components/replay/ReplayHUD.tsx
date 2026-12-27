@@ -88,7 +88,7 @@ export default function ReplayHUD({
       <div className="pointer-events-auto flex rounded-lg bg-zinc-900/95 text-xs">
         <button className="min-h-11 px-2" onClick={() => onFrameScene(false)}>시점 초기화</button>
         <button className="min-h-11 px-2 text-amber-400 disabled:text-zinc-400" disabled={!canFrameCombat}
-          title="기본 선수의 최근 15초 명중 상대와 함께 보기" onClick={() => onFrameScene(true)}>교전 시점</button>
+          title="추적 중인 선수 또는 기본 선수의 최근 15초 명중 상대와 함께 보기" onClick={() => onFrameScene(true)}>교전 시점</button>
       </div>
 
       {/* 자기장 수축 경고 배지 */}

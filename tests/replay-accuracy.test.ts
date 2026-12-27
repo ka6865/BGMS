@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { joinVehicleCluster, sameReplayVehicle, shouldMarkPlayerDeadFromHealth } from "@/lib/replay/replay3dHelpers";
+import { awaitingReplayPosition, joinVehicleCluster, sameReplayVehicle, shouldMarkPlayerDeadFromHealth } from "@/lib/replay/replay3dHelpers";
 
 it("기절 중 0과 소생 전 마지막 0은 사망이 아니다", () => {
   const knock = { groggy: [157687], ends: [213374] };
@@ -104,4 +104,11 @@ it("복귀 대기 중에는 카메라와 시야 기준 좌표가 없다", () => 
   expect(canFollowPosition({isDead:false, awaitingPosition:true})).toBe(false);
   expect(canFollowPosition({isDead:true})).toBe(false);
   expect(canFollowPosition({isDead:false})).toBe(true);
+});
+
+it("위치 보기와 교전 시점이 복귀 이전 좌표를 사용하지 않는다", () => {
+  const player = { name:"p", color:"red", waypoints:[], deathTimes:[1,5], redeployTimes:[2,6],
+    track:[{t:4, x:3, y:3, lifeStart:4}] };
+  expect([1,2,3,4,5,6,2].map(t => awaitingReplayPosition(player,t)))
+    .toEqual([false,true,true,false,false,true,true]);
 });

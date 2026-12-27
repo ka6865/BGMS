@@ -1,7 +1,7 @@
 import React from "react";
 import { Compass, RefreshCw, Users, Crosshair, Loader2, Eye, EyeOff, Skull } from "lucide-react";
 import { PlayerTrajectory } from "@/types/replay3d";
-import { getActiveDeathTime } from "@/lib/replay/replay3dHelpers";
+import { awaitingReplayPosition, getActiveDeathTime } from "@/lib/replay/replay3dHelpers";
 
 interface ReplaySidebarProps {
   isOpen: boolean;
@@ -64,6 +64,7 @@ export default function ReplaySidebar({
   const renderPlayerBtn = (p: PlayerTrajectory) => {
     const isHidden = hiddenPlayers.has(p.name);
     const isDead = getActiveDeathTime(p.deathTimes, p.redeployTimes, currentTimeMs) !== null;
+    const waiting = awaitingReplayPosition(p, currentTimeMs);
     const isTracking = trackingPlayer === p.name;
 
     return (
@@ -77,14 +78,16 @@ export default function ReplaySidebar({
         }}
       >
         <button
+          disabled={waiting}
           onClick={() => handlePlayerFocus(p.name)}
           onDoubleClick={() => handlePlayerTrack(p.name)}
           aria-label={p.name + " 위치 보기"}
           className="flex-1 min-w-0 flex items-center gap-1.5 min-h-11"
-          title={p.name}
+          title={waiting ? "복귀 위치 대기" : p.name}
         >
           <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: isHidden ? "#484f58" : p.color }} />
           <span className="truncate font-bold">{p.name}</span>
+          {waiting && <span className="shrink-0">위치 대기</span>}
         </button>
         <button aria-label={p.name + " 추적"} aria-pressed={isTracking}
           className="min-h-11 min-w-11 text-amber-400"

@@ -33,6 +33,7 @@ import {
   type Supported3DMapId,
 } from "@/lib/replay/mapCapabilities";
 import {
+  awaitingReplayPosition,
   nextRenderDeadline,
   getActiveDeathTime,
   createBuildingIndex,
@@ -1453,9 +1454,7 @@ function Replay3DContent() {
 
       // 사망한 선수는 사망 시점 위치에 고정한다.
       const path = player.track ?? player.waypoints;
-      const lastDeath = player.deathTimes?.findLast(t => t <= currentTimeMs);
-      const lifeStart = lastDeath === undefined ? 0 : path.findIndex(p => p.t > lastDeath && "lifeStart" in p);
-      if (lastDeath !== undefined && deathTimeMs === null && (lifeStart < 0 || path[lifeStart].t > currentTimeMs)) {
+      if (awaitingReplayPosition(player, currentTimeMs)) {
         group.visible = false;
         const line = playerLinesRef.current[player.name];
         if (line) line.visible = false;
@@ -1700,6 +1699,7 @@ function Replay3DContent() {
 
   // 플레이어 개별 토글 핸들러
   const togglePlayer = (name: string) => {
+    if (trackingPlayer === name && !hiddenPlayers.has(name)) setTrackingPlayer(null);
     setHiddenPlayers(prev => {
       const next = new Set(prev);
       if (next.has(name)) next.delete(name);
@@ -1711,22 +1711,14 @@ function Replay3DContent() {
   // 플레이어 단일 클릭 시 해당 플레이어 위치로 초점 이동
   const handlePlayerFocus = (name: string) => {
     const player = players.find(p => p.name === name);
-    if (!player) return;
-    
-    // 만약 숨겨진 플레이어라면 자동으로 표시 처리
-    if (hiddenPlayers.has(name)) {
-      setHiddenPlayers(prev => {
-        const next = new Set(prev);
-        next.delete(name);
-        return next;
-      });
-    }
+    const marker = playerMeshesRef.current[name];
+    if (!player || !marker || awaitingReplayPosition(player, currentTimeRef.current)) return;
+    if (hiddenPlayers.has(name)) togglePlayer(name);
 
-    const state = getInterpolatedState(player, currentTimeMs, altitudeScale);
     const controls = controlsRef.current;
     if (controls) {
       // 시점 거리·각도를 유지한 채 초점만 옮긴다.
-      const delta = state.position.clone().sub(controls.target);
+      const delta = marker.position.clone().sub(controls.target);
       controls.target.add(delta);
       controls.object.position.add(delta);
       controls.update();
@@ -1742,15 +1734,7 @@ function Replay3DContent() {
     const player = players.find(p => p.name === name);
     if (!player) return;
     
-    // 만약 숨겨진 플레이어라면 자동으로 표시 처리
-    if (hiddenPlayers.has(name)) {
-      setHiddenPlayers(prev => {
-        const next = new Set(prev);
-        next.delete(name);
-        return next;
-      });
-    }
-
+    if (hiddenPlayers.has(name)) togglePlayer(name);
     if (window.matchMedia(COMPACT_QUERY).matches) setIsSidebarOpen(false);
     setTrackingPlayer(prev => (prev === name ? null : name));
   };
@@ -1761,11 +1745,16 @@ function Replay3DContent() {
     ?? null;
 
   const byName = useMemo(() => new Map(players.map(p => [p.name, p])), [players]);
+  const combatPlayer = trackingPlayer ?? defaultFollowName;
+  const hasPosition = (name: string) => {
+    const player = byName.get(name);
+    return !!player && !awaitingReplayPosition(player, currentTimeMs);
+  };
   const recentHit = damageEvents.findLast(ev => ev.type === "damage" &&
     ev.relativeTimeMs <= currentTimeMs && currentTimeMs - ev.relativeTimeMs <= 15_000 &&
-    (ev.attackerName === defaultFollowName || ev.victimName === defaultFollowName) &&
+    (ev.attackerName === combatPlayer || ev.victimName === combatPlayer) &&
     !hiddenPlayers.has(ev.attackerName) && !hiddenPlayers.has(ev.victimName) &&
-    byName.has(ev.attackerName) && byName.has(ev.victimName));
+    hasPosition(ev.attackerName) && hasPosition(ev.victimName));
 
   const frameScene = (combat: boolean) => {
     const controls = controlsRef.current;
@@ -1783,11 +1772,11 @@ function Replay3DContent() {
       camera.position.z += 0.01;
       setIsPlaying(false);
     } else {
-      const home = defaultFollowName && playerMeshesRef.current[defaultFollowName];
+      const home = defaultFollowName && hasPosition(defaultFollowName) && playerMeshesRef.current[defaultFollowName];
       if (home) {
         controls.target.copy(home.position);
         if (defaultFollowName && hiddenPlayers.has(defaultFollowName)) togglePlayer(defaultFollowName);
-      } else {
+      } else if (!defaultFollowName) {
         controls.target.set(0, 0, 0);
       }
       camera.position.set(0, 12, 16).add(controls.target);
@@ -1889,7 +1878,7 @@ function Replay3DContent() {
             canFrameCombat={!!recentHit}
             onFrameScene={frameScene}
             followName={trackingPlayer}
-            onToggleFollow={() => setTrackingPlayer(trackingPlayer ? null : defaultFollowName)}
+            onToggleFollow={() => { if (trackingPlayer) setTrackingPlayer(null); else if (defaultFollowName) handlePlayerTrack(defaultFollowName); }}
           />
         )}
 

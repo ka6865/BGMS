@@ -1,4 +1,4 @@
-import type { ZoneState } from "@/types/replay3d";
+import type { PlayerTrajectory, ZoneState } from "@/types/replay3d";
 
 export type TerrainGrid = {
   grid: readonly (readonly number[])[];
@@ -444,4 +444,11 @@ export function sameReplayVehicle(a: Rider, b: Rider, p: { x: number; y: number 
 export function nextRenderDeadline(now: number, due: number, interval: number): number | null {
   if (now + 0.5 < due) return null;
   return (now - due >= interval ? now : due) + interval;
+}
+
+export function awaitingReplayPosition(player: PlayerTrajectory, time: number) {
+  const death = latestPastTime(player.deathTimes, time);
+  const returned = latestPastTime(player.redeployTimes, time);
+  if (death === null || returned === null || returned < death) return false;
+  return !player.track?.some(p => p.lifeStart !== undefined && p.t > death && p.t <= time);
 }
