@@ -439,3 +439,9 @@ export function sameReplayVehicle(a: Rider, b: Rider, p: { x: number; y: number 
   return !!a.vehicleId && a.vehicleId === b.vehicleId &&
     (/aircraft|c130/i.test(a.vehicleId) || Math.hypot(p.x - q.x, p.y - q.y) <= VEHICLE_JOIN_DISTANCE * 8192 / 100);
 }
+
+/** rAF 시각의 반올림을 허용하고, 탭 복귀 등 긴 공백은 한 프레임부터 다시 시작한다. */
+export function nextRenderDeadline(now: number, due: number, interval: number): number | null {
+  if (now + 0.5 < due) return null;
+  return (now - due >= interval ? now : due) + interval;
+}

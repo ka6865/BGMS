@@ -33,6 +33,7 @@ import {
   type Supported3DMapId,
 } from "@/lib/replay/mapCapabilities";
 import {
+  nextRenderDeadline,
   getActiveDeathTime,
   createBuildingIndex,
   findWaypointSegment,
@@ -1221,7 +1222,7 @@ function Replay3DContent() {
     resizeObserver.observe(containerRef.current);
 
     // [K] 렌더 프레임 루프 기동
-    let lastRenderTime = 0;
+    let renderDue = 0;
     const frameInterval = 1000 / renderProfile.targetFps;
     const followStep = new THREE.Vector3();
     const targetBeforeUpdate = new THREE.Vector3();
@@ -1254,11 +1255,9 @@ function Replay3DContent() {
 
     const animate = (now: number) => {
       animationFrameIdRef.current = requestAnimationFrame(animate);
-      const elapsed = now - lastRenderTime;
-      if (elapsed < frameInterval) {
-        return;
-      }
-      lastRenderTime = now;
+      const next = nextRenderDeadline(now, renderDue, frameInterval);
+      if (next === null) return;
+      renderDue = next;
 
       if (isPlayingRef.current || renderStateVersionRef.current > 0) {
         updateReplaySceneRef.current(currentTimeRef.current);

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  nextRenderDeadline,
   createBuildingIndex,
   findWaypointSegment,
   getActiveDeathTime,
@@ -214,4 +215,14 @@ describe("3D replay playback helpers", () => {
     expect(joinVehicleCluster(clusters, { name: "B", vehicleId: "Dacia", uniqueId: "v1", x: 10.1, z: 10 }).cluster.anchor).toBe("A");
     expect(joinVehicleCluster(clusters, { name: "C", vehicleId: "Dacia", uniqueId: "v2", x: 10.2, z: 10 }).cluster.anchor).toBe("C");
   });
+});
+
+it.each([[60,30],[60,60],[120,30],[144,60]])("%iHz에서 목표 %i회 렌더를 지킨다", (hz, fps) => {
+  let due = 0, count = 0;
+  for (let frame = 0; frame < hz * 10; frame++) {
+    const next = nextRenderDeadline(Math.round(frame * 10000 / hz) / 10, due, 1000 / fps);
+    if (next !== null) { due = next; count++; }
+  }
+  expect(count).toBe(fps * 10);
+  expect(nextRenderDeadline(60000, due, 1000 / fps)).toBe(60000 + 1000 / fps);
 });
