@@ -130,7 +130,7 @@ export default function ReplaySidebar({
           onClick={handleFetchTelemetry}
           disabled={isLoading || isMapLoading}
           title="전술 데이터 새로고침"
-          className="w-8 h-8 flex items-center justify-center rounded-lg border border-[#30363d] bg-[#21262d] hover:border-[#ff9f0a] hover:text-[#ff9f0a] text-[#8b949e] disabled:opacity-40 disabled:cursor-not-allowed transition-all cursor-pointer"
+          className="w-11 h-11 flex items-center justify-center rounded-lg border border-[#30363d] bg-[#21262d] hover:border-[#ff9f0a] hover:text-[#ff9f0a] text-[#8b949e] disabled:opacity-40 disabled:cursor-not-allowed transition-all cursor-pointer"
         >
           {isLoading || isMapLoading ? (
             <Loader2 className="w-4 h-4 animate-spin" />
@@ -148,7 +148,7 @@ export default function ReplaySidebar({
             <button
               key={label}
               onClick={toggle}
-              className="flex-1 flex items-center justify-center gap-1 py-1.5 rounded-lg border text-[11px] font-bold transition-all cursor-pointer"
+              className="flex-1 flex items-center justify-center gap-1 min-h-11 py-1.5 rounded-lg border text-[11px] font-bold transition-all cursor-pointer"
               style={{
                 backgroundColor: active ? `${activeColor}22` : "#21262d",
                 borderColor: active ? activeColor : "#30363d",
@@ -176,7 +176,7 @@ export default function ReplaySidebar({
             step="0.005"
             value={altitudeScale}
             onChange={(e) => setAltitudeScale(Number(e.target.value))}
-            className="w-full accent-[#ff9f0a] h-1 bg-[#30363d] rounded-lg appearance-none cursor-pointer"
+            className="w-full accent-[#ff9f0a] h-11 cursor-pointer"
           />
           <div className="flex justify-between text-[11px] text-[#8b949e]">
             <span>평면</span>

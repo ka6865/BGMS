@@ -195,12 +195,12 @@ function TelemetryPlayerPanel({
 
   if (isMinimized) {
     return (
-      <div className="absolute bottom-[max(1rem,env(safe-area-inset-bottom))] sm:bottom-8 max-h-[85dvh] left-1/2 transform -translate-x-1/2 w-max bg-[#1a1a1a]/95 backdrop-blur shadow-2xl rounded-full border border-[#444] z-[5000] flex items-center justify-between text-white font-sans px-4 py-2 gap-6">
+      <div className="absolute bottom-[max(1rem,env(safe-area-inset-bottom))] sm:bottom-8 [@media(max-height:480px)]:bottom-[max(0.25rem,env(safe-area-inset-bottom))] max-h-[85dvh] left-1/2 transform -translate-x-1/2 w-max bg-[#1a1a1a]/95 backdrop-blur shadow-2xl rounded-full border border-[#444] z-[5000] flex items-center justify-between text-white font-sans px-4 py-2 gap-6">
         <div className="flex items-center gap-3">
           <button 
             aria-label={isPlaying ? "일시정지" : "재생"}
             onClick={togglePlayback}
-            className="w-8 h-8 flex items-center justify-center bg-[#F2A900] rounded-full text-black hover:bg-yellow-400 active:scale-95 transition-all"
+            className="w-11 h-11 flex items-center justify-center bg-[#F2A900] rounded-full text-black hover:bg-yellow-400 active:scale-95 transition-all"
           >
             {isPlaying ? (
               <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/></svg>
@@ -233,7 +233,7 @@ function TelemetryPlayerPanel({
   }
 
   return (
-    <div className="absolute bottom-[max(1rem,env(safe-area-inset-bottom))] sm:bottom-8 max-h-[85dvh] left-1/2 transform -translate-x-1/2 w-[95%] sm:w-[560px] bg-[#1a1a1a]/95 backdrop-blur shadow-2xl rounded-2xl border border-[#333] z-[5000] flex flex-col overflow-y-auto overscroll-contain [&>*]:shrink-0 text-white font-sans">
+    <div className="absolute bottom-[max(1rem,env(safe-area-inset-bottom))] sm:bottom-8 [@media(max-height:480px)]:bottom-[max(0.25rem,env(safe-area-inset-bottom))] max-h-[85dvh] left-1/2 transform -translate-x-1/2 w-[95%] sm:w-[560px] bg-[#1a1a1a]/95 backdrop-blur shadow-2xl rounded-2xl border border-[#333] z-[5000] flex flex-col overflow-y-auto overscroll-contain [&>*]:shrink-0 text-white font-sans">
       
       {/* 처음 방문한 사람에게만 한 번 보이는 사용법 안내 */}
       {showHelpHint && (

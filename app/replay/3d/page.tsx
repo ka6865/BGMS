@@ -62,6 +62,7 @@ import { metersPerUnit } from "@/lib/replay/replayCamera";
 // PUBG 맵 크기 상수 (cm)
 const THREE_MAP_SIZE = 100; // Three.js 공간 상의 가로세로 크기
 const MOBILE_QUERY = "(max-width: 767px)";
+const COMPACT_QUERY = `${MOBILE_QUERY}, (max-height: 480px)`;
 const MOBILE_TERRAIN_SEGMENTS = 128;
 const DESKTOP_TERRAIN_SEGMENTS = 256;
 const MOBILE_RENDER_FPS = 30;
@@ -468,7 +469,7 @@ function Replay3DContent() {
 
 
   useEffect(() => {
-    const mobile = window.matchMedia(MOBILE_QUERY);
+    const mobile = window.matchMedia(COMPACT_QUERY);
     const applyViewportMode = () => setIsSidebarOpen(!mobile.matches);
     applyViewportMode();
     mobile.addEventListener("change", applyViewportMode);
@@ -1732,7 +1733,7 @@ function Replay3DContent() {
       // 정지 중에는 바뀐 것이 있어야 다시 그리므로 직접 알린다.
       renderStateVersionRef.current += 1;
     }
-    if (window.matchMedia(MOBILE_QUERY).matches) setIsSidebarOpen(false);
+    if (window.matchMedia(COMPACT_QUERY).matches) setIsSidebarOpen(false);
     setTrackingPlayer(null); // 단일 클릭 시 트래킹은 해제
   };
 
@@ -1750,7 +1751,7 @@ function Replay3DContent() {
       });
     }
 
-    if (window.matchMedia(MOBILE_QUERY).matches) setIsSidebarOpen(false);
+    if (window.matchMedia(COMPACT_QUERY).matches) setIsSidebarOpen(false);
     setTrackingPlayer(prev => (prev === name ? null : name));
   };
 
@@ -1856,7 +1857,7 @@ function Replay3DContent() {
       <button
         aria-expanded={isSidebarOpen} aria-label="선수 패널"
         onClick={() => setIsSidebarOpen(o => !o)}
-        className="hidden md:flex fixed md:absolute top-1/2 -translate-y-1/2 z-50 w-5 h-14 items-center justify-center bg-[#21262d] border border-[#30363d] rounded-r-lg text-[#8b949e] hover:text-[#ff9f0a] hover:bg-[#30363d] transition-all cursor-pointer"
+        className="hidden md:flex fixed md:absolute top-1/2 -translate-y-1/2 z-50 w-11 h-14 items-center justify-center bg-[#21262d] border border-[#30363d] rounded-r-lg text-[#8b949e] hover:text-[#ff9f0a] hover:bg-[#30363d] transition-all cursor-pointer"
         style={{ left: isSidebarOpen ? "288px" : "0px" }}
       >
         {isSidebarOpen ? <ChevronLeft className="w-3.5 h-3.5" /> : <ChevronRight className="w-3.5 h-3.5" />}

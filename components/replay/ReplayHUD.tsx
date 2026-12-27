@@ -35,7 +35,7 @@ export default function ReplayHUD({
   onToggleFollow,
 }: ReplayHUDProps) {
   return (
-    <div className="absolute left-3 top-3 flex flex-col gap-2 z-10 pointer-events-none sm:left-4 sm:top-4">
+    <div className="absolute left-3 top-3 flex flex-col gap-2 z-10 pointer-events-none sm:left-4 sm:top-4 landscape:[@media(max-height:480px)]:grid landscape:[@media(max-height:480px)]:grid-cols-2 landscape:[@media(max-height:480px)]:top-2">
       {/* 뒤로가기 + 모바일 사이드바 토글 (같은 행) */}
       <div className="flex items-center gap-2">
         <button
@@ -78,7 +78,7 @@ export default function ReplayHUD({
         type="button"
         onClick={onToggleFollow}
         title={followName ? "따라가기 해제" : "선수 따라가기"}
-        className="pointer-events-auto inline-flex min-h-8 w-fit max-w-[180px] items-center gap-1.5 rounded-lg border border-[#30363d] bg-[#161b22]/90 px-2.5 py-1.5 text-[11px] font-bold text-[#e6edf3] shadow-lg backdrop-blur transition-colors hover:border-[#ff9f0a]"
+        className="pointer-events-auto inline-flex min-h-11 w-fit max-w-[180px] items-center gap-1.5 rounded-lg border border-[#30363d] bg-[#161b22]/90 px-2.5 py-1.5 text-[11px] font-bold text-[#e6edf3] shadow-lg backdrop-blur transition-colors hover:border-[#ff9f0a]"
       >
         <LocateFixed className={`h-3.5 w-3.5 shrink-0 ${followName ? "text-[#ff9f0a]" : "text-[#8b949e]"}`} />
         <span className="truncate">{followName ?? "선수 따라가기"}</span>

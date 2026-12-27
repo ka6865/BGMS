@@ -100,9 +100,9 @@ export default function ReplayTimeline({
 
       <FightControls loopRange={loopRange} setLoopRange={setLoopRange} max={maxTimeMs} setSpeed={setPlaybackSpeed} deathMs={deathMs} setPlaying={setIsPlaying} speed={isPlaying ? playbackSpeed : 1} formatTime={formatTime} starts={fightStarts} time={currentTimeMs} seek={setCurrentTimeMs} />
       {/* 컨트롤 바 (모바일 반응형 2-row 최적화) */}
-      <div className="px-3 py-1 flex flex-col md:flex-row md:items-center justify-between gap-0 bg-[#161b22]/98 sm:px-4 md:py-2.5 md:gap-3">
+      <div className="px-3 py-1 flex flex-col sm:flex-row sm:items-center justify-between gap-0 bg-[#161b22]/98 sm:px-4 sm:py-2.5 sm:gap-3">
         {/* 1. 슬라이더 (모바일에선 1열 풀 배치로 넉넉하게 스크러빙) */}
-        <div className="w-full md:flex-1 order-1 md:order-2 min-w-0 px-1 md:px-4">
+        <div className="w-full sm:flex-1 order-1 sm:order-2 min-w-0 px-1 sm:px-4">
           <input
             data-replay-time="" aria-label="재생 위치" aria-valuetext={formatTime(currentTimeMs)}
             onPointerUp={e => e.currentTarget.blur()}
@@ -119,7 +119,7 @@ export default function ReplayTimeline({
         </div>
 
         {/* 2. 조작부 그룹 (모바일에선 2열 하단 가로 분배 배치) */}
-        <div className="w-full md:w-auto flex items-center justify-between gap-2.5 order-2 md:order-1 shrink-0">
+        <div className="w-full sm:w-auto flex items-center justify-between gap-2.5 order-2 sm:order-1 shrink-0">
           {/* 재생 버튼 & 리셋 */}
           <div className="flex items-center gap-2">
             <button
@@ -146,7 +146,7 @@ export default function ReplayTimeline({
           </div>
 
           {/* 시간 표시 */}
-          <div className="font-mono text-[11px] sm:text-xs md:text-sm font-bold whitespace-nowrap">
+          <div className="font-mono text-[11px] sm:text-xs sm:text-sm font-bold whitespace-nowrap">
             <span className="text-[#ff9f0a]">{formatTime(currentTimeMs)}</span>
             <span className="text-[#484f58] mx-1">/</span>
             <span className="text-[#8b949e]">{formatTime(maxTimeMs)}</span>
@@ -157,7 +157,7 @@ export default function ReplayTimeline({
             aria-label="재생 배속"
             value={playbackSpeed}
             onChange={(e) => setPlaybackSpeed(Number(e.target.value))}
-            className="min-h-11 bg-[#21262d] text-[#ff9f0a] text-[11px] font-bold border border-[#30363d] rounded-lg px-2 py-2 md:py-1.5 outline-none cursor-pointer"
+            className="min-h-11 bg-[#21262d] text-[#ff9f0a] text-[11px] font-bold border border-[#30363d] rounded-lg px-2 py-2 sm:py-1.5 outline-none cursor-pointer"
           >
             {REPLAY_SPEEDS.map((s) => (
               <option key={s} value={s}>
