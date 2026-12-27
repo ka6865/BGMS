@@ -35,6 +35,13 @@ describe("3D replay helpers", () => {
     expect(sampleTerrainHeight(terrain, 0, 0)).toBe(25);
   });
 
+  it("경사면에서 반대쪽 삼각형 높이가 지면에 섞이지 않는다", () => {
+    const terrain = { grid: [[0, 0], [0, 40]], size: 2 };
+    expect(sampleTerrainHeight(terrain, -25, -25)).toBe(0);
+    expect(sampleTerrainHeight(terrain, 0, 0)).toBe(0);
+    expect(sampleTerrainHeight(terrain, 25, 25)).toBe(20);
+  });
+
   it("uses the greatest timestamp even when replay events arrive out of order", () => {
     expect(getReplayMaxTime([{ relativeTimeMs: 120_000 }, { relativeTimeMs: 10_000 }])).toBe(120_000);
     expect(getReplayMaxTime([{ relativeTimeMs: -1 }, { relativeTimeMs: "bad" }])).toBe(300_000);

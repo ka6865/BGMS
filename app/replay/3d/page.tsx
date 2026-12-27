@@ -750,7 +750,8 @@ function Replay3DContent() {
     const data = heightmapDataRef.current;
     if (!data) return null;
     const pixel = threeToHeightmapPixel(threeX, threeZ, THREE_MAP_SIZE, data.width, data.height);
-    return heightmapElevationMeters(data.pixels[(pixel.y * data.width + pixel.x) * 4]);
+    const offset = (pixel.y * data.width + pixel.x) * 4;
+    return data.pixels[offset + 3] === 0 ? null : heightmapElevationMeters(data.pixels[offset]);
   }, []);
 
   const getTerrainHeight = useCallback((threeX: number, threeZ: number): number => {

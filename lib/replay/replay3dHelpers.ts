@@ -60,9 +60,10 @@ export function sampleTerrainHeight(
   const h21 = at(iy1, ix2);
   const h12 = at(iy2, ix1);
   const h22 = at(iy2, ix2);
-  const h1 = h11 * (1 - fx) + h21 * fx;
-  const h2 = h12 * (1 - fx) + h22 * fx;
-  return h1 * (1 - fy) + h2 * fy;
+  // PlaneGeometry는 좌하단과 우상단을 잇는다. 선수·차량과 건물 바닥도 같은 삼각형 위에 둔다.
+  return fx + fy <= 1
+    ? h11 * (1 - fx - fy) + h21 * fx + h12 * fy
+    : h22 * (fx + fy - 1) + h12 * (1 - fx) + h21 * (1 - fy);
 }
 
 /** Returns the greatest non-negative finite replay timestamp, or the default when absent. */
