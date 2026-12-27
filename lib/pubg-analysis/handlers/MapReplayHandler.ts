@@ -3,6 +3,19 @@ import { classifyDamageCause, classifyThrowable } from '../replayEventKinds';
 
 const actorLocation = (actor: any) => actor?.location ?? actor?.loc;
 
+// 차종이 다른 두 기록의 식별자나 좌석은 섞지 않는다.
+function replayVehicle(event: any, actor: any) {
+  const top = event.vehicle;
+  const nested = actor?.vehicle;
+  if (!nested?.vehicleId || (top?.vehicleId && top.vehicleId !== nested.vehicleId)) return top ?? nested;
+  if (top?.vehicleUniqueId != null && String(top.vehicleUniqueId) !== String(nested.vehicleUniqueId)) return top;
+  return {
+    vehicleId: nested.vehicleId,
+    vehicleUniqueId: top?.vehicleUniqueId ?? nested.vehicleUniqueId,
+    seatIndex: top?.seatIndex ?? nested.seatIndex,
+  };
+}
+
 const altitude = (loc: any) => Number.isFinite(loc?.z) ? loc.z / 100 : undefined;
 
 /**
@@ -154,7 +167,7 @@ export class MapReplayHandler extends BaseHandler {
     this.state.lastPosByPlayer.set(char.name, { x: loc?.x ?? 0, y: loc?.y ?? 0 });
 
     // 🎯 차량 동승 유령 버그 해결: LogPlayerPosition 시점에 최상위 vehicle 정보 또는 캐릭터 내의 vehicle 정보를 매치
-    const vehicle = e.vehicle ?? char.vehicle;
+    const vehicle = replayVehicle(e, char);
     const vehicleId = vehicle?.vehicleId || null;
     // vehicleId는 차종 이름이라 같은 종류의 차량을 구분하지 못한다. 차량 한 대는 vehicleUniqueId로 식별한다.
     const vehicleUniqueId = vehicle?.vehicleUniqueId != null ? String(vehicle.vehicleUniqueId) : null;
@@ -215,7 +228,8 @@ export class MapReplayHandler extends BaseHandler {
     const charLoc = victimLoc ?? attackerLoc ?? { x: 0, y: 0 };
     const isSystemName = ["환경/자연사", "알 수 없음", "자가부활", "자연사"].includes(attackerName);
     // V2에서 킬을 올린 플레이어가 있으면 해당 플레이어의 피해 기록을 사용한다.
-    const killDamage = e.killer ? e.killerDamageInfo : e.finishDamageInfo;
+    const sameFinisher = !!e.killer?.accountId && e.killer.accountId === e.finisher?.accountId;
+    const killDamage = e.killer ? e.killerDamageInfo ?? (sameFinisher ? e.finishDamageInfo : undefined) : e.finishDamageInfo;
     
     this.state.mapEvents.push({
       type: isKill ? "kill" : (isGroggy ? "groggy" : "revive"),
@@ -297,6 +311,7 @@ export class MapReplayHandler extends BaseHandler {
   private handleVehicle(e: any, elapsed: number, isRide: boolean) {
     const char = e.character || e.attacker;
     if (char) {
+      const vehicle = replayVehicle(e, char);
       this.state.mapEvents.push({
         type: isRide ? "ride" : "leave",
         time: e._D,
@@ -305,10 +320,10 @@ export class MapReplayHandler extends BaseHandler {
         accountId: char.accountId,
         teamId: char.teamId,
         isTeam: this.isTeammate(char),
-        seatIndex: e.vehicle?.seatIndex,
+        seatIndex: vehicle?.seatIndex,
         z: altitude(actorLocation(char)),
-        vehicle: e.vehicle?.vehicleId,
-        vehicleUniqueId: e.vehicle?.vehicleUniqueId != null ? String(e.vehicle.vehicleUniqueId) : undefined,
+        vehicle: vehicle?.vehicleId,
+        vehicleUniqueId: vehicle?.vehicleUniqueId != null ? String(vehicle.vehicleUniqueId) : undefined,
         x: this.scaleX(actorLocation(char)?.x ?? 0),
         y: this.scaleY(actorLocation(char)?.y ?? 0),
       });

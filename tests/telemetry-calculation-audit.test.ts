@@ -373,3 +373,30 @@ it.each([undefined, 0, -250])('공유 원본에서 위치 및 사망 높이 %s�
   expect(state.mapEvents[0].z).toBe(meters);
   expect(state.mapEvents[1].victimZ).toBe(meters);
 });
+
+it('빈 차량 객체와 좌석 0, 블루칩 요청·재투입·소생을 구분한다', () => {
+  const { state } = positionSetup();
+  const handler = new MapReplayHandler(state);
+  const actor = { name: 'me', accountId: 'a', vehicle: { vehicleId: 'car', vehicleUniqueId: 33, seatIndex: 0 } };
+  const events = [
+    { _T: 'LogPlayerPosition', character: actor, vehicle: {} },
+    { _T: 'LogVehicleRide', character: actor, vehicle: {} },
+    { _T: 'LogPlayerRecall', recalledPlayers: [{ character: actor }] },
+    { _T: 'LogPlayerRevive', victim: actor, reviveType: 'bluechip' },
+    { _T: 'LogPlayerRevive', victim: actor },
+  ];
+  events.forEach((e, i) => handler.handleEvent(projectTelemetryEvent(e), i, i));
+  expect(state.mapEvents).toMatchObject([
+    { type: 'position', vehicleId: 'car', vehicleUniqueId: '33' },
+    { type: 'ride', vehicle: 'car', seatIndex: 0, vehicleUniqueId: '33' },
+    { type: 'recall_pending', name: 'me' }, { type: 'create', name: 'me' }, { type: 'revive' },
+  ]);
+});
+
+it('동일한 처치자일 때만 마무리 무기를 대신 쓴다', () => {
+  const { state } = positionSetup();
+  const handler = new MapReplayHandler(state);
+  for (const accountId of ['a', 'b']) handler.handleEvent({ _T: 'LogPlayerKillV2', victim: { name: 'v' },
+    killer: { accountId: 'a' }, finisher: { accountId }, finishDamageInfo: { damageCauserName: 'gun' } }, 0, 0);
+  expect(state.mapEvents.map((e: any) => e.weapon)).toEqual(['gun', '']);
+});
