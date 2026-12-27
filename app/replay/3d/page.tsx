@@ -416,6 +416,8 @@ function Replay3DContent() {
     width: number;
     height: number;
   } | null>(null);
+  // 지형·건물은 미터 높이로 한 번만 만들고 월드 Y축만 확대한다.
+  const terrainGroupRef = useRef<THREE.Group | null>(null);
   const terrainGridRef = useRef<TerrainGrid | null>(null);
   // 맵 좌표가 건물 안인지 묻는 함수. 옥상 선수를 지면에 붙이지 않는 데 쓴다.
   const buildingIndexRef = useRef<((x: number, y: number) => boolean) | null>(null);
@@ -754,7 +756,7 @@ function Replay3DContent() {
   const getTerrainHeight = useCallback((threeX: number, threeZ: number): number => {
     // 1) 3D 지형 메쉬와 동일한 격자 기준의 이중 선형 보간 캐시가 있는 경우 우선 사용
     if (terrainGridRef.current) {
-      return sampleTerrainHeight(terrainGridRef.current, threeX, threeZ, THREE_MAP_SIZE);
+      return sampleTerrainHeight(terrainGridRef.current, threeX, threeZ, THREE_MAP_SIZE) * altitudeScale;
     }
     // 2) 폴백: 캐시가 아직 로드되지 않은 경우 하이트맵 픽셀을 직접 쿼리
     const ground = getGroundMeters(threeX, threeZ);
@@ -986,7 +988,10 @@ function Replay3DContent() {
     mapMesh = terrainMesh;
     terrainMesh.rotation.x = -Math.PI / 2;
     terrainMesh.position.y = 0;
-    scene.add(terrainMesh);
+    const terrainGroup = new THREE.Group();
+    terrainGroupRef.current = terrainGroup;
+    terrainGroup.add(terrainMesh);
+    scene.add(terrainGroup);
     mapMeshRef.current = terrainMesh;
 
     // Load map elevation details asynchronously for supported maps
@@ -1029,7 +1034,7 @@ function Replay3DContent() {
               const pixelIdx = (pixel.y * heightmapImg.width + pixel.x) * 4;
               let finalElevation = 0;
               if (pixels[pixelIdx + 3] !== 0) { // Skip transparent pixels if any
-                finalElevation = heightmapElevationMeters(pixels[pixelIdx]) * altitudeScale;
+                finalElevation = heightmapElevationMeters(pixels[pixelIdx]);
                 posAttr.setZ(i, finalElevation);
               }
 
@@ -1064,7 +1069,7 @@ function Replay3DContent() {
       buildingsPlaced = true;
       const unit = THREE_MAP_SIZE / 8192;
       // 경사면에서 바닥이 뜨지 않도록 지면 아래로 조금 묻는다.
-      const sink = 3 * altitudeScale;
+      const sink = 3;
       const mesh = new THREE.InstancedMesh(buildingGeo, buildingMat, buildingData.length);
       const matrix = new THREE.Matrix4();
       const rotation = new THREE.Quaternion();
@@ -1075,14 +1080,14 @@ function Replay3DContent() {
         const centerX = x * unit - THREE_MAP_SIZE / 2;
         const centerZ = y * unit - THREE_MAP_SIZE / 2;
         const base = sampleTerrainHeight(terrain, centerX, centerZ, THREE_MAP_SIZE);
-        const height = heightM * altitudeScale;
+        const height = heightM;
         position.set(centerX, base + (height - sink) / 2, centerZ);
         // 이미지 좌표(y 아래)의 시계 방향 각도라 Three.js Y축 회전은 부호가 반대다.
         rotation.setFromAxisAngle(up, (-angleDeg * Math.PI) / 180);
         size.set(width * unit, height + sink, length * unit);
         mesh.setMatrixAt(index, matrix.compose(position, rotation, size));
       });
-      scene.add(mesh);
+      terrainGroup.add(mesh);
       renderStateVersionRef.current += 1;
     }
     fetch(`/assets/map/${selectedMap}_Buildings.json`)
@@ -1181,7 +1186,7 @@ function Replay3DContent() {
       playerDropLinesRef.current[player.name] = dropLine;
 
       // 마지막 꼭짓점 하나를 현재 위치로 덮어 경로 끝이 마커에 붙도록 원본 좌표를 따로 둔다.
-      const points = (player.track ?? player.waypoints).map(wp => convertTo3D(wp.x, wp.y, wp.z ?? samplePosition(player.waypoints, wp.t)?.z ?? 0, altitudeScale));
+      const points = (player.track ?? player.waypoints).map(wp => convertTo3D(wp.x, wp.y, wp.z ?? samplePosition(player.waypoints, wp.t)?.z ?? 0, 1));
       const lineGeo = new THREE.BufferGeometry().setFromPoints(points);
       lineGeo.setDrawRange(0, 0);
       const line = new THREE.Line(lineGeo, new THREE.LineBasicMaterial({
@@ -1318,6 +1323,7 @@ function Replay3DContent() {
     // [L] 메모리 누수 방지 리소스 수소 폐기
     return () => {
       isSceneActive = false;
+      terrainGroupRef.current = null;
       resizeObserver.disconnect();
       if (animationFrameIdRef.current) {
         cancelAnimationFrame(animationFrameIdRef.current);
@@ -1361,7 +1367,7 @@ function Replay3DContent() {
       if (sceneRef.current === scene) sceneRef.current = null;
       if (controlsRef.current === controls) controlsRef.current = null;
     };
-  }, [convertTo3D, players, selectedMap, altitudeScale, carePackages]);
+  }, [convertTo3D, players, selectedMap, carePackages]);
 
   // 5. 재생 시간 경과 틱 관리
   useEffect(() => {
@@ -1416,6 +1422,9 @@ function Replay3DContent() {
   // 6. 시간에 따른 실시간 마커 및 자기장 위치 갱신 동기화
   const updateReplayScene = useCallback((frameTimeMs: number) => {
     const currentTimeMs = frameTimeMs;
+    // 평면에서도 법선 변환 행렬이 역행렬을 갖도록 한다.
+    const verticalScale = Math.max(altitudeScale, 1e-9);
+    if (terrainGroupRef.current) terrainGroupRef.current.scale.y = verticalScale;
     const markerTextures = markerTexturesRef.current;
     const followedPlayer = trackingPlayer ? players.find((p) => p.name === trackingPlayer) : undefined;
     let followedPos: THREE.Vector3 | null = null;
@@ -1560,6 +1569,7 @@ function Replay3DContent() {
       // 지나온 경로만 그리고, 마지막 꼭짓점을 현재 위치로 옮겨 경로 끝을 마커에 붙인다.
       const line = playerLinesRef.current[player.name];
       if (line) {
+        line.scale.y = verticalScale;
         line.visible = showTrajectories && !isHidden;
         const original = line.userData.original as Float32Array;
         const lineAttr = line.geometry.attributes.position;
@@ -1573,7 +1583,7 @@ function Replay3DContent() {
           line.userData.headIndex = -1;
         } else {
           array[headIndex * 3] = position.x;
-          array[headIndex * 3 + 1] = position.y;
+          array[headIndex * 3 + 1] = position.y / verticalScale;
           array[headIndex * 3 + 2] = position.z;
           line.userData.headIndex = headIndex;
           const start = path.findLastIndex(p => "lifeStart" in p && p.t <= currentTimeMs);
