@@ -1804,7 +1804,7 @@ function Replay3DContent() {
     const unit = 8192 / THREE_MAP_SIZE;
     router.push(replayViewUrl(selectedMap, matchId, nickname, platform,
       currentTimeRef.current, playbackSpeed, trackingPlayer, {
-        center: target && { lat: 4096 - target.z * unit, lng: 4096 + target.x * unit },
+        center: target ? { lat: 4096 - target.z * unit, lng: 4096 + target.x * unit } : view.center,
         hidden: [...hiddenPlayers], zone: showBluezone, loop: loopRange,
       }));
   };
