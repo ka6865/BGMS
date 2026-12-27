@@ -133,14 +133,14 @@ function TelemetryPlayerPanel({
   const [showTeamDown, setShowTeamDown] = useState(true);
   const [showOnlyTeam, setShowOnlyTeam] = useState(true); // 아군 이벤트만 보기 추가 (Timeline 전용)
   const [isMinimized, setIsMinimized] = useState(false); // 패널 숨기기 상태
-  // 선수·필터·레이어 설정은 접어 두고 재생 줄만 보여 지도를 가리지 않는다.
   const followOptions = React.useMemo(() => {
     const names = new Map(teamNames.map(name => [name.toLowerCase(), name]));
     for (const e of events) {
-      if (e.type === "position" && e.name && !names.has(e.name.toLowerCase())) names.set(e.name.toLowerCase(), e.name);
+      if (e.type === "position" && e.relativeTimeMs >= 0 && e.name && !names.has(e.name.toLowerCase())) names.set(e.name.toLowerCase(), e.name);
     }
     return [...names.values()];
   }, [events, teamNames]);
+  // 선수·필터·레이어 설정은 접어 두고 재생 줄만 보여 지도를 가리지 않는다.
   const [isExpanded, setIsExpanded] = useState(false);
 
   // 경과 시간 포맷팅 (mm:ss)

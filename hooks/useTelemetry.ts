@@ -387,7 +387,7 @@ export function useTelemetry(
           if (ev.victim === rawName) {
             if (ev.type === "kill") {
               s.isInVehicle = false; s.vehicleId = undefined; s.vehicleUniqueId = undefined;
-              s.awaitingPosition = false; s.isDead = true; s.isGroggy = false; s.health = 0; s.lastDeathMs = ev.relativeTimeMs; 
+              s.awaitingPosition = false; s.isDead = true; s.isGroggy = false; s.health = 0; s.lastDeathMs = ev.relativeTimeMs;
               s.deathX = ev.victimX || s.x || 0; s.deathY = ev.victimY || s.y || 0;
             } else {
               s.isGroggy = true; s.isDead = false; s.health = 0;
