@@ -328,6 +328,8 @@ export function joinVehicleCluster(
   const sameType = (cluster: VehicleCluster) => cluster.vehicleId === rider.vehicleId
     && !(cluster.uniqueId && uniqueId && cluster.uniqueId !== uniqueId);
   let cluster = (uniqueId ? clusters.find((c) => c.uniqueId === uniqueId) : undefined)
+    // 시작 수송기는 한 대지만, 첫 위치가 기록된 시각이 달라 탑승자가 수백 m씩 벌어진다.
+    ?? clusters.find((c) => !uniqueId && !c.uniqueId && rider.vehicleId === "DummyTransportAircraft_C" && sameType(c))
     ?? clusters.find((c) => c.anchor === rider.previousAnchor && sameType(c) && distance(c) <= VEHICLE_KEEP_DISTANCE)
     ?? clusters.find((c) => sameType(c) && distance(c) <= VEHICLE_JOIN_DISTANCE);
   if (!cluster) {

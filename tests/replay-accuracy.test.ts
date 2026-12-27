@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { sameReplayVehicle, shouldMarkPlayerDeadFromHealth } from "@/lib/replay/replay3dHelpers";
+import { joinVehicleCluster, sameReplayVehicle, shouldMarkPlayerDeadFromHealth } from "@/lib/replay/replay3dHelpers";
 
 it("기절 중 0과 소생 전 마지막 0은 사망이 아니다", () => {
   const knock = { groggy: [157687], ends: [213374] };
@@ -90,4 +90,11 @@ it("이어 보기에서 처음 URL보다 현재 추적 선수를 우선한다", 
   expect(Object.fromEntries(params)).toEqual({follow:"B",speed:"4",t:"15.001"});
   setReplayMoment(params, 15001, 4, null);
   expect(params.get("follow")).toBe("");
+});
+
+it("시작 수송기는 첫 관측 거리가 멀어도 한 대로 그린다", () => {
+  const a = { name: "A", vehicleId: "DummyTransportAircraft_C", x: 0, z: 3 };
+  const clusters = [joinVehicleCluster([], a).cluster];
+  expect(joinVehicleCluster(clusters, { ...a, name: "B", x: 10 }).seat).toBe(1);
+  expect(joinVehicleCluster(clusters, { ...a, name: "C", x: 10, vehicleId: "RedeployAircraft_C" }).seat).toBe(0);
 });

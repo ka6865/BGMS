@@ -1538,6 +1538,7 @@ function Replay3DContent() {
           && Math.hypot(position.x - followedPos.x, position.z - followedPos.z) <= enemyLabelRange;
         // 실제 표시는 렌더 루프가 화면에서 겹치는지 보고 정한다.
         nameSprite.userData.wanted = !isHidden && showNames && !isDead
+          && (vehicleId !== "DummyTransportAircraft_C" || seat === 0)
           && (player.isTeam || player.name === trackingPlayer || isNearFollowed);
         nameSprite.userData.seat = labelLift;
         nameSprite.userData.priority = player.name === trackingPlayer ? 0 : player.isTeam ? 1 : 2;
