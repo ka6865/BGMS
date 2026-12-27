@@ -461,9 +461,10 @@ export const TelemetryCanvasLayer = ({
       const hidden = (name:string) => (dataRef.current.hiddenPlayers || []).some((value:string) => value.trim().toLowerCase() === name.trim().toLowerCase());
       // 이름 자동 표시: 아군, 따라가는 선수, 최근 아군과 교전한 상대. "전체"면 모두 표시한다.
       const opponents = recentOpponents(engagementsRef.current, currentTimeMs);
+      const nickname = dataRef.current.nickname?.trim().toLowerCase();
       const followed = (dataRef.current.followPlayer || "").trim().toLowerCase();
       const showName = (player: any) => {
-        if (dataRef.current.showPlayerNames || player.name === dataRef.current.nickname || !player.isEnemy) return true;
+        if (dataRef.current.showPlayerNames || player.name.trim().toLowerCase() === nickname || !player.isEnemy) return true;
         const name = String(player.name || "").trim().toLowerCase();
         return name === followed || opponents.has(name);
       };
@@ -587,7 +588,7 @@ export const TelemetryCanvasLayer = ({
       const nameLabels: NameLabel[] = [];
       const labelPriority = (player: any) => {
         const name = String(player.name || "").trim().toLowerCase();
-        if (player.name === dataRef.current.nickname) return 0;
+        if (player.name.trim().toLowerCase() === nickname) return 0;
         if (followed && name === followed) return 1;
         return player.isEnemy ? 3 : 2;
       };
@@ -595,7 +596,7 @@ export const TelemetryCanvasLayer = ({
         if (p.isDead || p.awaitingPosition || hidden(p.name)) return;
         const pos = getInterpolatedPos(p.name, currentTimeMs) || { x: p.x, y: p.y };
         const pt = getPoint(pos.y, pos.x);
-        const isMe = p.name === dataRef.current.nickname;
+        const isMe = p.name.trim().toLowerCase() === nickname;
         const isGroggy = p.isGroggy;
         const radius = isMe ? 12 : 9;
 
@@ -711,6 +712,9 @@ export const TelemetryCanvasLayer = ({
       if (dataRef.current?.isPlaying) requestDraw();
     };
 
+    // 일시정지 중에도 교전 목록이나 설정 패널이 커지면 추적 위치를 옮긴다.
+    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(() => requestDraw());
+    document.querySelectorAll("[data-replay-feed], [data-replay-panel]").forEach(el => observer?.observe(el));
     requestDrawRef.current = requestDraw;
     map.on("viewreset move moveend zoom zoomend resize", requestDraw);
     map.on("dragstart", cancelFollowOnDrag);
@@ -724,6 +728,7 @@ export const TelemetryCanvasLayer = ({
     map.on("zoomend", onZoomEnd);
     requestDraw();
     return () => {
+      observer?.disconnect();
       map.off("viewreset move moveend zoom zoomend resize", requestDraw);
       map.off("dragstart", cancelFollowOnDrag);
       container.removeEventListener("wheel", cancelAutoZoomOnUserZoom);

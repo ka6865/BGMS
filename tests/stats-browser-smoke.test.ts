@@ -959,6 +959,8 @@ describeBrowser("stats browser smoke", () => {
         }));
         await page.click('[aria-label="리플레이 설정"]');
         await page.waitForSelector("[data-replay-feed]", { hidden: true });
+        expect(await page.$$eval("[data-replay-feed] button[aria-expanded]", buttons =>
+          buttons.some(button => button.textContent?.includes("팀 교전 기록")))).toBe(true);
         expect(await page.$eval('[aria-label="재생 종료"]', button => {
           const r = button.getBoundingClientRect();
           return button.contains(document.elementFromPoint(r.right - 5, r.bottom - 5));

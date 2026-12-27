@@ -121,6 +121,7 @@ function getWeaponName(raw: string): string {
 
 
 export default function KillFeed({ events, currentTimeMs, teamNames, playbackSpeed }: KillFeedProps) {
+  const [showMore, setShowMore] = useState(false);
   const [isLogOpen, setIsLogOpen] = useState(false);
   const [showOnlyTeam, setShowOnlyTeam] = useState(true);
   const windowMs = replayFeedWindowMs(playbackSpeed);
@@ -157,6 +158,12 @@ export default function KillFeed({ events, currentTimeMs, teamNames, playbackSpe
       
       {/* 보기 필터 토글 */}
       <div className="flex justify-end gap-1 mb-0.5">
+        {recentEvents.length > 2 && (
+          <button type="button" aria-expanded={showMore} onClick={() => setShowMore(value => !value)}
+            className="md:hidden min-h-11 min-w-11 rounded bg-black/80 px-2 text-xs text-white">
+            {showMore ? "접기" : "+" + (recentEvents.length - 2) + "건"}
+          </button>
+        )}
         <button
           aria-pressed={!showOnlyTeam}
           onClick={() => setShowOnlyTeam(false)}
@@ -198,7 +205,7 @@ export default function KillFeed({ events, currentTimeMs, teamNames, playbackSpe
           return (
             <div
               key={`live-${i}`}
-              className={`flex flex-col rounded-lg backdrop-blur-sm shadow-lg border overflow-hidden transition-all ${isTeamVictim ? 'border-red-500/50 scale-105' : 'border-white/10'}`}
+              className={`${i >= 2 && !showMore ? "max-md:hidden" : ""} flex flex-col rounded-lg backdrop-blur-sm shadow-lg border overflow-hidden transition-all ${isTeamVictim ? 'border-red-500/50 scale-105' : 'border-white/10'}`}
               style={{
                 backgroundColor: isTeamVictim ? "rgba(45,0,0,0.85)" : (isTeamAttacker ? "rgba(10,10,10,0.92)" : "rgba(30,30,30,0.6)"),
                 borderColor: isInvolved ? undefined : "rgba(255,255,255,0.1)",
@@ -249,8 +256,9 @@ export default function KillFeed({ events, currentTimeMs, teamNames, playbackSpe
       {/* 팀 교전 기록 토글 버튼 */}
       {allEvents.length > 0 && (
         <button
+          aria-expanded={isLogOpen}
           onClick={() => setIsLogOpen((p) => !p)}
-          className="flex items-center justify-between w-full px-2.5 py-1.5 rounded-lg text-xs font-bold border transition-all"
+          className="flex min-h-11 items-center justify-between w-full px-2.5 py-1.5 rounded-lg text-xs font-bold border transition-all"
           style={{
             backgroundColor: isLogOpen ? "rgba(242,169,0,0.15)" : "rgba(10,10,10,0.85)",
             borderColor: "#F2A90066",
