@@ -788,9 +788,7 @@ const MapShell = memo(({
                   />
                 </div>
                 {safeTelemetryEvents.length > 0 && (
-                  <div className={isMobile ? "translate-y-[-60px]" : ""}>
-                    <KillFeed events={safeTelemetryEvents} currentTimeMs={currentTimeMs} teamNames={safeTeamNames} playbackSpeed={playbackSpeed} />
-                  </div>
+                  <KillFeed events={safeTelemetryEvents} currentTimeMs={currentTimeMs} teamNames={safeTeamNames} playbackSpeed={playbackSpeed} />
                 )}
               </>
             )}

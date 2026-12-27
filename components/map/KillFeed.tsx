@@ -157,7 +157,7 @@ export default function KillFeed({ events, currentTimeMs, teamNames, playbackSpe
   const teamDowned = allEvents.filter((e) => (e as any).isTeamVictim && e.type === "groggy").length;
 
   return (
-    <div className="absolute top-[20px] md:top-[80px] right-3 md:right-4 z-[4500] flex flex-col gap-1.5 pointer-events-auto select-none" style={{ maxWidth: "280px" }}>
+    <div className="absolute top-16 md:top-20 right-3 md:right-4 z-[900] max-h-[40%] overflow-y-auto [&>*]:shrink-0 flex flex-col gap-1.5 pointer-events-auto select-none" style={{ maxWidth: "280px" }}>
       
       {/* 보기 필터 토글 */}
       <div className="flex justify-end gap-1 mb-0.5">
