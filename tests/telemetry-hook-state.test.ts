@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import { readFileSync } from "node:fs";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -258,6 +259,24 @@ describe("useTelemetry 재생 상태 보간", () => {
       expect(me.deaths ?? 0).toBe(deaths);
       expect(me.returnedAtMs).toBe(time >= 4100 ? 4100 : undefined);
     }
+  });
+
+  it("공개 스쿼드 경기에서 복귀 대기와 누적 사망 수가 탐색 방향에 무관하다", async () => {
+    const data = JSON.parse(readFileSync("public/learn/replays/2026-09-22-squad.json", "utf8"));
+    fetchTelemetryPayloadMock.mockResolvedValue(data);
+    const {result} = renderHook(() => useTelemetry(data.identity.matchId, "Curry77777", "steam", "full", "Erangel"));
+    await waitFor(() => expect(result.current.events).toHaveLength(data.events.length));
+    const seek = (time: number) => {
+      act(() => result.current.setCurrentTimeMs(time));
+      return result.current.playheadRef.current.states;
+    };
+    const gap = seek(540309);
+    expect(gap.curry77777).toMatchObject({awaitingPosition:true, deaths:1});
+    expect(seek(542463).curry77777).toMatchObject({awaitingPosition:false, returnedAtMs:542463, deaths:1});
+    const end = seek(result.current.maxTimeMs);
+    expect([end.curry77777.deaths, end.damx1ng.deaths, end.wuhusihai_yanque.deaths]).toEqual([1,2,2]);
+    expect(seek(540309)).toEqual(gap);
+    expect(seek(result.current.maxTimeMs)).toEqual(end);
   });
 
   it("긴 순방향 탐색과 처음부터 재구성한 팀·차량·사망 상태가 같다", async () => {
