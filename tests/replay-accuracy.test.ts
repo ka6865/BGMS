@@ -9,11 +9,25 @@ it("기절 중 0과 소생 전 마지막 0은 사망이 아니다", () => {
   expect(shouldMarkPlayerDeadFromHealth([], [], 220000, 0, 220000, knock)).toBe(true);
 });
 
-import { buildReplayTracks, samplePosition } from "@/lib/replay/replayInterpolation";
+import { approachDeath, buildReplayTracks, samplePosition } from "@/lib/replay/replayInterpolation";
 it("사망 뒤 위치는 버리고 첫 복귀 좌표로 선을 잇지 않는다", () => {
   const position = (relativeTimeMs: number, x: number) => ({ type: "position", relativeTimeMs, name: "P", x, y: 2 });
   const track = buildReplayTracks([position(0, 1), { type: "kill", victim: "P", victimX: 5, victimY: 6, relativeTimeMs: 10 },
     position(12, 999), { type: "create", name: "P", relativeTimeMs: 20 }, position(30, 900)]).get("p");
   expect(samplePosition(track, 25)?.x).toBe(5);
   expect(track?.at(-1)?.lifeStart).toBe(30);
+});
+
+it("사망 직전 피격에도 지상 높이를 보존하고 다음 생명까지 보간하지 않는다", () => {
+  const track = buildReplayTracks([
+    { type: "position", name: "p", relativeTimeMs: 0, x: 1, y: 1, z: 30 },
+    { type: "damage", victimName: "p", relativeTimeMs: 2000, x: 3, y: 1, damage: 5 },
+    { type: "kill", victim: "p", relativeTimeMs: 8000, victimX: 9, victimY: 1 },
+    { type: "position", name: "p", relativeTimeMs: 9000, x: 9, y: 1, z: 31, health: 0 },
+    { type: "create", name: "p", relativeTimeMs: 50000 },
+    { type: "position", name: "p", relativeTimeMs: 60000, x: 900, y: 1, z: 1000 },
+  ]).get("p");
+  expect(approachDeath(track, 4000)).toMatchObject({ x: 5, z: 30 });
+  expect(samplePosition(track, 8000)?.z).toBe(30);
+  expect(approachDeath(track?.filter(p => p.t !== 2000), 4000)?.x).toBe(5);
 });

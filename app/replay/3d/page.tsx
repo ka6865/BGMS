@@ -49,7 +49,7 @@ import {
 } from "@/lib/replay/replay3dHelpers";
 import { heightmapElevationMeters, heightmapUrl, threeToHeightmapPixel } from "@/lib/heightmapCoords";
 import { collectTeamEngagements, findFightStarts } from "@/lib/replay/replayEngagements";
-import { buildReplayTracks, sampleCombatSegment, samplePosition } from "@/lib/replay/replayInterpolation";
+import { approachDeath, buildReplayTracks, sampleCombatSegment, samplePosition } from "@/lib/replay/replayInterpolation";
 import { MAX_POSITION_INTERPOLATION_GAP_MS } from "@/lib/pubg-analysis/telemetryContract";
 import { isCombatDamageCause } from "@/lib/pubg-analysis/replayEventKinds";
 import { SQUAD_COLORS, enemyTeamColor } from "@/lib/replay/squadColors";
@@ -1451,7 +1451,7 @@ function Replay3DContent() {
         if (drop) drop.visible = false;
         return;
       }
-      const death = deathTimeMs === null ? null : samplePosition(path, deathTimeMs);
+      const death = deathTimeMs === null ? approachDeath(path, currentTimeMs) : samplePosition(path, deathTimeMs);
       const position = death ? convertTo3D(death.x, death.y, death.z ?? 0, altitudeScale) : state.position.clone();
 
       // 지상 선수 높이: 고해상도 하이트맵 기준 지면 위 높이를 구해 화면의 지형 메쉬 위에 그만큼 올린다.

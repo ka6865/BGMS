@@ -67,7 +67,9 @@ export function buildReplayTracks(events: readonly unknown[]) {
     track.push(...points.values());
     track.sort((a, b) => a.t - b.t);
   });
-  for (const event of events as readonly any[]) {
+  const lifecycle = (events as readonly any[]).filter(e => (e?.type === "create" || e?.type === "kill") &&
+    isFiniteNumber(e.relativeTimeMs)).sort((a, b) => a.relativeTimeMs - b.relativeTimeMs);
+  for (const event of lifecycle) {
     if (event?.type !== "kill" || typeof event.victim !== "string" || !isFiniteNumber(event.relativeTimeMs)) continue;
     const key = event.victim.trim().toLowerCase();
     const track = tracks.get(key);
@@ -77,9 +79,9 @@ export function buildReplayTracks(events: readonly unknown[]) {
     const valid = isFiniteNumber(event.victimX) && isFiniteNumber(event.victimY) &&
       (event.victimX !== 0 || event.victimY !== 0);
     if (!valid && !previous) continue;
-    const death: PositionSample = { t, death: true, health: 0, z: previous?.z,
+    const death: PositionSample = { t, death: true, health: 0, z: track.findLast(p => p.t <= t && p.z !== undefined)?.z,
       x: valid ? event.victimX : previous.x, y: valid ? event.victimY : previous.y };
-    const create = events.find((e: any) => e?.type === "create" && e.name?.trim().toLowerCase() === key && e.relativeTimeMs > t) as PositionEvent | undefined;
+    const create = lifecycle.find(e => e.type === "create" && typeof e.name === "string" && e.name.trim().toLowerCase() === key && e.relativeTimeMs > t) as PositionEvent | undefined;
     const first = isFiniteNumber(create?.relativeTimeMs)
       ? track.find(p => p.t >= Number(create.relativeTimeMs) && p.health !== 0 && !additions.get(key)?.has(p.t))
       : undefined;
@@ -160,4 +162,12 @@ export function sampleCombatSegment(track: readonly PositionSample[] | undefined
   const index = lastIndexAtOrBefore(track, start);
   if (index < 0 || track[index].t !== start || !track[index + 1] || track[index + 1].t >= end) return null;
   return samplePosition(track, time);
+}
+
+export function approachDeath(track: readonly PositionSample[] | undefined, time: number) {
+  if (!track) return null;
+  const i = lastIndexAtOrBefore(track, time);
+  if (i < 0 || !track[i + 1]?.death) return null;
+  const point = samplePosition(track, time);
+  return point && { ...point, z: point.z ?? track[i + 1].z };
 }

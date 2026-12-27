@@ -83,6 +83,7 @@ const interpolatePosition = (
   timeMs: number,
   mapName?: string
 ): [number, number] | null => {
+  if (track.findLast(p => p.t <= timeMs)?.death) return null;
   const pos = samplePosition(track, timeMs);
   return pos ? toLeafletCoords(pos.x, pos.y, mapName) : null;
 };
