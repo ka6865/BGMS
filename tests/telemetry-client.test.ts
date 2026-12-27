@@ -177,3 +177,13 @@ describe("fetchTelemetryPayload", () => {
     expect(fetchFn).not.toHaveBeenCalled();
   });
 });
+
+it.each([[503, undefined, true], [429, false, false], [410, undefined, false]] as const)(
+  "오류 %d의 재시도 여부는 서버 명시값을 우선한다", async (status, retryable, expected) => {
+    const fetchFn = vi.fn().mockResolvedValue(Response.json({
+      errorCode: "PUBG_MATCH_DETAIL_RETENTION_UNAVAILABLE", retryable,
+    }, { status }));
+    await expect(fetchTelemetryPayload({
+      matchId: "match-1", nickname: "Player", platform: "kakao", mode: "full",
+    }, { fetchFn })).rejects.toMatchObject({ retryable: expected });
+  });

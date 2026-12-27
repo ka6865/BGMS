@@ -111,17 +111,19 @@ async function requestJson(
     } catch {
       // 응답 본문이 없거나 JSON이 아닌 경우에는 기존 요청 오류 문구를 사용한다.
     }
+    const retryable = body.errorCode !== MATCH_DETAIL_EXPIRED_CODE &&
+      (body.retryable ?? (response.status >= 500 || response.status === 429 || response.status === 408));
     if (body.errorCode === MATCH_DETAIL_EXPIRED_CODE || body.errorCode === MATCH_DETAIL_UNAVAILABLE_CODE
       || body.errorCode === "PUBG_MATCH_DETAIL_RETENTION_UNAVAILABLE") {
       throw new TelemetryFetchError(body.error || failureMessage, {
         status: response.status,
         errorCode: body.errorCode,
-        retryable: body.retryable,
+        retryable,
       });
     }
     throw new TelemetryFetchError(failureMessage, {
       status: response.status,
-      retryable: body?.retryable ?? (response.status >= 500 || response.status === 429 || response.status === 408),
+      retryable,
     });
   }
 
