@@ -195,7 +195,7 @@ function TelemetryPlayerPanel({
 
   if (isMinimized) {
     return (
-      <div className="absolute bottom-[max(1rem,env(safe-area-inset-bottom))] sm:bottom-8 [@media(max-height:480px)]:bottom-[max(0.25rem,env(safe-area-inset-bottom))] max-h-[85dvh] left-1/2 transform -translate-x-1/2 w-max bg-[#1a1a1a]/95 backdrop-blur shadow-2xl rounded-full border border-[#444] z-[5000] flex items-center justify-between text-white font-sans px-4 py-2 gap-6">
+      <div className="absolute bottom-[max(1rem,env(safe-area-inset-bottom))] sm:bottom-8 [@media(max-height:480px)]:bottom-[max(0.25rem,env(safe-area-inset-bottom))] max-h-[85dvh] [@media(max-height:480px)]:max-h-[calc(100dvh-180px)] left-1/2 transform -translate-x-1/2 w-max bg-[#1a1a1a]/95 backdrop-blur shadow-2xl rounded-full border border-[#444] z-[5000] flex items-center justify-between text-white font-sans px-4 py-2 gap-6">
         <div className="flex items-center gap-3">
           <button 
             aria-label={isPlaying ? "일시정지" : "재생"}
@@ -233,14 +233,14 @@ function TelemetryPlayerPanel({
   }
 
   return (
-    <div className="absolute bottom-[max(1rem,env(safe-area-inset-bottom))] sm:bottom-8 [@media(max-height:480px)]:bottom-[max(0.25rem,env(safe-area-inset-bottom))] max-h-[85dvh] left-1/2 transform -translate-x-1/2 w-[95%] sm:w-[560px] bg-[#1a1a1a]/95 backdrop-blur shadow-2xl rounded-2xl border border-[#333] z-[5000] flex flex-col overflow-y-auto overscroll-contain [&>*]:shrink-0 text-white font-sans">
+    <div className="absolute bottom-[max(1rem,env(safe-area-inset-bottom))] sm:bottom-8 [@media(max-height:480px)]:bottom-[max(0.25rem,env(safe-area-inset-bottom))] max-h-[85dvh] [@media(max-height:480px)]:max-h-[calc(100dvh-180px)] left-1/2 transform -translate-x-1/2 w-[95%] sm:w-[560px] sm:[@media(max-height:480px)]:w-[99%] bg-[#1a1a1a]/95 backdrop-blur shadow-2xl rounded-2xl border border-[#333] z-[5000] flex flex-col overflow-y-auto overscroll-contain [&>*]:shrink-0 text-white font-sans">
       
       {/* 처음 방문한 사람에게만 한 번 보이는 사용법 안내 */}
       {showHelpHint && (
         <button
           type="button"
           onClick={onOpenHelp}
-          className="flex w-full items-center justify-center gap-1 bg-[#F2A900]/15 px-3 py-1.5 text-[11px] font-bold text-[#F2A900] hover:bg-[#F2A900]/25"
+          className="flex sm:[@media(max-height:480px)]:hidden w-full items-center justify-center gap-1 bg-[#F2A900]/15 px-3 py-1.5 text-[11px] font-bold text-[#F2A900] hover:bg-[#F2A900]/25"
         >
           <span className="hidden sm:inline">처음이라면 ? 키나 여기를 눌러 사용법을 보세요</span>
           <span className="sm:hidden">여기를 눌러 리플레이 사용법 보기</span>
@@ -308,7 +308,7 @@ function TelemetryPlayerPanel({
       </div>
 
       {/* 재생 줄: 항상 보이는 핵심 컨트롤 */}
-      <div className="px-1 py-1 flex flex-wrap items-center justify-between gap-1 sm:px-3 sm:py-2 sm:gap-x-3 sm:gap-y-2">
+      <div className="px-1 py-1 flex flex-wrap items-center justify-between gap-1 sm:px-3 sm:py-2 sm:gap-x-3 sm:gap-y-2 sm:[@media(max-height:480px)]:gap-1 sm:[@media(max-height:480px)]:p-1">
         <div className="flex items-center gap-1 sm:gap-3">
           <button
             onClick={togglePlayback}
@@ -321,14 +321,14 @@ function TelemetryPlayerPanel({
               <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" style={{ marginLeft: "3px" }}><path d="M8 5v14l11-7z"/></svg>
             )}
           </button>
-          <div className="font-mono text-xs sm:text-sm sm:tracking-widest font-bold whitespace-nowrap">
+          <div className="font-mono text-xs sm:[@media(max-height:480px)]:hidden sm:text-sm sm:tracking-widest font-bold whitespace-nowrap">
             <span className="text-[#F2A900]">{formatTime(currentTimeMs)}</span>
             <span className="hidden sm:inline text-[#666] mx-1">/</span>
             <span className="hidden sm:inline text-[#aaa]">{formatTime(maxTimeMs)}</span>
           </div>
         </div>
 
-        <div className="contents sm:ml-auto sm:flex sm:flex-wrap sm:items-center sm:gap-1.5">
+        <div className="contents sm:ml-auto sm:flex sm:[@media(max-height:480px)]:contents sm:flex-wrap sm:items-center sm:gap-1.5">
           {on3D && <button onClick={on3D} aria-label="이 장면을 3D 전체 경기로 보기"
             className="w-11 h-11 rounded border border-[#444] text-xs font-bold text-[#F2A900]">3D</button>}
           <div className="order-last sm:contents">
@@ -340,7 +340,7 @@ function TelemetryPlayerPanel({
             onClick={copyMomentLink}
             aria-label="이 장면 링크 복사"
             title="지금 시각부터 재생되는 링크를 복사합니다"
-            className="hidden sm:flex items-center h-8 px-2 rounded border border-[#444] text-[11px] font-bold text-gray-300 hover:text-white whitespace-nowrap"
+            className="hidden sm:flex sm:[@media(max-height:480px)]:hidden items-center h-11 px-2 rounded border border-[#444] text-[11px] font-bold text-gray-300 hover:text-white whitespace-nowrap"
           >
             링크
           </button>
@@ -350,7 +350,7 @@ function TelemetryPlayerPanel({
             onClick={onOpenHelp}
             aria-label="리플레이 사용법"
             title="사용법 (? 키)"
-            className="hidden sm:flex items-center justify-center w-8 h-8 rounded border border-[#444] text-xs font-black text-gray-300 hover:text-white"
+            className="hidden sm:flex sm:[@media(max-height:480px)]:hidden items-center justify-center w-11 h-11 rounded border border-[#444] text-xs font-black text-gray-300 hover:text-white"
           >
             ?
           </button>
@@ -360,7 +360,7 @@ function TelemetryPlayerPanel({
               aria-label="따라갈 선수"
               value={followPlayer ?? ""}
               onChange={(e) => onFollowPlayerChange(e.target.value || null)}
-              className="order-last sm:order-none h-11 max-w-[6rem] sm:max-w-[7.5rem] bg-[#222] text-xs font-bold border border-[#444] rounded px-1.5 outline-none text-white"
+              className="order-last sm:order-none h-11 max-w-[6rem] sm:max-w-[7.5rem] sm:[@media(max-height:480px)]:max-w-[5rem] bg-[#222] text-xs font-bold border border-[#444] rounded px-1.5 outline-none text-white"
             >
               <option value="">따라가기 끔</option>
               {followPlayer && !followOptions.includes(followPlayer) && <option value={followPlayer}>{followPlayer}</option>}
@@ -405,7 +405,7 @@ function TelemetryPlayerPanel({
       {isExpanded && (
         <div className="border-t border-[#333]">
           {/* 좁은 화면은 재생 줄 대신 설정 안에서 장면 링크를 복사한다. */}
-          <div className="sm:hidden px-4 py-2 bg-[#161616] border-b border-[#333]">
+          <div className="sm:hidden sm:[@media(max-height:480px)]:block px-4 py-2 bg-[#161616] border-b border-[#333]">
             <button
               type="button"
               onClick={copyMomentLink}

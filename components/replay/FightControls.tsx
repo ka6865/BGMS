@@ -20,7 +20,7 @@ export function FightControls({ loopRange, setLoopRange, max, starts, time, seek
 }) {
   const next = nextFightSeekMs(starts, time);
   const previous = starts.findLast(start => start < time - 500 * speed && time > 500);
-  const style = "min-h-11 min-w-11 px-1 text-[11px] sm:px-2 sm:text-xs text-amber-400 disabled:text-zinc-500 whitespace-nowrap";
+  const style = "min-h-11 min-w-11 px-1 text-[11px] sm:px-2 sm:text-xs sm:[@media(max-height:480px)]:px-1 sm:[@media(max-height:480px)]:text-[11px] text-amber-400 disabled:text-zinc-500 whitespace-nowrap";
   return (
     <div className="flex flex-wrap items-center justify-center">
       <button className={style} disabled={previous === undefined}
