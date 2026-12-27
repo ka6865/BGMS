@@ -2,6 +2,7 @@
 
 // 펼친 매치의 request/state/AI/telemetry와 기존 상세 UI를 소유한다.
 
+import { useReplayDialog } from "@/hooks/useReplayDialog";
 import React, { useState, useEffect, useRef, useCallback, useMemo } from "react";
 import { createPortal } from "react-dom";
 import {
@@ -431,6 +432,9 @@ export const ExpandedMatchDetails = ({
       isAnalyzingRef.current = false;
     };
   }, [ownerIdentity]);
+
+  const closeReplay = useCallback(() => setShowReplayModal(false), []);
+  const replayDialog = useReplayDialog(showReplayModal && mounted, closeReplay);
 
   // 리플레이 모달 오픈 시 배경 스크롤 방지
   useEffect(() => {
@@ -1598,6 +1602,7 @@ export const ExpandedMatchDetails = ({
           }}
         >
           <div
+            ref={replayDialog} role="dialog" aria-modal="true" aria-label="리플레이 분석 모드 선택"
             className="w-full max-w-lg bg-[#0e1116] border border-white/10 sm:rounded-[2.5rem] rounded-[2rem] sm:p-6 p-5 shadow-2xl animate-in zoom-in-95 duration-200 flex flex-col gap-5 sm:gap-6 relative overflow-hidden max-h-[calc(100dvh-2rem)] overflow-y-auto"
             onClick={(e) => e.stopPropagation()}
           >
@@ -1612,7 +1617,8 @@ export const ExpandedMatchDetails = ({
                 <p className="text-[11px] text-gray-500 font-bold mt-1 uppercase tracking-wider font-sans">전술적 상황을 다각도로 복기할 분석 환경을 선택하세요.</p>
               </div>
               <button
-                onClick={() => setShowReplayModal(false)}
+                aria-label="리플레이 모드 선택 닫기"
+                onClick={closeReplay}
                 className="p-1.5 hover:bg-white/5 rounded-full text-gray-400 hover:text-white transition-colors cursor-pointer"
               >
                 <X size={18} />

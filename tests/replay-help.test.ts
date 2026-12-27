@@ -161,3 +161,18 @@ it("아군 피기절과 일반 기절을 독립적으로 표시한다", () => {
   fireEvent.click(screen.getByRole("button", { name: "기절" }));
   expect(screen.queryByTitle(/Other \(다운/)).toBeTruthy();
 });
+
+it("도움말 안에서는 Tab이 머물고 방향키가 뒤의 재생 시각을 바꾸지 않는다", () => {
+  const seek = vi.fn();
+  render(React.createElement(TelemetryPlayer, { ...playerProps, setCurrentTimeMs: seek }));
+  const play = screen.getByLabelText("재생");
+  play.focus();
+  fireEvent.keyDown(play, { key: "?" });
+  const close = screen.getByLabelText("사용법 닫기");
+  fireEvent.keyDown(close, { key: "ArrowRight" });
+  fireEvent.keyDown(close, { key: "Tab" });
+  expect(document.activeElement).toBe(close);
+  expect(seek).not.toHaveBeenCalled();
+  fireEvent.keyDown(close, { key: "Escape" });
+  expect(document.activeElement).toBe(play);
+});

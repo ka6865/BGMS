@@ -365,6 +365,7 @@ function Replay3DContent() {
   const [platform, setPlatform] = useState(qPlatform ?? demoRequest?.platform ?? "");
   
   const [isLoading, setIsLoading] = useState(false);
+  const [webglFailed, setWebglFailed] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   // 쿼리 없이 진입한 데모 매치인지 여부.
   // 데모 매치 텔레메트리는 PUBG 보존 기간이 지나면 조회할 수 없어 안내 문구를 구분한다.
@@ -452,6 +453,7 @@ function Replay3DContent() {
   } = useLatestTelemetryRequest();
 
   const resetReplayState = useCallback(() => {
+    setWebglFailed(false);
     setSelectedMap(null);
     setPlayers([]);
     setZones([]);
@@ -900,11 +902,18 @@ function Replay3DContent() {
     camera.position.set(0, 12, 16);
 
     // [C] WebGLRenderer 설정
-    const renderer = new THREE.WebGLRenderer({
-      canvas: canvasRef.current,
-      antialias: renderProfile.antialias,
-      alpha: false
-    });
+    let renderer: THREE.WebGLRenderer;
+    try {
+      renderer = new THREE.WebGLRenderer({
+        canvas: canvasRef.current,
+        antialias: renderProfile.antialias,
+        alpha: false
+      });
+    } catch {
+      sceneRef.current = null;
+      setWebglFailed(true);
+      return;
+    }
     renderer.setSize(width, height);
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, renderProfile.maxPixelRatio));
     rendererRef.current = renderer;
@@ -1867,6 +1876,15 @@ function Replay3DContent() {
       <div ref={containerRef} className="flex-1 relative bg-[#0d1117] min-w-0">
         <canvas ref={canvasRef} className="w-full h-full block cursor-grab active:cursor-grabbing" />
 
+        {webglFailed && selectedMap && (
+          <div role="alert" className="absolute inset-0 z-30 flex flex-col items-center justify-center gap-4 bg-[#0d1117] p-5 text-center">
+            <p>이 환경에서는 3D 지도를 열 수 없습니다. 브라우저의 WebGL 설정을 확인해 주세요.</p>
+            <button type="button" className="min-h-11 rounded-lg bg-[#ff9f0a] px-4 font-bold text-black"
+              onClick={() => router.push(replayViewUrl(selectedMap, matchId, nickname, platform,
+                currentTimeRef.current, playbackSpeed, trackingPlayer))}>2D로 보기</button>
+          </div>
+        )}
+
         {/* 2. 좌상단 HUD 오버레이 */}
         {!isLoading && players.length > 0 && (
           <ReplayHUD
@@ -1975,7 +1993,7 @@ function Replay3DContent() {
         )}
 
         {/* 4. 하단 타임라인 조작 바 */}
-        {!errorMsg && players.length > 0 && (
+        {!webglFailed && !errorMsg && players.length > 0 && (
           <ReplayTimeline
             getMomentMs={() => currentTimeRef.current}
             currentTimeMs={currentTimeMs}

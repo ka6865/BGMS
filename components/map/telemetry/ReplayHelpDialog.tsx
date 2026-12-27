@@ -1,4 +1,5 @@
-import React, { useEffect, useRef } from "react";
+import React from "react";
+import { useReplayDialog } from "@/hooks/useReplayDialog";
 import { createPortal } from "react-dom";
 import { REPLAY_LONG_STEP_MS, REPLAY_STEP_MS } from "@/lib/replay/replayShortcuts";
 import { VISION_RANGE_M } from "@/lib/replay/replayCamera";
@@ -60,20 +61,7 @@ const SECTIONS: { title: string; items: { term: string; text: string }[] }[] = [
 
 // 2D 리플레이 사용법. 재생 패널이 transform으로 배치되어 있어 body에 포털로 띄운다.
 export function ReplayHelpDialog({ open, onClose }: ReplayHelpDialogProps) {
-  const closeRef = useRef<HTMLButtonElement>(null);
-
-  useEffect(() => {
-    if (!open) return;
-    closeRef.current?.focus();
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        event.preventDefault();
-        onClose();
-      }
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [open, onClose]);
+  const dialog = useReplayDialog(open, onClose);
 
   if (!open || typeof document === "undefined") return null;
   return createPortal(
@@ -82,6 +70,7 @@ export function ReplayHelpDialog({ open, onClose }: ReplayHelpDialogProps) {
       onClick={onClose}
     >
       <div
+        ref={dialog}
         role="dialog"
         aria-modal="true"
         aria-labelledby="replay-help-title"
@@ -91,7 +80,6 @@ export function ReplayHelpDialog({ open, onClose }: ReplayHelpDialogProps) {
         <div className="flex items-center justify-between border-b border-[#333] px-4 py-3">
           <h2 id="replay-help-title" className="text-sm font-black">리플레이 사용법</h2>
           <button
-            ref={closeRef}
             type="button"
             onClick={onClose}
             aria-label="사용법 닫기"
