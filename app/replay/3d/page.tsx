@@ -53,7 +53,7 @@ import {
   type VehicleCluster,
 } from "@/lib/replay/replay3dHelpers";
 import { heightmapElevationMeters, heightmapUrl, threeToHeightmapPixel } from "@/lib/heightmapCoords";
-import { collectTeamEngagements, findFightStarts } from "@/lib/replay/replayEngagements";
+import { collectTeamEngagements, findFightStarts, replayFeedWindowMs } from "@/lib/replay/replayEngagements";
 import { buildVehicleTracks, vehicleAt, approachDeath, buildReplayTracks, sampleCombatSegment, samplePosition } from "@/lib/replay/replayInterpolation";
 import { MAX_POSITION_INTERPOLATION_GAP_MS } from "@/lib/pubg-analysis/telemetryContract";
 import { isCombatDamage } from "@/lib/pubg-analysis/replayEventKinds";
@@ -391,7 +391,7 @@ function Replay3DContent() {
   const [isPlaying, setIsPlaying] = useState(false);
   const [currentTimeMs, setCurrentTimeMs] = useState(0);
   const [loopRange, setLoopRange] = useState<ReplayLoop | null>(null);
-  const [playbackSpeed, setPlaybackSpeed] = useState(2);
+  const [playbackSpeed, setPlaybackSpeed] = useState(1);
   const [showBluezone, setShowBluezone] = useState(true);
   const [showTrajectories, setShowTrajectories] = useState(true);
   const [isMapLoading, setIsMapLoading] = useState(false);
@@ -1810,11 +1810,11 @@ function Replay3DContent() {
     byName.get(ev.attackerName || ev.attacker)?.isTeam || byName.get(ev.victim)?.isTeam
   ), [killEvents, byName]);
 
-  // 실시간 킬로그 피드용 최근 이벤트 필터링 (최근 7초 이내)
+  const feedWindowMs = replayFeedWindowMs(isPlaying ? playbackSpeed : 1);
   const activeKillLogs = killEvents
     .filter(ev => {
       const age = currentTimeMs - ev.relativeTimeMs;
-      return age >= 0 && age <= 7000;
+      return age >= 0 && age <= feedWindowMs;
     })
     .sort((a, b) => b.relativeTimeMs - a.relativeTimeMs)
     .slice(0, 5);

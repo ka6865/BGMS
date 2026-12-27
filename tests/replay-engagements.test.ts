@@ -2,11 +2,17 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
   collectTeamEngagements,
+  replayFeedWindowMs,
   FIGHT_LEAD_IN_MS,
   findFightStarts,
   nextFightSeekMs,
   recentOpponents,
 } from "@/lib/replay/replayEngagements";
+
+it("고배속 알림은 재생 시간으로 최소 1.5초를 포함한다", () => {
+  expect(replayFeedWindowMs(1)).toBe(7000);
+  for (const speed of [8, 30, 60]) expect(replayFeedWindowMs(speed) / speed).toBeGreaterThanOrEqual(1500);
+});
 
 const team = ["Me", "Mate"];
 

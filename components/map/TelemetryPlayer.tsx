@@ -486,22 +486,23 @@ function TelemetryPlayerPanel({
         <span className="text-[10px] font-bold text-gray-500">타임라인</span>
         <div className="flex gap-2">
           <button 
+            aria-pressed={showKills}
             onClick={() => setShowKills(!showKills)}
-            className={`text-[9px] font-bold px-1.5 py-0.5 rounded transition-all ${showKills ? 'bg-red-500 text-white' : 'bg-[#333] text-gray-500'}`}
+            className={`min-h-11 text-[11px] font-bold px-2 py-1 rounded transition-all ${showKills ? 'bg-red-500 text-white' : 'bg-[#333] text-gray-500'}`}
           >
             <InlineIconLabel icon="skull" iconSize={10}>처치</InlineIconLabel>
           </button>
           <button 
             aria-pressed={showGroggy}
             onClick={() => setShowGroggy(!showGroggy)}
-            className={`text-[9px] font-bold px-1.5 py-0.5 rounded transition-all ${showGroggy ? 'bg-orange-500 text-white' : 'bg-[#333] text-gray-500'}`}
+            className={`min-h-11 text-[11px] font-bold px-2 py-1 rounded transition-all ${showGroggy ? 'bg-orange-500 text-white' : 'bg-[#333] text-gray-500'}`}
           >
             <InlineIconLabel icon="battle" iconSize={10}>기절</InlineIconLabel>
           </button>
           <button 
             aria-pressed={showTeamDown}
             onClick={() => setShowTeamDown(!showTeamDown)}
-            className={`text-[9px] font-bold px-1.5 py-0.5 rounded transition-all ${showTeamDown ? 'bg-[#a855f7] text-white' : 'bg-[#333] text-gray-500'}`}
+            className={`min-h-11 text-[11px] font-bold px-2 py-1 rounded transition-all ${showTeamDown ? 'bg-[#a855f7] text-white' : 'bg-[#333] text-gray-500'}`}
           >
             <InlineIconLabel icon="alert" iconSize={10}>아군 기절</InlineIconLabel>
           </button>
@@ -509,7 +510,7 @@ function TelemetryPlayerPanel({
         <div className="h-3 w-px bg-white/10 mx-1" />
         <button 
           onClick={() => setShowOnlyTeam(!showOnlyTeam)}
-          className={`text-[9px] font-bold px-1.5 py-0.5 rounded transition-all border ${showOnlyTeam ? 'bg-blue-600 text-white border-blue-400' : 'bg-[#333] text-gray-500 border-transparent hover:border-gray-500'}`}
+          className={`min-h-11 text-[11px] font-bold px-2 py-1 rounded transition-all border ${showOnlyTeam ? 'bg-blue-600 text-white border-blue-400' : 'bg-[#333] text-gray-500 border-transparent hover:border-gray-500'}`}
         >
           <InlineIconLabel icon={showOnlyTeam ? "team" : "activity"} iconSize={10}>
             {showOnlyTeam ? "아군 사건만" : "전체 사건"}

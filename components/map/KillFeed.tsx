@@ -1,5 +1,6 @@
 "use client";
 
+import { replayFeedWindowMs } from "@/lib/replay/replayEngagements";
 import React, { useMemo, useState } from "react";
 import { SQUAD_COLORS } from "@/lib/replay/squadColors";
 import { BgmsIcon } from "@/components/common/BgmsIcon";
@@ -117,17 +118,12 @@ function getWeaponName(raw: string): string {
 }
 
 
-const DISPLAY_WINDOW_MS = (speed: number) => {
-  if (speed >= 30) return 3000;
-  if (speed >= 10) return 6000;
-  if (speed >= 5) return 10000;
-  return 5000;
-};
+
 
 export default function KillFeed({ events, currentTimeMs, teamNames, playbackSpeed }: KillFeedProps) {
   const [isLogOpen, setIsLogOpen] = useState(false);
   const [showOnlyTeam, setShowOnlyTeam] = useState(true);
-  const windowMs = DISPLAY_WINDOW_MS(playbackSpeed);
+  const windowMs = replayFeedWindowMs(playbackSpeed);
 
   const recentEvents = useMemo(() => {
     return events
@@ -193,7 +189,7 @@ export default function KillFeed({ events, currentTimeMs, teamNames, playbackSpe
             : "#ffffffcc";
           
           const age = currentTimeMs - ((ev as any).relativeTimeMs ?? 0);
-          const opacity = Math.max(0.3, 1 - age / windowMs);
+          const opacity = Math.max(0.65, 1 - age / windowMs);
 
           const isKill = ev.type === "kill";
 
@@ -217,13 +213,13 @@ export default function KillFeed({ events, currentTimeMs, teamNames, playbackSpe
                   {victim}
                 </span>
                 <span
-                  className="text-[8px] font-black px-1 rounded flex-shrink-0 ml-auto"
+                  className="text-[11px] font-black px-1 rounded flex-shrink-0 ml-auto"
                   style={{
                     backgroundColor: isKill ? "#ef444433" : "#f9731633",
                     color: isKill ? "#ef4444" : "#f97316",
                   }}
                 >
-                  {isKill ? "KILL" : "DOWN"}
+                  {isKill ? "처치" : "기절"}
                 </span>
               </div>
               

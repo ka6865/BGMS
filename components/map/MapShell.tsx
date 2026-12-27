@@ -788,7 +788,7 @@ const MapShell = memo(({
                   />
                 </div>
                 {safeTelemetryEvents.length > 0 && (
-                  <KillFeed events={safeTelemetryEvents} currentTimeMs={currentTimeMs} teamNames={safeTeamNames} playbackSpeed={playbackSpeed} />
+                  <KillFeed events={safeTelemetryEvents} currentTimeMs={currentTimeMs} teamNames={safeTeamNames} playbackSpeed={isPlaying ? playbackSpeed : 1} />
                 )}
               </>
             )}
