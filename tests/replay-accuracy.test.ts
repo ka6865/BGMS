@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { shouldMarkPlayerDeadFromHealth } from "@/lib/replay/replay3dHelpers";
+import { sameReplayVehicle, shouldMarkPlayerDeadFromHealth } from "@/lib/replay/replay3dHelpers";
 
 it("기절 중 0과 소생 전 마지막 0은 사망이 아니다", () => {
   const knock = { groggy: [157687], ends: [213374] };
@@ -44,4 +44,13 @@ it("위치 기록 사이의 짧은 승하차와 사망을 되감아도 재현한
   expect(vehicleAt(track, 150)?.id).toBeNull();
   expect(vehicleAt(track, 100)?.unique).toBe("2");
   expect(vehicleAt(track, 99)).toBeNull();
+});
+
+it("구형 차량은 가까운 동승자와 수송기만 합친다", () => {
+  const car = { vehicleId: "UAZ" }, plane = { vehicleId: "C130" };
+  const p = { x: 1, y: 1 }, far = { x: 200, y: 1 };
+  expect(sameReplayVehicle(car, car, p, p)).toBe(true);
+  expect(sameReplayVehicle(car, car, p, far)).toBe(false);
+  expect(sameReplayVehicle(plane, plane, p, far)).toBe(true);
+  expect(sameReplayVehicle({vehicleUniqueId:"1"}, {vehicleUniqueId:"2"}, p, p)).toBe(false);
 });

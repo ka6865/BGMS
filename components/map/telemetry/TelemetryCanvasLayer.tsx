@@ -1,5 +1,6 @@
 "use client";
 
+import { sameReplayVehicle } from "@/lib/replay/replay3dHelpers";
 import React, { useEffect, useRef } from "react";
 import { useMap } from "react-leaflet";
 import L from "leaflet";
@@ -575,11 +576,12 @@ export const TelemetryCanvasLayer = ({
 
         if (p.isInVehicle && p.vehicleId) {
           // 같은 차종 여러 대가 한 대로 묶이지 않도록 차량 인스턴스 ID를 우선 쓴다.
-          const vehicleKey = p.vehicleUniqueId || p.name;
-          if (handledVehicles.has(vehicleKey)) return;
-          handledVehicles.add(vehicleKey);
-          const occupants = Object.values(states).filter((o: any) => !o.isDead && !o.awaitingPosition && !hidden(o.name) && (o.vehicleUniqueId || o.name) === vehicleKey) as any[];
-          
+          if (handledVehicles.has(p.name)) return;
+          const occupants = Object.values(states).filter((o: any) =>
+            o.isInVehicle && !o.isDead && !o.awaitingPosition && !hidden(o.name) && !handledVehicles.has(o.name)
+            && sameReplayVehicle(p, o, pos, getInterpolatedPos(o.name, currentTimeMs) || o)) as any[];
+          occupants.forEach(o => handledVehicles.add(o.name));
+
           const isAirplane = p.vehicleId.toLowerCase().includes("aircraft") || p.vehicleId.toLowerCase().includes("c130");
           const vehicleUnknown = occupants.length > 0 && occupants.every(isUnknown);
 

@@ -430,3 +430,10 @@ export function createBuildingIndex(buildings: readonly BuildingRect[]): (x: num
     });
   };
 }
+
+type Rider = { vehicleId?: string; vehicleUniqueId?: string };
+export function sameReplayVehicle(a: Rider, b: Rider, p: { x: number; y: number }, q: { x: number; y: number }) {
+  if (a.vehicleUniqueId || b.vehicleUniqueId) return a.vehicleUniqueId === b.vehicleUniqueId;
+  return !!a.vehicleId && a.vehicleId === b.vehicleId &&
+    (/aircraft|c130/i.test(a.vehicleId) || Math.hypot(p.x - q.x, p.y - q.y) <= VEHICLE_JOIN_DISTANCE * 8192 / 100);
+}
