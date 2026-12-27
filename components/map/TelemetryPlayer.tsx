@@ -155,6 +155,13 @@ function TelemetryPlayerPanel({
     return `${m.toString().padStart(2, "0")}:${s.toString().padStart(2, "0")}`;
   };
 
+  const timelineMarkers = React.useMemo(() => events.filter(event => {
+    if (!Number.isFinite(event.relativeTimeMs) || event.relativeTimeMs < 0 || event.relativeTimeMs > maxTimeMs) return false;
+    if (showOnlyTeam && !event.isTeamAttacker && !event.isTeamVictim) return false;
+    if (event.type === "kill") return showKills;
+    return event.type === "groggy" && (event.isTeamVictim ? showTeamDown : showGroggy);
+  }), [events, maxTimeMs, showOnlyTeam, showKills, showTeamDown, showGroggy]);
+
   const progressPercent = maxTimeMs > 0 ? (currentTimeMs / maxTimeMs) * 100 : 0;
 
   const scrub = useReplayScrub(maxTimeMs, setIsPlaying, setCurrentTimeMs);
@@ -263,15 +270,7 @@ function TelemetryPlayerPanel({
         />
         
         {/* 교전 마커 (킬, 기절 이벤트) - 타임라인 배경 위에 작은 점으로 그림 */}
-        {events.length > 0 && events.filter((e: any) => {
-          // 1차 필터: 아군 전용 보기일 때
-          if (showOnlyTeam && !(e.isTeamAttacker || e.isTeamVictim)) return false;
-
-          // 2차 필터: 이벤트 종류별
-          if (showKills && e.type === "kill") return true;
-          if (e.type === "groggy") return e.isTeamVictim ? showTeamDown : showGroggy;
-          return false;
-        }).map((ev: any, i) => {
+        {timelineMarkers.map((ev, i) => {
           // relativeTimeMs 기반으로 비율 계산
           const relMs = (ev as any).relativeTimeMs ?? 0;
           const ratio = maxTimeMs > 0 ? relMs / maxTimeMs : 0;
@@ -331,7 +330,7 @@ function TelemetryPlayerPanel({
           {on3D && <button onClick={on3D} aria-label="이 장면을 3D 전체 경기로 보기"
             className="w-11 h-11 rounded border border-[#444] text-xs font-bold text-[#F2A900]">3D</button>}
           <div className="order-last sm:contents">
-            <FightControls getMomentMs={getMomentMs} loopRange={loopRange} setLoopRange={setLoopRange} max={maxTimeMs} setSpeed={setPlaybackSpeed} deathMs={deathMs} setPlaying={setIsPlaying} speed={isPlaying ? playbackSpeed : 1} formatTime={formatTime} starts={fightStarts} time={currentTimeMs} seek={setCurrentTimeMs} />
+            <FightControls markers={timelineMarkers} getMomentMs={getMomentMs} loopRange={loopRange} setLoopRange={setLoopRange} max={maxTimeMs} setSpeed={setPlaybackSpeed} deathMs={deathMs} setPlaying={setIsPlaying} speed={isPlaying ? playbackSpeed : 1} formatTime={formatTime} starts={fightStarts} time={currentTimeMs} seek={setCurrentTimeMs} />
           </div>
 
           <button

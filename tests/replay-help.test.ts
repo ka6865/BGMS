@@ -176,3 +176,16 @@ it("도움말 안에서는 Tab이 머물고 방향키가 뒤의 재생 시각을
   fireEvent.keyDown(close, { key: "Escape" });
   expect(document.activeElement).toBe(play);
 });
+
+it("같은 초의 사건을 구분해 정확한 밀리초로 이동하고 멈춘다", () => {
+  const seek = vi.fn(), pause = vi.fn();
+  const events = [12001, 12999].map((relativeTimeMs, index) => ({
+    type: "kill", relativeTimeMs, isTeamAttacker: true, attacker: "Me", victim: "Enemy" + index,
+  })) as React.ComponentProps<typeof TelemetryPlayer>["events"];
+  render(React.createElement(TelemetryPlayer, { ...playerProps, events, setCurrentTimeMs: seek, setIsPlaying: pause }));
+  const list = screen.getByLabelText("사건 목록");
+  expect(list.textContent).toContain("Enemy1");
+  fireEvent.change(list, { target: { value: "1" } });
+  expect(seek).toHaveBeenCalledWith(12999);
+  expect(pause).toHaveBeenCalledWith(false);
+});

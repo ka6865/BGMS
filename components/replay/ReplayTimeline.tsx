@@ -83,7 +83,7 @@ export default function ReplayTimeline({
         })}
       </div>
 
-      <FightControls getMomentMs={getMomentMs} loopRange={loopRange} setLoopRange={setLoopRange} max={maxTimeMs} setSpeed={setPlaybackSpeed} deathMs={deathMs} setPlaying={setIsPlaying} speed={isPlaying ? playbackSpeed : 1} formatTime={formatTime} starts={fightStarts} time={currentTimeMs} seek={setCurrentTimeMs} />
+      <FightControls markers={timelineMarkers} getMomentMs={getMomentMs} loopRange={loopRange} setLoopRange={setLoopRange} max={maxTimeMs} setSpeed={setPlaybackSpeed} deathMs={deathMs} setPlaying={setIsPlaying} speed={isPlaying ? playbackSpeed : 1} formatTime={formatTime} starts={fightStarts} time={currentTimeMs} seek={setCurrentTimeMs} />
       {/* 컨트롤 바 (모바일 반응형 2-row 최적화) */}
       <div className="px-3 py-1 flex flex-col sm:flex-row sm:items-center justify-between gap-0 bg-[#161b22]/98 sm:px-4 sm:py-2.5 sm:gap-3">
         {/* 1. 슬라이더 (모바일에선 1열 풀 배치로 넉넉하게 스크러빙) */}

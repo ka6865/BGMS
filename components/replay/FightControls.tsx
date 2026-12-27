@@ -7,7 +7,8 @@ export type LoopControls = {
   setLoopRange: (range: ReplayLoop | null) => void;
 };
 
-export function FightControls({ getMomentMs, loopRange, setLoopRange, max, starts, time, seek, speed, formatTime, deathMs, setPlaying, setSpeed }: LoopControls & {
+export function FightControls({ markers, getMomentMs, loopRange, setLoopRange, max, starts, time, seek, speed, formatTime, deathMs, setPlaying, setSpeed }: LoopControls & {
+  markers?: readonly { relativeTimeMs: number; type: string; attacker?: string; attackerName?: string; victim?: string }[];
   getMomentMs: () => number;
   max: number;
   deathMs?: number;
@@ -25,6 +26,22 @@ export function FightControls({ getMomentMs, loopRange, setLoopRange, max, start
   const style = "min-h-11 min-w-11 px-1 text-[11px] sm:px-2 sm:text-xs sm:[@media(max-height:480px)]:px-1 sm:[@media(max-height:480px)]:text-[11px] text-amber-400 disabled:text-zinc-500 whitespace-nowrap";
   return (
     <div className="flex flex-wrap items-center justify-center">
+      {!!markers?.length && (
+        <select aria-label="사건 목록" value="" className="h-11 w-16 rounded border border-white/20 bg-zinc-900 px-1 text-xs text-amber-400"
+          onChange={event => {
+            const marker = markers[Number(event.target.value)];
+            if (!event.target.value || !marker) return;
+            setPlaying(false);
+            seek(marker.relativeTimeMs);
+          }}>
+          <option value="" disabled>사건</option>
+          {markers.map((marker, index) => (
+            <option key={index} value={index}>
+              {formatTime(marker.relativeTimeMs)} {marker.type === "kill" ? "처치" : "기절"} · {marker.attackerName || marker.attacker || "환경"} → {marker.victim || "대상 미상"}
+            </option>
+          ))}
+        </select>
+      )}
       <button className={style} disabled={previous === undefined}
         title={previous === undefined ? "이전 교전 없음" : formatTime(Math.max(0, previous - FIGHT_LEAD_IN_MS))}
         onClick={() => {
