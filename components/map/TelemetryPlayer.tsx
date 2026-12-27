@@ -1,3 +1,4 @@
+import { useReplayScrub } from "@/hooks/useReplayScrub";
 import { FightControls, type LoopControls } from "@/components/replay/FightControls";
 import { useReplayKeys, REPLAY_SPEEDS } from "@/hooks/useReplayKeys";
 import React, { useCallback, useEffect, useState } from "react";
@@ -155,6 +156,7 @@ function TelemetryPlayerPanel({
 
   const progressPercent = maxTimeMs > 0 ? (currentTimeMs / maxTimeMs) * 100 : 0;
 
+  const scrub = useReplayScrub(maxTimeMs, setIsPlaying, setCurrentTimeMs);
   const togglePlayback = useReplayKeys({ isPlaying, getMomentMs, maxTimeMs, setIsPlaying, setCurrentTimeMs });
 
   const copyMomentLink = async () => {
@@ -247,11 +249,11 @@ function TelemetryPlayerPanel({
         </button>
       )}
       {/* 타임라인 슬라이더 영역 */}
-      <div className="relative w-full h-11 bg-[#111] focus-within:ring-2 focus-within:ring-inset focus-within:ring-amber-400">
+      <div {...scrub} className="relative touch-none w-full h-11 bg-[#111] focus-within:ring-2 focus-within:ring-inset focus-within:ring-amber-400">
         <input type="range" min={0} max={maxTimeMs} value={currentTimeMs}
           data-replay-time="" aria-label="재생 위치" aria-valuetext={formatTime(currentTimeMs)}
           onPointerUp={e => e.currentTarget.blur()}
-          onChange={e => setCurrentTimeMs(Number(e.target.value))}
+          onChange={e => { setIsPlaying(false); setCurrentTimeMs(Number(e.target.value)); }}
           className="absolute inset-0 w-full h-full opacity-0 cursor-pointer touch-none appearance-none [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:w-px [&::-webkit-slider-thumb]:h-full [&::-moz-range-thumb]:w-px [&::-moz-range-thumb]:border-0" />
         <div 
           className="absolute top-0 left-0 h-full pointer-events-none bg-[#F2A900] opacity-80"
@@ -295,10 +297,7 @@ function TelemetryPlayerPanel({
                 boxShadow: isTeamDown ? "0 0 4px #a855f7" : "none",
                 zIndex: isTeamDown ? 100 : 1
               }}
-              onClick={(e) => {
-                e.stopPropagation();
-                setCurrentTimeMs(relMs);
-              }}
+              data-event-ms={relMs}
               title={`${ev.attacker || "환경"} -> ${ev.victim || "대상"} (${ev.type === 'kill' ? '킬' : '다운'})`}
             />
           );

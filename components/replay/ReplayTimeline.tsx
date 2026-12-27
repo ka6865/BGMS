@@ -1,3 +1,4 @@
+import { useReplayScrub } from "@/hooks/useReplayScrub";
 import { FightControls, type LoopControls } from "@/components/replay/FightControls";
 import { useReplayKeys, REPLAY_SPEEDS } from "@/hooks/useReplayKeys";
 import React from "react";
@@ -36,6 +37,7 @@ export default function ReplayTimeline({
   players,
   formatTime
 }: ReplayTimelineProps) {
+  const scrub = useReplayScrub(maxTimeMs, setIsPlaying, setCurrentTimeMs);
   const togglePlayback = useReplayKeys({ isPlaying, getMomentMs, maxTimeMs, setIsPlaying, setCurrentTimeMs });
   return (
     <div className="absolute bottom-0 left-0 right-0 bg-[#161b22]/96 backdrop-blur-md border-t border-[#30363d] z-10 select-none pb-[max(0.25rem,env(safe-area-inset-bottom))] md:pb-0 touch-none">
@@ -43,23 +45,7 @@ export default function ReplayTimeline({
       {/* 킬/기절 이벤트 마커가 있는 타임라인 트랙 */}
       <div
         className="relative w-full h-7 bg-[#0d1117] cursor-pointer"
-        onClick={(e) => {
-          const rect = e.currentTarget.getBoundingClientRect();
-          setIsPlaying(false);
-          setCurrentTimeMs(((e.clientX - rect.left) / rect.width) * maxTimeMs);
-        }}
-        onTouchStart={(e) => {
-          const rect = e.currentTarget.getBoundingClientRect();
-          setIsPlaying(false);
-          const touchX = e.touches[0].clientX;
-          setCurrentTimeMs(((touchX - rect.left) / rect.width) * maxTimeMs);
-        }}
-        onTouchMove={(e) => {
-          const rect = e.currentTarget.getBoundingClientRect();
-          setIsPlaying(false);
-          const touchX = e.touches[0].clientX;
-          setCurrentTimeMs(Math.max(0, Math.min(maxTimeMs, ((touchX - rect.left) / rect.width) * maxTimeMs)));
-        }}
+        {...scrub}
       >
         {/* 진행 바 */}
         <div
@@ -82,10 +68,7 @@ export default function ReplayTimeline({
             <div
               key={`marker-${i}`}
               title={`${ev.attackerName || ev.attacker || "?"} → ${ev.victim ?? "?"} (${isKill ? "킬" : "기절"})`}
-              onClick={(e) => {
-                e.stopPropagation();
-                setCurrentTimeMs(ev.relativeTimeMs);
-              }}
+              data-event-ms={ev.relativeTimeMs}
               className="absolute top-1/2 -translate-y-1/2 cursor-pointer hover:scale-125 transition-transform z-20"
               style={{
                 left: `${ratio * 100}%`,
