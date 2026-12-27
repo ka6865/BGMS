@@ -260,6 +260,27 @@ describe("useTelemetry 재생 상태 보간", () => {
     }
   });
 
+  it("긴 순방향 탐색과 처음부터 재구성한 팀·차량·사망 상태가 같다", async () => {
+    fetchTelemetryPayloadMock.mockResolvedValue({
+      ...telemetryPayload("match-1", "Me"),
+      events: [{...positionAt(0,100,100), teamId:7},
+        {type:"ride", name:"Me", vehicle:"UAZ", relativeTimeMs:5000},
+        {type:"kill", victim:"Other", isSystem:true, attacker:"환경/자연사", relativeTimeMs:7000},
+        positionAt(15000,400,100)],
+    });
+    const {result} = renderHook(() => useTelemetry("match-1","Me","steam","full","miramar"));
+    await waitFor(() => expect(result.current.events).toHaveLength(4));
+    const seek = (time: number) => act(() => result.current.setCurrentTimeMs(time));
+    seek(5500);
+    seek(11000);
+    const forward = result.current.currentStates;
+    expect(forward.me).toMatchObject({teamId:7, isInVehicle:true});
+    expect(forward.other.deaths).toBe(1);
+    seek(0);
+    seek(11000);
+    expect(result.current.currentStates).toEqual(forward);
+  });
+
   it("위치는 보간하고 체력은 다음 관측 전까지 마지막 관측값을 유지한다", async () => {
     fetchTelemetryPayloadMock.mockResolvedValue({
       ...telemetryPayload("match-1", "Me"),

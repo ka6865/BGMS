@@ -311,17 +311,9 @@ export function useTelemetry(
   const advancePlayhead = useCallback((currentTimeMs: number): Record<string, PlayerState> => {
     if (events.length === 0) return {};
 
-    const isJump = Math.abs(currentTimeMs - lastProcessedTimeRef.current) > 2000 || currentTimeMs < lastProcessedTimeRef.current;
-    
-    if (isJump) {
+    // 고배속에서도 순방향은 마지막 처리 지점부터 읽는다. 되감기만 처음부터 재구성한다.
+    if (currentTimeMs < lastProcessedTimeRef.current) {
       statesRef.current = {};
-      teamNames.forEach(name => {
-        const pname = normalizePlayerName(name);
-        statesRef.current[pname] = {
-          name, x: -9999, y: -9999, isDead: false, isGroggy: false, isInVehicle: false, health: 100, kills: 0, assists: 0, isEnemy: false,
-          color: squadColor(teamNames, name)
-        };
-      });
       lastEventIndexRef.current = 0;
       historyPosRef.current = {};
       futurePosRef.current = {};
@@ -350,7 +342,7 @@ export function useTelemetry(
         const pname = normalizePlayerName(rawName);
         if (!pname) return;
         
-        if (!states[pname] && !ev.isSystem) {
+        if (!states[pname] && (!ev.isSystem || ev.victim === rawName)) {
           const isEnemy = !teamNames.map(t => normalizePlayerName(t)).includes(pname);
           const teamId = resolveEventTeamId(ev, rawName, isEnemy);
           states[pname] = { 
