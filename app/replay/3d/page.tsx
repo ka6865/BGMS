@@ -1223,6 +1223,7 @@ function Replay3DContent() {
 
     // [K] 렌더 프레임 루프 기동
     let renderDue = 0;
+    let lastRenderTime = 0;
     const frameInterval = 1000 / renderProfile.targetFps;
     const followStep = new THREE.Vector3();
     const targetBeforeUpdate = new THREE.Vector3();
@@ -1258,6 +1259,8 @@ function Replay3DContent() {
       const next = nextRenderDeadline(now, renderDue, frameInterval);
       if (next === null) return;
       renderDue = next;
+      const elapsed = now - lastRenderTime;
+      lastRenderTime = now;
 
       if (isPlayingRef.current || renderStateVersionRef.current > 0) {
         updateReplaySceneRef.current(currentTimeRef.current);
