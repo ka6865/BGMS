@@ -4,6 +4,7 @@ import Link from "next/link";
 import L from "leaflet";
 import Sidebar from "../Sidebar";
 import MobileBottomSheet from "./MobileBottomSheet";
+import { normalizeReplayZoneEvents, zoneShrinking } from "@/lib/replay/replay3dHelpers";
 import MapView from "./MapView";
 import { X, Hammer, Map as MapIcon, Crosshair, SlidersHorizontal, Menu, Flame, MapPin, ShieldCheck, Target } from 'lucide-react';
 import type { MapTab, MapMarker, AuthUser, PendingVehicle } from "../../types/map";
@@ -245,6 +246,7 @@ const MapShell = memo(({
     const isTelemetryActive = !!playbackId && !playbackIdentityError;
     const viewQuery = searchParams?.toString() ?? "";
     const view = useMemo(() => readReplayView(viewQuery, maxTimeMs), [viewQuery, maxTimeMs]);
+    const sampledZones = useMemo(() => normalizeReplayZoneEvents(safeZoneEvents), [safeZoneEvents]);
     const centerReader = useRef<(() => { lat: number; lng: number }) | null>(null);
     useEffect(() => {
       if (!playbackId || !safeTelemetryEvents.length) return;
@@ -256,11 +258,11 @@ const MapShell = memo(({
       centerReader, initialCenter: view.center,
       isActive: isTelemetryActive, isPlaying, playbackSpeed, playheadRef: isTelemetryActive ? playheadRef : undefined,
       mapName: activeMapId || "Erangel", events: safeTelemetryEvents, currentTimeMs, currentStates: safeCurrentStates,
-      teamNames: safeTeamNames, zoneEvents: safeZoneEvents, showZone, showCombatDots, showShotDots, hiddenPlayers, showPlayerNames, showFlightPath,
+      teamNames: safeTeamNames, zoneEvents: safeZoneEvents, sampledZones, showZone, showCombatDots, showShotDots, hiddenPlayers, showPlayerNames, showFlightPath,
       nickname: playbackNickname, followPlayer, onFollowCancel: cancelFollow, showVision, autoZoom, onAutoZoomCancel: cancelAutoZoom,
     }), [
       view.center, isTelemetryActive, isPlaying, playbackSpeed, playheadRef, activeMapId, safeTelemetryEvents, currentTimeMs, safeCurrentStates,
-      safeTeamNames, safeZoneEvents, showZone, showCombatDots, showShotDots, hiddenPlayers, showPlayerNames, showFlightPath,
+      safeTeamNames, safeZoneEvents, sampledZones, showZone, showCombatDots, showShotDots, hiddenPlayers, showPlayerNames, showFlightPath,
       playbackNickname, followPlayer, cancelFollow, showVision, autoZoom, cancelAutoZoom,
     ]);
     const teamEngagements = useMemo(
@@ -907,24 +909,11 @@ MapShell.displayName = "MapShell";
 const ZoneStatus = ({ currentTimeMs, zoneEvents }: { currentTimeMs: number, zoneEvents: any[] }) => {
   if (!zoneEvents || zoneEvents.length === 0) return null;
 
-  let currentZone = zoneEvents[0];
-  let isMoving = false;
-
-  for (let i = 0; i < zoneEvents.length; i++) {
-    if (zoneEvents[i].relativeTimeMs <= currentTimeMs) {
-      currentZone = zoneEvents[i];
-      if (i > 0) {
-        const prev = zoneEvents[i - 1];
-        if (currentZone.blueRadius < prev.blueRadius - 1) {
-          isMoving = true;
-        } else {
-          isMoving = false;
-        }
-      }
-    } else {
-      break;
-    }
-  }
+  const index = zoneEvents.findLastIndex(z => z.relativeTimeMs <= currentTimeMs);
+  if (index < 0) return null;
+  const currentZone = zoneEvents[index];
+  const isMoving = zoneShrinking(currentZone, zoneEvents[index + 1]);
+  if (currentZone.phase === 0) return <span>첫 안전구역 발표 전</span>;
 
   let phaseEndTime = currentZone.relativeTimeMs;
   // [V58.0] 현재 시간까지의 데이터 중 가장 높은 페이즈를 선택 (명시적 필드 + 폴백)
@@ -951,20 +940,10 @@ const ZoneStatus = ({ currentTimeMs, zoneEvents }: { currentTimeMs: number, zone
     }
   }
   
-  for (let i = 0; i < zoneEvents.length; i++) {
-    const z = zoneEvents[i];
-    if (z.relativeTimeMs > currentTimeMs) {
-      if (!isMoving) {
-        if (z.blueRadius < currentZone.blueRadius - 1) {
-          phaseEndTime = z.relativeTimeMs;
-          break;
-        }
-      } else {
-        if (z.blueRadius - z.whiteRadius < 1 || (i > 0 && z.blueRadius >= zoneEvents[i - 1].blueRadius)) {
-          phaseEndTime = z.relativeTimeMs;
-          break;
-        }
-      }
+  for (let i = index + 1; i < zoneEvents.length; i++) {
+    if (zoneShrinking(zoneEvents[i], zoneEvents[i + 1]) !== isMoving) {
+      phaseEndTime = zoneEvents[i].relativeTimeMs;
+      break;
     }
   }
 

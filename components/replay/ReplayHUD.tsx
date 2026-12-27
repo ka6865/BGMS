@@ -1,5 +1,6 @@
 import React from "react";
 import { ArrowLeft, Users, PanelLeftOpen, Zap, LocateFixed, X } from "lucide-react";
+import { zoneShrinking } from "@/lib/replay/replay3dHelpers";
 import { ZoneState } from "@/types/replay3d";
 
 interface ReplayHUDProps {
@@ -95,9 +96,9 @@ export default function ReplayHUD({
       {/* 자기장 수축 경고 배지 */}
       {zones.length > 0 &&
         (() => {
-          const z1 = zones.findLast((z) => z.t <= currentTimeMs) ?? zones[0];
+          const z1 = zones.findLast((z) => z.t <= currentTimeMs);
           const z2 = zones.find((z) => z.t > currentTimeMs);
-          const shrinking = z2 && z2.blueRadius < z1.blueRadius;
+          const shrinking = zoneShrinking(z1, z2);
           return shrinking ? (
             <div className="inline-flex items-center gap-1 bg-[#ff3300]/20 border border-[#ff3300]/60 text-[#ff6633] px-3 py-1.5 rounded-lg text-[11px] font-bold animate-pulse">
               <Zap className="w-3 h-3" />

@@ -199,12 +199,6 @@ export function normalizeReplayZoneEvents(events: readonly ReplayZoneEvent[]): Z
       else if (previous !== null) event[field] = previous;
     });
 
-    let next: number | null = null;
-    for (let index = sorted.length - 1; index >= 0; index -= 1) {
-      const event = sorted[index];
-      if (event[field] !== null) next = event[field];
-      else if (next !== null) event[field] = next;
-    }
   });
 
   return sorted.map((event) => {
@@ -464,7 +458,7 @@ export function sampleReplayZone(zones: readonly ZoneState[], time: number): Zon
   while (zones[index + 1]?.t <= time) index++;
   const current = zones[index];
   const next = zones[index + 1];
-  if (!next) return current;
+  if (!next || !current.blueRadius) return current;
   const ratio = (time - current.t) / (next.t - current.t);
   return {
     ...current, t: time,
@@ -472,4 +466,8 @@ export function sampleReplayZone(zones: readonly ZoneState[], time: number): Zon
     blueY: current.blueY + (next.blueY - current.blueY) * ratio,
     blueRadius: current.blueRadius + (next.blueRadius - current.blueRadius) * ratio,
   };
+}
+
+export function zoneShrinking(current?: { blueRadius?: number }, next?: { blueRadius?: number }) {
+  return current?.blueRadius != null && next?.blueRadius != null && next.blueRadius < current.blueRadius;
 }

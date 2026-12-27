@@ -75,7 +75,8 @@ describe("3D replay helpers", () => {
     ]);
 
     expect(zones.map((zone) => zone.t)).toEqual([0, 10_000, 20_000]);
-    expect(zones[0]).toMatchObject({ whiteX: 2_000, whiteY: 2_100, blueX: 2_000, blueY: 2_100 });
+    expect(zones[0]).toMatchObject({ whiteRadius: 0, blueRadius: 0 });
+    expect(sampleReplayZone(zones, 5000).blueRadius).toBe(0);
     expect(zones.every((zone) => zone.whiteX >= 0 && zone.whiteX <= 8_192)).toBe(true);
     expect(zones.every((zone) => zone.blueX >= 0 && zone.blueX <= 8_192)).toBe(true);
   });

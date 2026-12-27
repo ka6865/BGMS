@@ -1,7 +1,7 @@
 "use client";
 
 import { hitWindowMs, orderedReplayEvents } from "@/lib/replay/orderedEvents";
-import { lowerBoundByTime, sameReplayVehicle } from "@/lib/replay/replay3dHelpers";
+import { sampleReplayZone, lowerBoundByTime, sameReplayVehicle } from "@/lib/replay/replay3dHelpers";
 import React, { useEffect, useRef } from "react";
 import { useMap } from "react-leaflet";
 import L from "leaflet";
@@ -332,7 +332,7 @@ export const TelemetryCanvasLayer = ({
       const playhead = dataRef.current?.playheadRef?.current;
       const states = playhead?.states ?? dataRef.current?.currentStates;
       const currentTimeMs = playhead?.timeMs ?? dataRef.current?.currentTimeMs;
-      const { zoneEvents, showZone } = dataRef.current || {};
+      const { sampledZones, showZone } = dataRef.current || {};
       ctx.clearRect(0, 0, canvas.width, canvas.height);
       if (!states || dataRef.current?.isActive === false) return;
 
@@ -355,40 +355,8 @@ export const TelemetryCanvasLayer = ({
 
       // [A] 인게임 스타일 자기장 (반전 채우기 & 보간 적용)
       const isZoneVisible = optionsRef.current.showZones && showZone !== false;
-      if (isZoneVisible && zoneEvents && Array.isArray(zoneEvents) && zoneEvents.length > 0) {
-        // 현재 시간 기준 이전(prev)과 다음(next) 상태 찾기
-        let prevZone = zoneEvents[0];
-        let nextZone = zoneEvents[zoneEvents.length - 1];
-        
-        for (let i = 0; i < zoneEvents.length; i++) {
-          if (zoneEvents[i].relativeTimeMs <= currentTimeMs) {
-            prevZone = zoneEvents[i];
-          } else {
-            nextZone = zoneEvents[i];
-            break;
-          }
-        }
-
-        if (prevZone && nextZone) {
-          // 보간 비율 계산
-          const timeDiff = nextZone.relativeTimeMs - prevZone.relativeTimeMs;
-          const rawRatio = timeDiff > 0 ? (currentTimeMs - prevZone.relativeTimeMs) / timeDiff : 1;
-          const ratio = Math.max(0, Math.min(1, rawRatio));
-          
-          // 위치 및 반지름 보간 (null 값은 상대 구간의 유효값으로 보정)
-          const startX = prevZone.blueX ?? nextZone.blueX;
-          const endX = nextZone.blueX ?? prevZone.blueX;
-          const startY = prevZone.blueY ?? nextZone.blueY;
-          const endY = nextZone.blueY ?? prevZone.blueY;
-          const startRadius = prevZone.blueRadius ?? nextZone.blueRadius;
-          const endRadius = nextZone.blueRadius ?? prevZone.blueRadius;
-
-          // Missing zone evidence must not hide players and combat layers.
-          if ([startX,endX,startY,endY,startRadius,endRadius].every(value => typeof value === "number" && Number.isFinite(value))) {
-          const interpX = startX + (endX - startX) * ratio;
-          const interpY = startY + (endY - startY) * ratio;
-          const interpRadius = startRadius + (endRadius - startRadius) * ratio;
-
+      if (isZoneVisible && sampledZones?.length) {
+          const { blueX: interpX, blueY: interpY, blueRadius: interpRadius } = sampleReplayZone(sampledZones, currentTimeMs);
           // 자기장(파란색) 원 영역 그리기
           if (typeof interpRadius === "number" && interpRadius > 0) {
             const center = getPoint(interpY, interpX);
@@ -421,9 +389,6 @@ export const TelemetryCanvasLayer = ({
               ctx.restore();
             }
           }
-        }
-      }
-
       }
 
       // [A-2] 비행기 경로 (Flight Path)
