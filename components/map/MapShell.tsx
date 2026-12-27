@@ -14,7 +14,7 @@ import { metersPerUnit } from "../../lib/replay/replayCamera";
 import getApiUrl from "../../lib/api-config";
 import { collectMatchPlayerNames } from "../../lib/replay/replayInterpolation";
 import { REPLAY_SPEEDS } from "@/hooks/useReplayKeys";
-import { replayViewUrl } from "@/lib/pubg-analysis/replay3dRequest";
+import { replayViewUrl, setReplayMoment } from "@/lib/pubg-analysis/replay3dRequest";
 import { resolve3DMapCapability } from "@/lib/replay/mapCapabilities";
 import TelemetryPlayer from "./TelemetryPlayer";
 import KillFeed from "./KillFeed";
@@ -298,7 +298,7 @@ const MapShell = memo(({
     const continueFullMatch = () => {
       const query = new URLSearchParams(searchParams?.toString() || "");
       query.set("mode", "full");
-      query.set("t", String(Math.floor(Math.min(currentTimeMs, replayEndMs) / 1000)));
+      setReplayMoment(query, Math.min(playheadRef.current.timeMs, replayEndMs), playbackSpeed, followPlayer);
       router.replace(`/maps/${activeMapId.toLowerCase()}?${query.toString()}`, { scroll: false });
     };
     const engagedOpponents = useMemo(() => recentOpponents(teamEngagements, currentTimeMs), [teamEngagements, currentTimeMs]);

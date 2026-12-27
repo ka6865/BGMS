@@ -75,11 +75,19 @@ it("승하차와 공격 시점의 좌표를 적용하고 수송기 순간 이동
   expect(track?.map(p => p.x)).toEqual([1, 9, 31, 32, 33]);
 });
 
-import { replayViewUrl, parseReplayStartMs } from "@/lib/pubg-analysis/replay3dRequest";
+import { replayViewUrl, setReplayMoment, parseReplayStartMs } from "@/lib/pubg-analysis/replay3dRequest";
 it.each([null, "Miramar"])("화면 전환 %s에서 경기와 추적 대상을 구분한다", map => {
   const url = new URL(replayViewUrl(map, "abc", "A", "steam", 15345, 8, "B&2"), "https://example.test");
   expect(url.searchParams.get(map ? "playback" : "matchId")).toBe("abc");
   expect(parseReplayStartMs(url.searchParams.get("t"))).toBe(15345);
   expect(url.searchParams.get("follow")).toBe("B&2");
   expect(url.searchParams.get("speed")).toBe("8");
+});
+
+it("이어 보기에서 처음 URL보다 현재 추적 선수를 우선한다", () => {
+  const params = new URLSearchParams("follow=A&speed=2");
+  setReplayMoment(params, 15001, 4, "B");
+  expect(Object.fromEntries(params)).toEqual({follow:"B",speed:"4",t:"15.001"});
+  setReplayMoment(params, 15001, 4, null);
+  expect(params.get("follow")).toBe("");
 });
