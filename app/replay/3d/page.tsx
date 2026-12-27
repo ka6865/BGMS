@@ -1837,7 +1837,9 @@ function Replay3DContent() {
   ).length;
 
   // 타임라인 이벤트 마커 (킬/기절) 중 아군 관련 이벤트만 필터링
-  const killEvents = useMemo(() => damageEvents.filter(ev => ev.type === "kill" || ev.type === "groggy"), [damageEvents]);
+  const killEvents = useMemo(() => damageEvents
+    .filter(ev => ev.type === "kill" || ev.type === "groggy")
+    .map((ev, eventIndex) => ({ ...ev, eventIndex })), [damageEvents]);
   const timelineMarkers = useMemo(() => killEvents.filter(ev =>
     byName.get(ev.attackerName || ev.attacker)?.isTeam || byName.get(ev.victim)?.isTeam
   ), [killEvents, byName]);

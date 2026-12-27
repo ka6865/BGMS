@@ -13,7 +13,7 @@ export default function ReplayKillFeed({ activeKillLogs, players }: ReplayKillFe
 
   return (
     <div className="absolute right-3 top-3 flex max-h-[48%] overflow-y-auto max-w-[min(20rem,calc(100%-13.5rem))] flex-col gap-2 z-10 pointer-events-none select-none sm:right-4 sm:top-4 sm:[@media(max-height:480px)]:max-w-[min(20rem,calc(100%-27rem))]">
-      {activeKillLogs.map((ev, idx) => {
+      {activeKillLogs.map((ev) => {
         const isKill = ev.type === "kill";
         const attackerName = ev.attackerName || ev.attacker || "환경 요인";
         const victimName = ev.victim || "알 수 없음";
@@ -25,7 +25,7 @@ export default function ReplayKillFeed({ activeKillLogs, players }: ReplayKillFe
         
         return (
           <details
-            key={`feed-${ev.relativeTimeMs}-${idx}`}
+            key={`feed-${ev.relativeTimeMs}-${ev.eventIndex}`}
             className={`pointer-events-auto shrink-0 rounded-md border text-[11px] sm:text-xs font-semibold backdrop-blur-sm transition-all duration-300 ${
               isOurSquadInvolved
                 ? "bg-[#ff9f0a]/15 border-[#ff9f0a]/40 text-[#ff9f0a] shadow-[0_0_8px_rgba(255,159,10,0.1)]"
