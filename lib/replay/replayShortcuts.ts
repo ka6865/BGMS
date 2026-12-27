@@ -30,7 +30,7 @@ export function replayKeyAction(key: string, shiftKey: boolean): ReplayKeyAction
   return null;
 }
 
-/** 지금 보는 리플레이 주소에 현재 시각(초)을 붙인 공유 링크. */
+/** 지금 보는 리플레이 주소에 현재 시각·배속·추적 선수를 반영한 공유 링크. */
 export function buildReplayShareUrl(href: string, currentTimeMs: number, speed: number, follow: string | null): string {
   const url = new URL(href);
   setReplayMoment(url.searchParams, Math.max(0, currentTimeMs), speed, follow);

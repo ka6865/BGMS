@@ -11,7 +11,7 @@ vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 const noop = () => {};
 const playerProps = {
   loopRange: null, setLoopRange: noop, events: [], teamNames: ["Me"], isPlaying: false, setIsPlaying: noop, playbackSpeed: 1, setPlaybackSpeed: noop,
-  currentTimeMs: 0, setCurrentTimeMs: noop, maxTimeMs: 60_000, loading: false, error: null,
+  getMomentMs: () => 0, currentTimeMs: 0, setCurrentTimeMs: noop, maxTimeMs: 60_000, loading: false, error: null,
   showZone: true, onToggleZone: noop, showCombatDots: true, onToggleCombatDots: noop, showShotDots: true, onToggleShotDots: noop,
   hiddenPlayers: [], onTogglePlayer: noop, showPlayerNames: false, onTogglePlayerNames: noop, showFlightPath: true, onToggleFlightPath: noop,
   showVision: false, onToggleVision: noop, autoZoom: true, onToggleAutoZoom: noop,
