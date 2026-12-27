@@ -348,3 +348,16 @@ it('기록된 어시스트만 이름을 연결한다', () => {
   new MapReplayHandler(state).handleEvent({_T:'LogPlayerKillV2',victim:{name:'enemy'},assists_AccountId:['account.a','account.b']},1000,1000);
   expect(state.mapEvents.at(-1).assistants.map((a: any) => a.name)).toEqual(['helper',undefined]);
 });
+
+it("피해 기록의 좌표 누락과 실제 0을 저장 후에도 구분한다", () => {
+  const {state} = positionSetup();
+  const handler = new MapReplayHandler(state);
+  for (const location of [undefined, { x: 0, y: 0, z: 0 }]) {
+    handler.handleEvent({ _T: "LogPlayerTakeDamage", damage: 25, damageTypeCategory: "Damage_Gun",
+      attacker: { name: "me", location }, victim: { name: "enemy" } }, 1000, 1000);
+  }
+  const [missing, origin] = JSON.parse(JSON.stringify(state.mapEvents));
+  expect(missing).toMatchObject({ type: "damage", damage: 25, cause: "gun" });
+  for (const key of ["x", "y", "z", "attackerX", "attackerY", "attackerZ"]) expect(missing).not.toHaveProperty(key);
+  expect(origin).toMatchObject({ attackerX: 0, attackerY: 0, attackerZ: 0 });
+});

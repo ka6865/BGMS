@@ -272,6 +272,8 @@ export class MapReplayHandler extends BaseHandler {
 
   private handleDamage(e: any, elapsed: number) {
     if (e.attacker && e.victim) {
+      const victim = actorLocation(e.victim);
+      const attacker = actorLocation(e.attacker);
       this.state.mapEvents.push({
         type: "damage",
         time: e._D,
@@ -282,12 +284,12 @@ export class MapReplayHandler extends BaseHandler {
         victimName: e.victim.name,
         victimAccountId: e.victim.accountId,
         damage: e.damage,
-        x: this.scaleX(actorLocation(e.victim)?.x ?? 0),
-        y: this.scaleY(actorLocation(e.victim)?.y ?? 0),
-        z: (actorLocation(e.victim)?.z ?? 0) / 100,
-        attackerX: this.scaleX(actorLocation(e.attacker)?.x ?? 0),
-        attackerY: this.scaleY(actorLocation(e.attacker)?.y ?? 0),
-        attackerZ: (actorLocation(e.attacker)?.z ?? 0) / 100,
+        x: Number.isFinite(victim?.x) ? this.scaleX(victim.x) : undefined,
+        y: Number.isFinite(victim?.y) ? this.scaleY(victim.y) : undefined,
+        z: Number.isFinite(victim?.z) ? victim.z / 100 : undefined,
+        attackerX: Number.isFinite(attacker?.x) ? this.scaleX(attacker.x) : undefined,
+        attackerY: Number.isFinite(attacker?.y) ? this.scaleY(attacker.y) : undefined,
+        attackerZ: Number.isFinite(attacker?.z) ? attacker.z / 100 : undefined,
         cause: classifyDamageCause(e.damageTypeCategory, e.damageCauserName),
       });
     }
