@@ -2,6 +2,8 @@
 
 import { advanceReplayTime, type ReplayLoop } from "@/lib/replay/replayShortcuts";
 import { toCalibratedCoords } from "@/utils/coordinate";
+import { REPLAY_SPEEDS } from "@/hooks/useReplayKeys";
+import { replayViewUrl } from "@/lib/pubg-analysis/replay3dRequest";
 import React, { useCallback, useEffect, useMemo, useRef, useState, Suspense } from "react";
 import { useSearchParams, useRouter } from "next/navigation";
 import * as THREE from "three";
@@ -347,6 +349,8 @@ function Replay3DContent() {
   const qMatchId = searchParams.get("matchId");
   const qPlatform = searchParams.get("platform");
   // Overwolf Companion 세션 타임라인에서 특정 교전 시점으로 진입할 때 넘어오는 초 단위 값.
+  const requestedFollow = searchParams.get("follow");
+  const requestedSpeed = Number(searchParams.get("speed"));
   const qStartSeconds = searchParams.get("t");
   const demoRequest = qNickname === null && qMatchId === null && qPlatform === null
     ? resolveReplay3DRequest({ matchId: null, nickname: null, platform: null })
@@ -683,8 +687,10 @@ function Replay3DContent() {
       setMaxTimeMs(finalMaxTime);
       // 검색한 선수를 기본으로 따라간다.
       const lowerNickname = targetNickname.trim().toLowerCase();
-      setTrackingPlayer(
-        parsedPlayers.find((p) => p.name.toLowerCase() === lowerNickname)?.name
+      if (REPLAY_SPEEDS.includes(requestedSpeed)) setPlaybackSpeed(requestedSpeed);
+      setTrackingPlayer(requestedFollow !== null
+        ? parsedPlayers.find(p => p.name.toLowerCase() === requestedFollow.toLowerCase())?.name ?? null
+        : parsedPlayers.find((p) => p.name.toLowerCase() === lowerNickname)?.name
           ?? parsedPlayers.find((p) => p.isTeam)?.name
           ?? null,
       );
@@ -698,7 +704,7 @@ function Replay3DContent() {
         completeRequest(request);
       }
     }
-  }, [completeRequest, isCurrent]);
+  }, [completeRequest, isCurrent, requestedSpeed, requestedFollow]);
 
   const startTelemetryRequest = useCallback((target: Replay3DRequest) => {
     const request = beginRequest();
@@ -1864,6 +1870,8 @@ function Replay3DContent() {
             maxTimeMs={maxTimeMs}
             aliveCount={aliveCount}
             zones={zones}
+            onMap={selectedMap ? () => router.push(replayViewUrl(selectedMap, matchId, nickname, platform,
+              currentTimeRef.current, playbackSpeed, trackingPlayer)) : undefined}
             onBack={() => {
               if (window.history.length > 1) {
                 router.back();

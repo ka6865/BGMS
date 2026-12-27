@@ -82,3 +82,12 @@ export function resolveReplay3DRequest(query: Replay3DQuery): Replay3DRequest {
     throw new Error(QUERY_ERROR);
   }
 }
+
+export function replayViewUrl(map: string | null, matchId: string, nickname: string, platform: string,
+  timeMs: number, speed: number, follow: string | null) {
+  const params = new URLSearchParams({
+    [map ? "playback" : "matchId"]: matchId, nickname, platform, mode: "full",
+    t: String(Math.round(timeMs) / 1000), speed: String(speed), follow: follow ?? "",
+  });
+  return (map ? `/maps/${encodeURIComponent(map.toLowerCase())}` : "/replay/3d") + "?" + params;
+}

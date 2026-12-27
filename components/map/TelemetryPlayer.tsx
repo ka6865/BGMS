@@ -40,6 +40,7 @@ interface TelemetryPlayerProps extends LoopControls {
   onFollowPlayerChange: (name: string | null) => void;
   deathMs?: number;
   fightStarts: number[];
+  on3D?: () => void;
   onClose: () => void;
 }
 
@@ -121,6 +122,7 @@ function TelemetryPlayerPanel({
   loopRange, setLoopRange,
   deathMs,
   fightStarts,
+  on3D,
   onClose,
   onOpenHelp,
   showHelpHint,
@@ -321,6 +323,8 @@ function TelemetryPlayerPanel({
         </div>
 
         <div className="ml-auto flex flex-wrap items-center gap-1.5">
+          {on3D && <button onClick={on3D} aria-label="이 장면을 3D 전체 경기로 보기"
+            className="w-11 h-11 rounded border border-[#444] text-xs font-bold text-[#F2A900]">3D</button>}
           <FightControls loopRange={loopRange} setLoopRange={setLoopRange} max={maxTimeMs} setSpeed={setPlaybackSpeed} deathMs={deathMs} setPlaying={setIsPlaying} speed={isPlaying ? playbackSpeed : 1} formatTime={formatTime} starts={fightStarts} time={currentTimeMs} seek={setCurrentTimeMs} />
 
           <button
@@ -351,6 +355,7 @@ function TelemetryPlayerPanel({
               className="h-11 max-w-[7.5rem] bg-[#222] text-xs font-bold border border-[#444] rounded px-1.5 outline-none text-white"
             >
               <option value="">따라가기 끔</option>
+              {followPlayer && !teamNames.includes(followPlayer) && <option value={followPlayer}>{followPlayer}</option>}
               {teamNames.map((name) => (
                 <option key={name} value={name}>{name}</option>
               ))}

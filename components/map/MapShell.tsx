@@ -13,6 +13,9 @@ import { findSquadWipeMs, liteReplayEndMs, shouldOfferFullMatch, shouldWarmFullM
 import { metersPerUnit } from "../../lib/replay/replayCamera";
 import getApiUrl from "../../lib/api-config";
 import { collectMatchPlayerNames } from "../../lib/replay/replayInterpolation";
+import { REPLAY_SPEEDS } from "@/hooks/useReplayKeys";
+import { replayViewUrl } from "@/lib/pubg-analysis/replay3dRequest";
+import { resolve3DMapCapability } from "@/lib/replay/mapCapabilities";
 import TelemetryPlayer from "./TelemetryPlayer";
 import KillFeed from "./KillFeed";
 import HomeNotice from "./HomeNotice";
@@ -322,10 +325,16 @@ const MapShell = memo(({
       setIsInstructionDismissed(false);
     }, [activeMode]);
 
-    // 다른 경기나 선수로 바뀌면 따라가기를 해제한다.
+    const requestedFollow = searchParams?.get("follow")?.toLowerCase();
+    const requestedSpeed = Number(searchParams?.get("speed"));
     useEffect(() => {
-      setFollowPlayer(null);
-    }, [playbackId, playbackNickname]);
+      if (REPLAY_SPEEDS.includes(requestedSpeed)) setPlaybackSpeed(requestedSpeed);
+    }, [requestedSpeed, setPlaybackSpeed]);
+    useEffect(() => {
+      const found = requestedFollow && safeTelemetryEvents.find(e =>
+        e.type === "position" && e.name?.toLowerCase() === requestedFollow);
+      setFollowPlayer(found ? found.name ?? null : null);
+    }, [playbackId, playbackNickname, requestedFollow, safeTelemetryEvents]);
 
     const mapScale = metersPerUnit(activeMapId) * 8192 / imageWidth;
     const pxPerMeter = 1 / mapScale;
@@ -758,6 +767,9 @@ const MapShell = memo(({
                     followPlayer={followPlayer} onFollowPlayerChange={changeFollowPlayer}
                     loopRange={loopRange} setLoopRange={setLoopRange}
                     deathMs={deathMs} fightStarts={fightStarts}
+                    on3D={playbackPlatform && playbackNickname && !rankerLesson && resolve3DMapCapability(activeMapId)
+                      ? () => router.push(replayViewUrl(null, playbackId, playbackNickname, playbackPlatform,
+                        Math.min(playheadRef.current.timeMs, replayEndMs), playbackSpeed, followPlayer)) : undefined}
                     onClose={() => {
                       if (rankerLesson) { router.push("/learn"); return; }
                       const p = new URLSearchParams(searchParams?.toString() || "");
@@ -768,6 +780,8 @@ const MapShell = memo(({
                       p.delete("lesson");
                       p.delete("scene");
                       p.delete("t");
+                      p.delete("speed");
+                      p.delete("follow");
                       router.push(`/maps/${(activeMapId || "Erangel").toLowerCase()}?${p.toString()}`);
                     }}
                   />

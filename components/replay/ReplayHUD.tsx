@@ -7,6 +7,7 @@ interface ReplayHUDProps {
   maxTimeMs: number;
   aliveCount: number;
   zones: ZoneState[];
+  onMap?: () => void;
   onBack: () => void;
   formatTime: (ms: number) => string;
   // 모바일 사이드바 토글
@@ -23,6 +24,7 @@ export default function ReplayHUD({
   currentTimeMs,
   aliveCount,
   zones,
+  onMap,
   onBack,
   formatTime,
   isSidebarOpen,
@@ -44,6 +46,8 @@ export default function ReplayHUD({
           <span className="hidden sm:inline">이전으로</span>
         </button>
 
+        {onMap && <button onClick={onMap} aria-label="이 장면을 2D로 보기"
+          className="pointer-events-auto h-11 w-11 rounded-lg border border-[#444] bg-[#161b22] text-xs font-bold text-[#ff9f0a]">2D</button>}
         {/* 모바일 전용 사이드바 토글 버튼 */}
         <button
           onClick={onToggleSidebar}
