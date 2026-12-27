@@ -1,6 +1,7 @@
 "use client";
 
-import { sameReplayVehicle } from "@/lib/replay/replay3dHelpers";
+import { hitWindowMs, orderedReplayEvents } from "@/lib/replay/orderedEvents";
+import { lowerBoundByTime, sameReplayVehicle } from "@/lib/replay/replay3dHelpers";
 import React, { useEffect, useRef } from "react";
 import { useMap } from "react-leaflet";
 import L from "leaflet";
@@ -52,7 +53,7 @@ const THROW_MARKER_MS = 3_000;
 const BLAST_MARKER_MS = 1_500;
 /** 보급 상자는 착지 뒤 계속 표시하고, 착지 직후 이 시간 동안만 이름표를 붙인다. */
 const CARE_PACKAGE_LABEL_MS = 20_000;
-const HIT_LINE_MS = 600;
+
 
 const THROWABLE_STYLES: Record<ReplayThrowableKind, { color: string; label: string }> = {
   smoke: { color: "#cbd5e1", label: "연막" },
@@ -170,8 +171,8 @@ export const TelemetryCanvasLayer = ({
 
   useEffect(() => {
     const evs = telemetryData.events;
-    effectEventsRef.current = (evs || []).filter((ev: any) =>
-      ["groggy", "kill", "throw", "damage", "shot"].includes(String(ev.type || "")));
+    effectEventsRef.current = orderedReplayEvents((evs || []).filter((ev: any) =>
+      ["groggy", "kill", "throw", "damage", "shot"].includes(String(ev.type || ""))));
     carePackagesRef.current = (evs || []).filter((ev: any) =>
       ev.type === "carepackage_land" && Number.isFinite(ev.x) && Number.isFinite(ev.y) && Number.isFinite(ev.relativeTimeMs));
     if (!evs) { tracksRef.current = new Map(); flightPathRef.current = null; return; }
@@ -500,6 +501,7 @@ export const TelemetryCanvasLayer = ({
         if (pt.x === -9999) return;
         drawCarePackage(ctx, pt.x, pt.y, ageMs < CARE_PACKAGE_LABEL_MS, overlayLabels);
       });
+      const hitDuration = hitWindowMs(dataRef.current.isPlaying, dataRef.current.playbackSpeed);
       const drawEffect = (ev: any, type: string, ageMs: number, pt: { x: number; y: number }, labels: OverlayLabel[]) => {
           if (type === "groggy" || type === "kill") {
             if (ageMs >= 2500) return;
@@ -527,10 +529,10 @@ export const TelemetryCanvasLayer = ({
             }
             // 자기장·낙하처럼 공격자와 피해자가 같은 피해는 명중선을 그리지 않는다.
             if (!ev.attackerName || ev.attackerName === ev.victimName) return;
-            if (ev.cause !== "gun" || ageMs >= HIT_LINE_MS) return;
+            if (ev.cause !== "gun" || ageMs >= hitDuration) return;
             if (!Number.isFinite(ev.attackerX) || !Number.isFinite(ev.attackerY)) return;
             const from = getPoint(ev.attackerY, ev.attackerX);
-            const op = 1 - ageMs / HIT_LINE_MS;
+            const op = 1 - ageMs / hitDuration;
             ctx.beginPath();
             ctx.moveTo(from.x, from.y);
             ctx.lineTo(pt.x, pt.y);
@@ -557,16 +559,19 @@ export const TelemetryCanvasLayer = ({
             ctx.fill();
           }
       };
-      if (effectEventsRef.current.length) {
-        effectEventsRef.current.forEach((ev: any) => {
-          const type = String(ev.type || "");
-          const ageMs = currentTimeMs - (ev.relativeTimeMs || 0);
-          if (ageMs < 0 || ageMs > THROW_MARKER_MS) return;
-          if ((type === "groggy" || type === "kill") && dataRef.current.showCombatDots === false) return;
-          if ((type === "shot" || type === "damage") && dataRef.current.showShotDots === false) return;
-          if (!Number.isFinite(ev.x) || !Number.isFinite(ev.y)) return;
+      const effects = effectEventsRef.current;
+      const start = lowerBoundByTime(effects, currentTimeMs - Math.max(hitDuration, THROW_MARKER_MS), ev => ev.relativeTimeMs);
+      for (let index = start; index < effects.length; index++) {
+          const ev = effects[index];
+          const type = ev.type;
+          const ageMs = currentTimeMs - ev.relativeTimeMs;
+          if (ageMs < 0) break;
+          if (ageMs > THROW_MARKER_MS && type !== "damage") continue;
+          if ((type === "groggy" || type === "kill") && dataRef.current.showCombatDots === false) continue;
+          if ((type === "shot" || type === "damage") && dataRef.current.showShotDots === false) continue;
+          if (!Number.isFinite(ev.x) || !Number.isFinite(ev.y)) continue;
           const pt = getPoint(ev.y, ev.x);
-          if (pt.x === -9999) return;
+          if (pt.x === -9999) continue;
           const dimmed = isUnknownEffect(ev);
           ctx.save();
           if (dimmed) ctx.globalAlpha = DIM_ALPHA;
@@ -575,7 +580,6 @@ export const TelemetryCanvasLayer = ({
           } finally {
             ctx.restore();
           }
-        });
       }
 
       // [C] 플레이어 & 차량 (기존 로직 유지)

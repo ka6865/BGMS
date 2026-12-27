@@ -4,6 +4,22 @@ export function orderedReplayEvents<T>(events: readonly T[]): T[] {
   return events.filter(event => Number.isFinite(time(event))).sort((a,b) => time(a)-time(b));
 }
 
+/** 정지 장면은 직전 600ms, 재생 중에는 화면에서 최소 0.5초에 해당하는 범위를 조회한다. */
+export function hitWindowMs(playing: boolean, speed = 1): number {
+  return playing ? Math.max(600, speed * 500) : 600;
+}
+
+/** 시간순 사건에서 현재 시각을 포함하는 마지막 인덱스. 같은 시각의 사건도 모두 포함한다. */
+export function lastReplayEvent(events: readonly { relativeTimeMs: number }[], time: number): number {
+  let low = 0, high = events.length;
+  while (low < high) {
+    const mid = (low + high) >>> 1;
+    if (events[mid].relativeTimeMs <= time) low = mid + 1;
+    else high = mid;
+  }
+  return low - 1;
+}
+
 export function replayPlayerStatus(events: readonly any[], playerName: string, timeMs: number): 'normal'|'groggy'|'dead' {
   const name = playerName.trim().toLowerCase();
   let status: 'normal'|'groggy'|'dead' = 'normal';

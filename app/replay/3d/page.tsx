@@ -1,5 +1,6 @@
 "use client";
 
+import { hitWindowMs, lastReplayEvent } from "@/lib/replay/orderedEvents";
 import { advanceReplayTime, type ReplayLoop } from "@/lib/replay/replayShortcuts";
 import { toCalibratedCoords } from "@/utils/coordinate";
 import { REPLAY_SPEEDS } from "@/hooks/useReplayKeys";
@@ -43,7 +44,6 @@ import {
   interpolateSmooth,
   isGroggyAt,
   joinVehicleCluster,
-  lowerBoundByTime,
   matchCarePackageLandings,
   normalizeReplayZoneEvents,
   sampleReplayZone,
@@ -78,9 +78,6 @@ const CARE_PACKAGE_MARKER_SIZE = 0.02;
 // 따라가는 선수 주변의 적만 이름을 띄워 화면이 이름표로 덮이지 않게 한다.
 const ENEMY_LABEL_RANGE_M = 300;
 const TRACER_POOL_SIZE = 48;
-const TRACER_DURATION_MS = 400;
-// 배속이 높아도 명중선이 화면에 이만큼(실제 시간)은 남도록 경기 시간 기준 유지 시간을 늘린다.
-const TRACER_SCREEN_MS = 500;
 // 이보다 빠른 위치 변화(약 200m/s, 8km 맵 기준)는 순간이동으로 보고 곡선 보간에 쓰지 않는다.
 const SMOOTHING_MAX_UNITS_PER_MS = 0.2;
 // 카메라가 따라가는 대상과 이 거리(Three 단위) 넘게 떨어지면 부드럽게 옮기지 않고 바로 맞춘다.
@@ -513,10 +510,12 @@ function Replay3DContent() {
 
   useEffect(() => {
     isPlayingRef.current = isPlaying;
+    renderStateVersionRef.current += 1;
   }, [isPlaying]);
 
   useEffect(() => {
     playbackSpeedRef.current = playbackSpeed;
+    renderStateVersionRef.current += 1;
   }, [playbackSpeed]);
 
   useEffect(() => {
@@ -1636,16 +1635,16 @@ function Replay3DContent() {
 
     // 2) 명중선: 최근 피해 이벤트를 공격자에서 피해자까지 잠깐 그린다.
     const tracerPool = tracerPoolRef.current;
-    const tracerDurationMs = Math.max(TRACER_DURATION_MS, TRACER_SCREEN_MS * playbackSpeedRef.current);
+    const tracerDurationMs = hitWindowMs(isPlayingRef.current, playbackSpeedRef.current);
     let tracerIndex = 0;
     for (
-      let index = lowerBoundByTime(damageEvents, currentTimeMs - tracerDurationMs, (ev) => ev.relativeTimeMs);
-      index < damageEvents.length && tracerIndex < tracerPool.length;
-      index++
+      let index = lastReplayEvent(damageEvents, currentTimeMs);
+      index >= 0 && tracerIndex < tracerPool.length;
+      index--
     ) {
       const ev = damageEvents[index];
       const elapsed = currentTimeMs - ev.relativeTimeMs;
-      if (elapsed < 0) break;
+      if (elapsed >= tracerDurationMs) break;
       if (ev.type !== "damage" || ev.cause !== "gun") continue;
       if (![ev.attackerX, ev.attackerY, ev.x, ev.y].every(Number.isFinite)) continue;
       if (hiddenPlayers.has(ev.attackerName) && hiddenPlayers.has(ev.victimName)) continue;

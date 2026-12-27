@@ -254,12 +254,12 @@ const MapShell = memo(({
     }, [playbackId, safeTelemetryEvents, view, setLoopRange]);
     const telemetryData = useMemo(() => ({
       centerReader, initialCenter: view.center,
-      isActive: isTelemetryActive, isPlaying, playheadRef: isTelemetryActive ? playheadRef : undefined,
+      isActive: isTelemetryActive, isPlaying, playbackSpeed, playheadRef: isTelemetryActive ? playheadRef : undefined,
       mapName: activeMapId || "Erangel", events: safeTelemetryEvents, currentTimeMs, currentStates: safeCurrentStates,
       teamNames: safeTeamNames, zoneEvents: safeZoneEvents, showZone, showCombatDots, showShotDots, hiddenPlayers, showPlayerNames, showFlightPath,
       nickname: playbackNickname, followPlayer, onFollowCancel: cancelFollow, showVision, autoZoom, onAutoZoomCancel: cancelAutoZoom,
     }), [
-      view.center, isTelemetryActive, isPlaying, playheadRef, activeMapId, safeTelemetryEvents, currentTimeMs, safeCurrentStates,
+      view.center, isTelemetryActive, isPlaying, playbackSpeed, playheadRef, activeMapId, safeTelemetryEvents, currentTimeMs, safeCurrentStates,
       safeTeamNames, safeZoneEvents, showZone, showCombatDots, showShotDots, hiddenPlayers, showPlayerNames, showFlightPath,
       playbackNickname, followPlayer, cancelFollow, showVision, autoZoom, cancelAutoZoom,
     ]);
