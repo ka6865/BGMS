@@ -53,7 +53,7 @@ import {
   type TerrainGrid,
   type VehicleCluster,
 } from "@/lib/replay/replay3dHelpers";
-import { heightmapElevationMeters, heightmapUrl, threeToHeightmapPixel } from "@/lib/heightmapCoords";
+import { packHeightRows, readHeight, heightmapUrl, threeToHeightmapPixel } from "@/lib/heightmapCoords";
 import { collectTeamEngagements, findFightStarts, replayFeedWindowMs } from "@/lib/replay/replayEngagements";
 import { buildVehicleTracks, vehicleAt, approachDeath, buildReplayTracks, sampleCombatSegment, samplePosition } from "@/lib/replay/replayInterpolation";
 import { MAX_POSITION_INTERPOLATION_GAP_MS } from "@/lib/pubg-analysis/telemetryContract";
@@ -415,7 +415,7 @@ function Replay3DContent() {
   const animationFrameIdRef = useRef<number | null>(null);
   const controlsRef = useRef<OrbitControls | null>(null);
   const heightmapDataRef = useRef<{
-    pixels: Uint8ClampedArray;
+    pixels: Uint8Array; valid: Uint8Array;
     width: number;
     height: number;
   } | null>(null);
@@ -784,8 +784,7 @@ function Replay3DContent() {
     const data = heightmapDataRef.current;
     if (!data) return null;
     const pixel = threeToHeightmapPixel(threeX, threeZ, THREE_MAP_SIZE, data.width, data.height);
-    const offset = (pixel.y * data.width + pixel.x) * 4;
-    return data.pixels[offset + 3] === 0 ? null : heightmapElevationMeters(data.pixels[offset]);
+    return readHeight(data, pixel.y * data.width + pixel.x);
   }, []);
 
   const getTerrainHeight = useCallback((threeX: number, threeZ: number): number => {
@@ -1037,25 +1036,25 @@ function Replay3DContent() {
       heightmapImage = heightmapImg;
       heightmapImg.crossOrigin = "anonymous";
       heightmapImg.src = heightmapUrl(selectedMap);
-      heightmapImg.onload = () => {
+      heightmapImg.onload = async () => {
         if (!isSceneCurrent()) return;
         const tempCanvas = document.createElement("canvas");
-        tempCanvas.width = heightmapImg.width;
-        tempCanvas.height = heightmapImg.height;
-        const tempCtx = tempCanvas.getContext("2d");
+        const { width, height } = heightmapImg;
+        tempCanvas.width = width;
+        tempCanvas.height = Math.min(height, 256);
+        const tempCtx = tempCanvas.getContext("2d", { willReadFrequently: true });
         if (tempCtx) {
-          tempCtx.drawImage(heightmapImg, 0, 0);
           try {
-            const imgData = tempCtx.getImageData(0, 0, heightmapImg.width, heightmapImg.height);
-            const pixels = imgData.data;
-
-            // 3D 지형 실시간 역산용 레퍼런스 업데이트
-            heightmapDataRef.current = {
-              pixels,
-              width: heightmapImg.width,
-              height: heightmapImg.height
-            };
-
+            const data = { width, height, pixels: new Uint8Array(width * height), valid: new Uint8Array(Math.ceil(width * height / 8)) };
+            for (let y = 0; y < height; y += tempCanvas.height) {
+              if (!isSceneCurrent()) return;
+              const rows = Math.min(tempCanvas.height, height - y);
+              tempCtx.clearRect(0, 0, width, rows);
+              tempCtx.drawImage(heightmapImg, 0, y, width, rows, 0, 0, width, rows);
+              packHeightRows(tempCtx.getImageData(0, 0, width, rows).data, data.pixels, data.valid, y * width);
+              if (y + rows < height) await new Promise(resolve => setTimeout(resolve, 0));
+            }
+            heightmapDataRef.current = data;
             const posAttr = planeGeo.attributes.position;
             const count = posAttr.count;
             const grid: number[][] = Array.from({ length: segments }, () => new Array(segments).fill(0));
@@ -1066,12 +1065,8 @@ function Replay3DContent() {
 
               // rotation.x = -PI/2 이후 로컬 +Y는 월드 -Z(북쪽)가 된다.
               const pixel = threeToHeightmapPixel(x, -y, THREE_MAP_SIZE, heightmapImg.width, heightmapImg.height);
-              const pixelIdx = (pixel.y * heightmapImg.width + pixel.x) * 4;
-              let finalElevation = 0;
-              if (pixels[pixelIdx + 3] !== 0) { // Skip transparent pixels if any
-                finalElevation = heightmapElevationMeters(pixels[pixelIdx]);
-                posAttr.setZ(i, finalElevation);
-              }
+              const finalElevation = readHeight(data, pixel.y * width + pixel.x) ?? 0;
+              posAttr.setZ(i, finalElevation);
 
               const ix = i % segments;
               const iy = Math.floor(i / segments);
@@ -1083,12 +1078,13 @@ function Replay3DContent() {
             placeBuildings();
             renderStateVersionRef.current += 1;
           } catch {
-            if (isSceneCurrent()) setIsMapLoading(false);
+            // 지형을 읽지 못해도 기본 평면 지도를 유지한다.
+          } finally {
+            tempCanvas.width = 0;
+            heightmapImg.onload = null;
+            heightmapImg.removeAttribute("src");
           }
         }
-      };
-      heightmapImg.onerror = () => {
-        if (isSceneCurrent()) setIsMapLoading(false);
       };
     }
 

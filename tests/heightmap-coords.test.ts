@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { heightmapElevationMeters, heightmapUrl, leafletToHeightmapPixel, threeToHeightmapPixel } from "@/lib/heightmapCoords";
+import { packHeightRows, readHeight, heightmapElevationMeters, heightmapUrl, leafletToHeightmapPixel, threeToHeightmapPixel } from "@/lib/heightmapCoords";
 
 describe("heightmap coordinates", () => {
   it("maps Leaflet north (lat 8192) to the top image row", () => {
@@ -38,4 +38,10 @@ describe("heightmap coordinates", () => {
     expect(heightmapElevationMeters(178)).toBe(100);
     expect(heightmapElevationMeters(118)).toBe(-20);
   });
+});
+
+it("줄 경계를 지나도 0·255와 투명 픽셀을 구분한다", () => {
+  const data = { pixels: new Uint8Array(10), valid: new Uint8Array(2) };
+  packHeightRows(new Uint8ClampedArray([0,0,0,255,255,0,0,1,88,0,0,0]), data.pixels, data.valid, 7);
+  expect([7,8,9].map(i => readHeight(data, i))).toEqual([heightmapElevationMeters(0), heightmapElevationMeters(255), null]);
 });
