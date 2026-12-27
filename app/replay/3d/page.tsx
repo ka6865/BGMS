@@ -493,7 +493,7 @@ function Replay3DContent() {
   useEffect(() => {
     if (!isSidebarOpen || !isNarrow) return;
     const trigger = containerRef.current?.querySelector<HTMLButtonElement>('[title="패널 닫기"], [title="패널 열기"]');
-    document.querySelector<HTMLButtonElement>("[data-sidebar-close]")?.focus();
+    document.querySelector<HTMLButtonElement>("[data-sidebar-close]")?.focus({ preventScroll: true });
     const close = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
         event.preventDefault();
@@ -503,7 +503,7 @@ function Replay3DContent() {
     window.addEventListener("keydown", close);
     return () => {
       window.removeEventListener("keydown", close);
-      trigger?.focus();
+      trigger?.focus({ preventScroll: true });
     };
   }, [isNarrow, isSidebarOpen]);
 

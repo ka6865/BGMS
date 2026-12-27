@@ -229,7 +229,7 @@ const MapShell = memo(({
     useEffect(() => {
       if (!playbackId || !isMobile || !isMenuOpen) return;
       const trigger = teamToggle.current;
-      teamPanel.current?.querySelector<HTMLButtonElement>("button")?.focus();
+      teamPanel.current?.querySelector<HTMLButtonElement>("button")?.focus({ preventScroll: true });
       const close = (event: KeyboardEvent) => {
         if (event.key === "Escape") setIsMenuOpen(false);
       };
