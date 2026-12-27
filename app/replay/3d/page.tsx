@@ -4,6 +4,7 @@ import { hitWindowMs, lastReplayEvent } from "@/lib/replay/orderedEvents";
 import { advanceReplayTime, type ReplayLoop } from "@/lib/replay/replayShortcuts";
 import { toCalibratedCoords } from "@/utils/coordinate";
 import { REPLAY_SPEEDS } from "@/hooks/useReplayKeys";
+import { toast } from "sonner";
 import { readReplayView, replayViewUrl } from "@/lib/pubg-analysis/replay3dRequest";
 import React, { useCallback, useEffect, useMemo, useRef, useState, Suspense } from "react";
 import { useSearchParams, useRouter } from "next/navigation";
@@ -1811,15 +1812,23 @@ function Replay3DContent() {
     renderStateVersionRef.current += 1;
   };
 
-  const openMap = () => {
-    if (!selectedMap) return;
+  const sceneUrl = (map: string | null) => {
     const target = controlsRef.current?.target;
     const unit = 8192 / THREE_MAP_SIZE;
-    router.push(replayViewUrl(selectedMap, matchId, nickname, platform,
+    return replayViewUrl(map, matchId, nickname, platform,
       currentTimeRef.current, playbackSpeed, trackingPlayer, {
         center: target ? { lat: 4096 - target.z * unit, lng: 4096 + target.x * unit } : view.center,
         hidden: [...hiddenPlayers], zone: showBluezone, loop: loopRange,
-      }));
+      });
+  };
+  const openMap = () => { if (selectedMap) router.push(sceneUrl(selectedMap)); };
+  const shareScene = async () => {
+    try {
+      await navigator.clipboard.writeText(new URL(sceneUrl(null), window.location.href).href);
+      toast.success("3D 장면 링크를 복사했습니다");
+    } catch {
+      toast.error("링크를 복사하지 못했습니다");
+    }
   };
 
   // 생존자 수 계산 (사망 시간 기준)
@@ -1907,6 +1916,7 @@ function Replay3DContent() {
             maxTimeMs={maxTimeMs}
             aliveCount={aliveCount}
             zones={zones}
+            onShare={shareScene}
             onMap={selectedMap ? openMap : undefined}
             onBack={() => {
               if (window.history.length > 1) {

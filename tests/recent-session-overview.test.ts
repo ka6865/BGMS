@@ -77,3 +77,10 @@ describe("리플레이 단축키와 공유 링크", () => {
     expect(new URL(buildReplayShareUrl(href, 0, 1, null)).searchParams.get("follow")).toBe("");
   });
 });
+
+it("공유 시 과거 반복·중심·자기장·숨김을 현재 상태로 교체한다", () => {
+  const url = new URL(buildReplayShareUrl("https://example.test/?loop=847000&zone=off&hide=A&hide=B&center=1,2",
+    848000, 1, "P", { loop: null, hidden: ["C"], zone: true }));
+  expect(Object.fromEntries(url.searchParams)).toEqual({ t:"848", speed:"1", follow:"P", hide:"C" });
+  expect(url.searchParams.getAll("hide")).toEqual(["C"]);
+});

@@ -43,6 +43,7 @@ interface TelemetryPlayerProps extends LoopControls {
   onFollowPlayerChange: (name: string | null) => void;
   deathMs?: number;
   fightStarts: number[];
+  getCenter?: () => { lat: number; lng: number } | undefined;
   on3D?: () => void;
   onClose: () => void;
 }
@@ -126,7 +127,7 @@ function TelemetryPlayerPanel({
   loopRange, setLoopRange,
   deathMs,
   fightStarts,
-  on3D,
+  getCenter, on3D,
   onClose, onRetry,
   onOpenHelp,
   showHelpHint,
@@ -169,7 +170,9 @@ function TelemetryPlayerPanel({
 
   const copyMomentLink = async () => {
     const time = getMomentMs();
-    const url = buildReplayShareUrl(window.location.href, time, playbackSpeed, followPlayer);
+    const url = buildReplayShareUrl(window.location.href, time, playbackSpeed, followPlayer, {
+      center: getCenter?.(), zone: showZone, hidden: hiddenPlayers, loop: loopRange,
+    });
     try {
       await navigator.clipboard.writeText(url);
       toast.success(`${formatTime(time)} 장면 링크를 복사했습니다`);

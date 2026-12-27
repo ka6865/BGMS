@@ -310,7 +310,9 @@ const MapShell = memo(({
     const continueFullMatch = () => {
       const query = new URLSearchParams(searchParams?.toString() || "");
       query.set("mode", "full");
-      setReplayMoment(query, Math.min(playheadRef.current.timeMs, replayEndMs), playbackSpeed, followPlayer);
+      setReplayMoment(query, Math.min(playheadRef.current.timeMs, replayEndMs), playbackSpeed, followPlayer, {
+        center: centerReader.current?.(), hidden: hiddenPlayers, zone: showZone, loop: loopRange,
+      });
       router.replace(`/maps/${activeMapId.toLowerCase()}?${query.toString()}`, { scroll: false });
     };
     const engagedOpponents = useMemo(() => recentOpponents(teamEngagements, currentTimeMs), [teamEngagements, currentTimeMs]);
@@ -785,6 +787,7 @@ const MapShell = memo(({
                     followPlayer={followPlayer} onFollowPlayerChange={changeFollowPlayer}
                     loopRange={loopRange} setLoopRange={setLoopRange}
                     deathMs={deathMs} fightStarts={fightStarts}
+                    getCenter={() => centerReader.current?.()}
                     on3D={playbackPlatform && playbackNickname && !rankerLesson && resolve3DMapCapability(activeMapId)
                       ? () => router.push(replayViewUrl(null, playbackId, playbackNickname, playbackPlatform,
                         Math.min(playheadRef.current.timeMs, replayEndMs), playbackSpeed, followPlayer, {

@@ -83,13 +83,20 @@ export function resolveReplay3DRequest(query: Replay3DQuery): Replay3DRequest {
   }
 }
 
-export function setReplayMoment(params: URLSearchParams, timeMs: number, speed: number, follow: string | null) {
+export function setReplayMoment(params: URLSearchParams, timeMs: number, speed: number, follow: string | null, view?: ReplayView) {
   params.set("t", String(Math.round(timeMs) / 1000));
   params.set("speed", String(speed));
   params.set("follow", follow ?? "");
+  if (view) {
+    for (const key of ["center", "loop", "hide", "zone"]) params.delete(key);
+    if (!follow && view.center) params.set("center", [view.center.lat, view.center.lng].map(Math.round).join(","));
+    if (view.loop) params.set("loop", String(Math.round(view.loop.start)));
+    if (!view.zone) params.set("zone", "off");
+    for (const name of view.hidden) params.append("hide", name);
+  }
 }
 
-type ReplayView = {
+export type ReplayView = {
   center?: { lat: number; lng: number };
   loop: { start: number; end: number } | null;
   hidden: string[];
@@ -117,12 +124,6 @@ export function replayViewUrl(map: string | null, matchId: string, nickname: str
   const params = new URLSearchParams({
     [map ? "playback" : "matchId"]: matchId, nickname, platform, mode: "full",
   });
-  setReplayMoment(params, timeMs, speed, follow);
-  if (view) {
-    if (!follow && view.center) params.set("center", [view.center.lat, view.center.lng].map(Math.round).join(","));
-    if (view.loop) params.set("loop", String(Math.round(view.loop.start)));
-    if (!view.zone) params.set("zone", "off");
-    for (const name of view.hidden) params.append("hide", name);
-  }
+  setReplayMoment(params, timeMs, speed, follow, view);
   return (map ? `/maps/${encodeURIComponent(map.toLowerCase())}` : "/replay/3d") + "?" + params;
 }

@@ -1,5 +1,5 @@
 import React from "react";
-import { ArrowLeft, Users, PanelLeftOpen, Zap, LocateFixed, X } from "lucide-react";
+import { Link2, ArrowLeft, Users, PanelLeftOpen, Zap, LocateFixed, X } from "lucide-react";
 import { zoneShrinking } from "@/lib/replay/replay3dHelpers";
 import { ZoneState } from "@/types/replay3d";
 
@@ -8,6 +8,7 @@ interface ReplayHUDProps {
   maxTimeMs: number;
   aliveCount: number;
   zones: ZoneState[];
+  onShare?: () => void;
   onMap?: () => void;
   onBack: () => void;
   formatTime: (ms: number) => string;
@@ -25,7 +26,7 @@ export default function ReplayHUD({
   currentTimeMs,
   aliveCount,
   zones,
-  onMap,
+  onMap, onShare,
   onBack,
   formatTime,
   isSidebarOpen,
@@ -38,7 +39,7 @@ export default function ReplayHUD({
   return (
     <div className="absolute left-3 top-3 flex flex-col gap-2 z-10 pointer-events-none sm:left-4 sm:top-4 landscape:[@media(max-height:480px)]:grid landscape:[@media(max-height:480px)]:grid-cols-2 landscape:[@media(max-height:480px)]:top-2">
       {/* 뒤로가기 + 모바일 사이드바 토글 (같은 행) */}
-      <div className="flex items-center gap-2">
+      <div className="flex items-center gap-1">
         <button
           aria-label="이전으로" onClick={onBack}
           className="pointer-events-auto min-w-11 min-h-11 flex items-center gap-1.5 px-3 py-1.5 bg-[#161b22]/95 backdrop-blur border border-[#ff9f0a]/30 hover:border-[#ff9f0a] text-[#ff9f0a] hover:bg-[#ff9f0a] hover:text-[#0d1117] rounded-lg font-bold text-xs transition-all cursor-pointer shadow-lg w-fit"
@@ -49,6 +50,8 @@ export default function ReplayHUD({
 
         {onMap && <button onClick={onMap} aria-label="이 장면을 2D로 보기"
           className="pointer-events-auto h-11 w-11 rounded-lg border border-[#444] bg-[#161b22] text-xs font-bold text-[#ff9f0a]">2D</button>}
+        {onShare && <button type="button" onClick={onShare} aria-label="3D 장면 링크 복사" title="장면 링크 복사"
+          className="pointer-events-auto grid h-11 w-11 place-items-center rounded-lg border border-[#444] bg-[#161b22] text-amber-400"><Link2 size={17} /></button>}
         {/* 모바일 전용 사이드바 토글 버튼 */}
         <button
           aria-expanded={isSidebarOpen} aria-label="선수 패널"
