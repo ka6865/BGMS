@@ -753,6 +753,7 @@ const MapShell = memo(({
                 {/* 하단 플레이어 컨트롤러 */}
                 <div className={`absolute ${isMobile ? 'bottom-20' : 'bottom-6'} left-1/2 -translate-x-1/2 z-[1000] w-full max-w-2xl px-4`}>
                   <TelemetryPlayer
+                    getMomentMs={() => Math.min(playheadRef.current.timeMs, replayEndMs)}
                     events={safeTelemetryEvents} teamNames={safeTeamNames} isPlaying={isPlaying} setIsPlaying={setIsPlaying} playbackSpeed={playbackSpeed}
                     setPlaybackSpeed={setPlaybackSpeed} currentTimeMs={currentTimeMs} setCurrentTimeMs={setCurrentTimeMs}
                     maxTimeMs={replayEndMs} loading={telemetryLoading} error={playbackIdentityError || telemetryError} showZone={showZone}

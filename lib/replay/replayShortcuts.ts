@@ -1,3 +1,4 @@
+import { setReplayMoment } from "../pubg-analysis/replay3dRequest";
 // 2D 리플레이 키보드 조작과 장면 공유 링크 규칙.
 
 export const REPLAY_STEP_MS = 5_000;
@@ -30,9 +31,9 @@ export function replayKeyAction(key: string, shiftKey: boolean): ReplayKeyAction
 }
 
 /** 지금 보는 리플레이 주소에 현재 시각(초)을 붙인 공유 링크. */
-export function buildReplayShareUrl(href: string, currentTimeMs: number): string {
+export function buildReplayShareUrl(href: string, currentTimeMs: number, speed: number, follow: string | null): string {
   const url = new URL(href);
-  url.searchParams.set("t", String(Math.max(0, Math.floor(currentTimeMs / 1000))));
+  setReplayMoment(url.searchParams, Math.max(0, currentTimeMs), speed, follow);
   return url.toString();
 }
 

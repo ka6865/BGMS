@@ -16,6 +16,7 @@ interface TelemetryPlayerProps extends LoopControls {
   playbackSpeed: number;
   setPlaybackSpeed: (val: number) => void;
   currentTimeMs: number;
+  getMomentMs: () => number;
   setCurrentTimeMs: (val: number) => void;
   maxTimeMs: number;
   loading: boolean;
@@ -97,6 +98,7 @@ function TelemetryPlayerPanel({
   playbackSpeed,
   setPlaybackSpeed,
   currentTimeMs,
+  getMomentMs,
   setCurrentTimeMs,
   maxTimeMs,
   loading,
@@ -156,10 +158,11 @@ function TelemetryPlayerPanel({
   const togglePlayback = useReplayKeys({ isPlaying, currentTimeMs, maxTimeMs, setIsPlaying, setCurrentTimeMs });
 
   const copyMomentLink = async () => {
-    const url = buildReplayShareUrl(window.location.href, currentTimeMs);
+    const time = getMomentMs();
+    const url = buildReplayShareUrl(window.location.href, time, playbackSpeed, followPlayer);
     try {
       await navigator.clipboard.writeText(url);
-      toast.success(`${formatTime(currentTimeMs)} 장면 링크를 복사했습니다`);
+      toast.success(`${formatTime(time)} 장면 링크를 복사했습니다`);
     } catch {
       toast.error("링크를 복사하지 못했습니다");
     }
