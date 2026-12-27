@@ -1622,6 +1622,8 @@ function Replay3DContent() {
       const tracerAttr = tracer.geometry.attributes.position;
       const from = convertTo3D(ev.attackerX, ev.attackerY, ev.attackerZ || 0, altitudeScale);
       const to = convertTo3D(ev.x, ev.y, ev.z || 0, altitudeScale);
+      if (!Number.isFinite(ev.attackerZ)) from.y = getTerrainHeight(from.x, from.z);
+      if (!Number.isFinite(ev.z)) to.y = getTerrainHeight(to.x, to.z);
       tracerAttr.setXYZ(0, from.x, from.y + 0.15, from.z);
       tracerAttr.setXYZ(1, to.x, to.y + 0.15, to.z);
       tracerAttr.needsUpdate = true;

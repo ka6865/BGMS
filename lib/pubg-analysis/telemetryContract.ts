@@ -213,7 +213,9 @@ function projectActor(value: unknown): PlainRecord | null {
   // `location` is canonical; use `loc` only when location is absent/null.
   const locationSource = value.location ?? value.loc;
   const location = normalizeTelemetryLocation(locationSource);
-  if (location) result.location = location;
+  // 원본 선수 좌표에서는 미관측 고도와 해발 0m를 구별한다.
+  if (location) result.location = isRecord(locationSource) && Number.isFinite(locationSource.z)
+    ? location : { x: location.x, y: location.y };
 
   if (hasValue(value, "vehicle")) {
     result.vehicle = projectVehicle(value.vehicle);

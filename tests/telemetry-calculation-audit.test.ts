@@ -3,6 +3,7 @@ import { filterTelemetryEvents } from '@/lib/pubg-analysis/telemetryContract';
 import { createTelemetryAnalyzeCacheEnvelope, parseTelemetryAnalyzeCacheEnvelope } from '@/lib/pubg-analysis/telemetryCacheKey';
 import { AnalysisEngine } from '@/lib/pubg-analysis/AnalysisEngine';
 import { UtilityHandler } from '@/lib/pubg-analysis/handlers/UtilityHandler';
+import { projectTelemetryEvent } from "@/lib/pubg-analysis/telemetryContract";
 import { MapReplayHandler } from '@/lib/pubg-analysis/handlers/MapReplayHandler';
 import { extractSquadCauseScenes } from '@/lib/pubg-analysis/squadCauseScenes';
 import { PositionHandler } from '@/lib/pubg-analysis/handlers/PositionHandler';
@@ -360,4 +361,15 @@ it("피해 기록의 좌표 누락과 실제 0을 저장 후에도 구분한다"
   expect(missing).toMatchObject({ type: "damage", damage: 25, cause: "gun" });
   for (const key of ["x", "y", "z", "attackerX", "attackerY", "attackerZ"]) expect(missing).not.toHaveProperty(key);
   expect(origin).toMatchObject({ attackerX: 0, attackerY: 0, attackerZ: 0 });
+});
+
+it.each([undefined, 0, -250])('공유 원본에서 위치 및 사망 높이 %s를 구별한다', z => {
+  const { state } = positionSetup();
+  const handler = new MapReplayHandler(state);
+  const actor = { name: 'me', location: { x: 100, y: 100, z } };
+  handler.handleEvent(projectTelemetryEvent({ _T: 'LogPlayerPosition', character: actor }), 1000, 1000);
+  handler.handleEvent(projectTelemetryEvent({ _T: 'LogPlayerKillV2', victim: actor }), 2000, 2000);
+  const meters = z == null ? undefined : z / 100;
+  expect(state.mapEvents[0].z).toBe(meters);
+  expect(state.mapEvents[1].victimZ).toBe(meters);
 });

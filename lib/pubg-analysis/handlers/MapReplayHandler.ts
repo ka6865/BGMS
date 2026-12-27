@@ -3,8 +3,7 @@ import { classifyDamageCause, classifyThrowable } from '../replayEventKinds';
 
 const actorLocation = (actor: any) => actor?.location ?? actor?.loc;
 
-// 공유 원본은 누락 z도 0으로 정규화하므로 추가 근거에는 확정 가능한 높이만 넣는다.
-const altitude = (loc: any) => Number.isFinite(loc?.z) && loc.z !== 0 ? loc.z / 100 : undefined;
+const altitude = (loc: any) => Number.isFinite(loc?.z) ? loc.z / 100 : undefined;
 
 /**
  * [V26.0] MapReplayHandler
@@ -169,7 +168,7 @@ export class MapReplayHandler extends BaseHandler {
       isTeam: isTeam,
       x: this.scaleX(loc?.x ?? 0),
       y: this.scaleY(loc?.y ?? 0),
-      z: (loc?.z ?? 0) / 100,
+      z: altitude(loc),
       health: char.health ?? 100,
       vehicleId: vehicleId,
       vehicleUniqueId: vehicleUniqueId,
