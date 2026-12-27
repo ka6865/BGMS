@@ -39,8 +39,8 @@ export default function ReplayHUD({
       {/* 뒤로가기 + 모바일 사이드바 토글 (같은 행) */}
       <div className="flex items-center gap-2">
         <button
-          onClick={onBack}
-          className="pointer-events-auto flex items-center gap-1.5 px-3 py-1.5 bg-[#161b22]/95 backdrop-blur border border-[#ff9f0a]/30 hover:border-[#ff9f0a] text-[#ff9f0a] hover:bg-[#ff9f0a] hover:text-[#0d1117] rounded-lg font-bold text-xs transition-all cursor-pointer shadow-lg w-fit"
+          aria-label="이전으로" onClick={onBack}
+          className="pointer-events-auto min-w-11 min-h-11 flex items-center gap-1.5 px-3 py-1.5 bg-[#161b22]/95 backdrop-blur border border-[#ff9f0a]/30 hover:border-[#ff9f0a] text-[#ff9f0a] hover:bg-[#ff9f0a] hover:text-[#0d1117] rounded-lg font-bold text-xs transition-all cursor-pointer shadow-lg w-fit"
         >
           <ArrowLeft className="w-3.5 h-3.5" />
           <span className="hidden sm:inline">이전으로</span>
@@ -52,7 +52,7 @@ export default function ReplayHUD({
         <button
           onClick={onToggleSidebar}
           title={isSidebarOpen ? "패널 닫기" : "패널 열기"}
-          className="pointer-events-auto md:hidden flex items-center justify-center w-8 h-8 bg-[#161b22]/95 backdrop-blur border border-[#30363d] hover:border-[#ff9f0a] text-[#8b949e] hover:text-[#ff9f0a] rounded-lg transition-all cursor-pointer shadow-lg"
+          className="pointer-events-auto md:hidden flex items-center justify-center w-11 h-11 bg-[#161b22]/95 backdrop-blur border border-[#30363d] hover:border-[#ff9f0a] text-[#8b949e] hover:text-[#ff9f0a] rounded-lg transition-all cursor-pointer shadow-lg"
         >
           <PanelLeftOpen className="w-4 h-4" />
         </button>

@@ -363,6 +363,7 @@ export function useTelemetry(
         const s = states[pname];
         if (!s) return;
         if (ev.type === "position" && ev.name === rawName) {
+          if (s.awaitingPosition && (ev.health === 0 || (!ev.x && !ev.y))) return;
           s.x = ev.x; s.y = ev.y; s.health = ev.health ?? s.health; s.lastUpdateMs = ev.relativeTimeMs;
           historyPosRef.current[pname] = { x: ev.x, y: ev.y, time: ev.relativeTimeMs };
           futurePosRef.current[pname] = null;
@@ -386,7 +387,7 @@ export function useTelemetry(
           if (ev.victim === rawName) {
             if (ev.type === "kill") {
               s.isInVehicle = false; s.vehicleId = undefined; s.vehicleUniqueId = undefined;
-              s.isDead = true; s.isGroggy = false; s.health = 0; s.lastDeathMs = ev.relativeTimeMs; 
+              s.awaitingPosition = false; s.isDead = true; s.isGroggy = false; s.health = 0; s.lastDeathMs = ev.relativeTimeMs; 
               s.deathX = ev.victimX || s.x || 0; s.deathY = ev.victimY || s.y || 0;
             } else {
               s.isGroggy = true; s.isDead = false; s.health = 0;

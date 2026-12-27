@@ -19,7 +19,7 @@ function teamRank(players: PlayerState[], engaged: ReadonlySet<string>): number 
 }
 
 function HealthBar({ player }: { player: PlayerState }) {
-  if (player.isDead) return null;
+  if (player.isDead || player.awaitingPosition) return null;
   const pct = Math.max(0, Math.min(100, player.health ?? 0));
   const color = player.isGroggy ? "#ef4444" : pct > 50 ? "#22c55e" : pct > 20 ? "#f59e0b" : "#ef4444";
   return (
@@ -98,6 +98,7 @@ export const TelemetrySidebar: React.FC<TelemetrySidebarProps> = ({ currentState
                           <span className={`truncate font-medium ${p.isDead ? "line-through" : "text-white"}`}>
                             {p.name}
                           </span>
+                          {p.awaitingPosition && <span className="text-[11px] text-amber-300 shrink-0">복귀 위치 대기</span>}
                           {p.isGroggy && !p.isDead && <span className="text-[11px] text-red-400 font-bold shrink-0">기절</span>}
                         </div>
 

@@ -36,7 +36,7 @@ export default function ReplayTimeline({
 }: ReplayTimelineProps) {
   useReplayKeys({ isPlaying, currentTimeMs, maxTimeMs, setIsPlaying, setCurrentTimeMs });
   return (
-    <div className="absolute bottom-0 left-0 right-0 bg-[#161b22]/96 backdrop-blur-md border-t border-[#30363d] z-10 select-none pb-[max(1.25rem,env(safe-area-inset-bottom))] md:pb-0 touch-none">
+    <div className="absolute bottom-0 left-0 right-0 bg-[#161b22]/96 backdrop-blur-md border-t border-[#30363d] z-10 select-none pb-[max(0.25rem,env(safe-area-inset-bottom))] md:pb-0 touch-none">
       
       {/* 킬/기절 이벤트 마커가 있는 타임라인 트랙 */}
       <div
@@ -100,7 +100,7 @@ export default function ReplayTimeline({
 
       <FightControls loopRange={loopRange} setLoopRange={setLoopRange} max={maxTimeMs} setSpeed={setPlaybackSpeed} deathMs={deathMs} setPlaying={setIsPlaying} speed={isPlaying ? playbackSpeed : 1} formatTime={formatTime} starts={fightStarts} time={currentTimeMs} seek={setCurrentTimeMs} />
       {/* 컨트롤 바 (모바일 반응형 2-row 최적화) */}
-      <div className="px-3 py-2 flex flex-col md:flex-row md:items-center justify-between gap-2.5 bg-[#161b22]/98 sm:px-4 md:py-2.5 md:gap-3">
+      <div className="px-3 py-1 flex flex-col md:flex-row md:items-center justify-between gap-0 bg-[#161b22]/98 sm:px-4 md:py-2.5 md:gap-3">
         {/* 1. 슬라이더 (모바일에선 1열 풀 배치로 넉넉하게 스크러빙) */}
         <div className="w-full md:flex-1 order-1 md:order-2 min-w-0 px-1 md:px-4">
           <input
@@ -114,7 +114,7 @@ export default function ReplayTimeline({
               setIsPlaying(false);
               setCurrentTimeMs(Number(e.target.value));
             }}
-            className="w-full accent-[#ff9f0a] h-11 cursor-pointer"
+            className="block w-full accent-[#ff9f0a] h-11 cursor-pointer"
           />
         </div>
 

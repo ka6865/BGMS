@@ -134,6 +134,13 @@ function TelemetryPlayerPanel({
   const [showOnlyTeam, setShowOnlyTeam] = useState(true); // 아군 이벤트만 보기 추가 (Timeline 전용)
   const [isMinimized, setIsMinimized] = useState(false); // 패널 숨기기 상태
   // 선수·필터·레이어 설정은 접어 두고 재생 줄만 보여 지도를 가리지 않는다.
+  const followOptions = React.useMemo(() => {
+    const names = new Map(teamNames.map(name => [name.toLowerCase(), name]));
+    for (const e of events) {
+      if (e.type === "position" && e.name && !names.has(e.name.toLowerCase())) names.set(e.name.toLowerCase(), e.name);
+    }
+    return [...names.values()];
+  }, [events, teamNames]);
   const [isExpanded, setIsExpanded] = useState(false);
 
   // 경과 시간 포맷팅 (mm:ss)
@@ -204,8 +211,8 @@ function TelemetryPlayerPanel({
           </button>
           <div className="font-mono text-sm tracking-widest font-bold">
             <span className="text-[#F2A900]">{formatTime(currentTimeMs)}</span>
-            <span className="text-[#666] mx-1">/</span>
-            <span className="text-[#aaa]">{formatTime(maxTimeMs)}</span>
+            <span className="hidden sm:inline text-[#666] mx-1">/</span>
+            <span className="hidden sm:inline text-[#aaa]">{formatTime(maxTimeMs)}</span>
           </div>
         </div>
         <div className="flex items-center gap-2">
@@ -302,8 +309,8 @@ function TelemetryPlayerPanel({
       </div>
 
       {/* 재생 줄: 항상 보이는 핵심 컨트롤 */}
-      <div className="px-3 py-2 flex flex-wrap items-center gap-x-3 gap-y-2">
-        <div className="flex items-center gap-3">
+      <div className="px-1 py-1 flex flex-wrap items-center justify-between gap-1 sm:px-3 sm:py-2 sm:gap-x-3 sm:gap-y-2">
+        <div className="flex items-center gap-1 sm:gap-3">
           <button
             onClick={() => setIsPlaying(!isPlaying)}
             aria-label={isPlaying ? "일시정지" : "재생"}
@@ -315,17 +322,19 @@ function TelemetryPlayerPanel({
               <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" style={{ marginLeft: "3px" }}><path d="M8 5v14l11-7z"/></svg>
             )}
           </button>
-          <div className="font-mono text-sm tracking-widest font-bold whitespace-nowrap">
+          <div className="font-mono text-xs sm:text-sm sm:tracking-widest font-bold whitespace-nowrap">
             <span className="text-[#F2A900]">{formatTime(currentTimeMs)}</span>
-            <span className="text-[#666] mx-1">/</span>
-            <span className="text-[#aaa]">{formatTime(maxTimeMs)}</span>
+            <span className="hidden sm:inline text-[#666] mx-1">/</span>
+            <span className="hidden sm:inline text-[#aaa]">{formatTime(maxTimeMs)}</span>
           </div>
         </div>
 
-        <div className="ml-auto flex flex-wrap items-center gap-1.5">
+        <div className="contents sm:ml-auto sm:flex sm:flex-wrap sm:items-center sm:gap-1.5">
           {on3D && <button onClick={on3D} aria-label="이 장면을 3D 전체 경기로 보기"
             className="w-11 h-11 rounded border border-[#444] text-xs font-bold text-[#F2A900]">3D</button>}
-          <FightControls loopRange={loopRange} setLoopRange={setLoopRange} max={maxTimeMs} setSpeed={setPlaybackSpeed} deathMs={deathMs} setPlaying={setIsPlaying} speed={isPlaying ? playbackSpeed : 1} formatTime={formatTime} starts={fightStarts} time={currentTimeMs} seek={setCurrentTimeMs} />
+          <div className="order-last sm:contents">
+            <FightControls loopRange={loopRange} setLoopRange={setLoopRange} max={maxTimeMs} setSpeed={setPlaybackSpeed} deathMs={deathMs} setPlaying={setIsPlaying} speed={isPlaying ? playbackSpeed : 1} formatTime={formatTime} starts={fightStarts} time={currentTimeMs} seek={setCurrentTimeMs} />
+          </div>
 
           <button
             type="button"
@@ -347,16 +356,16 @@ function TelemetryPlayerPanel({
             ?
           </button>
 
-          {teamNames.length > 0 && (
+          {followOptions.length > 0 && (
             <select
               aria-label="따라갈 선수"
               value={followPlayer ?? ""}
               onChange={(e) => onFollowPlayerChange(e.target.value || null)}
-              className="h-11 max-w-[7.5rem] bg-[#222] text-xs font-bold border border-[#444] rounded px-1.5 outline-none text-white"
+              className="order-last sm:order-none h-11 max-w-[6rem] sm:max-w-[7.5rem] bg-[#222] text-xs font-bold border border-[#444] rounded px-1.5 outline-none text-white"
             >
               <option value="">따라가기 끔</option>
-              {followPlayer && !teamNames.includes(followPlayer) && <option value={followPlayer}>{followPlayer}</option>}
-              {teamNames.map((name) => (
+              {followPlayer && !followOptions.includes(followPlayer) && <option value={followPlayer}>{followPlayer}</option>}
+              {followOptions.map((name) => (
                 <option key={name} value={name}>{name}</option>
               ))}
             </select>
