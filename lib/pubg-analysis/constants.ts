@@ -32,7 +32,7 @@ export const WIPE_CONTRIBUTION_WINDOW_MS = 90_000;
 // 3초 안에 대응 피해가 없고 기습만 당한 경기의 반격 지연 패널티. 실측 반응 시간은 항상 이보다 작다.
 export const COUNTER_LATENCY_PENALTY_MS = 3000;
 export const RESULT_VERSION = 73.0; // [V73.0] PUBG AI 분석 정확도 감사 기준 결과 버전
-export const TELEMETRY_VERSION = 63.0; // [V63.0] 리플레이 위치·탑승 이벤트에 차량 인스턴스 ID(vehicleUniqueId) 추가
+export const TELEMETRY_VERSION = 64.0; // 복귀 요청과 완료 분리, 리플레이 사건 근거 추가
 export const AI_CACHE_VERSION = "2026-10-28.first-reply-evidence-v6"; // 적격 반격 소요 시간의 표현·근거 정책
 // 단일 경기 코칭만의 프롬프트 버전. 문장별 장면 ID(briefFeedbackSceneIds, actionItems[].sceneId)를 출력에 더했으므로 단일 경기 캐시만 새로 만든다(스쿼드는 유지).
 // 이전 값 nearest-teammate-v1은 가장 가까운 아군 거리 표기 변경이었다.

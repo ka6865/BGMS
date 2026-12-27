@@ -305,10 +305,10 @@ describe('analysis cache projection contract',()=>{
 
 
 describe('replay health and recovery scene evidence', () => {
-  it.each(['recalledPlayer','recallingPlayer'])('emits returned player life for singular %s and excludes the initiator',field=>{
+  it.each(['recalledPlayer','recallingPlayer'])('records pending recall for singular %s and excludes the initiator',field=>{
     const {state}=positionSetup();
     new MapReplayHandler(state).handleEvent({_T:'LogPlayerRecall',[field]:{name:'enemy',accountId:'account.enemy',location:{x:100,y:100,z:0}},recaller:{name:'me'}},1000,1000);
-    expect(state.mapEvents.at(-1)).toMatchObject({type:'create',name:'enemy',isTeam:false,relativeTimeMs:1000});
+    expect(state.mapEvents.at(-1)).toMatchObject({type:'recall_pending',name:'enemy',isTeam:false,relativeTimeMs:1000});
   });
   it('preserves measured zero health in replay positions', () => {
     const {state}=positionSetup();
@@ -324,4 +324,20 @@ describe('replay health and recovery scene evidence', () => {
     const scenes=extractSquadCauseScenes([{matchId:'audit',mapName:'Baltic_Main',fullResult:{timeline:timeline as TimelineEvent[]}}]);
     expect(scenes.some(scene=>scene.type==='revive_save')).toBe(false);
   });
+});
+
+it('리플레이 기절 별칭과 재배치·착지·좌석 근거를 구분한다', () => {
+  const {state}=positionSetup();
+  const handler=new MapReplayHandler(state);
+  const victim={name:'enemy',location:{x:100,y:200,z:300}};
+  for (const event of [
+    {_T:'LogPlayerMakeDBNO',victim,dBNOId:1},
+    {_T:'LogPlayerRevive',victim,reviveType:'br'},
+    {_T:'LogParachuteLanding',character:victim},
+    {_T:'LogVehicleRide',character:victim,vehicle:{seatIndex:0}},
+  ]) handler.handleEvent(event,1000,1000);
+  expect(state.mapEvents).toMatchObject([
+    {type:'groggy',victimZ:3,dBNOId:1}, {type:'create',name:'enemy'},
+    {type:'landing',z:3}, {type:'ride',seatIndex:0}
+  ]);
 });

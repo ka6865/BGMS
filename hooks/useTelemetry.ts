@@ -9,7 +9,7 @@ import { enemyTeamColor, squadColor } from "../lib/replay/squadColors";
 import { restoreNameCase } from "../lib/replay/displayNames";
 
 export interface TelemetryEvent {
-  type: "position" | "enemy_position" | "ride" | "leave" | "kill" | "groggy" | "took_damage" | "shot" | "revive" | "create" | "throw" | "throw_explode" | "grenade" | "smoke" | "damage";
+  type: "position" | "enemy_position" | "ride" | "leave" | "kill" | "groggy" | "took_damage" | "shot" | "revive" | "create" | "recall_pending" | "landing" | "throw" | "throw_explode" | "grenade" | "smoke" | "damage";
   time: string;
   name?: string;
   accountId?: string;
@@ -331,6 +331,7 @@ export function useTelemetry(
 
     while (i < evs.length && evs[i].relativeTimeMs <= currentTimeMs) {
       const ev = evs[i];
+      if (ev.type === "recall_pending" || ev.type === "landing") { i++; continue; }
       const involved = new Set<string>();
       if (typeof ev.name === "string") involved.add(ev.name);
       if (typeof ev.victim === "string") involved.add(ev.victim);

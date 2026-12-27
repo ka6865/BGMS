@@ -3,7 +3,10 @@ import { classifyDamageCause, classifyThrowable } from '../replayEventKinds';
 
 const actorLocation = (actor: any) => actor?.location ?? actor?.loc;
 
-/**
+// 공유 원본은 누락 z도 0으로 정규화하므로 추가 근거에는 확정 가능한 높이만 넣는다.
+const altitude = (loc: any) => Number.isFinite(loc?.z) && loc.z !== 0 ? loc.z / 100 : undefined;
+
+ /**
  * [V26.0] MapReplayHandler
  * 지도 시각화를 위한 경로 데이터 및 특수 효과(폭발, 연막 등) 이벤트를 처리합니다.
  */
@@ -32,8 +35,11 @@ export class MapReplayHandler extends BaseHandler {
     }
 
     // 2. 캐릭터 생성 및 부활(복귀)
-    if (lowerType === "logplayercreate" || lowerType.includes("redeploy") || lowerType.includes("recall")) {
-      this.handlePlayerCreate(e, elapsed);
+    const recall = lowerType.includes("recall");
+    const landing = lowerType === "logparachutelanding";
+    const returnRevive = lowerType === "logplayerrevive" && /^(br|redeploy|recall|bluechip)$/i.test(e.reviveType);
+    if (lowerType === "logplayercreate" || lowerType.includes("redeploy") || recall || landing || returnRevive) {
+      this.handlePlayerCreate(e, elapsed, recall ? "recall_pending" : landing ? "landing" : "create");
       return;
     }
 
@@ -43,13 +49,13 @@ export class MapReplayHandler extends BaseHandler {
     }
 
     // 3. 교전 및 상태 변화 (기절, 사망, 부활)
-    if (lowerType === "logplayermakegroggy") {
+    if (lowerType === "logplayermakegroggy" || lowerType === "logplayermakedbno") {
       this.handleGroggy(e);
       // Groggy는 Kill과 구조가 비슷하므로 아래 로직으로 이어서 처리
     }
 
     const isKill = lowerType.includes("kill") || lowerType.includes("death");
-    const isGroggy = lowerType.includes("makegroggy") || lowerType.includes("knock");
+    const isGroggy = lowerType === "logplayermakedbno" || lowerType.includes("makegroggy") || lowerType.includes("knock");
     const isRevive = lowerType.includes("revive");
 
     if (isKill || isGroggy || isRevive) {
@@ -112,20 +118,21 @@ export class MapReplayHandler extends BaseHandler {
     });
   }
 
-  private handlePlayerCreate(e: any, elapsed: number) {
-    const characters = Array.isArray(e.characters) && e.characters.length > 0
-      ? e.characters.map((entry: any) => entry?.character ?? entry)
-      : Array.isArray(e.recalledPlayers)
-        ? e.recalledPlayers.map((entry: any) => entry?.character ?? entry)
-        : (e.character ?? e.victim ?? e.recallingPlayer ?? e.recalledPlayer)
-          ? [e.character ?? e.victim ?? e.recallingPlayer ?? e.recalledPlayer]
-          : [];
-
-    characters.forEach((char: any) => {
+  private handlePlayerCreate(e: any, elapsed: number, type: "recall_pending" | "create" | "landing") {
+    const target = e.recalledPlayer ?? e.victim ?? e.recallingPlayer ?? e.character;
+    const entries = e.recalledPlayers?.length ? e.recalledPlayers : e.characters?.length ? e.characters : [target];
+    const seen = new Set<string>();
+    if (!Array.isArray(entries)) return;
+    entries.forEach((entry: any) => {
+      const char = entry?.character ?? entry;
       if (!char || typeof char.name !== "string" || !char.name.trim()) return;
+      if (seen.has(char.name)) return;
+      seen.add(char.name);
       const loc = actorLocation(char);
       this.state.mapEvents.push({
-        type: "create",
+        type,
+        source: e._T,
+        z: altitude(loc),
         time: e._D,
         relativeTimeMs: elapsed,
         name: char.name,
@@ -224,6 +231,10 @@ export class MapReplayHandler extends BaseHandler {
       teamId: isAttackerTeam ? (attackerObj?.teamId ?? 999) : (victimObj?.teamId ?? 999),
       x: this.scaleX(charLoc.x),
       y: this.scaleY(charLoc.y),
+      victimZ: altitude(victimLoc),
+      attackId: e.attackId,
+      dBNOId: e.dBNOId,
+      reviveType: e.reviveType,
       victimX: this.scaleX(victimLoc?.x ?? 0),
       victimY: this.scaleY(victimLoc?.y ?? 0),
       vX: vX, 
@@ -251,6 +262,8 @@ export class MapReplayHandler extends BaseHandler {
       accountId: attacker.accountId,
       teamId: attacker.teamId,
       isTeam: this.isTeammate(attacker),
+      attackId: e.attackId,
+      z: altitude(actorLocation(attacker)),
       x: this.scaleX(actorLocation(attacker)?.x ?? 0),
       y: this.scaleY(actorLocation(attacker)?.y ?? 0),
       weapon: e.weapon?.itemId || e.attackType || "",
@@ -263,6 +276,7 @@ export class MapReplayHandler extends BaseHandler {
         type: "damage",
         time: e._D,
         relativeTimeMs: elapsed,
+        attackId: e.attackId,
         attackerName: e.attacker.name,
         attackerAccountId: e.attacker.accountId,
         victimName: e.victim.name,
@@ -290,6 +304,8 @@ export class MapReplayHandler extends BaseHandler {
         accountId: char.accountId,
         teamId: char.teamId,
         isTeam: this.isTeammate(char),
+        seatIndex: e.vehicle?.seatIndex,
+        z: altitude(actorLocation(char)),
         vehicle: e.vehicle?.vehicleId,
         vehicleUniqueId: e.vehicle?.vehicleUniqueId != null ? String(e.vehicle.vehicleUniqueId) : undefined,
         x: this.scaleX(actorLocation(char)?.x ?? 0),

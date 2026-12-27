@@ -79,7 +79,7 @@ export function buildReplayTracks(events: readonly unknown[]) {
     const valid = isFiniteNumber(event.victimX) && isFiniteNumber(event.victimY) &&
       (event.victimX !== 0 || event.victimY !== 0);
     if (!valid && !previous) continue;
-    const death: PositionSample = { t, death: true, health: 0, z: track.findLast(p => p.t <= t && p.z !== undefined)?.z,
+    const death: PositionSample = { t, death: true, health: 0, z: valid && isFiniteNumber(event.victimZ) ? event.victimZ : track.findLast(p => p.t <= t && p.z !== undefined)?.z,
       x: valid ? event.victimX : previous.x, y: valid ? event.victimY : previous.y };
     const create = lifecycle.find(e => e.type === "create" && typeof e.name === "string" && e.name.trim().toLowerCase() === key && e.relativeTimeMs > t) as PositionEvent | undefined;
     const first = isFiniteNumber(create?.relativeTimeMs)
