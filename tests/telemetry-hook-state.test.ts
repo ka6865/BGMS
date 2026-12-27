@@ -458,3 +458,14 @@ it("고배속 방향키는 화면 갱신 사이에도 실시간 위치를 기준
   expect(seek).toHaveBeenCalledWith(18000);
   unmount();
 });
+
+it("일시 오류 후 재시도하면 요청한 시각에서 다시 연다", async () => {
+  fetchTelemetryPayloadMock.mockRejectedValueOnce(new TelemetryFetchError("실패", { retryable: true }))
+    .mockResolvedValueOnce(telemetryPayload("match-1", "Player"));
+  const { result, unmount } = renderHook(() => useTelemetry("match-1", "Player", "steam", "lite", "erangel", 80));
+  await waitFor(() => expect(result.current.retry).toBeDefined());
+  act(() => result.current.retry?.());
+  await waitFor(() => expect(result.current.currentTimeMs).toBe(80));
+  expect(result.current.retry).toBeUndefined();
+  unmount();
+});

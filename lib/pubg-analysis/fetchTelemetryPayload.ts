@@ -101,13 +101,13 @@ async function requestJson(
     response = await fetchFn(input, { signal, cache: "no-store" });
   } catch (error) {
     if (isAbortError(error)) throw error;
-    throw new Error(failureMessage);
+    throw new TelemetryFetchError(failureMessage, { retryable: true });
   }
 
   if (!response.ok) {
     let body: { error?: string; errorCode?: string; retryable?: boolean } = {};
     try {
-      body = await response.clone().json() as typeof body;
+      body = (await response.clone().json() as typeof body) ?? {};
     } catch {
       // 응답 본문이 없거나 JSON이 아닌 경우에는 기존 요청 오류 문구를 사용한다.
     }
@@ -119,7 +119,10 @@ async function requestJson(
         retryable: body.retryable,
       });
     }
-    throw new Error(failureMessage);
+    throw new TelemetryFetchError(failureMessage, {
+      status: response.status,
+      retryable: body?.retryable ?? (response.status >= 500 || response.status === 429 || response.status === 408),
+    });
   }
 
   try {

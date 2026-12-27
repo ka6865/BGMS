@@ -19,7 +19,7 @@ import {
   useLatestTelemetryRequest,
   type TelemetryRequestToken,
 } from "@/hooks/useLatestTelemetryRequest";
-import { fetchTelemetryPayload } from "@/lib/pubg-analysis/fetchTelemetryPayload";
+import { fetchTelemetryPayload, TelemetryFetchError } from "@/lib/pubg-analysis/fetchTelemetryPayload";
 import {
   resolveReplay3DRequest,
   parseReplayStartMs,
@@ -366,6 +366,7 @@ function Replay3DContent() {
   const [platform, setPlatform] = useState(qPlatform ?? demoRequest?.platform ?? "");
   
   const [isLoading, setIsLoading] = useState(false);
+  const [canRetry, setCanRetry] = useState(false);
   const [webglFailed, setWebglFailed] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   // 쿼리 없이 진입한 데모 매치인지 여부.
@@ -456,6 +457,7 @@ function Replay3DContent() {
   } = useLatestTelemetryRequest();
 
   const resetReplayState = useCallback(() => {
+    setCanRetry(false);
     setWebglFailed(false);
     setSelectedMap(null);
     setPlayers([]);
@@ -708,6 +710,7 @@ function Replay3DContent() {
 
     } catch (error: unknown) {
       if (!isCurrent(request)) return;
+      setCanRetry(error instanceof TelemetryFetchError && error.retryable);
       setErrorMsg(error instanceof Error ? error.message : "텔레메트리 요청에 실패했습니다.");
     } finally {
       if (isCurrent(request)) {
@@ -897,6 +900,18 @@ function Replay3DContent() {
     renderer.setSize(width, height);
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, renderProfile.maxPixelRatio));
     rendererRef.current = renderer;
+    const onLost = (event: Event) => {
+      event.preventDefault();
+      setCurrentTimeMs(currentTimeRef.current);
+      setIsPlaying(false);
+      setWebglFailed(true);
+    };
+    const onRestored = () => {
+      renderStateVersionRef.current += 1;
+      setWebglFailed(false);
+    };
+    renderer.domElement.addEventListener("webglcontextlost", onLost);
+    renderer.domElement.addEventListener("webglcontextrestored", onRestored);
 
     // [D] OrbitControls 연동
     const controls = new OrbitControls(camera, renderer.domElement);
@@ -1336,6 +1351,8 @@ function Replay3DContent() {
         buildingIndexRef.current = null;
       }
 
+      renderer.domElement.removeEventListener("webglcontextlost", onLost);
+      renderer.domElement.removeEventListener("webglcontextrestored", onRestored);
       controls.dispose();
       renderer.dispose();
 
@@ -1879,7 +1896,7 @@ function Replay3DContent() {
 
         {webglFailed && selectedMap && (
           <div role="alert" className="absolute inset-0 z-30 flex flex-col items-center justify-center gap-4 bg-[#0d1117] p-5 text-center">
-            <p>이 환경에서는 3D 지도를 열 수 없습니다. 브라우저의 WebGL 설정을 확인해 주세요.</p>
+            <p>3D 지도를 표시할 수 없습니다. 그래픽 연결을 확인하거나 2D로 이어 보세요.</p>
             <button type="button" className="min-h-11 rounded-lg bg-[#ff9f0a] px-4 font-bold text-black"
               onClick={openMap}>2D로 보기</button>
           </div>
@@ -1954,14 +1971,14 @@ function Replay3DContent() {
               <div className="min-w-0 flex-1">
                 <p className="text-xs font-bold text-[#ff9f0a]">리플레이 데이터를 불러오지 못했습니다.</p>
                 <p className="mt-1 text-[11px] leading-relaxed text-[#8b949e]">
-                  {isDemoTarget
+                  {isDemoTarget && !canRetry
                     ? "예시 매치의 텔레메트리 보관 기간이 지났습니다. AI 전적 검색에서 최근 매치를 선택해 3D 리플레이를 실행해 주세요."
                     : errorMsg}
                 </p>
               </div>
             </div>
             <div className="mt-3 flex gap-2">
-              {isDemoTarget ? (
+              {!canRetry ? (
                 <button
                   type="button"
                   onClick={() => router.push("/stats")}

@@ -22,6 +22,7 @@ interface TelemetryPlayerProps extends LoopControls {
   maxTimeMs: number;
   loading: boolean;
   error: string | null;
+  onRetry?: () => void;
   showZone: boolean;
   onToggleZone: () => void;
   showCombatDots: boolean;
@@ -126,7 +127,7 @@ function TelemetryPlayerPanel({
   deathMs,
   fightStarts,
   on3D,
-  onClose,
+  onClose, onRetry,
   onOpenHelp,
   showHelpHint,
 }: TelemetryPlayerPanelProps) {
@@ -172,10 +173,11 @@ function TelemetryPlayerPanel({
 
   if (error) {
     return (
-      <div className="absolute bottom-16 left-1/2 transform -translate-x-1/2 bg-[#1a1a1a]/90 backdrop-blur-md text-[#ef4444] px-6 py-4 rounded-xl border border-[#ef4444]/50 shadow-2xl z-[5000] font-bold">
-        <div className="flex items-center gap-3">
-          <InlineIconLabel icon="error">{error}</InlineIconLabel>
-          <button onClick={onClose} className="ml-4 text-xs bg-[#ef4444] text-white px-2 py-1 rounded">닫기</button>
+      <div role="alert" className="absolute bottom-16 inset-x-4 mx-auto max-w-sm bg-[#1a1a1a]/95 text-white p-4 rounded-xl border border-red-400/50 shadow-2xl z-[5000] text-sm">
+        <InlineIconLabel icon="error">{error}</InlineIconLabel>
+        <div className="mt-3 flex justify-end gap-2 font-bold">
+          {onRetry && <button type="button" onClick={onRetry} className="min-h-11 bg-[#F2A900] text-black px-4 rounded-lg">다시 시도</button>}
+          <button type="button" onClick={onClose} className="min-h-11 border border-white/30 px-4 rounded-lg">닫기</button>
         </div>
       </div>
     );

@@ -144,7 +144,7 @@ const MapShell = memo(({
           : null;
     
     const {
-      events: telemetryEvents, loading: telemetryLoading, error: telemetryError,
+      events: telemetryEvents, loading: telemetryLoading, error: telemetryError, retry: retryTelemetry,
       isPlaying, setIsPlaying, playbackSpeed, setPlaybackSpeed, loopRange, setLoopRange,
       currentTimeMs, setCurrentTimeMs, maxTimeMs, currentStates, playheadRef, teamNames, zoneEvents,
       isFullMode
@@ -767,6 +767,7 @@ const MapShell = memo(({
                 {/* 하단 플레이어 컨트롤러 */}
                 <div className={`peer absolute ${isMobile ? 'bottom-20 [@media(max-height:480px)]:bottom-14' : 'bottom-6 [@media(max-height:480px)]:bottom-0'} left-1/2 -translate-x-1/2 z-[1000] w-full max-w-2xl px-4`}>
                   <TelemetryPlayer
+                    onRetry={playbackIdentityError ? undefined : retryTelemetry}
                     getMomentMs={() => Math.min(playheadRef.current.timeMs, replayEndMs)}
                     events={safeTelemetryEvents} teamNames={safeTeamNames} isPlaying={isPlaying} setIsPlaying={setIsPlaying} playbackSpeed={playbackSpeed}
                     setPlaybackSpeed={setPlaybackSpeed} currentTimeMs={currentTimeMs} setCurrentTimeMs={setCurrentTimeMs}

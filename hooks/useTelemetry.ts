@@ -115,6 +115,8 @@ export function useTelemetry(
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [errorCode, setErrorCode] = useState<string | null>(null);
+  const [retryCount, setRetryCount] = useState(0);
+  const [canRetry, setCanRetry] = useState(false);
   const [errorKind, setErrorKind] = useState<"expired" | "unavailable" | "unknown" | "network" | null>(null);
   const [expiresAt, setExpiresAt] = useState<string | null>(null);
 
@@ -159,6 +161,7 @@ export function useTelemetry(
     setTeamNames([]);
     setZoneEvents([]);
     setLoading(false);
+    setCanRetry(false);
     setError(null);
     setErrorCode(null);
     setErrorKind(null);
@@ -214,6 +217,7 @@ export function useTelemetry(
       setError(error instanceof Error ? error.message : "텔레메트리 요청에 실패했습니다.");
       if (error instanceof TelemetryFetchError) {
         const isExpired = error.errorCode === MATCH_DETAIL_EXPIRED_CODE;
+        setCanRetry(!isExpired && error.retryable);
         setErrorCode(error.errorCode);
         setErrorKind(isExpired ? "expired"
           : error.errorCode === MATCH_DETAIL_UNAVAILABLE_CODE ? "unavailable"
@@ -251,7 +255,7 @@ export function useTelemetry(
       controller.abort();
       if (telemetryRequestRef.current === controller) telemetryRequestRef.current = null;
     };
-  }, [activePlayedAt, fetchTelemetry, playbackMode, resetTelemetryState]);
+  }, [activePlayedAt, fetchTelemetry, playbackMode, resetTelemetryState, retryCount]);
 
   useEffect(() => {
     const retention = getMatchDetailRetention(activePlayedAt);
@@ -454,6 +458,7 @@ export function useTelemetry(
     error,
     errorCode,
     errorKind,
+    retry: canRetry ? () => setRetryCount(count => count + 1) : undefined,
     expiresAt,
     isPlaying,
     setIsPlaying,
