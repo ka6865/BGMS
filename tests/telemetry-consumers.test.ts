@@ -44,7 +44,7 @@ describe("텔레메트리 소비자 계약", () => {
 
   it("MapShell은 lite가 전멸로 끝나면 같은 시각부터 full로 이어 보게 한다", () => {
     expect(mapShellSource).toContain('query.set("mode", "full")');
-    expect(mapShellSource).toContain('query.set("t", String(Math.floor(Math.min(currentTimeMs, replayEndMs) / 1000)))');
+    expect(mapShellSource).toContain('setReplayMoment(query, Math.min(playheadRef.current.timeMs, replayEndMs), playbackSpeed, followPlayer)');
     expect(mapShellSource).toContain("shouldOfferFullMatch");
   });
 
