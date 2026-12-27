@@ -2,6 +2,7 @@ import React from "react";
 import { PlayerState } from "../../../hooks/useTelemetry";
 
 interface TelemetrySidebarProps {
+  onClose?: () => void;
   currentStates: Record<string, PlayerState>;
   /** 최근 아군과 교전한 상대 이름(소문자). */
   engagedOpponents?: ReadonlySet<string>;
@@ -29,7 +30,7 @@ function HealthBar({ player }: { player: PlayerState }) {
   );
 }
 
-export const TelemetrySidebar: React.FC<TelemetrySidebarProps> = ({ currentStates, engagedOpponents, followPlayer }) => {
+export const TelemetrySidebar: React.FC<TelemetrySidebarProps> = ({ currentStates, engagedOpponents, followPlayer, onClose }) => {
   const engaged = engagedOpponents ?? new Set<string>();
   const followed = followPlayer ? normalize(followPlayer) : "";
   const players = Object.values(currentStates);
@@ -52,6 +53,8 @@ export const TelemetrySidebar: React.FC<TelemetrySidebarProps> = ({ currentState
         <div className="flex justify-between items-center text-xs font-bold text-gray-500 tracking-wider">
           <span>선수 / 팀</span>
           <span>K / D / A</span>
+          {onClose && <button type="button" aria-label="팀 목록 닫기" onClick={onClose}
+            className="min-h-11 min-w-11 rounded-lg bg-white/10 text-white">닫기</button>}
         </div>
       </div>
 

@@ -224,6 +224,21 @@ const MapShell = memo(({
       setShowHoldSpots(false);
     };
     const [isMenuOpen, setIsMenuOpen] = useState(false);
+    const teamToggle = useRef<HTMLButtonElement>(null);
+    const teamPanel = useRef<HTMLDivElement>(null);
+    useEffect(() => {
+      if (!playbackId || !isMobile || !isMenuOpen) return;
+      const trigger = teamToggle.current;
+      teamPanel.current?.querySelector<HTMLButtonElement>("button")?.focus();
+      const close = (event: KeyboardEvent) => {
+        if (event.key === "Escape") setIsMenuOpen(false);
+      };
+      document.addEventListener("keydown", close);
+      return () => {
+        document.removeEventListener("keydown", close);
+        trigger?.focus({ preventScroll: true });
+      };
+    }, [playbackId, isMobile, isMenuOpen]);
     const [showZone, setShowZone] = useState(true);
     const [showCombatDots, setShowCombatDots] = useState(false);
     const [showShotDots, setShowShotDots] = useState(true);
@@ -739,6 +754,7 @@ const MapShell = memo(({
                 {isMobile && (
                   <button 
                     onClick={() => setIsMenuOpen(!isMenuOpen)}
+                    ref={teamToggle}
                     aria-label={rankerLesson ? "전술 해설 열기" : "팀 목록 열기"}
                     aria-expanded={isMenuOpen}
                     className="absolute top-4 right-4 z-[2000] pointer-events-auto flex items-center justify-center gap-1 min-w-11 h-11 px-2 bg-black/80 backdrop-blur-md border border-white/10 rounded-xl text-[#F2A900]"
@@ -819,7 +835,7 @@ const MapShell = memo(({
 
           {/* Right Sidebar (모바일에서는 오버레이 형태로 전환) */}
           {playbackId && (
-            <div className={`
+            <div ref={teamPanel} inert={!!isMobile && !isMenuOpen} className={`
               ${isMobile 
                 ? `absolute inset-y-0 right-0 z-[3000] transition-transform duration-300 ${isMenuOpen ? 'translate-x-0' : 'translate-x-full'}` 
                 : 'relative'
@@ -838,7 +854,7 @@ const MapShell = memo(({
                   onSelect={selectLessonScene} onClose={() => setIsMenuOpen(false)}
                   onRetry={() => window.location.reload()}
                 />
-              ) : <TelemetrySidebar currentStates={matchStates} engagedOpponents={engagedOpponents} followPlayer={followPlayer} />}
+              ) : <TelemetrySidebar onClose={isMobile ? () => setIsMenuOpen(false) : undefined} currentStates={matchStates} engagedOpponents={engagedOpponents} followPlayer={followPlayer} />}
             </div>
           )}
         </div>

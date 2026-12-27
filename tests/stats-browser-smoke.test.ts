@@ -951,6 +951,11 @@ describeBrowser("stats browser smoke", () => {
         await page.waitForSelector("[data-event-ms]", { visible: true });
         await page.waitForFunction(() =>
           document.querySelector<HTMLSelectElement>('[aria-label="따라갈 선수"]')?.value.toLowerCase() === "you1shuo1-_-");
+        await page.tap('[aria-label="팀 목록 열기"]');
+        await page.waitForFunction(() => document.activeElement?.getAttribute("aria-label") === "팀 목록 닫기");
+        await page.keyboard.press("Escape");
+        await page.waitForFunction(() => document.activeElement?.getAttribute("aria-label") === "팀 목록 열기"
+          && document.activeElement.getAttribute("aria-expanded") === "false");
         await page.waitForFunction(() => Array.from(document.querySelectorAll("span")).some(el => {
           if (el.textContent !== "tinney_dad") return false;
           const r = el.getBoundingClientRect();
