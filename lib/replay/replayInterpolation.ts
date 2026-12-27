@@ -2,7 +2,7 @@
 // 위치는 두 관측 사이를 선형 보간하되 긴 공백(재배치 등)은 잇지 않고, 체력은 보간하지 않고 마지막 관측값을 쓴다.
 import { MAX_POSITION_INTERPOLATION_GAP_MS } from "@/lib/pubg-analysis/telemetryContract";
 
-export type PositionSample = { t: number; x: number; y: number; z?: number; health?: number };
+export type PositionSample = { lifeStart?: number; death?: boolean; t: number; x: number; y: number; z?: number; health?: number };
 
 type PositionEvent = { victimName?: unknown; damage?: unknown; type?: unknown; name?: unknown; relativeTimeMs?: unknown; x?: unknown; y?: unknown; z?: unknown; health?: unknown };
 
@@ -67,6 +67,25 @@ export function buildReplayTracks(events: readonly unknown[]) {
     track.push(...points.values());
     track.sort((a, b) => a.t - b.t);
   });
+  for (const event of events as readonly any[]) {
+    if (event?.type !== "kill" || typeof event.victim !== "string" || !isFiniteNumber(event.relativeTimeMs)) continue;
+    const key = event.victim.trim().toLowerCase();
+    const track = tracks.get(key);
+    if (!track?.length) continue;
+    const t = event.relativeTimeMs;
+    const previous = track[lastIndexAtOrBefore(track, t)];
+    const valid = isFiniteNumber(event.victimX) && isFiniteNumber(event.victimY) &&
+      (event.victimX !== 0 || event.victimY !== 0);
+    if (!valid && !previous) continue;
+    const death: PositionSample = { t, death: true, health: 0, z: previous?.z,
+      x: valid ? event.victimX : previous.x, y: valid ? event.victimY : previous.y };
+    const create = events.find((e: any) => e?.type === "create" && e.name?.trim().toLowerCase() === key && e.relativeTimeMs > t) as PositionEvent | undefined;
+    const first = isFiniteNumber(create?.relativeTimeMs)
+      ? track.find(p => p.t >= Number(create.relativeTimeMs) && p.health !== 0 && !additions.get(key)?.has(p.t))
+      : undefined;
+    if (first) first.lifeStart = first.t;
+    tracks.set(key, [...track.filter(p => p.t < t), death, ...(first ? track.slice(track.indexOf(first)) : [])]);
+  }
   return tracks;
 }
 
@@ -101,7 +120,7 @@ export function samplePosition(
   if (index < 0) return { x: track[0].x, y: track[0].y, z: track[0].z };
   const previous = track[index];
   const next = track[index + 1];
-  if (!next || next.t === previous.t || next.t - previous.t > gapLimitMs) {
+  if (previous.death || !next || next.lifeStart !== undefined || next.t === previous.t || next.t - previous.t > gapLimitMs) {
     return { x: previous.x, y: previous.y, z: previous.z };
   }
   const ratio = (timeMs - previous.t) / (next.t - previous.t);

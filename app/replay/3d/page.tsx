@@ -1440,9 +1440,19 @@ function Replay3DContent() {
       const isGroggy = !isDead && !!knock && isGroggyAt(knock.groggy, knock.ends, currentTimeMs);
 
       // 사망한 선수는 사망 시점 위치에 고정한다.
-      const position = isDead && deathTimeMs !== null
-        ? getInterpolatedState(player, deathTimeMs, altitudeScale).position
-        : state.position.clone();
+      const path = player.track ?? player.waypoints;
+      const lastDeath = player.deathTimes?.findLast(t => t <= currentTimeMs);
+      const lifeStart = lastDeath === undefined ? 0 : path.findIndex(p => p.t > lastDeath && "lifeStart" in p);
+      if (lastDeath !== undefined && deathTimeMs === null && (lifeStart < 0 || path[lifeStart].t > currentTimeMs)) {
+        group.visible = false;
+        const line = playerLinesRef.current[player.name];
+        if (line) line.visible = false;
+        const drop = playerDropLinesRef.current[player.name];
+        if (drop) drop.visible = false;
+        return;
+      }
+      const death = deathTimeMs === null ? null : samplePosition(path, deathTimeMs);
+      const position = death ? convertTo3D(death.x, death.y, death.z ?? 0, altitudeScale) : state.position.clone();
 
       // 지상 선수 높이: 고해상도 하이트맵 기준 지면 위 높이를 구해 화면의 지형 메쉬 위에 그만큼 올린다.
       // 건물 안에서 지면보다 높으면 옥상·위층이므로 그대로 두고, 그 밖의 작은 차이(도보 8m, 차량 25m)는 지면에 붙인다.
@@ -1550,7 +1560,6 @@ function Replay3DContent() {
         const array = lineAttr.array as Float32Array;
         const previousHead = line.userData.headIndex as number;
         if (previousHead >= 0) array.set(original.subarray(previousHead * 3, previousHead * 3 + 3), previousHead * 3);
-        const path = player.track ?? player.waypoints;
         const segment = findWaypointSegment(path, isDead && deathTimeMs !== null ? deathTimeMs : currentTimeMs);
         const headIndex = Math.min(segment + 1, path.length - 1);
         if (currentTimeMs < path[0].t) {
@@ -1561,7 +1570,8 @@ function Replay3DContent() {
           array[headIndex * 3 + 1] = position.y;
           array[headIndex * 3 + 2] = position.z;
           line.userData.headIndex = headIndex;
-          line.geometry.setDrawRange(0, headIndex + 1);
+          const start = path.findLastIndex(p => "lifeStart" in p && p.t <= currentTimeMs);
+          line.geometry.setDrawRange(Math.max(0, start), headIndex + 1 - Math.max(0, start));
         }
         lineAttr.needsUpdate = true;
       }

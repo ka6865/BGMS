@@ -474,6 +474,11 @@ export default function Squad2DMap({ matchId, nickname, platform, mapName, focus
         name,
         color: SQUAD_COLORS[idx % SQUAD_COLORS.length],
         coords,
+        segments: track.reduce((lines, point, index) => {
+          if (point.lifeStart !== undefined || !lines.length) lines.push([]);
+          lines[lines.length - 1].push(coords[index]);
+          return lines;
+        }, [] as [number, number][][]),
         posEvs,
         track,
       };
@@ -1243,7 +1248,7 @@ export default function Squad2DMap({ matchId, nickname, platform, mapName, focus
           {showPaths && paths.map((p: any) => (
             <Polyline
               key={`line-${p.name}`}
-              positions={p.coords}
+              positions={p.segments}
               color={p.color}
               weight={2}
               opacity={0.3}
