@@ -1766,22 +1766,25 @@ function Replay3DContent() {
 
   const byName = useMemo(() => new Map(players.map(p => [p.name, p])), [players]);
   const combatPlayer = trackingPlayer ?? defaultFollowName;
-  const hasPosition = (name: string) => {
+  const hasPosition = (name: string, time = currentTimeMs) => {
     const player = byName.get(name);
-    return !!player && !awaitingReplayPosition(player, currentTimeMs);
+    return !!player && !awaitingReplayPosition(player, time);
   };
-  const recentHit = damageEvents.findLast(ev => ev.type === "damage" &&
-    ev.relativeTimeMs <= currentTimeMs && currentTimeMs - ev.relativeTimeMs <= 15_000 &&
+  const recentHitAt = (time: number) => damageEvents.findLast(ev => ev.type === "damage" &&
+    ev.relativeTimeMs <= time && time - ev.relativeTimeMs <= 15_000 &&
     (ev.attackerName === combatPlayer || ev.victimName === combatPlayer) &&
     !hiddenPlayers.has(ev.attackerName) && !hiddenPlayers.has(ev.victimName) &&
-    hasPosition(ev.attackerName) && hasPosition(ev.victimName));
+    hasPosition(ev.attackerName, time) && hasPosition(ev.victimName, time));
 
   const frameScene = (combat: boolean) => {
     const controls = controlsRef.current;
     if (!controls) return;
     const camera = controls.object;
     if (combat) {
+      const time = currentTimeRef.current;
+      const recentHit = recentHitAt(time);
       if (!recentHit || !(camera instanceof THREE.PerspectiveCamera)) return;
+      updateReplaySceneRef.current(time);
       const a = playerMeshesRef.current[recentHit.attackerName]?.position;
       const b = playerMeshesRef.current[recentHit.victimName]?.position;
       if (!a || !b) return;
@@ -1790,6 +1793,7 @@ function Replay3DContent() {
       camera.position.copy(controls.target);
       camera.position.y += distance;
       camera.position.z += 0.01;
+      setCurrentTimeMs(time);
       setIsPlaying(false);
     } else {
       const home = defaultFollowName && hasPosition(defaultFollowName) && playerMeshesRef.current[defaultFollowName];
@@ -1904,7 +1908,7 @@ function Replay3DContent() {
             formatTime={formatTime}
             isSidebarOpen={isSidebarOpen}
             onToggleSidebar={() => setIsSidebarOpen(o => !o)}
-            canFrameCombat={!!recentHit}
+            canFrameCombat={!!recentHitAt(currentTimeMs)}
             onFrameScene={frameScene}
             followName={trackingPlayer}
             onToggleFollow={() => { if (trackingPlayer) setTrackingPlayer(null); else if (defaultFollowName) handlePlayerTrack(defaultFollowName); }}

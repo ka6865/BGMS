@@ -8,6 +8,8 @@ export function useReplayScrub(max: number, pause: (playing: boolean) => void, s
     if (width > 0) seek(Math.round(max * Math.min(1, Math.max(0, (e.clientX - left) / width))));
   }
   return {
+    // 전역 manipulation 규칙보다 우선해 브라우저의 터치 스크롤 전환을 막는다.
+    style: { touchAction: "none" } as const,
     onPointerDown(e: PointerEvent<HTMLDivElement>) {
       if (!e.isPrimary || e.button !== 0 || e.target instanceof HTMLInputElement) return;
       const marker = (e.target as HTMLElement).closest<HTMLElement>("[data-event-ms]");

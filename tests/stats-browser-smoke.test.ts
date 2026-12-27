@@ -938,6 +938,7 @@ describeBrowser("stats browser smoke", () => {
     const { identity } = JSON.parse(readFileSync(join(process.cwd(), "public", replay), "utf8"));
     await withStatsBrowserPage({ browser, baseUrl, scenarioName: "ready", clock, viewport: { width: 375, height: 667 },
       run: async ({ page }) => {
+        await page.setViewport({ width: 375, height: 667, hasTouch: true, isMobile: true });
         await page.evaluateOnNewDocument((data, downloadUrl) => {
           localStorage.setItem("bgms.replay.helpSeen", "1");
           const original = window.fetch;
@@ -980,6 +981,31 @@ describeBrowser("stats browser smoke", () => {
           const cursor = rect.left + rect.width * input.valueAsNumber / Number(input.max);
           return Math.abs(cursor - 280) < 2;
         }, { timeout: 5000 });
+
+        for (const mode of ["2D", "3D"]) {
+          if (mode === "3D") {
+            query.delete("playback");
+            query.set("matchId", identity.matchId);
+            await page.goto(baseUrl + "/replay/3d?" + query, { waitUntil: "domcontentloaded" });
+            await page.waitForSelector("[data-event-ms]", { visible: true });
+          }
+          const start = await page.$eval("[data-event-ms]", el => {
+            const track = el.parentElement!;
+            track.addEventListener("pointercancel", () => { track.dataset.cancelled = "true"; }, { once: true });
+            const rect = el.getBoundingClientRect();
+            return { x: rect.left + 1, y: rect.top + 4 };
+          });
+          await page.touchscreen.touchStart(start.x, start.y);
+          await page.touchscreen.touchMove(180, start.y);
+          await page.touchscreen.touchMove(275, start.y);
+          await page.touchscreen.touchEnd();
+          expect(await page.$('[data-cancelled="true"]'), mode).toBeNull();
+          await page.waitForFunction(() => {
+            const track = document.querySelector("[data-event-ms]")!.parentElement!.getBoundingClientRect();
+            const input = document.querySelector<HTMLInputElement>("[data-replay-time]")!;
+            return Math.abs(track.left + track.width * input.valueAsNumber / Number(input.max) - 275) < 2;
+          }, { timeout: 5000 });
+        }
       },
     });
   }, 90_000);
