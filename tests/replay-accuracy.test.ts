@@ -54,3 +54,10 @@ it("구형 차량은 가까운 동승자와 수송기만 합친다", () => {
   expect(sameReplayVehicle(plane, plane, p, far)).toBe(true);
   expect(sameReplayVehicle({vehicleUniqueId:"1"}, {vehicleUniqueId:"2"}, p, p)).toBe(false);
 });
+
+import { toCalibratedCoords } from "@/utils/coordinate";
+it.each(["Miramar", "Erangel", "Taego"])("%s 원점 보정을 전체 타일에 동일 적용", map => {
+  const [lat, dx] = toCalibratedCoords(0, 0, map);
+  const [y, x] = toCalibratedCoords(237, 6891, map);
+  expect([237 + dx - 4096, 6891 + 4096 - lat]).toEqual([x - 4096, 4096 - y]);
+});

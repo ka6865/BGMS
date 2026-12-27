@@ -1,6 +1,7 @@
 "use client";
 
 import { advanceReplayTime, type ReplayLoop } from "@/lib/replay/replayShortcuts";
+import { toCalibratedCoords } from "@/utils/coordinate";
 import React, { useCallback, useEffect, useMemo, useRef, useState, Suspense } from "react";
 import { useSearchParams, useRouter } from "next/navigation";
 import * as THREE from "three";
@@ -116,14 +117,6 @@ const getRenderProfile = (): RenderProfile => {
     textureAnisotropy: isMobile ? 2 : 8,
     targetFps: isMobile ? MOBILE_RENDER_FPS : DESKTOP_RENDER_FPS
   };
-};
-
-const convertTo3D = (x: number, y: number, z: number = 0, altitudeScale: number = 0.02) => {
-  const threeX = (x / 8192) * THREE_MAP_SIZE - THREE_MAP_SIZE / 2;
-  const threeZ = (y / 8192) * THREE_MAP_SIZE - THREE_MAP_SIZE / 2;
-  // 고도(z) 미터 단위를 altitudeScale 비율로 축소 적용하여 붕 떠 있는 괴리감 해결
-  const threeY = z * altitudeScale;
-  return new THREE.Vector3(threeX, threeY, threeZ);
 };
 
 type MarkerShape = "foot" | "vehicle" | "plane" | "groggy" | "dead" | "carePackage";
@@ -375,6 +368,12 @@ function Replay3DContent() {
   const [zones, setZones] = useState<ZoneState[]>([]);
   const [maxTimeMs, setMaxTimeMs] = useState(300000); // 5분 기본값
   const [selectedMap, setSelectedMap] = useState<Supported3DMapId | null>(null);
+  const convertTo3D = useMemo(() => {
+    const [lat, dx] = toCalibratedCoords(0, 0, selectedMap ?? "unknown");
+    const unit = THREE_MAP_SIZE / 8192;
+    return (x: number, y: number, z = 0, scale = 0.02) =>
+      new THREE.Vector3((x + dx - 4096) * unit, z * scale, (y + 4096 - lat) * unit);
+  }, [selectedMap]);
   
   // 프리미엄 기능 관련 상태
   const [fightStarts, setFightStarts] = useState<number[]>([]);
@@ -833,7 +832,7 @@ function Replay3DContent() {
       health: pts[0].health ?? 100,
       healthSampleTimeMs: pts[0].t,
     };
-  }, []);
+  }, [convertTo3D]);
 
   // 3. 자기장 속성 선형 보간 계산 함수
   const getInterpolatedZone = useCallback((time: number) => {
@@ -1353,7 +1352,7 @@ function Replay3DContent() {
       if (sceneRef.current === scene) sceneRef.current = null;
       if (controlsRef.current === controls) controlsRef.current = null;
     };
-  }, [players, selectedMap, altitudeScale, carePackages]);
+  }, [convertTo3D, players, selectedMap, altitudeScale, carePackages]);
 
   // 5. 재생 시간 경과 틱 관리
   useEffect(() => {
@@ -1461,7 +1460,7 @@ function Replay3DContent() {
       // 지상 선수 높이: 고해상도 하이트맵 기준 지면 위 높이를 구해 화면의 지형 메쉬 위에 그만큼 올린다.
       // 건물 안에서 지면보다 높으면 옥상·위층이므로 그대로 두고, 그 밖의 작은 차이(도보 8m, 차량 25m)는 지면에 붙인다.
       const groundM = isFlying ? null : getGroundMeters(position.x, position.z);
-      if (groundM !== null) {
+      if (groundM !== null && altitudeScale > 0) {
         const aboveGroundM = position.y / altitudeScale - groundM;
         const mapX = ((position.x + THREE_MAP_SIZE / 2) / THREE_MAP_SIZE) * 8192;
         const mapY = ((position.z + THREE_MAP_SIZE / 2) / THREE_MAP_SIZE) * 8192;
@@ -1643,7 +1642,7 @@ function Replay3DContent() {
     if (bluezoneMeshRef.current) {
       (bluezoneMeshRef.current.material as THREE.MeshBasicMaterial).opacity = isShrinking ? 0.38 : 0.25;
     }
-  }, [players, selectedMap, showBluezone, showTrajectories, altitudeScale, damageEvents, carePackages, trackingPlayer, hiddenPlayers, showNames, knockTimeline, getInterpolatedZone, getTerrainHeight, getGroundMeters, getInterpolatedState]);
+  }, [convertTo3D, players, selectedMap, showBluezone, showTrajectories, altitudeScale, damageEvents, carePackages, trackingPlayer, hiddenPlayers, showNames, knockTimeline, getInterpolatedZone, getTerrainHeight, getGroundMeters, getInterpolatedState]);
 
   useEffect(() => {
     updateReplaySceneRef.current = updateReplayScene;
