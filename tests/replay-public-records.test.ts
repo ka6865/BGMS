@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { expect, it } from "vitest";
 import { buildReplayTracks, buildVehicleTracks, samplePosition, vehicleAt } from "@/lib/replay/replayInterpolation";
-import { normalizeReplayZoneEvents, sampleReplayZone, isGroggyAt, shouldMarkPlayerDeadFromHealth } from "@/lib/replay/replay3dHelpers";
+import { normalizeReplayZoneEvents, sampleReplayZone, zoneShrinking, isGroggyAt, shouldMarkPlayerDeadFromHealth } from "@/lib/replay/replay3dHelpers";
 
 it.each([
   ["solo", 60, 0, 0, 0, 45],
@@ -62,9 +62,15 @@ it.each([
 it.each([["solo", 8], ["squad", 7]] as const)("공개 %s 경기의 안전구역 발표 전후를 대조한다", (mode, expected) => {
   const { zoneEvents } = JSON.parse(readFileSync(`public/learn/replays/2026-09-22-${mode}.json`, "utf8"));
   const zones = normalizeReplayZoneEvents(zoneEvents);
+  expect(sampleReplayZone(zones, zones[0].t - 1)).toMatchObject({ blueRadius: 0, whiteRadius: 0 });
   let changes = 0;
   for (let i = 1; i < zones.length; i++) {
     const before = zones[i - 1], after = zones[i];
+    if (before.blueRadius > 0 && after.t > before.t) {
+      const halfway = sampleReplayZone(zones, (before.t + after.t) / 2);
+      expect(halfway.blueRadius).toBeCloseTo((before.blueRadius + after.blueRadius) / 2);
+      expect(zoneShrinking(before, after)).toBe(halfway.blueRadius < before.blueRadius);
+    }
     if (before.whiteRadius === after.whiteRadius) continue;
     changes++;
     for (const field of ["whiteX", "whiteY", "whiteRadius"] as const) {
