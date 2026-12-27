@@ -383,6 +383,7 @@ export async function GET(request: Request) {
           return upstreamIdentityMismatch();
         }
         const fullEvents = filterTelemetryEvents(rawTelemetry, {
+          altitudeSource: "upstream",
           mode: "full", teamNames: new Set(), teamAccountIds: new Set(),
         });
         if (!fullEvents.length || !containsTelemetryAccountEvidence(fullEvents, playerId)) {
@@ -399,7 +400,7 @@ export async function GET(request: Request) {
         await releaseTelemetryMapCacheRow(reservedRow, deps);
         return upstreamIdentityMismatch();
       }
-      const events = filterTelemetryEvents(telemetryEvents, { mode: "full", teamNames, teamAccountIds, fromSharedSource: !!sharedSource });
+      const events = filterTelemetryEvents(telemetryEvents, { mode: "full", teamNames, teamAccountIds, altitudeSource: "shared" });
       if (!events.length || !containsTelemetryAccountEvidence(events, playerId)) {
         await releaseTelemetryMapCacheRow(reservedRow, deps);
         return upstreamIdentityMismatch();
