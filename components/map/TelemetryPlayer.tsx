@@ -195,7 +195,7 @@ function TelemetryPlayerPanel({
 
   if (isMinimized) {
     return (
-      <div className="absolute bottom-[max(1rem,env(safe-area-inset-bottom))] sm:bottom-8 [@media(max-height:480px)]:bottom-[max(0.25rem,env(safe-area-inset-bottom))] max-h-[85dvh] [@media(max-height:480px)]:max-h-[calc(100dvh-180px)] left-1/2 transform -translate-x-1/2 w-max bg-[#1a1a1a]/95 backdrop-blur shadow-2xl rounded-full border border-[#444] z-[5000] flex items-center justify-between text-white font-sans px-4 py-2 gap-6">
+      <div data-replay-panel="" className="absolute bottom-[max(1rem,env(safe-area-inset-bottom))] sm:bottom-8 [@media(max-height:480px)]:bottom-[max(0.25rem,env(safe-area-inset-bottom))] max-h-[85dvh] [@media(max-height:480px)]:max-h-[calc(100dvh-180px)] left-1/2 transform -translate-x-1/2 w-max bg-[#1a1a1a]/95 backdrop-blur shadow-2xl rounded-full border border-[#444] z-[5000] flex items-center justify-between text-white font-sans px-4 py-2 gap-6">
         <div className="flex items-center gap-3">
           <button 
             aria-label={isPlaying ? "일시정지" : "재생"}
@@ -233,7 +233,7 @@ function TelemetryPlayerPanel({
   }
 
   return (
-    <div className="absolute bottom-[max(1rem,env(safe-area-inset-bottom))] sm:bottom-8 [@media(max-height:480px)]:bottom-[max(0.25rem,env(safe-area-inset-bottom))] max-h-[85dvh] [@media(max-height:480px)]:max-h-[calc(100dvh-180px)] left-1/2 transform -translate-x-1/2 w-[95%] sm:w-[560px] sm:[@media(max-height:480px)]:w-[99%] bg-[#1a1a1a]/95 backdrop-blur shadow-2xl rounded-2xl border border-[#333] z-[5000] flex flex-col overflow-y-auto overscroll-contain [&>*]:shrink-0 text-white font-sans">
+    <div data-replay-panel="" className="absolute bottom-[max(1rem,env(safe-area-inset-bottom))] sm:bottom-8 [@media(max-height:480px)]:bottom-[max(0.25rem,env(safe-area-inset-bottom))] max-h-[85dvh] [@media(max-height:480px)]:max-h-[calc(100dvh-180px)] left-1/2 transform -translate-x-1/2 w-[95%] sm:w-[560px] sm:[@media(max-height:480px)]:w-[99%] bg-[#1a1a1a]/95 backdrop-blur shadow-2xl rounded-2xl border border-[#333] z-[5000] flex flex-col overflow-y-auto overscroll-contain [&>*]:shrink-0 text-white font-sans">
       
       {/* 처음 방문한 사람에게만 한 번 보이는 사용법 안내 */}
       {showHelpHint && (

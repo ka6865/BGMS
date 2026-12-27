@@ -233,8 +233,18 @@ export const TelemetryCanvasLayer = ({
       return toCalibratedCoords(pos.x, pos.y, dataRef.current.mapName);
     };
 
+    // 낮은 화면에서는 상단 상태줄과 플레이어 사이에 선수를 둔다. CRS.Simple의 위도는 위쪽이 양수다.
+    const focusCenter = (target: [number, number], zoom: number): [number, number] => {
+      if (window.innerHeight > 480) return target;
+      const panel = document.querySelector("[data-replay-panel]");
+      if (!panel) return target;
+      const top = panel.getBoundingClientRect().top - map.getContainer().getBoundingClientRect().top;
+      const lift = Math.max(0, map.getSize().y / 2 - Math.max(76, (top + 48) / 2));
+      return [target[0] - lift / 2 ** zoom, target[1]];
+    };
+
     // 따라가는 선수의 최근 이동 속도로 화면에 담을 거리를 정한다. 멈추면 가깝게, 차량은 멀리 본다.
-    const applyAutoZoom = (name: string, target: L.LatLngExpression) => {
+    const applyAutoZoom = (name: string, target: [number, number]) => {
       const playhead = dataRef.current?.playheadRef?.current;
       const timeMs = playhead?.timeMs ?? dataRef.current?.currentTimeMs ?? 0;
       const states = playhead?.states ?? dataRef.current?.currentStates;
@@ -253,7 +263,7 @@ export const TelemetryCanvasLayer = ({
       const next = nextAutoZoom(map.getZoom(), autoZoomFor(speed, map.getSize().x, unitMeters));
       if (next === null) return;
       lastAutoZoomAtRef.current = now;
-      map.setView(target, next, { animate: true });
+      map.setView(focusCenter(target, next), next, { animate: true });
     };
 
     // 따라가는 선수를 화면 가운데에 둔다. 1px 미만 차이는 무시해 멈춘 상태에서 다시 그리기가 반복되지 않게 한다.
@@ -263,17 +273,19 @@ export const TelemetryCanvasLayer = ({
       const target = findLivePlayer(name);
       if (!target) return;
       if (dataRef.current?.autoZoom) applyAutoZoom(name, target);
-      const point = map.latLngToContainerPoint(target);
+      const focus = focusCenter(target, map.getZoom());
+      const point = map.latLngToContainerPoint(focus);
       const center = map.getSize().divideBy(2);
       if (Math.abs(point.x - center.x) >= 1 || Math.abs(point.y - center.y) >= 1) {
-        map.panTo(target, { animate: false });
+        map.panTo(focus, { animate: false });
       }
     };
 
     followStartRef.current = (name: string) => {
       const target = findLivePlayer(name);
       if (!target) return;
-      map.setView(target, Math.max(map.getZoom(), FOLLOW_MIN_ZOOM), { animate: true });
+      const zoom = Math.max(map.getZoom(), FOLLOW_MIN_ZOOM);
+      map.setView(focusCenter(target, zoom), zoom, { animate: true });
     };
     const cancelFollowOnDrag = () => dataRef.current?.onFollowCancel?.();
     // 사용자가 직접 확대·축소하면 자동 줌을 끈다. Leaflet 줌 이벤트로는 코드가 바꾼 줌과 구분되지 않아 입력 자체를 본다.

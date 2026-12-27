@@ -54,6 +54,18 @@ describe('live telemetry canvas state',()=>{
     render(React.createElement(TelemetryCanvasLayer,{telemetryData:fought})); frame();
     expect(context.fillText).toHaveBeenCalledWith('Enemy',0,179);
   });
+  it("낮은 화면에서 추적 시작과 재생 중 같은 위치에 조작부를 피한다", () => {
+    vi.stubGlobal("innerHeight", 375);
+    const panel = document.createElement("div");
+    panel.dataset.replayPanel = "";
+    pane.append(panel);
+    vi.spyOn(panel, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 160, 400, 100));
+    Object.assign(map, {panTo:vi.fn(), setView:vi.fn(), getSize:()=>({x:400,y:300,divideBy:(n:number)=>({x:400/n,y:300/n})})});
+    render(React.createElement(TelemetryCanvasLayer,{telemetryData:data({followPlayer:"player"})}));
+    frame();
+    expect(map.setView).toHaveBeenCalledWith([177,0],1,{animate:true});
+    expect(map.panTo).toHaveBeenCalledWith([177,0],{animate:false});
+  });
   it('zooms to the followed player, keeps it centered, and cancels following on drag',()=>{
     const onFollowCancel = vi.fn();
     Object.assign(map,{ panTo:vi.fn(), setView:vi.fn(), getSize:()=>({x:400,y:300,divideBy:(n:number)=>({x:400/n,y:300/n})}) });
