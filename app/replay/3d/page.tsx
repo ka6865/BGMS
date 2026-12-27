@@ -513,7 +513,6 @@ function Replay3DContent() {
   }, [qStartSeconds, maxTimeMs, players.length]);
 
   useEffect(() => {
-    currentTimeRef.current = currentTimeMs;
     renderStateVersionRef.current += 1;
   }, [currentTimeMs, players, zones, showBluezone, showTrajectories, altitudeScale, damageEvents, carePackages, trackingPlayer, hiddenPlayers, showNames]);
 
@@ -1966,6 +1965,7 @@ function Replay3DContent() {
         {/* 4. 하단 타임라인 조작 바 */}
         {!errorMsg && players.length > 0 && (
           <ReplayTimeline
+            getMomentMs={() => currentTimeRef.current}
             currentTimeMs={currentTimeMs}
             loopRange={loopRange} setLoopRange={setLoopRange}
             setCurrentTimeMs={time => {
@@ -1975,7 +1975,10 @@ function Replay3DContent() {
             }}
             maxTimeMs={maxTimeMs}
             isPlaying={isPlaying}
-            setIsPlaying={setIsPlaying}
+            setIsPlaying={playing => {
+              if (!playing) setCurrentTimeMs(currentTimeRef.current);
+              setIsPlaying(playing);
+            }}
             playbackSpeed={playbackSpeed}
             setPlaybackSpeed={setPlaybackSpeed}
             deathMs={players.find(p => p.name.toLowerCase() === lowerNickname)?.deathTimeMs ?? undefined}

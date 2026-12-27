@@ -102,7 +102,7 @@ it("3D도 5초 이동과 저배속을 지원하고 배속 필드의 키는 무�
 it("교전 시작 3초 전에서 이전 교전을 누르면 한 단계 더 이동한다", async () => {
   const { FightControls } = await import("@/components/replay/FightControls");
   const seek = vi.fn();
-  render(React.createElement(FightControls, { loopRange: null, setLoopRange: noop, max: 60000, setSpeed: noop, setPlaying: noop, starts: [8000, 48000], time: 45000, speed: 1, formatTime: String, seek }));
+  render(React.createElement(FightControls, { getMomentMs: () => 45000, loopRange: null, setLoopRange: noop, max: 60000, setSpeed: noop, setPlaying: noop, starts: [8000, 48000], time: 45000, speed: 1, formatTime: String, seek }));
   fireEvent.click(screen.getByText("이전 교전"));
   expect(seek).toHaveBeenCalledWith(5000);
 });
@@ -142,7 +142,7 @@ it("15초 반복은 프레임 초과분을 보존하고 해제 후 끝에서 정
   expect(advanceReplayTime(50100, 20000, loop)).toBe(5100);
   expect(advanceReplayTime(20100, 20000, null)).toBe(20000);
   const setLoopRange = vi.fn();
-  render(React.createElement(TelemetryPlayer, { ...playerProps, currentTimeMs: 5000, setLoopRange }));
+  render(React.createElement(TelemetryPlayer, { ...playerProps, getMomentMs: () => 5000, currentTimeMs: 5000, setLoopRange }));
   fireEvent.click(screen.getByText("15초 반복"));
   expect(setLoopRange).toHaveBeenCalledWith(loop);
 });

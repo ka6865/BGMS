@@ -155,7 +155,7 @@ function TelemetryPlayerPanel({
 
   const progressPercent = maxTimeMs > 0 ? (currentTimeMs / maxTimeMs) * 100 : 0;
 
-  const togglePlayback = useReplayKeys({ isPlaying, currentTimeMs, maxTimeMs, setIsPlaying, setCurrentTimeMs });
+  const togglePlayback = useReplayKeys({ isPlaying, getMomentMs, maxTimeMs, setIsPlaying, setCurrentTimeMs });
 
   const copyMomentLink = async () => {
     const time = getMomentMs();
@@ -332,7 +332,7 @@ function TelemetryPlayerPanel({
           {on3D && <button onClick={on3D} aria-label="이 장면을 3D 전체 경기로 보기"
             className="w-11 h-11 rounded border border-[#444] text-xs font-bold text-[#F2A900]">3D</button>}
           <div className="order-last sm:contents">
-            <FightControls loopRange={loopRange} setLoopRange={setLoopRange} max={maxTimeMs} setSpeed={setPlaybackSpeed} deathMs={deathMs} setPlaying={setIsPlaying} speed={isPlaying ? playbackSpeed : 1} formatTime={formatTime} starts={fightStarts} time={currentTimeMs} seek={setCurrentTimeMs} />
+            <FightControls getMomentMs={getMomentMs} loopRange={loopRange} setLoopRange={setLoopRange} max={maxTimeMs} setSpeed={setPlaybackSpeed} deathMs={deathMs} setPlaying={setIsPlaying} speed={isPlaying ? playbackSpeed : 1} formatTime={formatTime} starts={fightStarts} time={currentTimeMs} seek={setCurrentTimeMs} />
           </div>
 
           <button

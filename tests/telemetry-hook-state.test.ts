@@ -438,11 +438,23 @@ import { useReplayKeys } from "../hooks/useReplayKeys";
 it("종료한 경기에서 버튼과 Space 모두 처음부터 재생한다", () => {
   const setCurrentTimeMs = vi.fn(), setIsPlaying = vi.fn();
   const {result, unmount} = renderHook(() => useReplayKeys({
-    isPlaying:false, currentTimeMs:4000, maxTimeMs:4000, setCurrentTimeMs, setIsPlaying,
+    isPlaying:false, getMomentMs:() => 4000, maxTimeMs:4000, setCurrentTimeMs, setIsPlaying,
   }));
   result.current();
   window.dispatchEvent(new KeyboardEvent("keydown", {key:" "}));
   expect(setCurrentTimeMs.mock.calls).toEqual([[0],[0]]);
   expect(setIsPlaying.mock.calls).toEqual([[true],[true]]);
+  unmount();
+});
+
+it("고배속 방향키는 화면 갱신 사이에도 실시간 위치를 기준으로 이동한다", () => {
+  let ms = 1000;
+  const seek = vi.fn();
+  const { unmount } = renderHook(() => useReplayKeys({
+    isPlaying: true, getMomentMs: () => ms, maxTimeMs: 60000, setCurrentTimeMs: seek, setIsPlaying: vi.fn(),
+  }));
+  ms += 12000;
+  window.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight" }));
+  expect(seek).toHaveBeenCalledWith(18000);
   unmount();
 });

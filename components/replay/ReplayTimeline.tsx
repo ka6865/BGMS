@@ -5,6 +5,7 @@ import { Play, Pause, RotateCcw } from "lucide-react";
 import { PlayerTrajectory } from "@/types/replay3d";
 
 interface ReplayTimelineProps extends LoopControls {
+  getMomentMs: () => number;
   currentTimeMs: number;
   setCurrentTimeMs: (t: number) => void;
   maxTimeMs: number;
@@ -20,6 +21,7 @@ interface ReplayTimelineProps extends LoopControls {
 }
 
 export default function ReplayTimeline({
+  getMomentMs,
   currentTimeMs,
   setCurrentTimeMs,
   maxTimeMs,
@@ -34,7 +36,7 @@ export default function ReplayTimeline({
   players,
   formatTime
 }: ReplayTimelineProps) {
-  const togglePlayback = useReplayKeys({ isPlaying, currentTimeMs, maxTimeMs, setIsPlaying, setCurrentTimeMs });
+  const togglePlayback = useReplayKeys({ isPlaying, getMomentMs, maxTimeMs, setIsPlaying, setCurrentTimeMs });
   return (
     <div className="absolute bottom-0 left-0 right-0 bg-[#161b22]/96 backdrop-blur-md border-t border-[#30363d] z-10 select-none pb-[max(0.25rem,env(safe-area-inset-bottom))] md:pb-0 touch-none">
       
@@ -98,7 +100,7 @@ export default function ReplayTimeline({
         })}
       </div>
 
-      <FightControls loopRange={loopRange} setLoopRange={setLoopRange} max={maxTimeMs} setSpeed={setPlaybackSpeed} deathMs={deathMs} setPlaying={setIsPlaying} speed={isPlaying ? playbackSpeed : 1} formatTime={formatTime} starts={fightStarts} time={currentTimeMs} seek={setCurrentTimeMs} />
+      <FightControls getMomentMs={getMomentMs} loopRange={loopRange} setLoopRange={setLoopRange} max={maxTimeMs} setSpeed={setPlaybackSpeed} deathMs={deathMs} setPlaying={setIsPlaying} speed={isPlaying ? playbackSpeed : 1} formatTime={formatTime} starts={fightStarts} time={currentTimeMs} seek={setCurrentTimeMs} />
       {/* 컨트롤 바 (모바일 반응형 2-row 최적화) */}
       <div className="px-3 py-1 flex flex-col sm:flex-row sm:items-center justify-between gap-0 bg-[#161b22]/98 sm:px-4 sm:py-2.5 sm:gap-3">
         {/* 1. 슬라이더 (모바일에선 1열 풀 배치로 넉넉하게 스크러빙) */}
