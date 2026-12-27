@@ -153,7 +153,7 @@ function TelemetryPlayerPanel({
 
   const progressPercent = maxTimeMs > 0 ? (currentTimeMs / maxTimeMs) * 100 : 0;
 
-  useReplayKeys({ isPlaying, currentTimeMs, maxTimeMs, setIsPlaying, setCurrentTimeMs });
+  const togglePlayback = useReplayKeys({ isPlaying, currentTimeMs, maxTimeMs, setIsPlaying, setCurrentTimeMs });
 
   const copyMomentLink = async () => {
     const url = buildReplayShareUrl(window.location.href, currentTimeMs);
@@ -195,12 +195,8 @@ function TelemetryPlayerPanel({
       <div className="absolute bottom-[max(1rem,env(safe-area-inset-bottom))] sm:bottom-8 max-h-[85dvh] left-1/2 transform -translate-x-1/2 w-max bg-[#1a1a1a]/95 backdrop-blur shadow-2xl rounded-full border border-[#444] z-[5000] flex items-center justify-between text-white font-sans px-4 py-2 gap-6">
         <div className="flex items-center gap-3">
           <button 
-            onClick={() => {
-              if (!isPlaying && currentTimeMs >= maxTimeMs && maxTimeMs > 0) {
-                setCurrentTimeMs(0);
-              }
-              setIsPlaying(!isPlaying);
-            }}
+            aria-label={isPlaying ? "일시정지" : "재생"}
+            onClick={togglePlayback}
             className="w-8 h-8 flex items-center justify-center bg-[#F2A900] rounded-full text-black hover:bg-yellow-400 active:scale-95 transition-all"
           >
             {isPlaying ? (
@@ -312,7 +308,7 @@ function TelemetryPlayerPanel({
       <div className="px-1 py-1 flex flex-wrap items-center justify-between gap-1 sm:px-3 sm:py-2 sm:gap-x-3 sm:gap-y-2">
         <div className="flex items-center gap-1 sm:gap-3">
           <button
-            onClick={() => setIsPlaying(!isPlaying)}
+            onClick={togglePlayback}
             aria-label={isPlaying ? "일시정지" : "재생"}
             className="w-11 h-11 flex items-center justify-center bg-[#F2A900] rounded-full text-black hover:bg-yellow-400 hover:scale-105 active:scale-95 transition-all"
           >

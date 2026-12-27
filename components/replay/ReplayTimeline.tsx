@@ -34,7 +34,7 @@ export default function ReplayTimeline({
   players,
   formatTime
 }: ReplayTimelineProps) {
-  useReplayKeys({ isPlaying, currentTimeMs, maxTimeMs, setIsPlaying, setCurrentTimeMs });
+  const togglePlayback = useReplayKeys({ isPlaying, currentTimeMs, maxTimeMs, setIsPlaying, setCurrentTimeMs });
   return (
     <div className="absolute bottom-0 left-0 right-0 bg-[#161b22]/96 backdrop-blur-md border-t border-[#30363d] z-10 select-none pb-[max(0.25rem,env(safe-area-inset-bottom))] md:pb-0 touch-none">
       
@@ -124,10 +124,7 @@ export default function ReplayTimeline({
           <div className="flex items-center gap-2">
             <button
               aria-label={isPlaying ? "일시정지" : "재생"}
-              onClick={() => {
-                if (!isPlaying && currentTimeMs >= maxTimeMs) setCurrentTimeMs(0);
-                setIsPlaying(!isPlaying);
-              }}
+              onClick={togglePlayback}
               className="w-11 h-11 flex items-center justify-center bg-[#ff9f0a] hover:bg-[#e08b00] active:scale-95 text-[#0d1117] rounded-full transition-all cursor-pointer shadow-lg"
             >
               {isPlaying ? (

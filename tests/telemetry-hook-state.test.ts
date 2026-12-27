@@ -393,3 +393,16 @@ describe("useTelemetry 재생 루프", () => {
     expect(result.current.playheadRef.current.states.me.x).toBe(400);
   });
 });
+
+import { useReplayKeys } from "../hooks/useReplayKeys";
+it("종료한 경기에서 버튼과 Space 모두 처음부터 재생한다", () => {
+  const setCurrentTimeMs = vi.fn(), setIsPlaying = vi.fn();
+  const {result, unmount} = renderHook(() => useReplayKeys({
+    isPlaying:false, currentTimeMs:4000, maxTimeMs:4000, setCurrentTimeMs, setIsPlaying,
+  }));
+  result.current();
+  window.dispatchEvent(new KeyboardEvent("keydown", {key:" "}));
+  expect(setCurrentTimeMs.mock.calls).toEqual([[0],[0]]);
+  expect(setIsPlaying.mock.calls).toEqual([[true],[true]]);
+  unmount();
+});

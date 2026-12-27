@@ -11,9 +11,13 @@ export function useReplayKeys({ isPlaying, currentTimeMs, maxTimeMs, setIsPlayin
   setCurrentTimeMs: (time: number) => void;
 }) {
   // 키보드 조작은 최신 재생 상태를 ref로 읽어 리스너를 한 번만 등록한다.
-  const keyStateRef = useRef({ isPlaying, currentTimeMs, maxTimeMs, setIsPlaying, setCurrentTimeMs });
+  const toggle = () => {
+    if (!isPlaying && currentTimeMs >= maxTimeMs && maxTimeMs > 0) setCurrentTimeMs(0);
+    setIsPlaying(!isPlaying);
+  };
+  const keyStateRef = useRef({ toggle, currentTimeMs, maxTimeMs, setCurrentTimeMs });
   useEffect(() => {
-    keyStateRef.current = { isPlaying, currentTimeMs, maxTimeMs, setIsPlaying, setCurrentTimeMs };
+    keyStateRef.current = { toggle, currentTimeMs, maxTimeMs, setCurrentTimeMs };
   });
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -24,8 +28,7 @@ export function useReplayKeys({ isPlaying, currentTimeMs, maxTimeMs, setIsPlayin
       event.preventDefault();
       const state = keyStateRef.current;
       if (action.kind === "toggle") {
-        if (!state.isPlaying && state.currentTimeMs >= state.maxTimeMs && state.maxTimeMs > 0) state.setCurrentTimeMs(0);
-        state.setIsPlaying(!state.isPlaying);
+        state.toggle();
         return;
       }
       state.setCurrentTimeMs(Math.min(state.maxTimeMs, Math.max(0, state.currentTimeMs + action.deltaMs)));
@@ -33,4 +36,5 @@ export function useReplayKeys({ isPlaying, currentTimeMs, maxTimeMs, setIsPlayin
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, []);
+  return toggle;
 }
