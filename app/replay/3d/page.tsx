@@ -27,7 +27,7 @@ import {
   resolveReplaySeekMs,
   type Replay3DRequest,
 } from "@/lib/pubg-analysis/replay3dRequest";
-import { shouldUseSingleTileFallback } from "@/lib/replay/tile-load";
+import { loadReplayTile, shouldUseSingleTileFallback } from "@/lib/replay/tile-load";
 import {
   get3DReplayUnsupportedMessage,
   resolve3DMapCapability,
@@ -259,14 +259,10 @@ async function buildHighResTileTexture(mapName: string): Promise<HTMLCanvasEleme
       const destY = row * TILE_PX;
 
       promises.push(
-        new Promise<boolean>((resolve) => {
-          const img = new Image();
-          img.onload = () => {
-            ctx.drawImage(img, destX, destY, TILE_PX, TILE_PX);
-            resolve(true);
-          };
-          img.onerror = () => resolve(false);
-          img.src = url;
+        loadReplayTile(url).then(img => {
+          if (!img) return false;
+          ctx.drawImage(img, destX, destY, TILE_PX, TILE_PX);
+          return true;
         })
       );
     }
@@ -396,6 +392,8 @@ function Replay3DContent() {
   const [playbackSpeed, setPlaybackSpeed] = useState(1);
   const [showBluezone, setShowBluezone] = useState(true);
   const [showTrajectories, setShowTrajectories] = useState(true);
+  const [tileFailed, setTileFailed] = useState(false);
+  const retryTiles = useRef<(() => void) | null>(null);
   const [isMapLoading, setIsMapLoading] = useState(false);
   const [altitudeScale, setAltitudeScale] = useState(0.015);
   // 플레이어별 개별 표시 토글 (이름 Set)
@@ -962,53 +960,29 @@ function Replay3DContent() {
     const segments = renderProfile.terrainSegments;
     const planeGeo = new THREE.PlaneGeometry(THREE_MAP_SIZE, THREE_MAP_SIZE, segments - 1, segments - 1);
 
-    setIsMapLoading(true);
-
     // zoom 2 타일 16장을 canvas에 합성해 1024x1024 고화질 텍스처 생성
     const texture = new THREE.Texture();
     texture.colorSpace = THREE.SRGBColorSpace;
     mapTextureRef.current = texture;
-    let fallbackTexture: THREE.Texture | null = null;
-    let mapMesh: THREE.Mesh | null = null;
-
-    buildHighResTileTexture(selectedMap)
-      .then((canvas) => {
-        if (!isSceneCurrent()) return;
-        texture.image = canvas;
-        // GPU가 지원하는 최대 이방성 필터링 적용 (경사 뷰에서 텍스처 선명도 유지)
-        texture.anisotropy = Math.min(renderer.capabilities.getMaxAnisotropy(), renderProfile.textureAnisotropy);
-        texture.needsUpdate = true;
-        renderStateVersionRef.current += 1;
-        setIsMapLoading(false);
-      })
-      .catch(() => {
-        if (!isSceneCurrent()) return;
-        // 합성 실패 시 zoom 0 단일 이미지로 폴백
-        const fallbackLoader = new THREE.TextureLoader();
-        fallbackLoader.load(
-          `/tiles/${selectedMap}/0/0/-1.jpg`,
-          (txt) => {
-            if (!isSceneCurrent()) {
-              txt.dispose();
-              return;
-            }
-            txt.colorSpace = THREE.SRGBColorSpace;
-            fallbackTexture = txt;
-            if (!mapMesh) {
-              txt.dispose();
-              return;
-            }
-            (mapMesh.material as THREE.MeshStandardMaterial).map = txt;
-            (mapMesh.material as THREE.MeshStandardMaterial).needsUpdate = true;
-            renderStateVersionRef.current += 1;
-            setIsMapLoading(false);
-          },
-          undefined,
-          () => {
-            if (isSceneCurrent()) setIsMapLoading(false);
-          }
-        );
-      });
+    const loadTiles = async () => {
+      setTileFailed(false);
+      setIsMapLoading(true);
+      const image = await buildHighResTileTexture(selectedMap).catch(() =>
+        isSceneCurrent() ? loadReplayTile(`/tiles/${selectedMap}/0/0/-1.jpg`) : null);
+      if (!isSceneCurrent()) return;
+      setIsMapLoading(false);
+      if (!image) {
+        setIsPlaying(false);
+        setTileFailed(true);
+        return;
+      }
+      texture.image = image;
+      texture.anisotropy = Math.min(renderer.capabilities.getMaxAnisotropy(), renderProfile.textureAnisotropy);
+      texture.needsUpdate = true;
+      renderStateVersionRef.current += 1;
+    };
+    retryTiles.current = loadTiles;
+    void loadTiles();
 
     // 금속성을 빼고 무광으로 두어 지도가 어둡게 반사되지 않게 한다.
     const planeMat = new THREE.MeshStandardMaterial({
@@ -1019,7 +993,7 @@ function Replay3DContent() {
     });
 
     const terrainMesh = new THREE.Mesh(planeGeo, planeMat);
-    mapMesh = terrainMesh;
+
     terrainMesh.rotation.x = -Math.PI / 2;
     terrainMesh.position.y = 0;
     const terrainGroup = new THREE.Group();
@@ -1377,7 +1351,7 @@ function Replay3DContent() {
       renderer.dispose();
 
       texture.dispose();
-      if (fallbackTexture) fallbackTexture.dispose();
+      retryTiles.current = null;
       cylinderGeo.dispose();
       buildingGeo.dispose();
       buildingMat.dispose();
@@ -1395,7 +1369,7 @@ function Replay3DContent() {
       whitezoneMeshRef.current = null;
       if (markerTexturesRef.current === markerTextures) markerTexturesRef.current = null;
       if (mapTextureRef.current === texture) mapTextureRef.current = null;
-      if (mapMeshRef.current === mapMesh) mapMeshRef.current = null;
+      if (mapMeshRef.current === terrainMesh) mapMeshRef.current = null;
       if (rendererRef.current === renderer) rendererRef.current = null;
       if (sceneRef.current === scene) sceneRef.current = null;
       if (controlsRef.current === controls) controlsRef.current = null;
@@ -1915,9 +1889,10 @@ function Replay3DContent() {
       <div ref={containerRef} inert={isNarrow && isSidebarOpen} className="flex-1 relative bg-[#0d1117] min-w-0">
         <canvas ref={canvasRef} className="w-full h-full block cursor-grab active:cursor-grabbing" />
 
-        {webglFailed && selectedMap && (
+        {(webglFailed || tileFailed) && selectedMap && (
           <div role="alert" className="absolute inset-0 z-30 flex flex-col items-center justify-center gap-4 bg-[#0d1117] p-5 text-center">
-            <p>3D 지도를 표시할 수 없습니다. 그래픽 연결을 확인하거나 2D로 이어 보세요.</p>
+            <p>{webglFailed ? "3D 지도를 표시할 수 없습니다. 그래픽 연결을 확인하거나 2D로 이어 보세요." : "지도 이미지를 불러오지 못했습니다."}</p>
+            {!webglFailed && <button type="button" className="min-h-11 px-4 underline" onClick={() => retryTiles.current?.()}>지도 다시 시도</button>}
             <button type="button" className="min-h-11 rounded-lg bg-[#ff9f0a] px-4 font-bold text-black"
               onClick={openMap}>2D로 보기</button>
           </div>
@@ -1979,7 +1954,7 @@ function Replay3DContent() {
                 <p className="text-sm font-bold text-[#ff9f0a]">
                   {isLoading ? "텔레메트리 분석 중..." : "지형 텍스처 로딩 중..."}
                 </p>
-                <p className="text-[10px] text-[#8b949e] mt-1">PUBG API 데이터 처리</p>
+                {!isLoading && selectedMap && <button type="button" className="min-h-11 px-4 text-white underline" onClick={openMap}>2D로 보기</button>}
               </div>
             </div>
           </div>
@@ -2030,7 +2005,7 @@ function Replay3DContent() {
         )}
 
         {/* 4. 하단 타임라인 조작 바 */}
-        {!webglFailed && !errorMsg && players.length > 0 && (
+        {!webglFailed && !tileFailed && !errorMsg && players.length > 0 && (
           <ReplayTimeline
             getMomentMs={() => currentTimeRef.current}
             currentTimeMs={currentTimeMs}
