@@ -14,7 +14,7 @@ import {
   matchCarePackageLandings,
   normalizeReplayZoneEvents,
   sampleTerrainHeight,
-  sampleReplayZone,
+  sampleReplayZone, zoneShrinking,
   shouldMarkPlayerDeadFromHealth,
 } from "@/lib/replay/replay3dHelpers";
 
@@ -244,4 +244,10 @@ it("흰 원은 발표 시각에만 바뀌며 파란 원은 계속 이동한다",
   expect(sampleReplayZone(zones, 0).blueRadius).toBe(0);
   expect(sampleReplayZone(zones, 6000)).toMatchObject({ whiteRadius: 0, whiteX: 0, blueX: 30, blueRadius: 350 });
   expect(sampleReplayZone(zones, 11000)).toEqual(zones[1]);
+});
+
+it("반경 누락 구간의 수축 시작은 직전 관측 기준이다", () => {
+  const zones = normalizeReplayZoneEvents([100, null, 80, 80].map((blueRadius, relativeTimeMs) =>
+    ({ blueX: 50, blueY: 50, blueRadius, relativeTimeMs })));
+  expect(zones.map((z, i) => zoneShrinking(z, zones[i+1]))).toEqual([false, true, false, false]);
 });

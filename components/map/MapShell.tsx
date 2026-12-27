@@ -712,7 +712,7 @@ const MapShell = memo(({
                     {safeZoneEvents.length > 0 && (
                       <>
                         <span className="w-px h-3 bg-white/15" />
-                        <ZoneStatus currentTimeMs={currentTimeMs} zoneEvents={safeZoneEvents} />
+                        <ZoneStatus zones={sampledZones} currentTimeMs={currentTimeMs} zoneEvents={safeZoneEvents} />
                       </>
                     )}
                   </div>
@@ -906,16 +906,16 @@ const MapShell = memo(({
 
 MapShell.displayName = "MapShell";
 
-const ZoneStatus = ({ currentTimeMs, zoneEvents }: { currentTimeMs: number, zoneEvents: any[] }) => {
+const ZoneStatus = ({ currentTimeMs, zoneEvents, zones }: { currentTimeMs: number, zoneEvents: any[], zones: ReturnType<typeof normalizeReplayZoneEvents> }) => {
   if (!zoneEvents || zoneEvents.length === 0) return null;
 
-  const index = zoneEvents.findLastIndex(z => z.relativeTimeMs <= currentTimeMs);
+  const index = zones.findLastIndex(z => z.t <= currentTimeMs);
   if (index < 0) return null;
-  const currentZone = zoneEvents[index];
-  const isMoving = zoneShrinking(currentZone, zoneEvents[index + 1]);
-  if (currentZone.phase === 0) return <span>첫 안전구역 발표 전</span>;
+  const currentZone = zoneEvents.findLast(z => z.relativeTimeMs <= currentTimeMs);
+  const isMoving = zoneShrinking(zones[index], zones[index + 1]);
+  if (!currentZone || currentZone.phase === 0) return <span>첫 안전구역 발표 전</span>;
 
-  let phaseEndTime = currentZone.relativeTimeMs;
+  let phaseEndTime = zones[index].t;
   // [V58.0] 현재 시간까지의 데이터 중 가장 높은 페이즈를 선택 (명시적 필드 + 폴백)
   let phase = zoneEvents.length > 0 ? 1 : 0;
   let lastWhite = zoneEvents[0]?.whiteRadius || 0;
@@ -940,9 +940,9 @@ const ZoneStatus = ({ currentTimeMs, zoneEvents }: { currentTimeMs: number, zone
     }
   }
   
-  for (let i = index + 1; i < zoneEvents.length; i++) {
-    if (zoneShrinking(zoneEvents[i], zoneEvents[i + 1]) !== isMoving) {
-      phaseEndTime = zoneEvents[i].relativeTimeMs;
+  for (let i = index + 1; i < zones.length; i++) {
+    if (zoneShrinking(zones[i], zones[i + 1]) !== isMoving) {
+      phaseEndTime = zones[i].t;
       break;
     }
   }
