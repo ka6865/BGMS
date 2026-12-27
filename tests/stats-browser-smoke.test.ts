@@ -1,5 +1,5 @@
 import "@testing-library/jest-dom/vitest";
-import { mkdirSync } from "node:fs";
+import { mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import puppeteer, { type Browser, type Page } from "puppeteer";
@@ -933,6 +933,57 @@ describeBrowser("stats browser smoke", () => {
       vi.unstubAllEnvs();
     }
   }, 30_000);
+  it("모바일 리플레이에서 킬 로그와 아군 기절 5건을 표시하고 마커에서 끌 수 있다", async () => {
+    const replay = "/learn/replays/2026-09-22-squad.json";
+    const { identity } = JSON.parse(readFileSync(join(process.cwd(), "public", replay), "utf8"));
+    await withStatsBrowserPage({ browser, baseUrl, scenarioName: "ready", clock, viewport: { width: 375, height: 667 },
+      run: async ({ page }) => {
+        await page.evaluateOnNewDocument((data, downloadUrl) => {
+          localStorage.setItem("bgms.replay.helpSeen", "1");
+          const original = window.fetch;
+          window.fetch = (url, init) => String(url).includes("/api/pubg/telemetry?")
+            ? Promise.resolve(Response.json({ identity: data, downloadUrl }))
+            : original(url, init);
+        }, identity, replay);
+        const query = new URLSearchParams({ playback: identity.matchId, nickname: "You1shuo1-_-", platform: "steam", mode: "full", t: "782" });
+        await page.goto(baseUrl + "/maps/erangel?" + query, { waitUntil: "domcontentloaded" });
+        await page.waitForSelector("[data-event-ms]", { visible: true });
+        await page.waitForFunction(() => Array.from(document.querySelectorAll("span")).some(el => {
+          if (el.textContent !== "tinney_dad") return false;
+          const r = el.getBoundingClientRect();
+          const hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+          return r.width > 0 && hit?.contains(el) && !!hit.closest("[data-replay-feed]");
+        }));
+        await page.click('[aria-label="리플레이 설정"]');
+        await page.waitForSelector("[data-replay-feed]", { hidden: true });
+        expect(await page.$eval('[aria-label="재생 종료"]', button => {
+          const r = button.getBoundingClientRect();
+          return button.contains(document.elementFromPoint(r.right - 5, r.bottom - 5));
+        })).toBe(true);
+        for (const label of ["처치", "기절"]) {
+          await page.evaluate(text => {
+            const filter = Array.from(document.querySelectorAll<HTMLButtonElement>("button[aria-pressed]"))
+              .find(button => button.textContent?.trim() === text);
+            if (!filter) throw new Error(text);
+            filter.click();
+          }, label);
+        }
+        await page.waitForFunction(() => document.querySelectorAll("[data-event-ms]").length === 5);
+        const marker = await page.$eval("[data-event-ms]", el => el.getBoundingClientRect().toJSON());
+        await page.mouse.move(marker.x + 1, marker.y + 5);
+        await page.mouse.down();
+        await page.mouse.move(280, marker.y + 5, { steps: 5 });
+        await page.mouse.up();
+        await page.waitForFunction(() => {
+          const input = document.querySelector<HTMLInputElement>("[data-replay-time]")!;
+          const rect = input.getBoundingClientRect();
+          const cursor = rect.left + rect.width * input.valueAsNumber / Number(input.max);
+          return Math.abs(cursor - 280) < 2;
+        }, { timeout: 5000 });
+      },
+    });
+  }, 90_000);
+
 
   it.each([{ width: 375, height: 667 }, { width: 390, height: 844 }, { width: 430, height: 932 }, { width: 1440, height: 900 }])(
     "filters arcade history and opens basic demolition records at $width x $height", async viewport => {
