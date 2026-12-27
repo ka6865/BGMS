@@ -146,3 +146,18 @@ it("15초 반복은 프레임 초과분을 보존하고 해제 후 끝에서 정
   fireEvent.click(screen.getByText("15초 반복"));
   expect(setLoopRange).toHaveBeenCalledWith(loop);
 });
+
+it("아군 피기절과 일반 기절을 독립적으로 표시한다", () => {
+  const events = ["Me", "Other"].map(victim => ({
+    type: "groggy", relativeTimeMs: 2500, attacker: victim === "Me" ? "Enemy" : "Me", isTeamAttacker: victim !== "Me", victim, isTeamVictim: victim === "Me",
+  })) as React.ComponentProps<typeof TelemetryPlayer>["events"];
+  render(React.createElement(TelemetryPlayer, { ...playerProps, events }));
+  fireEvent.click(screen.getByLabelText("리플레이 설정"));
+  fireEvent.click(screen.getByRole("button", { name: "기절" }));
+  expect(screen.queryByTitle(/Me \(다운/)).toBeTruthy();
+  expect(screen.queryByTitle(/Other \(다운/)).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "아군 기절" }));
+  expect(screen.queryByTitle(/Me \(다운/)).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "기절" }));
+  expect(screen.queryByTitle(/Other \(다운/)).toBeTruthy();
+});

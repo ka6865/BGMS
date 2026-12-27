@@ -265,9 +265,7 @@ function TelemetryPlayerPanel({
 
           // 2차 필터: 이벤트 종류별
           if (showKills && e.type === "kill") return true;
-          if (showGroggy && e.type === "groggy") return true;
-          // 아군 기절 (took_damage 중 기절 로그)
-          if (showTeamDown && e.type === "took_damage" && e.detail === "LogPlayerMakeGroggy") return true;
+          if (e.type === "groggy") return e.isTeamVictim ? showTeamDown : showGroggy;
           return false;
         }).map((ev: any, i) => {
           // relativeTimeMs 기반으로 비율 계산
@@ -276,7 +274,7 @@ function TelemetryPlayerPanel({
           if (ratio < 0 || ratio > 1) return null;
           
           let markerColor = "#ef4444"; 
-          const isTeamDown = ev.type === "took_damage";
+          const isTeamDown = ev.type === "groggy" && ev.isTeamVictim;
 
           if (isTeamDown) {
             markerColor = "#a855f7"; //  아군 기절 전용 보라색 (사용자 요청)
@@ -495,12 +493,14 @@ function TelemetryPlayerPanel({
             <InlineIconLabel icon="skull" iconSize={10}>처치</InlineIconLabel>
           </button>
           <button 
+            aria-pressed={showGroggy}
             onClick={() => setShowGroggy(!showGroggy)}
             className={`text-[9px] font-bold px-1.5 py-0.5 rounded transition-all ${showGroggy ? 'bg-orange-500 text-white' : 'bg-[#333] text-gray-500'}`}
           >
             <InlineIconLabel icon="battle" iconSize={10}>기절</InlineIconLabel>
           </button>
           <button 
+            aria-pressed={showTeamDown}
             onClick={() => setShowTeamDown(!showTeamDown)}
             className={`text-[9px] font-bold px-1.5 py-0.5 rounded transition-all ${showTeamDown ? 'bg-[#a855f7] text-white' : 'bg-[#333] text-gray-500'}`}
           >
