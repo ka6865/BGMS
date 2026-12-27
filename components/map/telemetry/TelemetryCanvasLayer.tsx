@@ -218,8 +218,10 @@ export const TelemetryCanvasLayer = ({
     pane.appendChild(canvas);
     canvasRef.current = canvas;
 
-    const getInterpolatedPos = (rawName: string, time: number) =>
-      samplePosition(tracksRef.current.get((rawName || "").trim().toLowerCase()), time);
+    const getInterpolatedPos = (rawName: string, time: number) => {
+      const track = tracksRef.current.get((rawName || "").trim().toLowerCase());
+      return track?.length && time < track[0].t ? null : samplePosition(track, time);
+    };
 
     const findLivePlayer = (name: string) => {
       const playhead = dataRef.current?.playheadRef?.current;

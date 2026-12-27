@@ -112,3 +112,8 @@ it("위치 보기와 교전 시점이 복귀 이전 좌표를 사용하지 않�
   expect([1,2,3,4,5,6,2].map(t => awaitingReplayPosition(player,t)))
     .toEqual([false,true,true,false,false,true,true]);
 });
+
+it("첫 좌표가 오기 전에는 미래 위치를 미리 그리지 않는다", () => {
+  const player = { name: "p", color: "red", waypoints: [{ t: 741, x: 5, y: 8, z: 1200 }] };
+  expect([0, 741, 740].map(t => awaitingReplayPosition(player, t))).toEqual([true, false, true]);
+});

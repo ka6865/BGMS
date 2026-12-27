@@ -306,7 +306,10 @@ const MapShell = memo(({
     const matchPlayerNames = useMemo(() => collectMatchPlayerNames(safeTelemetryEvents), [safeTelemetryEvents]);
     const matchStates = useMemo(() => Object.fromEntries(Object.entries(safeCurrentStates)
       .filter(([, p]: [string, any]) => matchPlayerNames.has(String(p.name || "").trim().toLowerCase()))), [safeCurrentStates, matchPlayerNames]);
-    const alivePlayers = Object.values(matchStates).filter((p: any) => !p.isDead);
+    const observed = Object.values(matchStates);
+    const alivePlayers = observed.filter((p: any) => !p.isDead);
+    // 아직 첫 위치가 없는 참가자도 명단에는 포함한다. 팀 수는 관측이 끝난 뒤 표시한다.
+    const aliveCount = matchPlayerNames.size - (observed.length - alivePlayers.length);
     const aliveTeams = new Set(alivePlayers.map((p: any) => p.teamId)).size;
     const [isInstructionDismissed, setIsInstructionDismissed] = useState(false);
 
@@ -693,7 +696,7 @@ const MapShell = memo(({
                   <div className="bg-black/80 backdrop-blur-md px-3 py-1 rounded-full border border-white/10 shadow-2xl flex items-center gap-2.5 text-[11px] font-bold whitespace-nowrap">
                     <span className="font-mono text-white">{formatTime(currentTimeMs)}</span>
                     <span className="w-px h-3 bg-white/15" />
-                    <span className="text-[#F2A900]">생존 {alivePlayers.length}<span className="text-gray-400 font-medium"> · {aliveTeams}팀</span></span>
+                    <span className="text-[#F2A900]">생존 {aliveCount}{observed.length === matchPlayerNames.size && <span className="text-gray-400 font-medium"> · {aliveTeams}팀</span>}</span>
                     {safeZoneEvents.length > 0 && (
                       <>
                         <span className="w-px h-3 bg-white/15" />

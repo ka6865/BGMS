@@ -448,6 +448,7 @@ export function nextRenderDeadline(now: number, due: number, interval: number): 
 }
 
 export function awaitingReplayPosition(player: PlayerTrajectory, time: number) {
+  if (player.waypoints[0] && time < player.waypoints[0].t) return true;
   const death = latestPastTime(player.deathTimes, time);
   const returned = latestPastTime(player.redeployTimes, time);
   if (death === null || returned === null || returned < death) return false;
