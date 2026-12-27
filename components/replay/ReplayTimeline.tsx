@@ -71,7 +71,7 @@ export default function ReplayTimeline({
               data-event-ms={ev.relativeTimeMs}
               className="absolute top-1/2 -translate-y-1/2 cursor-pointer hover:scale-125 transition-transform z-20"
               style={{
-                left: `${ratio * 100}%`,
+                left: `min(${ratio * 100}%, calc(100% - 4px))`,
                 width: isKill ? "4px" : "3px",
                 height: isKill ? "16px" : "10px",
                 backgroundColor: markerColor,

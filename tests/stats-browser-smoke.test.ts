@@ -1007,7 +1007,15 @@ describeBrowser("stats browser smoke", () => {
             const input = document.querySelector<HTMLInputElement>("[data-replay-time]")!;
             return Math.abs(track.left + track.width * input.valueAsNumber / Number(input.max) - 275) < 2;
           }, { timeout: 5000 });
+          const first = await page.$eval("[data-event-ms]", marker => Number(marker.getAttribute("data-event-ms")));
+          await page.select('[aria-label="사건 목록"]', "0");
+          await page.waitForFunction(expected =>
+            document.querySelector<HTMLInputElement>("[data-replay-time]")?.valueAsNumber === expected, {}, first);
         }
+        await page.tap('button[title="패널 열기"]');
+        await page.waitForSelector("[data-sidebar-close]", { visible: true });
+        await page.keyboard.press("Escape");
+        await page.waitForFunction(() => document.activeElement?.getAttribute("title") === "패널 열기");
       },
     });
   }, 90_000);

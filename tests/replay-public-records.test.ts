@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { expect, it } from "vitest";
 import { buildReplayTracks, buildVehicleTracks, samplePosition, vehicleAt } from "@/lib/replay/replayInterpolation";
-import { isGroggyAt, shouldMarkPlayerDeadFromHealth } from "@/lib/replay/replay3dHelpers";
+import { normalizeReplayZoneEvents, sampleReplayZone, isGroggyAt, shouldMarkPlayerDeadFromHealth } from "@/lib/replay/replay3dHelpers";
 
 it.each([
   ["solo", 60, 0, 0, 0, 45],
@@ -57,4 +57,20 @@ it.each([
   }
   expect(shots).toBe(mode === "solo" ? 2572 : 4313);
   expect(misses).toBeLessThanOrEqual(limit);
+});
+
+it.each([["solo", 8], ["squad", 7]] as const)("공개 %s 경기의 안전구역 발표 전후를 대조한다", (mode, expected) => {
+  const { zoneEvents } = JSON.parse(readFileSync(`public/learn/replays/2026-09-22-${mode}.json`, "utf8"));
+  const zones = normalizeReplayZoneEvents(zoneEvents);
+  let changes = 0;
+  for (let i = 1; i < zones.length; i++) {
+    const before = zones[i - 1], after = zones[i];
+    if (before.whiteRadius === after.whiteRadius) continue;
+    changes++;
+    for (const field of ["whiteX", "whiteY", "whiteRadius"] as const) {
+      expect(sampleReplayZone(zones, after.t - 1)[field]).toBe(before[field]);
+      expect(sampleReplayZone(zones, after.t)[field]).toBe(after[field]);
+    }
+  }
+  expect(changes).toBe(expected);
 });

@@ -562,24 +562,24 @@ export const TelemetryCanvasLayer = ({
       const effects = effectEventsRef.current;
       const start = lowerBoundByTime(effects, currentTimeMs - Math.max(hitDuration, THROW_MARKER_MS), ev => ev.relativeTimeMs);
       for (let index = start; index < effects.length; index++) {
-          const ev = effects[index];
-          const type = ev.type;
-          const ageMs = currentTimeMs - ev.relativeTimeMs;
-          if (ageMs < 0) break;
-          if (ageMs > THROW_MARKER_MS && type !== "damage") continue;
-          if ((type === "groggy" || type === "kill") && dataRef.current.showCombatDots === false) continue;
-          if ((type === "shot" || type === "damage") && dataRef.current.showShotDots === false) continue;
-          if (!Number.isFinite(ev.x) || !Number.isFinite(ev.y)) continue;
-          const pt = getPoint(ev.y, ev.x);
-          if (pt.x === -9999) continue;
-          const dimmed = isUnknownEffect(ev);
-          ctx.save();
-          if (dimmed) ctx.globalAlpha = DIM_ALPHA;
-          try {
-            drawEffect(ev, type, ageMs, pt, dimmed ? [] : overlayLabels);
-          } finally {
-            ctx.restore();
-          }
+        const ev = effects[index];
+        const type = ev.type;
+        const ageMs = currentTimeMs - ev.relativeTimeMs;
+        if (ageMs < 0) break;
+        if (ageMs > THROW_MARKER_MS && type !== "damage") continue;
+        if ((type === "groggy" || type === "kill") && dataRef.current.showCombatDots === false) continue;
+        if ((type === "shot" || type === "damage") && dataRef.current.showShotDots === false) continue;
+        if (!Number.isFinite(ev.x) || !Number.isFinite(ev.y)) continue;
+        const pt = getPoint(ev.y, ev.x);
+        if (pt.x === -9999) continue;
+        const dimmed = isUnknownEffect(ev);
+        ctx.save();
+        if (dimmed) ctx.globalAlpha = DIM_ALPHA;
+        try {
+          drawEffect(ev, type, ageMs, pt, dimmed ? [] : overlayLabels);
+        } finally {
+          ctx.restore();
+        }
       }
 
       // [C] 플레이어 & 차량 (기존 로직 유지)
@@ -741,14 +741,11 @@ export const TelemetryCanvasLayer = ({
     };
   }, [map]);
 
+  React.useImperativeHandle(telemetryData.centerReader, () => () => map.getCenter(), [map]);
   useEffect(() => {
-    const reader = telemetryData.centerReader;
-    if (!reader || !map) return;
-    reader.current = () => map.getCenter();
     const center = telemetryData.initialCenter;
-    if (center) map.setView([center.lat, center.lng], Math.max(map.getZoom(), FOLLOW_MIN_ZOOM), { animate: false });
-    return () => { reader.current = null; };
-  }, [map, telemetryData.centerReader, telemetryData.initialCenter]);
+    if (map && center) map.setView([center.lat, center.lng], Math.max(map.getZoom(), FOLLOW_MIN_ZOOM), { animate: false });
+  }, [map, telemetryData.initialCenter]);
 
   // 지도 effect가 followStartRef를 연결한 뒤에 실행되도록 그 아래에 둔다.
   const followPlayer: string | null = telemetryData.followPlayer ?? null;
