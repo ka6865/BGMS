@@ -107,8 +107,8 @@ export const TelemetrySidebar: React.FC<TelemetrySidebarProps> = ({ currentState
                             {p.kills}
                           </span>
                           <span className="text-gray-700">/</span>
-                          <span className={(p.isDead ? 1 : 0) > 0 ? "text-red-400 font-bold" : "text-gray-500"}>
-                            {p.isDead ? 1 : 0}
+                          <span className={(p.deaths ?? 0) > 0 ? "text-red-400 font-bold" : "text-gray-500"}>
+                            {p.deaths ?? 0}
                           </span>
                           <span className="text-gray-700">/</span>
                           <span className={(p.assists || 0) > 0 ? "text-blue-400 font-bold" : "text-gray-500"}>

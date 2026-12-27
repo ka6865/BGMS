@@ -242,6 +242,24 @@ describe("useTelemetry 재생 상태 보간", () => {
     };
   }
 
+  it("복귀·중복 사망·되감기에 맞춰 해당 시각까지 사망 수를 센다", async () => {
+    const death = {type:"kill", victim:"Me", relativeTimeMs:1000};
+    fetchTelemetryPayloadMock.mockResolvedValue({
+      ...telemetryPayload("match-1", "Me"),
+      events: [positionAt(0,100,100), death, {...death},
+        {type:"create", name:"Me", relativeTimeMs:3000}, positionAt(4100,800,100),
+        {...death, relativeTimeMs:6000}],
+    });
+    const {result} = renderHook(() => useTelemetry("match-1","Me","steam","full","miramar"));
+    await waitFor(() => expect(result.current.events).toHaveLength(6));
+    for (const [time, deaths] of [[3000,1],[4100,1],[6000,2],[500,0],[6000,2]]) {
+      act(() => result.current.setCurrentTimeMs(time));
+      const me = result.current.currentStates.me;
+      expect(me.deaths ?? 0).toBe(deaths);
+      expect(me.returnedAtMs).toBe(time >= 4100 ? 4100 : undefined);
+    }
+  });
+
   it("위치는 보간하고 체력은 다음 관측 전까지 마지막 관측값을 유지한다", async () => {
     fetchTelemetryPayloadMock.mockResolvedValue({
       ...telemetryPayload("match-1", "Me"),

@@ -52,6 +52,7 @@ export interface PlayerState {
   teamId?: number;
   health: number;
   kills: number;
+  deaths?: number;
   assists?: number;
   color?: string;
   vehicleId?: string;
@@ -389,6 +390,7 @@ export function useTelemetry(
           if (ev.victim === rawName) {
             if (ev.type === "kill") {
               s.isInVehicle = false; s.vehicleId = undefined; s.vehicleUniqueId = undefined;
+              if (!s.isDead) s.deaths = (s.deaths ?? 0) + 1;
               s.awaitingPosition = false; s.isDead = true; s.isGroggy = false; s.health = 0; s.lastDeathMs = ev.relativeTimeMs;
               s.deathX = ev.victimX || s.x || 0; s.deathY = ev.victimY || s.y || 0;
             } else {
