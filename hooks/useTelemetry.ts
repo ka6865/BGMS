@@ -364,7 +364,7 @@ export function useTelemetry(
           if (s.awaitingPosition && (ev.health === 0 || (!ev.x && !ev.y))) return;
           s.x = ev.x; s.y = ev.y; s.health = ev.health ?? s.health; s.lastUpdateMs = ev.relativeTimeMs;
           historyPosRef.current[pname] = { x: ev.x, y: ev.y, time: ev.relativeTimeMs };
-          futurePosRef.current[pname] = null;
+          delete futurePosRef.current[pname];
 
           // 🎯 차량 동승 유령 버그 해결: LogPlayerPosition 이벤트의 vehicleId 존재 여부에 맞춰 실시간 상태 보정
           if (s.awaitingPosition) s.returnedAtMs = ev.relativeTimeMs;
@@ -420,7 +420,9 @@ export function useTelemetry(
     for (const pname in states) {
       const s = { ...states[pname] };
       if (!s.isDead) {
-        if (!futurePosRef.current[pname]) {
+        if (!Object.hasOwn(futurePosRef.current, pname)) {
+          // null은 현재 경기의 남은 구간에 위치 표본이 없다는 뜻이다.
+          futurePosRef.current[pname] = null;
           for (let j = i; j < evs.length; j++) {
             const nextEv = evs[j];
             if (nextEv.type === "position" && (nextEv.name || "").trim().toLowerCase() === pname) {

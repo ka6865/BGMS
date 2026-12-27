@@ -74,6 +74,23 @@ describe("useTelemetry identity 전환", () => {
     fetchTelemetryPayloadMock.mockReset();
   });
 
+  it("마지막 좌표 뒤에는 남은 위치를 다시 탐색하지 않고 되감기 때 갱신한다", async () => {
+    const payload = telemetryPayload("match-1", "A");
+    payload.events.push({ ...payload.events[0], name: "B", relativeTimeMs: 5000 });
+    fetchTelemetryPayloadMock.mockResolvedValue(payload);
+    const { result } = renderHook(() => useTelemetry("match-1", "A", "steam", "lite", "erangel"));
+    await waitFor(() => expect(result.current.events).toHaveLength(2));
+    const read = vi.fn(() => "B");
+    Object.defineProperty(result.current.events[1], "name", { get: read });
+    act(() => result.current.setCurrentTimeMs(500));
+    const first = read.mock.calls.length;
+    expect(first).toBeGreaterThan(0);
+    act(() => result.current.setCurrentTimeMs(600));
+    expect(read).toHaveBeenCalledTimes(first);
+    act(() => result.current.setCurrentTimeMs(400));
+    expect(read.mock.calls.length).toBeGreaterThan(first);
+  });
+
   it("platform이 누락되면 이전 events·team·zone·timeline을 즉시 비운다", async () => {
     fetchTelemetryPayloadMock.mockResolvedValue(telemetryPayload("match-1", "OldPlayer"));
     const { result, rerender } = renderHook(
