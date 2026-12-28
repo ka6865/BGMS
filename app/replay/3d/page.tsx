@@ -40,7 +40,7 @@ import {
   createBuildingIndex,
   findWaypointSegment,
   getHeadingAt,
-  getReplayMaxTime,
+  getReplayMaxTime, isAirplane, flightElevation,
   interpolateSmooth,
   isGroggyAt,
   joinVehicleCluster,
@@ -311,13 +311,6 @@ const createPlaneModel = (): THREE.Group => {
   fin.position.set(0, 0.16, -0.7);
   model.add(fuselage, wing, tailplane, fin);
   return model;
-};
-
-// 비상호출 수송 비행기 판정 헬퍼 함수
-const isAirplane = (vehicleId: string | null | undefined): boolean => {
-  if (!vehicleId) return false;
-  const lower = vehicleId.toLowerCase();
-  return lower.includes("emergency") || lower.includes("plane") || lower.includes("flight") || lower.includes("air");
 };
 
 const disposeObject = (object: THREE.Object3D) => {
@@ -831,8 +824,9 @@ function Replay3DContent() {
     }
     if (time >= pts[pts.length - 1].t) {
       const last = pts[pts.length - 1];
+      const z = flightElevation(pts, pts.length - 1, MAX_POSITION_INTERPOLATION_GAP_MS);
       return {
-        elevation: last.z, position: convertTo3D(last.x, last.y, last.z, altitudeScale),
+        elevation: z, position: convertTo3D(last.x, last.y, z, altitudeScale),
         vehicleId: last.vehicleId || null,
         vehicleKey: last.vehicleUniqueId || last.vehicleId || null,
         vehicleUniqueId: last.vehicleUniqueId || null,
@@ -853,13 +847,7 @@ function Replay3DContent() {
         ? p1
         : interpolateSmooth(pts, i, time, MAX_POSITION_INTERPOLATION_GAP_MS, SMOOTHING_MAX_UNITS_PER_MS);
       const { x, y } = isBoarding ? smooth : sampleCombatSegment(player.track, p1.t, p2.t, time) ?? smooth;
-      let z = smooth.z;
-      if (z == null && isAirplane(p1.vehicleId)) {
-        for (let k = i - 1; k >= 0 && isAirplane(pts[k].vehicleId); k--) {
-          if (pts[k+1].t - pts[k].t > MAX_POSITION_INTERPOLATION_GAP_MS) break;
-          if (pts[k].z != null) { z = pts[k].z; break; }
-        }
-      }
+      const z = smooth.z ?? flightElevation(pts, time >= p2.t ? i + 1 : i, MAX_POSITION_INTERPOLATION_GAP_MS);
       // Health is an observation, not a continuously interpolated value.
       // Use the most recent sample at or before the current frame so a
       // pre-redeploy zero cannot bleed into the next life.

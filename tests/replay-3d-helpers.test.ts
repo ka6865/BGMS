@@ -10,7 +10,7 @@ import {
   joinVehicleCluster,
   lowerBoundByTime,
   type VehicleCluster,
-  getReplayMaxTime,
+  getReplayMaxTime, flightElevation,
   matchCarePackageLandings,
   normalizeReplayZoneEvents,
   sampleTerrainHeight,
@@ -259,4 +259,13 @@ it("누락 고도까지 0m로 하강하지 않고 실측 0m는 보간한다", ()
   expect(interpolateSmooth([a,b],0,10,100,10).z).toBeUndefined();
   expect(interpolateSmooth([a,{...b,z:0}],0,5,100,10).z).toBe(100);
   expect(interpolateSmooth([a,b,{...a,t:20}],1,15,100,10).z).toBeUndefined();
+});
+
+it("마지막 비행 표본도 같은 기체와 연속 구간의 관측만 이어 쓴다", () => {
+  const p = { t:0, x:0, y:0, vehicleId:"plane" };
+  const a = { ...p, z:200 };
+  const b = { ...p, t:10 };
+  expect(flightElevation([a,b],1,10)).toBe(200);
+  expect(flightElevation([a,b],1,9)).toBeUndefined();
+  expect(flightElevation([a,{ ...b, vehicleUniqueId:"2" }],1,10)).toBeUndefined();
 });

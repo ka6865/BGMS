@@ -473,3 +473,23 @@ export function sampleReplayZone(zones: readonly ZoneState[], time: number): Zon
 export function zoneShrinking(current?: { blueRadius?: number }, next?: { blueRadius?: number }) {
   return current?.blueRadius != null && next?.blueRadius != null && next.blueRadius < current.blueRadius;
 }
+
+// 비상호출 수송 비행기 판정 헬퍼 함수
+export const isAirplane = (vehicleId: string | null | undefined): boolean => {
+  if (!vehicleId) return false;
+  const lower = vehicleId.toLowerCase();
+  return lower.includes("emergency") || lower.includes("plane") || lower.includes("flight") || lower.includes("air");
+};
+
+
+export function flightElevation(points: PlayerTrajectory["waypoints"], index: number, maxGap: number) {
+  const current = points[index];
+  if (current.z != null || !isAirplane(current.vehicleId)) return current.z;
+  for (let i = index - 1; i >= 0; i--) {
+    const p = points[i];
+    if (p.vehicleId !== current.vehicleId || p.vehicleUniqueId !== current.vehicleUniqueId ||
+      points[i+1].t - p.t > maxGap) break;
+    if (p.z != null) return p.z;
+  }
+  return undefined;
+}
