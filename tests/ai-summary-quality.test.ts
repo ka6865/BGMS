@@ -72,7 +72,7 @@ describe('summary quality: precision and grounded conclusions', () => {
     raw.actionItems[0].desc = '아군이 기절하는 즉시 연막을 투척하여 안전한 구출 환경을 조성하십시오.';
     const result = normalizeSummaryCardFinal(raw, cards, options)!;
     // 추정 원인 문장은 빠지고, 서버 비교·한마디 뒤에 상황 점검만 남는다.
-    expect(result.final.cards[0].spicyOpinion).toMatch(/이번 관측.*인정/u);
+    expect(result.final.cards[0].spicyOpinion).toMatch(/이번 관측.*(?:인정|앞섰네|물러날게|한 표|집어넣을게|할 말이 없네)/u);
     expect(result.final.cards[0].spicyOpinion).not.toContain("다음 교전");
     expect(result.final.cards[0].spicyOpinion).not.toContain('늦어');
     // 무조건 투척 지시는 항목만 빠지고, 가장 불리한 지표에 맞춘 서버 점검으로 채운다.

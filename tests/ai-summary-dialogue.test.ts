@@ -1,5 +1,5 @@
 import { aggregateMatches } from "@/lib/pubg-analysis/matchAggregate";
-import { initiativeCase, pickSummaryCardScene } from "@/lib/pubg-analysis/aiSummaryScenes";
+import { duelCase, initiativeCase, pickSummaryCardScene } from "@/lib/pubg-analysis/aiSummaryScenes";
 import { describe, expect, it } from "vitest";
 import { buildSummaryCards, normalizeSummaryCardFinal, parseSummaryCards, summaryCardIntensity, summaryCardDebatePlan, type SummaryEvidenceInput } from "@/lib/pubg-analysis/aiSummaryCards";
 
@@ -97,7 +97,13 @@ describe("최근 요약 토론 대사 칸", () => {
     expect(normalizeSummaryCardFinal(result.final, cards, options)?.final).toEqual(result.final);
   });
 
+  it.each(["킬 스틸만 노리는 건 아니지?", "허공에 총알만 뿌리다 빗맞히는 거 아니야?", "상대를 맞추질 못하는데 엿보기만 하면 로비가 집인 줄 알겠네."])("화력만으로 행동을 추측하지 않는다 %s", spicyOpinion => {
+    expect(run(50, { spicyOpinion }).card.spicyOpinion).not.toContain(spicyOpinion);
+  });
+
   it("모두 유리한 카드의 반박은 인정할 때만 쓴다", () => {
+    expect(run(150, { spicyOpinion: "이번엔 내가 한발 물러날게." }).card.spicyOpinion).toContain("이번엔 내가 한발 물러날게.");
+    expect(run(150, { spicyOpinion: "인정 못 해." }).card.spicyOpinion).not.toContain("인정 못 해");
     expect(run(150, { spicyOpinion: "그래도 다음엔 더 잘해야지." }).card.spicyOpinion).not.toContain("그래도 다음엔");
     expect(run(150, { spicyOpinion: "이건 인정할 수밖에 없네." }).card.spicyOpinion).toContain("이건 인정할 수밖에 없네.");
   });
@@ -150,6 +156,16 @@ describe("최근 요약 토론 대사 칸", () => {
 });
 
 describe("최근 요약 토론 장면 근거", () => {
+  it("맞대결이 없던 판을 제외하고 합산 승률과 경기별 사례를 구분한다", () => {
+    const rows = [[2, 0], [0, 1], [2, 1], [0, 1], [1, 1], [0, 0]].map(([wins, losses], i) =>
+      ({ matchId: String(i), duelStats: { wins, losses } }));
+    const result = duelCase(rows, new Map(rows.map((m, i) => [m.matchId, i + 1])));
+    expect(result).toContain("5경기");
+    expect(result).toContain("9전 5승(55.6%)");
+    expect(result).toContain("최근 1번째 판 2승 0패");
+    expect(result).toContain("0승 1패");
+    expect(duelCase(rows.slice(-2), new Map())).toBeUndefined();
+  });
   const order = new Map([["a", 1], ["b", 2], ["c", 3], ["d", 4]]);
   const game = (matchId: string, initiativeSampleCount: number, initiative_rate: number) =>
     ({ matchId, initiativeSampleCount, initiative_rate, stats: { winPlace: 5 } });
@@ -401,6 +417,25 @@ describe("선제 성과와 반격, 교전 승률과 사망 순서를 구분하�
   const withCases = { ...options, matchCaseFor: () => "최근 두 경기의 선제 타격 기록",
     sceneFor: (id: string) => id === "survival" ? { matchId: "a", clock: "6:49", text: "6:49에 사망했습니다." } : null };
 
+  it("spOpinion만 온 경우에도 정식 대사와 같은 검증을 거치고 명시된 빈 값은 덮지 않는다", () => {
+    const { spicyOpinion, ...issue } = provider.debateIssues[1];
+    const check = (fields: Record<string, unknown>) => normalizeSummaryCardFinal({
+      ...provider, debateIssues: provider.debateIssues.map((row, i) => i === 1 ? { ...issue, ...fields } : row),
+    }, cards, options)!.final.cards[1];
+    expect(check({ spOpinion: spicyOpinion })).toEqual(check({ spicyOpinion }));
+    expect(check({ spOpinion: "전부 다 진 거지." }).spicyOpinion).not.toContain("다 진 거지");
+    expect(check({ spOpinion: spicyOpinion, spicyOpinion: "" }).analysisStatus).toBe("unavailable");
+    expect(check({ spOpinion: spicyOpinion, evidenceIds: ["foreign"] }).analysisStatus).toBe("unavailable");
+  });
+
+  it("선제 성공과 피격 후 반격 실패가 겹치면 다른 상황으로 다룬다", () => {
+    const rows = buildSummaryCards({ topics: ["교전 주도권", "1:1 결정력", "생존 운영"], context, evidence: [
+      { ...metric("initiative_rate", "선제 타격 성공률", 100, 76, "%"), numerator: 6, denominator: 6 },
+      { ...metric("counter_failure_rate", "3초 내 대응 실패율", 100, 84, "%"), numerator: 5, denominator: 5 },
+    ] });
+    expect(rows[0].debateQuestion).toContain("먼저 맞았을 때");
+  });
+
   it("표시한 경기 사례만 재반박에 연결하고 동일 응답을 다시 읽어도 유지한다", () => {
     const result = normalizeSummaryCardFinal(provider, cards, withCases)!.final;
     const [pressure, duel, survival] = result.cards;
@@ -516,6 +551,14 @@ describe("선제 성과와 반격, 교전 승률과 사망 순서를 구분하�
     ["survival", "일찌감치 로비로 쫓겨나는 게 상습적이네."],
     ["duel", "일대일에서 무너진 건 실력 부족이야."],
     ["duel", "정면 승부 다 깨져놓고 무슨 분석 타령이야?"],
+    ["duel", "지갑부터 털려봐야 정신 차리겠네."],
+    ["survival", "로비로 출근 도장을 너무 자주 찍는 거 아니야?"],
+    ["survival", "로비에서 상품권이라도 주나 봐요?"],
+    ["duel", "승률이 자꾸 깎이는데 언제까지 과정을 탓할래."],
+    ["duel", "왜 자꾸 뒷걸음질 치는 거야?"],
+    ["duel", "교전 양상을 나눠서 뭐 해, 그냥 다 진 거지."],
+    ["initiative", "맞기 바빠서 반격도 못 하고 얼어붙었잖아."],
+    ["survival", "로비로 너무 자주 출근 도장 찍는 거 아니야."],
     ["duel", "맞대결만 하면 질질 짜는 거 아니야?"],
     ["duel", "정면 승부는 매번 이 모양이야?"],
     ["duel", "마주치면 지고 보는데 과정 탓만 하면 뭐 해?"],
@@ -564,6 +607,7 @@ describe("선제 성과와 반격, 교전 승률과 사망 순서를 구분하�
   it.each([
     [metric("initiative_rate", "선제 타격 성공률", 40, 70, "%"), "선제 타격이 그 모양이면 반격부터 다시 배워야지."],
     [metric("reaction_latency", "반격 소요 시간", 2, 1, "s"), "먼저 맞혀 놓고 왜 뒤가 비어?"],
+    [metric("counter_failure_rate", "3초 내 대응 실패율", 80, 20, "%"), "먼저 때려놓고 대응을 못 해서 누우면 무슨 소용이야."],
     [metric("counter_failure_rate", "3초 내 대응 실패율", 80, 20, "%"), "선제 타격을 이렇게 놓치면 누가 겁먹겠어?"],
   ] as const)("단일 논점과 반대되는 반박을 제외한다: %s", (row, spicyOpinion) => {
     const single = buildSummaryCards({ topics: ["교전 주도권", "1:1 결정력", "생존 운영"], context, evidence: [row] });

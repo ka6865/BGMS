@@ -45,7 +45,7 @@ import {
   type RecentMatchCandidate,
 } from "@/lib/pubg-analysis/recentMatchSelection";
 import crypto from "crypto";
-import { initiativeCase, pickSummaryCardScene } from "@/lib/pubg-analysis/aiSummaryScenes";
+import { duelCase, initiativeCase, pickSummaryCardScene } from "@/lib/pubg-analysis/aiSummaryScenes";
 import {
   buildSummaryCardComparisonText,
   summaryCardDebatePlan,
@@ -1604,15 +1604,15 @@ export async function POST(request: Request) {
         if (/signatureSub|finalVerdict|winner|evaluation|userStats|benchmarkStats|\[BACKUP OUTCOME LOGIC\]|\[LOW ISOLATION LOGIC\]|\[TEAM INTENT GUARD\]/.test(promptLines[i])) promptLines.splice(i, 1);
       }
       promptLines.push(
-        "[ID CARD CONTRACT V2] SERVER_CARD_PLAN_V2가 카드의 유일한 근거입니다. 지정된 topicId 3개를 정확히 한 번씩 반환하고 해당 카드의 evidenceIds만 중복 없이 참조하세요. 제목, 질문, 지표 라벨과 수치는 서버가 표시하므로 생성하지 마세요.",
+        "[ID CARD CONTRACT V2] SERVER_CARD_PLAN_V2가 카드의 유일한 근거입니다. 지정된 topicId 3개를 정확히 한 번씩 반환하고 해당 카드의 evidenceIds 배열을 그대로 복사하세요. ID를 만들거나 모드 이름을 대사에 쓰지 마세요. 제목, 질문, 지표 라벨과 수치는 서버가 표시하므로 생성하지 마세요.",
         "[출력 범위] 칭호, 두 코치 의견, 근거 ID, 행동 제안만 작성하세요. 행동 근거가 없으면 actionItems는 빈 배열로 반환하세요. 근거 설명·평가·승자·결론·칭호 설명은 서버가 결정하므로 출력하지 마세요. 다른 카드의 근거, 다른 모드, 추측한 수치는 사용하지 마세요. 관측값이 없는 카드는 근거 부족을 명시하고 evidenceIds를 빈 배열로 반환하세요.",
         "[말투 정책] 순한 코치 kindOpinion은 존댓말, 매운 코치 spicyOpinion은 반말입니다. 행동 안내 actionItems와 서버가 작성하는 결론·카드 설명은 공통 안내로 존댓말을 사용합니다. 모든 문장은 한국어로만 쓰고 영어 단어를 쓰지 마세요.",
         "[칭호] signature는 대표 강점 지표 하나에 근거한 짧은 명사형 칭호입니다. 강점이 없으면 중립 칭호를 쓰세요. 기록·분석·요약·관측으로 끝나는 서술형이나 문장을 쓰지 마세요. 심리·습관·측정하지 않은 능력과 진입 위치·순서를 뜻하는 전선·돌파·돌입·진입 칭호를 만들지 마세요.",
         "[토론 대사] 카드마다 두 코치가 말을 주고받습니다. 비교 수치와 '비교 평균보다 높다/낮다' 문장은 서버가 앞에 붙이므로 대사에는 숫자, '평균', '비교'를 쓰지 마세요. kindOpinion: 다정 코치의 주장 한 문장. spicyOpinion: 다정 코치 주장을 받아치는 매운 코치의 반말 한두 문장.",
         "[공방] debate.kindOpening이 있으면 화면에 표시할 다정 코치의 주장입니다. 그 취지로 kindOpinion을 쓰고 spicyOpinion은 그 주장에 답하는 짧은 농담이나 반문으로 끝내세요. 사실은 서버가 붙입니다. 앞말 없이도 통하는 농담 한 문장을 쓰고, 설명이 꼭 필요하면 농담 앞에 별도 문장으로 분리하세요. debate.spicyGuide는 그 카드에서 비꼴 거리와 쓰면 안 되는 말입니다. 문구를 옮겨 적지 말고 친구를 놀리듯 새로 쓰세요. 아쉽다·부족하다 같은 평가문으로 끝내지 마세요. 친구끼리 게임하며 쓰는 쉬운 말로 쓰고 분석 보고서 같은 말투는 피하세요. 승률 추세와 사망 순서는 알 수 없습니다. 질문 하나를 끝까지 다루세요. 다정 코치는 강점의 가치를 설명하거나 불리한 기록에서 단정할 수 없는 점을 짚으세요. 매운 코치는 그 말의 핵심을 받아 같은 논점의 빈틈을 찌르세요. 선제 타격은 먼저 맞힌 뒤의 성과이고 반격은 먼저 맞은 뒤의 대응이므로 바꿔 말하지 마세요. 근성·핑계·발언을 지어내거나 승률로 연패를 단정하지 마세요. 다음 행동은 서버에서 붙이므로 대사에서 반복하지 마세요.",
-        "[지표별 근거] 비교 보류·비슷한 지표와 보조 기록은 칭찬이나 비판의 근거로 쓰지 마세요. 백업 시간은 아군 기절부터 복수 처치까지입니다. 도착 시점·동선·의도·관전 여부를 추정하지 마세요. 성공한 시도가 있으면 전부 실패했다고 말하지 말고, 평균에서 특정 행동 빈도를 추측하지 마세요. 화력만으로 투척 조언을 하지 마세요.",
-        "[토론 판정] 각 카드의 debate.serverWinner는 서버가 정한 승자입니다. 승자를 바꾸거나 출력하지 마세요. 다정 코치의 재반박은 서버가 씁니다. 불리한 지표가 없는 카드의 spicyOpinion은 이번 관측 범위에서 인정하는 말만 하세요. 트집이 없다거나 완벽하다는 절대 평가를 하지 마세요.",
-        "[놀림 강도] debate.roastIntensity가 weak면 가볍게 견제만 하고 관전·로비·다음 생 같은 센 표현을 쓰지 마세요. mid는 한 끗으로 넘기지 말고 격차를 분명히 짚으세요. strong일 때만 세게 놀리세요. 매운 코치는 불리한 기록 하나를 골라 짧고 날카롭게 받아치세요. mid는 다정 코치의 변호를 끊는 직구, strong은 배그식 비유나 뼈 있는 반문으로 끝내세요. 카드마다 다른 소재와 어미를 쓰고 같은 농담을 반복하지 마세요. 비유를 실제 경기 장면처럼 단정하지 마세요. 사람의 실력이나 태도를 비웃지 마세요. 더 적극적으로 하라는 훈계와 복기 지시는 빼세요. 점검 문장은 서버가 붙입니다. 비슷한 수준·관측 부족·통계량 불일치로 판정이 보류된 지표에는 강점·보완·놀림·행동을 만들지 마세요. 의견에 근거 ID를 반복하지 마세요.",
+        "[지표별 근거] 비교 보류·비슷한 지표와 보조 기록은 칭찬이나 비판의 근거로 쓰지 마세요. 백업 시간은 아군 기절부터 복수 처치까지입니다. 도착 시점·동선·의도·관전 여부를 추정하지 마세요. 성공한 시도가 있으면 전부 실패했다고 말하지 말고, 평균에서 특정 행동 빈도를 추측하지 마세요. 화력으로 명중률·킬 스틸을, 승률로 후퇴·심리·전패를 추정하지 마세요. 반격은 피격 뒤의 기록이며 사망 여부와 무관합니다.",
+        "[토론 판정] 각 카드의 debate.serverWinner는 서버가 정한 승자입니다. 승자를 바꾸거나 출력하지 마세요. 다정 코치의 재반박은 서버가 씁니다. 불리한 지표가 없는 카드의 spicyOpinion은 이번 기록에 한해 매운 코치가 졌다는 말만 하세요. 다른 약점을 찾거나 선수를 지적하지 마세요. 트집이 없다거나 완벽하다는 절대 평가를 하지 마세요.",
+        "[놀림 강도] debate.roastIntensity가 weak면 가볍게 견제만 하고 관전·로비·다음 생 같은 센 표현을 쓰지 마세요. mid는 한 끗으로 넘기지 말고 격차를 분명히 짚으세요. strong일 때만 세게 놀리세요. roastIntensity가 있을 때만 불리한 기록 하나를 골라 짧고 날카롭게 받아치세요. mid는 다정 코치의 변호를 끊는 직구, strong은 배그식 비유나 뼈 있는 반문으로 끝내세요. 카드마다 다른 소재와 어미를 쓰고 같은 농담을 반복하지 마세요. 비유를 실제 경기 장면처럼 단정하지 마세요. 사람의 실력이나 태도를 비웃지 마세요. 더 적극적으로 하라는 훈계와 복기 지시는 빼세요. 점검 문장은 서버가 붙입니다. 비슷한 수준·관측 부족·통계량 불일치로 판정이 보류된 지표에는 강점·보완·놀림·행동을 만들지 마세요. 의견에 근거 ID를 반복하지 마세요.",
         "[측정 의미] 백업 속도는 아군을 기절시킨 적을 30초 안에 처치한 성공 사례의 평균 시간이며 이동·첫 대응·모든 구조 기회의 시간이 아닙니다. 첫 반격 시간은 피격 전 사격을 구분한 교전의 첫 피격부터 같은 상대에게 첫 명중까지입니다. 인지·반사신경·집중력·판단력·소통·명중률·에임·반동·장전은 측정하지 않습니다. 관측값을 그런 능력 평가로 바꾸지 마세요.",
         "[관측 범위] context.userMatchCount는 선택 경기 수이고 evidence.userMatchCount는 해당 지표 관측 경기 수입니다. 작은 표본과 누락 기록을 전체 기간의 습관·능력·꾸준함으로 확대하지 마세요. serverComparison을 따르고 기준을 새로 만들지 마세요. 연속형 1경기 이하와 1:1 승률 1경기·5전 미만은 비교 평가를 보류합니다. 연속형 상대 차이 5% 이하와 비율 차이 3%p 이하(1:1 승률은 10%p 이하)는 비슷한 수준입니다. 고립 지수는 낮을수록 팀과 붙어 다닌 것이고 2.0 미만은 양호한 대열입니다. 거리 목표를 새로 만들지 마세요.",
         "[행동 제안] 다음 경기의 상황과 확인 행동을 존댓말 한 문장으로 쓰고 '확인해 보세요' 또는 '점검해 보세요'로 끝내세요. 솔로 킬 비중을 높이려고 혼자 싸우거나 낮은 화력 때문에 교전 참여를 무조건 늘리라고 하지 마세요. 투척 횟수는 사용 기록이며 보유량이 아닙니다. 확인하지 않은 지형·시야·팀원 위치·소생·팀원 화력 분담·실패 원인을 단정하지 마세요.",
@@ -1624,7 +1624,9 @@ export async function POST(request: Request) {
       userPrompt = `\n### [SERVER_CARD_PLAN_V2]\n${JSON.stringify(serverCards.map((card) => ({
         topicId: card.topicId, topic: card.topic, question: card.debateQuestion ?? card.question,
         evidenceIds: card.evidenceIds,
-        evidence: card.evidence.filter((row) => card.evidenceIds.includes(row.id)),
+        evidence: card.evidence.filter(row => card.evidenceIds.includes(row.id))
+          .map(({ id, label, userValue, benchmarkValue, status, numerator, denominator, userMatchCount }) =>
+            ({ id, label, userValue, benchmarkValue, status, numerator, denominator, userMatchCount })),
         context: card.context, serverComparison: buildSummaryCardComparisonText(card),
         debate: summaryCardDebatePlan(card),
       })))}\n### [END_SERVER_CARD_PLAN_V2]\n`;
@@ -1654,6 +1656,7 @@ export async function POST(request: Request) {
       return normalizeSummaryCardFinal(parsed, serverCards, {
         onSchemaError: (reason) => onInvalid?.("schema", reason),
         recentPattern,
+        duelCase: () => duelCase(cardMatches, sceneRecentOrder),
         matchCaseFor: focus => initiativeCase(focus, cardMatches, sceneRecentOrder, cardStats),
         sceneFor: (topicId, winner) => pickSummaryCardScene(topicId, winner, cardMatches, sceneRecentOrder),
         sanitizeText: (value) => sanitizeUnsupportedAiSummaryBenchmarkLanguage(sanitizeAiCoachingLanguageText(value), idCanonicalEvidence, { allowedMode: mainModeName, observedUserMetricKeys: serverCards.flatMap(card => card.evidence.filter(row => row.userValue !== null).map(row => row.metricId)) }),

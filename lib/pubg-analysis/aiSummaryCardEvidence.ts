@@ -24,7 +24,9 @@ export function buildSummaryCardEvidence(stats: Record<string, unknown>, benchma
   const entries: SummaryEvidenceInput[] = [];
   const add = (metricId: string, label: string, user: unknown, unit: string, benchmarkKey?: keyof NormalizedBenchmark, numerator?: unknown, denominator?: unknown) => {
     const counts = stats.metricMatchCounts as Record<string, number> | undefined;
-    const userMatchCount = counts?.[metricId] ?? (typeof stats.mLen === 'number' ? stats.mLen : undefined);
+    const userMatchCount = metricId === 'duel_win_rate' && typeof stats.duelRateMatches === 'number'
+      ? stats.duelRateMatches
+      : counts?.[metricId] ?? (typeof stats.mLen === 'number' ? stats.mLen : undefined);
     const rawValues = stats.rawMetricValues as Record<string, unknown> | undefined;
     // 1:1 승률은 비교 평균과 같은 경기별 승률 평균을 쓴다. 승·전 수는 표시와 소표본 판정에만 쓴다.
     const value = unit === '%' && numerator !== undefined && denominator !== undefined && !PER_MATCH_AVERAGE_RATES.has(metricId)

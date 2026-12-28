@@ -463,7 +463,7 @@ describe("ai summary v2 card catalog", () => {
     if (mixed) expect(result?.final.cards[0].spicyOpinion).toMatch(/다음 경기에서 교전 연계를 점검해\.$/u);
     else expect(result?.final.cards[0].spicyOpinion).not.toContain("점검해");
     // 유리한 비교만 남으면 이번 관측 범위에서 인정한다.
-    if (expected === "kind" && !mixed) expect(result?.final.cards[0].spicyOpinion).toMatch(/이번 관측.*인정/u);
+    if (expected === "kind" && !mixed) expect(result?.final.cards[0].spicyOpinion).toMatch(/이번 관측.*(?:인정|앞섰네|물러날게|한 표|집어넣을게|할 말이 없네)/u);
     expect(result?.final.cards[0].kindOpinion).not.toMatch(/낮습니다|느립니다/u);
     expect(parseSummaryCards(result?.final)).not.toBeNull();
     expect(result?.final.finalVerdict).not.toContain("조율이 필요");

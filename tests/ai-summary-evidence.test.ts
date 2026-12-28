@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { buildSummaryCardEvidence } from '../lib/pubg-analysis/aiSummaryCardEvidence';
 
+it("1:1 비교는 실제 맞대결이 발생한 경기만 센다", () => {
+  const row = buildSummaryCardEvidence({ mLen: 5, metricMatchCounts: { duel_win_rate: 5 },
+    duelRateMatches: 2, avgDuelMatchWinRate: 50, totalDuelWins: 3, totalDuelLosses: 3 }, null)
+    .find(item => item.metricId === 'duel_win_rate');
+  expect(row).toMatchObject({ userMatchCount: 2, numerator: 3, denominator: 6 });
+});
+
 describe('server summary card evidence', () => {
   it('기절 후 대응은 소생과 눕힌 적 처치를 합친 기록만 보이고 비교 평균을 붙이지 않는다', () => {
     const rows = buildSummaryCardEvidence({ mLen: 5, totalUtilityThrows: 17, totalObservedSmokes: 8, totalLethalThrows: 8,
