@@ -174,6 +174,16 @@ describe("historical telemetry route", () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
+  it.each(["map", "source"])("저장소 %s 오류와 공식 404가 겹치면 재시도한다", async kind => {
+    mocks.from.mockImplementation((table: string) => table === "telemetry_map_cache_entries" ? query([mapRow()])
+      : table === "pubg_player_matches" ? query(playerMatchRow()) : query([]));
+    (kind === "map" ? mocks.readMap : mocks.readShared).mockRejectedValueOnce(new Error("storage"));
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(null, { status: 404 })));
+    const response = await GET(request());
+    expect(response.status).toBe(503);
+    expect(await response.json()).toMatchObject({ retryable: true });
+  });
+
   it("ready 객체 유실 시 공유 원본으로 재생성한다", async () => {
     mocks.from.mockImplementation((table: string) => table === "telemetry_map_cache_entries" ? query([mapRow()])
       : table === "pubg_player_matches" ? query(playerMatchRow()) : query([]));

@@ -412,3 +412,11 @@ it('lite 리플레이는 본인 선사망 후에도 팀 전멸 뒤 30초까지 �
   const data = engine.run(events,{mapName:'Baltic_Main',gameMode:'duo'},[],[],{name:'me',kills:0,damageDealt:0,winPlace:2},[],{avg_damage:200}).mapData!;
   expect(data.events.filter(e => e.type === 'position').map(e => e.relativeTimeMs)).toEqual([55000,80000]);
 });
+
+it.each(["full", "lite"])("엔진의 %s 종료 시각은 full에서만 내보낸다", mode => {
+  const engine = new AnalysisEngine('me','account.me',new Set(['me']),new Set(['account.me']),new Set(),new Set(),'ours',mode);
+  const data = engine.run([{ _T:'LogMatchStart', _D:'2026-01-01T00:00:00Z' },
+    { _T:'LogMatchEnd', _D:'2026-01-01T00:01:02Z' }], {mapName:'Baltic_Main',gameMode:'solo'},[],[],
+    {name:'me',kills:0,damageDealt:0,winPlace:2},[],{avg_damage:200}).mapData!;
+  expect(data.matchEndMs).toBe(mode === "full" ? 62000 : undefined);
+});
