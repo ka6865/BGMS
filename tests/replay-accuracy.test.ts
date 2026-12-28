@@ -51,6 +51,9 @@ it("구형 차량은 가까운 동승자와 수송기만 합친다", () => {
   const p = { x: 1, y: 1 }, far = { x: 200, y: 1 };
   expect(sameReplayVehicle(car, car, p, p)).toBe(true);
   expect(sameReplayVehicle(car, car, p, far)).toBe(false);
+  // 3D 묶음 한계 0.8은 저장 좌표 65.28칸이다. 2D도 같은 경계를 쓴다.
+  expect(sameReplayVehicle(car, car, p, { x: 1 + 65.2, y: 1 })).toBe(true);
+  expect(sameReplayVehicle(car, car, p, { x: 1 + 65.4, y: 1 })).toBe(false);
   expect(sameReplayVehicle(plane, plane, p, far)).toBe(true);
   expect(sameReplayVehicle({vehicleUniqueId:"1"}, {vehicleUniqueId:"2"}, p, p)).toBe(false);
 });

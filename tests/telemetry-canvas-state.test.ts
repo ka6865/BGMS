@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 const { map, calibrate } = vi.hoisted(() => ({ map: {} as any, calibrate: vi.fn((x:number,y:number,...mapNames:string[]) => { void mapNames; return [y,x]; }) }));
 vi.mock('react-leaflet', () => ({ useMap: () => map }));
 vi.mock('leaflet', () => ({ default: { DomUtil: { create: (tag:string) => document.createElement(tag), setPosition: vi.fn() } } }));
-vi.mock('../utils/coordinate', () => ({ toCalibratedCoords: calibrate }));
+vi.mock('../utils/coordinate', () => ({ toCalibratedCoords: calibrate, telemetryImageScale: () => 1 }));
 import { TelemetryCanvasLayer } from '../components/map/telemetry/TelemetryCanvasLayer';
 let pane: HTMLDivElement;
 let context: Record<string, any>;
