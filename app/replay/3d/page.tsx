@@ -633,7 +633,7 @@ function Replay3DContent() {
               t: ev.relativeTimeMs || 0,
               x: loc.x ?? 0,
               y: loc.y ?? 0,
-              z: loc.z ?? 0,
+              z: Number.isFinite(loc.z) ? loc.z : undefined,
               vehicleId: ev.vehicleId || null,
               vehicleUniqueId: ev.vehicleUniqueId || null,
               health: ev.health ?? ev.character?.health ?? 100
@@ -797,6 +797,7 @@ function Replay3DContent() {
 
   // 2. 플레이어 위치 및 차량 탑승 상태 보간 계산 함수
   type InterpolatedPlayerState = {
+    elevation?: number;
     position: THREE.Vector3;
     vehicleId: string | null;
     // 탑승자 묶기에 쓰는 키. 차량 인스턴스 ID가 없으면 차종 이름을 쓴다.
@@ -820,7 +821,7 @@ function Replay3DContent() {
     }
     if (time <= pts[0].t) {
       return { 
-        position: convertTo3D(pts[0].x, pts[0].y, pts[0].z, altitudeScale),
+        elevation: pts[0].z, position: convertTo3D(pts[0].x, pts[0].y, pts[0].z, altitudeScale),
         vehicleId: pts[0].vehicleId || null,
         vehicleKey: pts[0].vehicleUniqueId || pts[0].vehicleId || null,
         vehicleUniqueId: pts[0].vehicleUniqueId || null,
@@ -831,7 +832,7 @@ function Replay3DContent() {
     if (time >= pts[pts.length - 1].t) {
       const last = pts[pts.length - 1];
       return {
-        position: convertTo3D(last.x, last.y, last.z, altitudeScale),
+        elevation: last.z, position: convertTo3D(last.x, last.y, last.z, altitudeScale),
         vehicleId: last.vehicleId || null,
         vehicleKey: last.vehicleUniqueId || last.vehicleId || null,
         vehicleUniqueId: last.vehicleUniqueId || null,
@@ -852,13 +853,19 @@ function Replay3DContent() {
         ? p1
         : interpolateSmooth(pts, i, time, MAX_POSITION_INTERPOLATION_GAP_MS, SMOOTHING_MAX_UNITS_PER_MS);
       const { x, y } = isBoarding ? smooth : sampleCombatSegment(player.track, p1.t, p2.t, time) ?? smooth;
-      const z = smooth.z;
+      let z = smooth.z;
+      if (z == null && isAirplane(p1.vehicleId)) {
+        for (let k = i - 1; k >= 0 && isAirplane(pts[k].vehicleId); k--) {
+          if (pts[k+1].t - pts[k].t > MAX_POSITION_INTERPOLATION_GAP_MS) break;
+          if (pts[k].z != null) { z = pts[k].z; break; }
+        }
+      }
       // Health is an observation, not a continuously interpolated value.
       // Use the most recent sample at or before the current frame so a
       // pre-redeploy zero cannot bleed into the next life.
       const healthSample = time >= p2.t ? p2 : p1;
       return {
-        position: convertTo3D(x, y, z, altitudeScale),
+        elevation: z, position: convertTo3D(x, y, z, altitudeScale),
         vehicleId: (ratio >= 0.5 ? p2.vehicleId : p1.vehicleId) || null,
         vehicleKey: (ratio >= 0.5 ? (p2.vehicleUniqueId || p2.vehicleId) : (p1.vehicleUniqueId || p1.vehicleId)) || null,
         vehicleUniqueId: (ratio >= 0.5 ? p2.vehicleUniqueId : p1.vehicleUniqueId) || null,
@@ -867,7 +874,7 @@ function Replay3DContent() {
       };
     }
     return {
-      position: convertTo3D(pts[0].x, pts[0].y, pts[0].z, altitudeScale),
+      elevation: pts[0].z, position: convertTo3D(pts[0].x, pts[0].y, pts[0].z, altitudeScale),
       vehicleId: pts[0].vehicleId || null,
       vehicleKey: pts[0].vehicleUniqueId || pts[0].vehicleId || null,
       vehicleUniqueId: pts[0].vehicleUniqueId || null,
@@ -1483,7 +1490,9 @@ function Replay3DContent() {
       // 지상 선수 높이: 고해상도 하이트맵 기준 지면 위 높이를 구해 화면의 지형 메쉬 위에 그만큼 올린다.
       // 건물 안에서 지면보다 높으면 옥상·위층이므로 그대로 두고, 그 밖의 작은 차이(도보 8m, 차량 25m)는 지면에 붙인다.
       const groundM = isFlying ? null : getGroundMeters(position.x, position.z);
-      if (groundM !== null && altitudeScale > 0) {
+      if ((death ? death.z : state.elevation) == null) {
+        position.y = getTerrainHeight(position.x, position.z);
+      } else if (groundM !== null && altitudeScale > 0) {
         const aboveGroundM = position.y / altitudeScale - groundM;
         const mapX = ((position.x + THREE_MAP_SIZE / 2) / THREE_MAP_SIZE) * 8192;
         const mapY = ((position.z + THREE_MAP_SIZE / 2) / THREE_MAP_SIZE) * 8192;

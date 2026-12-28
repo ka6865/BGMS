@@ -2,7 +2,7 @@ export interface Waypoint {
   t: number;
   x: number;
   y: number;
-  z: number;
+  z?: number;
   vehicleId?: string | null;
   // 같은 차종 여러 대를 구분하는 차량 인스턴스 ID.
   vehicleUniqueId?: string | null;

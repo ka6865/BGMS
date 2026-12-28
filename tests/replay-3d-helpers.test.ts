@@ -251,3 +251,12 @@ it("반경 누락 구간의 수축 시작은 직전 관측 기준이다", () => 
     ({ blueX: 50, blueY: 50, blueRadius, relativeTimeMs })));
   expect(zones.map((z, i) => zoneShrinking(z, zones[i+1]))).toEqual([false, true, false, false]);
 });
+
+it("누락 고도까지 0m로 하강하지 않고 실측 0m는 보간한다", () => {
+  const a = { t: 0, x: 0, y: 0, z: 200 };
+  const b = { t: 10, x: 1, y: 1 };
+  expect(interpolateSmooth([a,b],0,5,100,10).z).toBe(200);
+  expect(interpolateSmooth([a,b],0,10,100,10).z).toBeUndefined();
+  expect(interpolateSmooth([a,{...b,z:0}],0,5,100,10).z).toBe(100);
+  expect(interpolateSmooth([a,b,{...a,t:20}],1,15,100,10).z).toBeUndefined();
+});

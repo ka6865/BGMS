@@ -348,7 +348,7 @@ export function lowerBoundByTime<T>(items: readonly T[], time: number, getTime: 
   return low;
 }
 
-type TimedPoint = { t: number; x: number; y: number; z: number };
+type TimedPoint = { t: number; x: number; y: number; z?: number };
 type Axis = "x" | "y" | "z";
 
 /**
@@ -363,7 +363,7 @@ export function interpolateSmooth(
   time: number,
   maxGapMs: number,
   maxUnitsPerMs: number,
-): { x: number; y: number; z: number } {
+): { x: number; y: number; z?: number } {
   const p1 = points[index];
   const p2 = points[index + 1];
   const h = p2.t - p1.t;
@@ -375,7 +375,8 @@ export function interpolateSmooth(
     return Math.hypot(points[b].x - points[a].x, points[b].y - points[a].y) / dt <= maxUnitsPerMs;
   };
   const slope = (a: number, b: number, axis: Axis) =>
-    (points[b][axis] - points[a][axis]) / (points[b].t - points[a].t);
+    points[b][axis] == null || points[a][axis] == null ? null :
+      (points[b][axis]! - points[a][axis]!) / (points[b].t - points[a].t);
   const tangent = (k: number, axis: Axis) => {
     const left = isLinked(k - 1, k) ? slope(k - 1, k, axis) : null;
     const right = isLinked(k, k + 1) ? slope(k, k + 1, axis) : null;
@@ -388,8 +389,9 @@ export function interpolateSmooth(
   const h01 = -2 * s ** 3 + 3 * s ** 2;
   const h11 = s ** 3 - s ** 2;
   const value = (axis: Axis) =>
-    h00 * p1[axis] + h10 * h * tangent(index, axis) + h01 * p2[axis] + h11 * h * tangent(index + 1, axis);
-  return { x: value("x"), y: value("y"), z: value("z") };
+    h00 * p1[axis]! + h10 * h * tangent(index, axis) + h01 * p2[axis]! + h11 * h * tangent(index + 1, axis);
+  const z = s === 1 ? p2.z : p1.z == null || p2.z == null ? p1.z : value("z");
+  return { x: value("x"), y: value("y"), z };
 }
 
 /** 건물 사각형 [중심 x, 중심 y, 폭, 길이, 회전각(도), 높이 m] (맵 8192 좌표, 이미지처럼 y가 아래). */
