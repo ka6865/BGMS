@@ -13,6 +13,9 @@ interface KillFeedProps {
   currentTimeMs: number;
   teamNames: string[];
   playbackSpeed: number;
+  history?: boolean;
+  showOnlyTeam: boolean;
+  setShowOnlyTeam: (value: boolean) => void;
 }
 
 const TEAM_COLORS = SQUAD_COLORS;
@@ -120,13 +123,13 @@ function getWeaponName(raw: string): string {
 
 
 
-export default function KillFeed({ events, currentTimeMs, teamNames, playbackSpeed }: KillFeedProps) {
+export default function KillFeed({ events, currentTimeMs, teamNames, playbackSpeed, history, showOnlyTeam, setShowOnlyTeam }: KillFeedProps) {
   const [showMore, setShowMore] = useState(false);
   const [isLogOpen, setIsLogOpen] = useState(false);
-  const [showOnlyTeam, setShowOnlyTeam] = useState(true);
   const windowMs = replayFeedWindowMs(playbackSpeed);
 
   const recentEvents = useMemo(() => {
+    if (history) return [];
     return events
       .filter((ev: any) => {
         if (ev.type !== "kill" && ev.type !== "groggy") return false;
@@ -139,31 +142,32 @@ export default function KillFeed({ events, currentTimeMs, teamNames, playbackSpe
       })
       .slice(-10) 
       .reverse();
-  }, [events, currentTimeMs, windowMs, showOnlyTeam]);
+  }, [events, currentTimeMs, windowMs, showOnlyTeam, history]);
 
   const allEvents = useMemo(() => {
+    if (!history) return [];
     return events.filter((ev: any) => {
       if (ev.type !== "kill" && ev.type !== "groggy") return false;
       if (showOnlyTeam && !(ev.isTeamAttacker || ev.isTeamVictim)) return false;
       return true;
     });
-  }, [events, showOnlyTeam]);
+  }, [events, showOnlyTeam, history]);
 
   const totalKills = allEvents.filter((e) => (e as any).isTeamAttacker && e.type === "kill").length;
   const totalGroggy = allEvents.filter((e) => (e as any).isTeamAttacker && e.type === "groggy").length;
   const teamDowned = allEvents.filter((e) => (e as any).isTeamVictim && e.type === "groggy").length;
 
   return (
-    <div data-replay-feed="" className="max-md:peer-has-[[data-replay-settings=true]]:hidden [@media(max-height:480px)]:peer-has-[[data-replay-settings=true]]:hidden absolute top-16 md:top-20 right-3 md:right-4 z-[900] max-h-[40%] overflow-y-auto [&>*]:shrink-0 flex flex-col gap-1.5 pointer-events-auto select-none" style={{ maxWidth: "280px" }}>
-      
-      {/* 보기 필터 토글 */}
-      <div className="flex justify-end gap-1 mb-0.5">
+    <div data-replay-feed={history ? undefined : ""} className={history ? "space-y-2 p-3" :
+      "absolute top-16 right-3 z-[900] flex max-h-[38%] max-w-[min(280px,88%)] flex-col gap-1 overflow-y-auto select-none md:top-3"}>
         {recentEvents.length > 2 && (
           <button type="button" aria-expanded={showMore} onClick={() => setShowMore(value => !value)}
             className="md:hidden min-h-11 min-w-11 rounded bg-black/80 px-2 text-xs text-white">
             {showMore ? "접기" : "+" + (recentEvents.length - 2) + "건"}
           </button>
         )}
+      {history && <div className="flex items-center gap-2">
+        <span className="mr-auto text-xs">실시간 킬 로그</span>
         <button
           aria-pressed={!showOnlyTeam}
           onClick={() => setShowOnlyTeam(false)}
@@ -178,7 +182,7 @@ export default function KillFeed({ events, currentTimeMs, teamNames, playbackSpe
         >
           아군만
         </button>
-      </div>
+      </div>}
 
       {/* 실시간 킬로그 (최근 N초) */}
       <div className="flex flex-col gap-1 pointer-events-none">

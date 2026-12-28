@@ -180,7 +180,7 @@ export default function GlobalHeader() {
   }
 
   return (
-    <header className="flex items-center justify-between min-h-[56px] h-auto px-4 bg-accent border-b-2 border-[#cc8b00] z-[6000] safe-top shadow-md select-none shrink-0 w-full">
+    <header className="in-[body:has([data-map-playback])]:hidden flex items-center justify-between min-h-[56px] h-auto px-4 bg-accent border-b-2 border-[#cc8b00] z-[6000] safe-top shadow-md select-none shrink-0 w-full">
       <div className="@container/header flex items-center gap-3 overflow-hidden flex-1 min-w-0">
         
         <Link href="/" className="flex items-center cursor-pointer group flex-shrink-0">

@@ -1,6 +1,6 @@
-import { useReplayScrub } from "@/hooks/useReplayScrub";
-import { FightControls, type LoopControls } from "@/components/replay/FightControls";
-import { useReplayKeys, REPLAY_SPEEDS } from "@/hooks/useReplayKeys";
+import ReplayFrame from "../replay/ReplayFrame";
+import type { LoopControls } from "../replay/FightControls";
+import { LocateFixed, Crosshair, Plus, Minus } from "lucide-react";
 import React, { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
 import { InlineIconLabel } from "@/components/common/InlineIconLabel";
@@ -10,6 +10,14 @@ import { REPLAY_HELP_SEEN_KEY, buildReplayShareUrl, isHelpKey, isTypingTarget } 
 import { ReplayHelpDialog } from "./telemetry/ReplayHelpDialog";
 
 interface TelemetryPlayerProps extends LoopControls {
+  children?: React.ReactNode;
+  mapName?: string;
+  alive?: React.ReactNode;
+  zone?: React.ReactNode;
+  feed?: (history: boolean) => React.ReactNode;
+  onZoom?: (delta: number) => void;
+  guide?: boolean;
+  roster?: (close: () => void) => React.ReactNode;
   events: TelemetryEvent[];
   teamNames: string[];
   isPlaying: boolean;
@@ -95,6 +103,7 @@ export default function TelemetryPlayer(props: TelemetryPlayerProps) {
 }
 
 function TelemetryPlayerPanel({
+  children, mapName, alive, zone, feed, guide, roster, onZoom,
   events,
   teamNames,
   isPlaying,
@@ -133,12 +142,11 @@ function TelemetryPlayerPanel({
   onOpenHelp,
   showHelpHint,
 }: TelemetryPlayerPanelProps) {
-  // 타임라인 마커 필터 상태 (기본값: 킬만 활성화)
+  // 타임라인 마커 필터 상태
   const [showKills, setShowKills] = useState(true);
   const [showGroggy, setShowGroggy] = useState(true);
   const [showTeamDown, setShowTeamDown] = useState(true);
   const [showOnlyTeam, setShowOnlyTeam] = useState(true); // 아군 이벤트만 보기 추가 (Timeline 전용)
-  const [isMinimized, setIsMinimized] = useState(false); // 패널 숨기기 상태
   const followOptions = React.useMemo(() => {
     const names = new Map(teamNames.map(name => [name.toLowerCase(), name]));
     for (const e of events) {
@@ -146,9 +154,6 @@ function TelemetryPlayerPanel({
     }
     return [...names.values()];
   }, [events, teamNames]);
-  // 선수·필터·레이어 설정은 접어 두고 재생 줄만 보여 지도를 가리지 않는다.
-  const [isExpanded, setIsExpanded] = useState(false);
-
   // 경과 시간 포맷팅 (mm:ss)
   const formatTime = (ms: number) => {
     const totalSec = Math.floor(ms / 1000);
@@ -164,11 +169,6 @@ function TelemetryPlayerPanel({
     return event.type === "groggy" && (event.isTeamVictim ? showTeamDown : showGroggy);
   }), [events, maxTimeMs, showOnlyTeam, showKills, showTeamDown, showGroggy]);
 
-  const progressPercent = maxTimeMs > 0 ? (currentTimeMs / maxTimeMs) * 100 : 0;
-
-  const scrub = useReplayScrub(maxTimeMs, setIsPlaying, setCurrentTimeMs);
-  const togglePlayback = useReplayKeys({ isPlaying, getMomentMs, maxTimeMs, setIsPlaying, setCurrentTimeMs });
-
   const copyMomentLink = async () => {
     const time = getMomentMs();
     const url = buildReplayShareUrl(window.location.href, time, playbackSpeed, followPlayer, {
@@ -183,7 +183,8 @@ function TelemetryPlayerPanel({
   };
 
   if (error) {
-    return (
+    return (<>
+      {children}
       <div role="alert" className="absolute bottom-16 inset-x-4 mx-auto max-w-sm bg-[#1a1a1a]/95 text-white p-4 rounded-xl border border-red-400/50 shadow-2xl z-[5000] text-sm">
         <InlineIconLabel icon="error">{error}</InlineIconLabel>
         <div className="mt-3 flex justify-end gap-2 font-bold">
@@ -191,178 +192,31 @@ function TelemetryPlayerPanel({
           <button type="button" onClick={onClose} className="min-h-11 border border-white/30 px-4 rounded-lg">닫기</button>
         </div>
       </div>
-    );
+    </>);
   }
 
-  if (loading) {
-    return (
-      <div className="absolute bottom-16 left-1/2 transform -translate-x-1/2 bg-[#1a1a1a]/90 backdrop-blur-md text-[#F2A900] px-6 py-4 rounded-xl border border-[#F2A900]/50 shadow-2xl z-[5000] font-bold">
-        <div className="flex items-center gap-3">
-          <svg className="animate-spin h-5 w-5 text-[#F2A900]" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
-            <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
-            <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
-          </svg>
-          텔레메트리 파싱 및 압축 중... (약 10초 소요)
-        </div>
-      </div>
-    );
-  }
-
-  if (isMinimized) {
-    return (
-      <div data-replay-panel="" className="absolute bottom-[max(1rem,env(safe-area-inset-bottom))] sm:bottom-8 [@media(max-height:480px)]:bottom-[max(0.25rem,env(safe-area-inset-bottom))] max-h-[min(85dvh,calc(100dvh-220px))] [@media(max-height:480px)]:max-h-[calc(100dvh-180px)] left-1/2 transform -translate-x-1/2 w-max bg-[#1a1a1a]/95 backdrop-blur shadow-2xl rounded-full border border-[#444] z-[5000] flex items-center justify-between text-white font-sans px-4 py-2 gap-6">
-        <div className="flex items-center gap-3">
-          <button 
-            aria-label={isPlaying ? "일시정지" : "재생"}
-            onClick={togglePlayback}
-            className="w-11 h-11 flex items-center justify-center bg-[#F2A900] rounded-full text-black hover:bg-yellow-400 active:scale-95 transition-all"
-          >
-            {isPlaying ? (
-              <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/></svg>
-            ) : (
-              <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" style={{ marginLeft: "2px" }}><path d="M8 5v14l11-7z"/></svg>
-            )}
-          </button>
-          <div className="font-mono text-sm tracking-widest font-bold">
-            <span className="text-[#F2A900]">{formatTime(currentTimeMs)}</span>
-            <span className="hidden sm:inline text-[#666] mx-1">/</span>
-            <span className="hidden sm:inline text-[#aaa]">{formatTime(maxTimeMs)}</span>
-          </div>
-        </div>
-        <div className="flex items-center gap-2">
-          <button 
-            onClick={() => setIsMinimized(false)}
-            className="text-[11px] bg-[#333] hover:bg-[#444] px-3 py-1.5 rounded-full font-bold text-gray-300 transition-colors"
-          >
-            <InlineIconLabel icon="chevronUp" iconSize={11}>펼치기</InlineIconLabel>
-          </button>
-          <button 
-            onClick={onClose}
-            className="text-[11px] bg-[#ef4444]/20 text-red-500 hover:bg-[#ef4444] hover:text-white px-3 py-1.5 rounded-full font-bold transition-colors"
-          >
-            닫기
-          </button>
-        </div>
-      </div>
-    );
-  }
+  if (loading) return <>{children}</>;
 
   return (
-    <div data-replay-panel="" className="absolute bottom-[max(1rem,env(safe-area-inset-bottom))] sm:bottom-8 [@media(max-height:480px)]:bottom-[max(0.25rem,env(safe-area-inset-bottom))] max-h-[min(85dvh,calc(100dvh-220px))] [@media(max-height:480px)]:max-h-[calc(100dvh-180px)] left-1/2 transform -translate-x-1/2 w-[95%] sm:w-[560px] sm:[@media(max-height:480px)]:w-[99%] bg-[#1a1a1a]/95 backdrop-blur shadow-2xl rounded-2xl border border-[#333] z-[5000] flex flex-col overflow-y-auto overscroll-contain [&>*]:shrink-0 text-white font-sans">
-      
-      {/* 처음 방문한 사람에게만 한 번 보이는 사용법 안내 */}
-      {showHelpHint && (
-        <button
-          type="button"
-          onClick={onOpenHelp}
-          className="flex sm:[@media(max-height:480px)]:hidden w-full items-center justify-center gap-1 bg-[#F2A900]/15 px-3 py-1.5 text-[11px] font-bold text-[#F2A900] hover:bg-[#F2A900]/25"
-        >
-          <span className="hidden sm:inline">처음이라면 ? 키나 여기를 눌러 사용법을 보세요</span>
-          <span className="sm:hidden">여기를 눌러 리플레이 사용법 보기</span>
-        </button>
-      )}
-      {/* 타임라인 슬라이더 영역 */}
-      <div {...scrub} className="relative touch-none w-full h-11 bg-[#111] focus-within:ring-2 focus-within:ring-inset focus-within:ring-amber-400">
-        <input type="range" min={0} max={maxTimeMs} value={currentTimeMs}
-          data-replay-time="" aria-label="재생 위치" aria-valuetext={formatTime(currentTimeMs)}
-          onPointerUp={e => e.currentTarget.blur()}
-          onChange={e => { setIsPlaying(false); setCurrentTimeMs(Number(e.target.value)); }}
-          className="absolute inset-0 w-full h-full opacity-0 cursor-pointer touch-none appearance-none [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:w-px [&::-webkit-slider-thumb]:h-full [&::-moz-range-thumb]:w-px [&::-moz-range-thumb]:border-0" />
-        <div 
-          className="absolute top-0 left-0 h-full pointer-events-none bg-[#F2A900] opacity-80"
-          style={{ width: `${progressPercent}%` }}
-        />
-        
-        {/* 교전 마커 (킬, 기절 이벤트) - 타임라인 배경 위에 작은 점으로 그림 */}
-        {timelineMarkers.map((ev, i) => {
-          // relativeTimeMs 기반으로 비율 계산
-          const relMs = (ev as any).relativeTimeMs ?? 0;
-          const ratio = maxTimeMs > 0 ? relMs / maxTimeMs : 0;
-          if (ratio < 0 || ratio > 1) return null;
-          
-          let markerColor = "#ef4444"; 
-          const isTeamDown = ev.type === "groggy" && ev.isTeamVictim;
-
-          if (isTeamDown) {
-            markerColor = "#a855f7"; //  아군 기절 전용 보라색 (사용자 요청)
-          } else if (ev.attacker) {
-            const idx = teamNames.indexOf(ev.attacker);
-            if (idx !== -1) {
-              markerColor = SQUAD_COLORS[idx % SQUAD_COLORS.length];
-            }
-          }
-
-          return (
-            <div 
-              key={`event-${i}-${relMs}`}
-              className="absolute top-1/2 -translate-y-1/2 w-[3px] h-3 rounded-sm transition-all duration-300 pointer-events-auto hover:w-2 hover:h-4 hover:z-[6000] cursor-pointer"
-              style={{ 
-                left: `min(${ratio * 100}%, calc(100% - 3px))`,
-                backgroundColor: markerColor,
-                boxShadow: isTeamDown ? "0 0 4px #a855f7" : "none",
-                zIndex: isTeamDown ? 100 : 1
-              }}
-              data-event-ms={relMs}
-              title={`${ev.attacker || "환경"} -> ${ev.victim || "대상"} (${ev.type === 'kill' ? '킬' : '다운'})`}
-            />
-          );
-        })}
-      </div>
-
-      {/* 재생 줄: 항상 보이는 핵심 컨트롤 */}
-      <div className="px-1 py-1 flex flex-wrap items-center justify-between gap-1 sm:px-3 sm:py-2 sm:gap-x-3 sm:gap-y-2 sm:[@media(max-height:480px)]:gap-1 sm:[@media(max-height:480px)]:p-1">
-        <div className="flex items-center gap-1 sm:gap-3">
-          <button
-            onClick={togglePlayback}
-            aria-label={isPlaying ? "일시정지" : "재생"}
-            className="w-11 h-11 flex items-center justify-center bg-[#F2A900] rounded-full text-black hover:bg-yellow-400 hover:scale-105 active:scale-95 transition-all"
-          >
-            {isPlaying ? (
-              <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/></svg>
-            ) : (
-              <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" style={{ marginLeft: "3px" }}><path d="M8 5v14l11-7z"/></svg>
-            )}
-          </button>
-          <div className="font-mono text-xs sm:[@media(max-height:480px)]:hidden sm:text-sm sm:tracking-widest font-bold whitespace-nowrap">
-            <span className="text-[#F2A900]">{formatTime(currentTimeMs)}</span>
-            <span className="hidden sm:inline text-[#666] mx-1">/</span>
-            <span className="hidden sm:inline text-[#aaa]">{formatTime(maxTimeMs)}</span>
-          </div>
-        </div>
-
-        <div className="contents sm:ml-auto sm:flex sm:[@media(max-height:480px)]:contents sm:flex-wrap sm:items-center sm:gap-1.5">
-          {on3D && <button onClick={on3D} aria-label="이 장면을 3D 전체 경기로 보기"
-            className="w-11 h-11 rounded border border-[#444] text-xs font-bold text-[#F2A900]">3D</button>}
-          <div className="order-last sm:contents">
-            <FightControls markers={timelineMarkers} getMomentMs={getMomentMs} loopRange={loopRange} setLoopRange={setLoopRange} max={maxTimeMs} setSpeed={setPlaybackSpeed} deathMs={deathMs} setPlaying={setIsPlaying} speed={isPlaying ? playbackSpeed : 1} formatTime={formatTime} starts={fightStarts} time={currentTimeMs} seek={setCurrentTimeMs} />
-          </div>
-
-          <button
-            type="button"
-            onClick={copyMomentLink}
-            aria-label="이 장면 링크 복사"
-            title="지금 시각부터 재생되는 링크를 복사합니다"
-            className="hidden sm:flex sm:[@media(max-height:480px)]:hidden items-center h-11 px-2 rounded border border-[#444] text-[11px] font-bold text-gray-300 hover:text-white whitespace-nowrap"
-          >
-            링크
-          </button>
-
-          <button
-            type="button"
-            onClick={onOpenHelp}
-            aria-label="리플레이 사용법"
-            title="사용법 (? 키)"
-            className="hidden sm:flex sm:[@media(max-height:480px)]:hidden items-center justify-center w-11 h-11 rounded border border-[#444] text-xs font-black text-gray-300 hover:text-white"
-          >
-            ?
-          </button>
-
-          {followOptions.length > 0 && (
+    <ReplayFrame mode="2D" mapName={mapName} alive={alive} zone={zone} guide={guide}
+      feed={<>
+        {feed?.(false)}
+        {onZoom && <div className="absolute bottom-5 right-3 z-[900] grid divide-y divide-white/15 rounded-xl border border-white/15 bg-[#101318]/90 [&>button]:grid [&>button]:size-11 [&>button]:place-items-center">
+          <button title="내 선수 다시 추적" onClick={() => onZoom(0)}><Crosshair size={17}/></button>
+          <button title="지도 확대" onClick={() => onZoom(1)}><Plus size={17}/></button>
+          <button title="지도 축소" onClick={() => onZoom(-1)}><Minus size={17}/></button>
+        </div>}
+      </>}
+      events={events} onBack={onClose} onSwitch={on3D} share={copyMomentLink}
+      timeline={{ onFollow: onFollowPlayerChange, getMomentMs, currentTimeMs, setCurrentTimeMs, maxTimeMs, isPlaying, setIsPlaying,
+        playbackSpeed, setPlaybackSpeed, loopRange, setLoopRange, deathMs, fightStarts, timelineMarkers, teamNames, formatTime }}
+      follow={followOptions.length > 0 && <>
+        <LocateFixed size={16} className="ml-3 text-amber-400"/>
             <select
               aria-label="따라갈 선수"
               value={followPlayer ?? ""}
               onChange={(e) => onFollowPlayerChange(e.target.value || null)}
-              className="order-last sm:order-none h-11 max-w-[6rem] sm:max-w-[7.5rem] sm:[@media(max-height:480px)]:max-w-[5rem] bg-[#222] text-xs font-bold border border-[#444] rounded px-1.5 outline-none text-white"
+              className="h-11 max-w-36 truncate bg-transparent px-2 text-xs [&>option]:bg-zinc-900"
             >
               <option value="">따라가기 끔</option>
               {followPlayer && !followOptions.includes(followPlayer) && <option value={followPlayer}>{followPlayer}</option>}
@@ -370,61 +224,10 @@ function TelemetryPlayerPanel({
                 <option key={name} value={name}>{name}</option>
               ))}
             </select>
-          )}
-
-          <select
-            id="replay-speed-select"
-            name="playback_speed"
-            aria-label="재생 배속"
-            value={playbackSpeed}
-            onChange={(e) => setPlaybackSpeed(Number(e.target.value))}
-            className="h-11 bg-[#222] text-[#F2A900] text-xs font-bold border border-[#444] rounded px-1.5 outline-none"
-          >
-            {REPLAY_SPEEDS.map(speed => <option key={speed} value={speed}>{speed}x</option>)}
-          </select>
-
-          <button
-            onClick={() => setIsExpanded(!isExpanded)}
-            data-replay-settings={isExpanded} aria-expanded={isExpanded}
-            aria-label="리플레이 설정"
-            title="선수·필터·레이어 설정"
-            className={`w-11 h-11 flex items-center justify-center rounded border transition-colors ${isExpanded ? "border-[#ddd] text-white bg-white/10" : "border-[#444] text-gray-400 hover:text-white"}`}
-          >
-            <svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor"><path d="M3 17v2h6v-2H3zM3 5v2h10V5H3zm10 16v-2h8v-2h-8v-2h-2v6h2zM7 9v2H3v2h4v2h2V9H7zm14 4v-2H11v2h10zm-6-4h2V7h4V5h-4V3h-2v6z"/></svg>
-          </button>
-
-          <button
-            onClick={onClose}
-            aria-label="재생 종료"
-            title="재생 종료"
-            className="w-11 h-11 flex items-center justify-center rounded bg-red-500/20 text-red-400 hover:bg-red-500 hover:text-white transition-colors"
-          >
-            <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor"><path d="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12 19 6.41z"/></svg>
-          </button>
-        </div>
-      </div>
-
-      {isExpanded && (
-        <div className="border-t border-[#333]">
-          {/* 좁은 화면은 재생 줄 대신 설정 안에서 장면 링크를 복사한다. */}
-          <div className="sm:hidden sm:[@media(max-height:480px)]:block px-4 py-2 bg-[#161616] border-b border-[#333]">
-            <button
-              type="button"
-              onClick={copyMomentLink}
-              aria-label="이 장면 링크 복사"
-              className="h-11 px-3 rounded border border-[#444] text-[11px] font-bold text-gray-300"
-            >
-              {formatTime(currentTimeMs)} 장면 링크 복사
-            </button>
-            <button
-              type="button"
-              onClick={onOpenHelp}
-              aria-label="리플레이 사용법"
-              className="ml-2 h-11 px-3 rounded border border-[#444] text-[11px] font-bold text-gray-300"
-            >
-              사용법
-            </button>
-          </div>
+      </>}
+      content={(tab, close) => tab === "선수" ? roster?.(close) : <>
+        <button className="min-h-11 px-4 text-xs text-amber-400" aria-label="리플레이 사용법" onClick={onOpenHelp}>리플레이 사용법 (?)</button>
+        {feed?.(true)}
           {/* 지도 표시 범례 */}
           <ul aria-label="지도 표시 범례" className="px-4 py-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 bg-[#161616] border-b border-[#333] text-[10px] text-gray-400">
             <li className="flex items-center gap-1">
@@ -631,20 +434,23 @@ function TelemetryPlayerPanel({
               {item.label}
             </button>
           ))}
-
-
-          <button 
-            onClick={() => setIsMinimized(true)}
-            title="타임라인 리모컨 숨기기"
-            className="flex items-center gap-1.5 px-2.5 h-11 rounded bg-[#333] hover:bg-[#444] transition-colors text-xs font-bold text-gray-300"
-          >
-            <InlineIconLabel icon="chevronDown" iconSize={12}>패널 숨기기</InlineIconLabel>
-          </button>
-
         </div>
       </div>
-        </div>
+      </>}>
+      {children}
+      <div className="absolute inset-x-0 bottom-0 z-[1000]">
+      {/* 처음 방문한 사람에게만 한 번 보이는 사용법 안내 */}
+      {showHelpHint && (
+        <button
+          type="button"
+          onClick={onOpenHelp}
+          className="flex sm:[@media(max-height:480px)]:hidden w-full items-center justify-center gap-1 bg-[#F2A900]/15 px-3 py-1.5 text-[11px] font-bold text-[#F2A900] hover:bg-[#F2A900]/25"
+        >
+          <span className="hidden sm:inline">처음이라면 ? 키나 여기를 눌러 사용법을 보세요</span>
+          <span className="sm:hidden">여기를 눌러 리플레이 사용법 보기</span>
+        </button>
       )}
-    </div>
+      </div>
+    </ReplayFrame>
   );
 }

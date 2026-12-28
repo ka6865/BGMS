@@ -1,6 +1,7 @@
 // BGMS Refreshed V2
 import { resolveMapIdFromSlug } from "@/lib/map-ids";
 import { resolve2DReplayMapId } from "@/lib/replay/mapCapabilities";
+import { inferVehicleGroups } from "@/lib/replay/vehicleGroups";
 import { getReplayMaxTime } from "@/lib/replay/replay3dHelpers";
 import { findSquadWipeMs, liteReplayEndMs } from "@/lib/replay/replayContinuation";
 import { advanceReplayTime, startReplayClock, type ReplayLoop } from "@/lib/replay/replayShortcuts";
@@ -318,6 +319,7 @@ export function useTelemetry(
     };
   }, [isPlaying, playbackSpeed, maxTimeMs, loopRange]);
 
+  const vehicleGroups = useMemo(() => inferVehicleGroups(events), [events]);
   const advancePlayhead = useCallback((currentTimeMs: number): Record<string, PlayerState> => {
     if (events.length === 0) return {};
 
@@ -378,14 +380,14 @@ export function useTelemetry(
           if (ev.vehicleId) {
             s.isInVehicle = true;
             s.vehicleId = ev.vehicleId;
-            s.vehicleUniqueId = ev.vehicleUniqueId ?? undefined;
+            s.vehicleUniqueId = ev.vehicleUniqueId ?? vehicleGroups.get(ev);
           } else {
             s.isInVehicle = false;
             s.vehicleId = undefined;
             s.vehicleUniqueId = undefined;
           }
         } else if (ev.type === "ride" && ev.name === rawName) {
-          s.isInVehicle = true; s.vehicleId = ev.vehicle; s.vehicleUniqueId = ev.vehicleUniqueId;
+          s.isInVehicle = true; s.vehicleId = ev.vehicle; s.vehicleUniqueId = ev.vehicleUniqueId ?? vehicleGroups.get(ev);
         } else if (ev.type === "leave" && ev.name === rawName) {
           s.isInVehicle = false; s.vehicleId = undefined; s.vehicleUniqueId = undefined;
         } else if (ev.type === "kill" || ev.type === "groggy") {
@@ -450,7 +452,7 @@ export function useTelemetry(
     }
 
     return interpolatedStates;
-  }, [events, teamNames]);
+  }, [events, teamNames, vehicleGroups]);
 
   useEffect(() => {
     advanceRef.current = advancePlayhead;

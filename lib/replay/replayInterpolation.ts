@@ -1,5 +1,6 @@
 // 2D·3D 리플레이가 함께 쓰는 위치·체력 조회 규칙.
 // 위치는 두 관측 사이를 선형 보간하되 긴 공백(재배치 등)은 잇지 않고, 체력은 보간하지 않고 마지막 관측값을 쓴다.
+import { inferVehicleGroups } from "./vehicleGroups";
 import { MAX_POSITION_INTERPOLATION_GAP_MS } from "@/lib/pubg-analysis/telemetryContract";
 
 export type PositionSample = { lifeStart?: number; death?: boolean; t: number; x: number; y: number; z?: number; health?: number };
@@ -180,6 +181,7 @@ export function approachDeath(track: readonly PositionSample[] | undefined, time
 export type VehicleSample = { t: number; id: string | null; unique: string | null };
 
 export function buildVehicleTracks(events: readonly any[]) {
+  const groups = inferVehicleGroups(events);
   const tracks = new Map<string, VehicleSample[]>();
   for (const e of events) {
     if (!["ride", "leave", "position", "kill", "create"].includes(e?.type) || !isFiniteNumber(e.relativeTimeMs)) continue;
@@ -188,7 +190,7 @@ export function buildVehicleTracks(events: readonly any[]) {
     const key = name.trim().toLowerCase();
     const track = tracks.get(key) ?? [];
     const id = e.type === "position" ? e.vehicleId : e.type === "ride" ? e.vehicle : null;
-    track.push({ t: e.relativeTimeMs, id: id || null, unique: id && e.vehicleUniqueId != null ? String(e.vehicleUniqueId) : null });
+    track.push({ t: e.relativeTimeMs, id: id || null, unique: id && e.vehicleUniqueId != null ? String(e.vehicleUniqueId) : groups.get(e) ?? null });
     tracks.set(key, track);
   }
   tracks.forEach(track => track.sort((a, b) => a.t - b.t));

@@ -133,3 +133,18 @@ it("추적 선수는 복원과 공유에서 대소문자가 달라도 숨기지 
   setReplayMoment(params, 10, 1, "Me", { hidden: ["ME", "A"], loop:null, zone:true });
   expect(params.getAll("hide")).toEqual(["A"]);
 });
+
+it("차량 ID가 있거나 하차가 누락되거나 하차 거리가 모호하면 임의로 구분하지 않는다", () => {
+  const rides = ["a", "b", "c", "d"].map(name => ({
+    type: "ride", relativeTimeMs: 0, name, vehicle: "Urus", x: 10, y: 10,
+  }));
+  const tracks = buildVehicleTracks([
+    ...rides,
+    { type: "position", relativeTimeMs: 500, name: "d", vehicleId: "Urus", vehicleUniqueId: "real" },
+    { ...rides[0], type: "leave", relativeTimeMs: 2000, x: 100 },
+    { ...rides[3], type: "leave", relativeTimeMs: 2000, x: 200 },
+    { ...rides[1], type: "leave", relativeTimeMs: 3000, x: 130 },
+  ]);
+  for (const name of ["a", "b", "c"]) expect(vehicleAt(tracks.get(name), 1000)?.unique).toBeNull();
+  expect(vehicleAt(tracks.get("d"), 1000)?.unique).toBe("real");
+});

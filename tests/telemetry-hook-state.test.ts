@@ -25,6 +25,8 @@ vi.mock("../lib/pubg-analysis/fetchTelemetryPayload", () => ({
 }));
 
 import { useTelemetry } from "../hooks/useTelemetry";
+import { buildVehicleTracks, vehicleAt } from "../lib/replay/replayInterpolation";
+import { joinVehicleCluster, sameReplayVehicle, type VehicleCluster } from "../lib/replay/replay3dHelpers";
 import type { TelemetryMode, TelemetryPlatform } from "../lib/pubg-analysis/telemetryIdentity";
 import { TelemetryFetchError } from "../lib/pubg-analysis/fetchTelemetryPayload";
 
@@ -514,4 +516,37 @@ it("잘못된 지도에서는 선수 좌표를 노출하지 않고 실제 지도
   const { result } = renderHook(() => useTelemetry("match-1", "Me", "steam", "full", "miramar"));
   await waitFor(() => expect(result.current.correctMap).toBe("Erangel"));
   expect(result.current.events).toEqual([]);
+});
+
+it("같은 차종이 나란히 달려도 2D와 3D에서 승하차 기록으로 동승자를 유지한다", async () => {
+  const ride = (name: string, relativeTimeMs: number, x: number, type = "ride") =>
+    ({ name, relativeTimeMs, x, y: 100, type, vehicle: "Urus" });
+  const events = [
+    ride("C", 0, 104), ride("A", 4000, 101), ride("A", 4090, 101, "leave"),
+    ride("A", 4091, 100), ride("B", 6000, 102),
+    ...["A", "B", "C"].map((name, i) => ({
+      type: "position", name, relativeTimeMs: 20000, x: 500 + i, y: 100, vehicleId: "Urus",
+    })),
+    ride("A", 57000, 1000, "leave"), ride("A", 57000, 1001),
+    ride("C", 57074, 950, "leave"), ride("A", 57075, 1001, "leave"),
+    ride("B", 57330, 1001, "leave"), ride("B", 57331, 1002), ride("B", 58140, 1002, "leave"),
+  ];
+  fetchTelemetryPayloadMock.mockResolvedValue({ ...telemetryPayload("match-1", "A"), events });
+  const { result } = renderHook(() => useTelemetry("match-1", "A", "steam", "full", "erangel"));
+  await waitFor(() => expect(result.current.events).toHaveLength(events.length));
+  const tracks = buildVehicleTracks(events);
+  for (const time of [20000, 57050, 7000]) {
+    act(() => result.current.setCurrentTimeMs(time));
+    const { a, b, c } = result.current.currentStates;
+    expect(a.vehicleUniqueId).toBeTruthy();
+    expect(sameReplayVehicle(a, b, a, b)).toBe(true);
+    expect(sameReplayVehicle(a, c, a, c)).toBe(false);
+    const clusters: VehicleCluster[] = [];
+    for (const rider of [a, b, c]) {
+      const v = vehicleAt(tracks.get(rider.name.toLowerCase()), time)!;
+      expect(v.unique).toBe(rider.vehicleUniqueId);
+      joinVehicleCluster(clusters, { name: rider.name, vehicleId: v.id!, uniqueId: v.unique, x: 0, z: 0 });
+    }
+    expect(clusters.map(c => c.riders)).toEqual([2, 1]);
+  }
 });

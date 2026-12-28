@@ -1,5 +1,3 @@
-import { FIGHT_LEAD_IN_MS, nextFightSeekMs } from "@/lib/replay/replayEngagements";
-
 import type { ReplayLoop } from "@/lib/replay/replayShortcuts";
 
 export type LoopControls = {
@@ -7,22 +5,17 @@ export type LoopControls = {
   setLoopRange: (range: ReplayLoop | null) => void;
 };
 
-export function FightControls({ markers, getMomentMs, loopRange, setLoopRange, max, starts, time, seek, speed, formatTime, deathMs, setPlaying, setSpeed }: LoopControls & {
+export function FightControls({ markers, getMomentMs, loopRange, setLoopRange, max, time, seek, formatTime, deathMs, setPlaying, setSpeed }: LoopControls & {
   markers?: readonly { relativeTimeMs: number; type: string; attacker?: string; attackerName?: string; victim?: string }[];
   getMomentMs: () => number;
   max: number;
   deathMs?: number;
   setPlaying: (playing: boolean) => void;
   setSpeed: (speed: number) => void;
-  speed: number;
   formatTime: (ms: number) => string;
-  starts: number[];
   time: number;
   seek: (ms: number) => void;
 }) {
-  const next = nextFightSeekMs(starts, time);
-  const previousAt = (ms: number) => starts.findLast(start => start < ms - 500 * speed && ms > 500);
-  const previous = previousAt(time);
   const style = "min-h-11 min-w-11 px-1 text-[11px] sm:px-2 sm:text-xs sm:[@media(max-height:480px)]:px-1 sm:[@media(max-height:480px)]:text-[11px] text-amber-400 disabled:text-zinc-500 whitespace-nowrap";
   return (
     <div className="flex flex-wrap items-center justify-center">
@@ -42,17 +35,7 @@ export function FightControls({ markers, getMomentMs, loopRange, setLoopRange, m
           ))}
         </select>
       )}
-      <button className={style} disabled={previous === undefined}
-        title={previous === undefined ? "이전 교전 없음" : formatTime(Math.max(0, previous - FIGHT_LEAD_IN_MS))}
-        onClick={() => {
-          const target = previousAt(getMomentMs());
-          if (target !== undefined) seek(Math.max(0, target - FIGHT_LEAD_IN_MS));
-        }}>이전 교전</button>
-      <button className={style} disabled={next === null} title={next === null ? "다음 교전 없음" : formatTime(next)}
-        onClick={() => {
-          const target = nextFightSeekMs(starts, getMomentMs());
-          if (target !== null) seek(target);
-        }}>다음 교전</button>
+      <button className={style} onClick={() => { setPlaying(false); seek(0); }}>처음으로</button>
       {deathMs !== undefined && Number.isFinite(deathMs) && deathMs >= 0 && (
         <button className={style} title={formatTime(deathMs) + " 마지막 사망 15초 전부터 1배속 재생"}
           onClick={() => {

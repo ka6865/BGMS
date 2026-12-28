@@ -100,9 +100,10 @@ it("3D도 5초 이동과 저배속을 지원하고 배속 필드의 키는 무�
 });
 
 it("교전 시작 3초 전에서 이전 교전을 누르면 한 단계 더 이동한다", async () => {
-  const { FightControls } = await import("@/components/replay/FightControls");
+  const { default: Timeline } = await import("@/components/replay/ReplayTimeline");
   const seek = vi.fn();
-  render(React.createElement(FightControls, { getMomentMs: () => 45000, loopRange: null, setLoopRange: noop, max: 60000, setSpeed: noop, setPlaying: noop, starts: [8000, 48000], time: 45000, speed: 1, formatTime: String, seek }));
+  render(React.createElement(Timeline, { ...playerProps, getMomentMs: () => 45000, fightStarts: [8000, 48000],
+    currentTimeMs: 45000, setCurrentTimeMs: seek, timelineMarkers: [], formatTime: String }));
   fireEvent.click(screen.getByText("이전 교전"));
   expect(seek).toHaveBeenCalledWith(5000);
 });
@@ -110,8 +111,7 @@ it("교전 시작 3초 전에서 이전 교전을 누르면 한 단계 더 이�
 it("3D 교전 대상이 없어도 시점 복구가 가능하다", async () => {
   const { default: HUD } = await import("@/components/replay/ReplayHUD");
   const onFrameScene = vi.fn();
-  render(React.createElement(HUD, { ...playerProps, aliveCount: 2, zones: [], onBack: noop, formatTime: String,
-    isSidebarOpen: false, onToggleSidebar: noop, followName: null, onToggleFollow: noop, canFrameCombat: false, onFrameScene }));
+  render(React.createElement(HUD, { canFrameCombat: false, onFrameScene }));
   fireEvent.click(screen.getByText("교전 시점"));
   expect(onFrameScene).not.toHaveBeenCalled();
   fireEvent.click(screen.getByText("시점 초기화"));
@@ -207,4 +207,50 @@ it("선수 패널의 방향키는 뒤의 시계를 움직이지 않고 Space 자
   fireEvent.keyDown(time, { key: " " });
   fireEvent.keyDown(time, { key: " ", repeat: true });
   expect(play).toHaveBeenCalledTimes(1);
+});
+
+it("재생 시간이 지나거나 일시 정지해도 수동으로 선택한 조작부 상태를 유지한다", () => {
+  vi.useFakeTimers();
+  const view = render(React.createElement(TelemetryPlayer, playerProps));
+  fireEvent.click(screen.getByTitle("조작부 숨기기"));
+  expect(screen.getByLabelText("조작부 표시")).toBeTruthy();
+  fireEvent.click(screen.getByLabelText("조작부 표시"));
+  view.rerender(React.createElement(TelemetryPlayer, { ...playerProps, isPlaying: true }));
+  act(() => vi.advanceTimersByTime(10000));
+  expect(screen.queryByLabelText("조작부 표시")).toBeNull();
+  fireEvent.click(screen.getByTitle("조작부 숨기기"));
+  view.rerender(React.createElement(TelemetryPlayer, playerProps));
+  fireEvent.click(screen.getByLabelText("조작부 표시"));
+  expect(screen.getByLabelText("재생")).toBeTruthy();
+});
+
+it("좌석 변경은 한 번의 탑승으로, 사망 후 같은 팀 동시 복귀는 한 건의 재투입으로 표시한다", () => {
+  const events = ([
+    { type: "create", name: "A", relativeTimeMs: 0 },
+    { type: "ride", isTeam: true, name: "A", vehicle: "car", x: 8, y: 10, relativeTimeMs: 10 },
+    { type: "leave", isTeam: true, name: "A", vehicle: "car", x: 8, y: 10, relativeTimeMs: 100 },
+    { type: "ride", isTeam: true, name: "A", vehicle: "car", x: 9, y: 10, relativeTimeMs: 101 },
+    { type: "kill", victim: "B", relativeTimeMs: 200 },
+    { type: "kill", victim: "C", relativeTimeMs: 210 },
+    { type: "recall_pending", name: "B", relativeTimeMs: 300 },
+    { type: "create", name: "B", relativeTimeMs: 5000, teamId: 17 },
+    { type: "create", name: "C", relativeTimeMs: 5014, teamId: 17 },
+  ] as const).map(event => ({ time: new Date(event.relativeTimeMs).toISOString(), x: 0, y: 0, ...event }));
+  const seek = vi.fn(), follow = vi.fn();
+  render(React.createElement(TelemetryPlayer, { ...playerProps, events, setCurrentTimeMs: seek, onFollowPlayerChange: follow }));
+  expect(screen.getAllByText("차량 탑승")).toHaveLength(1);
+  expect(screen.queryByText("차량 하차")).toBeNull();
+  const markers = () => document.querySelectorAll("[data-event-ms]:not([data-combat])");
+  expect(markers()).toHaveLength(0);
+  fireEvent.click(screen.getByText("설정"));
+  fireEvent.click(screen.getByLabelText("차량 탑승"));
+  fireEvent.click(screen.getByLabelText("재투입"));
+  expect(markers()).toHaveLength(2);
+  fireEvent.click(screen.getByLabelText("차량 탑승"));
+  expect(markers()).toHaveLength(1);
+  expect(markers()[0].getAttribute("data-event-ms")).toBe("5000");
+  fireEvent.click(screen.getByText("사건"));
+  fireEvent.click(screen.getByText("B · C"));
+  expect(seek).toHaveBeenCalledWith(5000);
+  expect(follow).toHaveBeenCalledWith("B");
 });
