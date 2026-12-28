@@ -174,6 +174,7 @@ describe('live telemetry canvas state',()=>{
     // 명중선: 피해 이벤트의 공격자 좌표(70,80) → 피해자 좌표(50,60)
     expect(context.moveTo).toHaveBeenCalledWith(70,80);
     expect(context.lineTo).toHaveBeenCalledWith(50,60);
+    expect(context.arc).toHaveBeenCalledWith(30,40,7,0,Math.PI*2);
     // 무피해·원인 미상·자기 피해·출혈은 선을 그리지 않는다.
     expect(context.moveTo).not.toHaveBeenCalledWith(71,81);
     expect(context.moveTo).not.toHaveBeenCalledWith(72,82);

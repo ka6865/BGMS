@@ -495,7 +495,17 @@ export const TelemetryCanvasLayer = ({
             }
             // 자기장·낙하처럼 공격자와 피해자가 같은 피해는 명중선을 그리지 않는다.
             if (!ev.attackerName || ev.attackerName === ev.victimName) return;
-            if (ev.cause !== "gun" || ageMs >= hitDuration) return;
+            if (ageMs >= hitDuration) return;
+            if (ev.cause === undefined) {
+              if (!ev.victimName || hidden(ev.victimName)) return;
+              ctx.beginPath();
+              ctx.arc(pt.x, pt.y, 7, 0, Math.PI * 2);
+              ctx.strokeStyle = `rgba(255, 193, 77, ${1 - ageMs / hitDuration})`;
+              ctx.lineWidth = 2;
+              ctx.stroke();
+              return;
+            }
+            if (ev.cause !== "gun") return;
             if (!Number.isFinite(ev.attackerX) || !Number.isFinite(ev.attackerY)) return;
             const from = getPoint(ev.attackerY, ev.attackerX);
             const op = 1 - ageMs / hitDuration;

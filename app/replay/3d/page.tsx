@@ -1125,7 +1125,7 @@ function Replay3DContent() {
     // [I-Tracer] 명중선 풀. 공격자 위치에서 피해자 위치까지 짧게 그렸다가 사라진다.
     const tracerPool: THREE.Line[] = [];
     for (let i = 0; i < TRACER_POOL_SIZE; i++) {
-      const tracerGeo = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3()]);
+      const tracerGeo = new THREE.BufferGeometry().setFromPoints(Array.from({ length: 5 }, () => new THREE.Vector3()));
       const tracer = new THREE.Line(tracerGeo, new THREE.LineBasicMaterial({
         transparent: true,
         opacity: 0,
@@ -1614,20 +1614,31 @@ function Replay3DContent() {
       const ev = damageEvents[index];
       const elapsed = currentTimeMs - ev.relativeTimeMs;
       if (elapsed >= tracerDurationMs) break;
-      if (ev.type !== "damage" || ev.cause !== "gun") continue;
-      if (![ev.attackerX, ev.attackerY, ev.x, ev.y].every(Number.isFinite)) continue;
+      if (ev.type !== "damage" || !Number.isFinite(ev.x) || !Number.isFinite(ev.y)) continue;
+      const impactOnly = ev.cause === undefined;
+      if (impactOnly ? hiddenPlayers.has(ev.victimName) :
+        ev.cause !== "gun" || !Number.isFinite(ev.attackerX) || !Number.isFinite(ev.attackerY)) continue;
       if (hiddenPlayers.has(ev.attackerName) && hiddenPlayers.has(ev.victimName)) continue;
       const tracer = tracerPool[tracerIndex++];
       const tracerAttr = tracer.geometry.attributes.position;
-      const from = convertTo3D(ev.attackerX, ev.attackerY, ev.attackerZ || 0, altitudeScale);
       const to = convertTo3D(ev.x, ev.y, ev.z || 0, altitudeScale);
-      if (!Number.isFinite(ev.attackerZ)) from.y = getTerrainHeight(from.x, from.z);
       if (!Number.isFinite(ev.z)) to.y = getTerrainHeight(to.x, to.z);
-      tracerAttr.setXYZ(0, from.x, from.y + 0.15, from.z);
-      tracerAttr.setXYZ(1, to.x, to.y + 0.15, to.z);
+      tracer.geometry.setDrawRange(0, impactOnly ? 5 : 2);
+      if (impactOnly) {
+        // 원인 없는 구형 피해는 피해 지점의 마름모만 표시한다.
+        for (let j = 0; j < 5; j++) {
+          const angle = j * Math.PI / 2;
+          tracerAttr.setXYZ(j, to.x + 0.13 * Math.cos(angle), to.y + 0.15, to.z + 0.13 * Math.sin(angle));
+        }
+      } else {
+        const from = convertTo3D(ev.attackerX, ev.attackerY, ev.attackerZ ?? 0, altitudeScale);
+        if (!Number.isFinite(ev.attackerZ)) from.y = getTerrainHeight(from.x, from.z);
+        tracerAttr.setXYZ(0, from.x, from.y + 0.15, from.z);
+        tracerAttr.setXYZ(1, to.x, to.y + 0.15, to.z);
+      }
       tracerAttr.needsUpdate = true;
       const material = tracer.material as THREE.LineBasicMaterial;
-      material.color.setHex(players.find((p) => p.name === ev.attackerName)?.isTeam ? 0x3ee6c8 : 0xffb020);
+      material.color.setHex(impactOnly ? 0xffc14d : players.find((p) => p.name === ev.attackerName)?.isTeam ? 0x3ee6c8 : 0xffb020);
       material.opacity = 1 - elapsed / tracerDurationMs;
       tracer.visible = true;
     }
