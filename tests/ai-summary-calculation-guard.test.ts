@@ -131,7 +131,7 @@ function damageRow(overrides: Partial<SummaryEvidenceInput> = {}): SummaryEviden
   };
 }
 
-const topics = ["교전 주도권", "복수 성공률 및 백업", "화력"];
+const topics = ["교전 주도권", "기절 후 대응", "화력"];
 
 function buildCards(rows: SummaryEvidenceInput[]) {
   return buildSummaryCards({ topics, evidence: rows, context });

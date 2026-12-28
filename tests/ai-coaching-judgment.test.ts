@@ -69,13 +69,11 @@ describe('coaching judgment regression corpus', () => {
     expect(team.weakness).toContain('보류');
   });
 
-  it('keeps measured zero and practice advice distinct from unavailable rescue rates', () => {
+  it.each([0, 3])('연막 구출률은 관측값이 있어도 말하지 않고 연습 조언은 남긴다 (아군 기절 %s회)', (teammateKnocks) => {
     const input = { briefFeedback: ['연막 구출률은 0%입니다.'], actionItems: [{ desc: '아군이 기절하면 연막 사용이 가능한지 확인해 보세요.' }] };
-    const observed = JSON.parse(applyMatchAiEvidencePolicy(JSON.stringify(input), { tradeStats: { teammateKnocks: 3, smokeRescues: 0 } }));
-    expect(observed).toEqual(input);
-    const unavailable = JSON.parse(applyMatchAiEvidencePolicy(JSON.stringify(input), { tradeStats: { teammateKnocks: 0, smokeRescues: 0 } }));
-    expect(unavailable.briefFeedback[0]).toContain('보류');
-    expect(unavailable.actionItems).toEqual(input.actionItems);
+    const result = JSON.parse(applyMatchAiEvidencePolicy(JSON.stringify(input), { tradeStats: { teammateKnocks, smokeRescues: 0 } }));
+    expect(result.briefFeedback[0]).toContain('보류');
+    expect(result.actionItems).toEqual(input.actionItems);
   });
 
   it.each([

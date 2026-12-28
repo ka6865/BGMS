@@ -6,6 +6,7 @@ import Link from "next/link";
 import { Post } from "@/types/board";
 import { PenLine } from "lucide-react";
 import { trackEvent } from "@/lib/analytics";
+import { rememberBoardList } from "@/lib/board/listLocation";
 import PostItem from "./PostItem";
 import BoardSearch from "./BoardSearch";
 import BoardPagination from "./BoardPagination";
@@ -122,6 +123,9 @@ export default function BoardListClient({
     return `/board?${params.toString()}`;
   };
 
+  const listPath = buildPageLink(currentPage);
+  useEffect(() => rememberBoardList(listPath, posts.map((post) => post.id)), [listPath, posts]);
+
   return (
     <div className="w-full flex justify-center pb-20">
       <div className="w-full max-w-[1320px] px-4 min-[1880px]:grid min-[1880px]:grid-cols-[160px_minmax(0,900px)_160px] min-[1880px]:justify-center min-[1880px]:gap-5">
@@ -134,26 +138,26 @@ export default function BoardListClient({
               const isActive = currentFilter === f;
               const href = f === "전체" ? "/board" : `/board?f=${f}`;
                 return (
-                  <Link key={f} href={href} className="shrink-0">
-                    <button
-                      className={`px-4 py-2 rounded-lg border text-[13px] whitespace-nowrap transition-all duration-200 ${
+                  <Link key={f} href={href} prefetch={false} aria-current={isActive ? "page" : undefined} className="shrink-0 rounded-lg">
+                    <span
+                      className={`block px-4 py-2 rounded-lg border text-[13px] whitespace-nowrap transition-all duration-200 ${
                         isActive
                           ? "border-[#F2A900] bg-[#F2A900] text-black font-extrabold shadow-[0_0_15px_rgba(242,169,0,0.3)]"
-                          : "border-white/5 bg-white/5 text-white/40 hover:bg-white/10 hover:text-white/70"
+                          : "border-white/5 bg-white/5 text-white/65 hover:bg-white/10 hover:text-white/70"
                       }`}
                     >
                       {f}
-                    </button>
+                    </span>
                   </Link>
                 );
               })}
             </div>
 
-            <Link href="/board/write" className="shrink-0">
-              <button className="flex items-center gap-2 px-5 py-2 bg-[#F2A900] border-none rounded-lg font-black text-[14px] text-black hover:bg-[#d4940a] active:scale-95 transition-all shadow-[0_4px_12px_rgba(242,169,0,0.2)]">
+            <Link href="/board/write" prefetch={false} className="shrink-0 rounded-lg">
+              <span className="flex items-center gap-2 px-5 py-2 bg-[#F2A900] border-none rounded-lg font-black text-[14px] text-black hover:bg-[#d4940a] active:scale-95 transition-all shadow-[0_4px_12px_rgba(242,169,0,0.2)]">
                 <PenLine size={16} strokeWidth={3} />
                 글쓰기
-              </button>
+              </span>
             </Link>
           </div>
 

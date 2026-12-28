@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 import { buildSquadAiCoachingPrompt } from "@/lib/pubg-analysis/squadAiCoachingPrompt";
 import { applySquadEvidencePolicy } from "@/lib/pubg-analysis/squadAiEvidence";
 import {
-  isSquadReviveRateEvaluable,
   isSquadTradeLatencyEvaluable,
   SQUAD_MIN_KNOCKS,
   SQUAD_MIN_TRADE_KILLS,
@@ -34,11 +33,13 @@ const roleProfiles = [
   { name: "MiaeQ_Q", role: "전술가", roleDesc: "운영", avgDamage: 139, avgKills: 1.2, avgAssists: 0.2, avgDbnos: 0.8, totalDamage: 695, totalKills: 6, shares: { damage: 27, kill: 33, assist: 33, dbno: 31 } },
 ];
 
-function promptFor(style: "spicy" | "mild", statsOverrides: Record<string, unknown> = {}) {
+const PERFORMANCE = { matchCount: 5, grade: "B" as const, score: 57, provisional: true, enemyDowns: 21, teamDowns: 14, avgPlace: 6.4, avgPlaceRatio: 0.4, wins: 1, firstDowns: null };
+
+function promptFor(style: "spicy" | "mild", statsOverrides: Record<string, unknown> = {}, performance: typeof PERFORMANCE | null = null) {
   return buildSquadAiCoachingPrompt({
     groupKey: "듀오 · MiaeQ_Q",
     stats: stats(statsOverrides),
-    scores: { formation: null, backupSpeed: null, survivalCare: null, focusFire: null, teamWipe: null },
+    performance,
     roleProfiles,
     nickname: "KangHeeSung_",
     coachingStyle: style,
@@ -62,13 +63,6 @@ describe("squad sample thresholds", () => {
     expect(isSquadTradeLatencyEvaluable(stats({ totalTradeKills: null }))).toBe(false);
     expect(isSquadTradeLatencyEvaluable(stats({ totalTradeKills: undefined }))).toBe(false);
     expect(isSquadTradeLatencyEvaluable(stats({ avgTradeLatency: null, totalTradeKills: 5 }))).toBe(false);
-  });
-
-  it("treats the revive rate as evaluable only with five knocks and revives within knocks", () => {
-    expect(isSquadReviveRateEvaluable(stats({ totalTeammateKnocks: 4, totalRevives: 1 }))).toBe(false);
-    expect(isSquadReviveRateEvaluable(stats({ totalTeammateKnocks: 5, totalRevives: 1 }))).toBe(true);
-    expect(isSquadReviveRateEvaluable(stats({ totalTeammateKnocks: 5, totalRevives: 6 }))).toBe(false);
-    expect(isSquadReviveRateEvaluable(stats({ totalTeammateKnocks: null }))).toBe(false);
   });
 });
 
@@ -104,37 +98,24 @@ describe("squad prompt backup gate", () => {
     });
     expect(picks.map((item) => item.id)).not.toContain("backup_slow");
   });
-
-  it("does not put the backup score into the report when the sample is short", () => {
-    const { prompt } = buildSquadAiCoachingPrompt({
-      groupKey: "g", stats: stats({ totalTradeKills: 1 }),
-      scores: { formation: 70, backupSpeed: 75, survivalCare: 80, focusFire: 76, teamWipe: 65 },
-      roleProfiles, nickname: "KangHeeSung_", coachingStyle: "spicy", benchmarkStats: benchmark, matchCount: 5, teamMode: "duo",
-    });
-    expect(prompt).toContain("- 백업 속도 점수: 표본 부족으로 평가하지 않음");
-  });
 });
 
-describe("squad prompt revive and smoke gate", () => {
-  it("hides the global revive rate when the knock sample is short", () => {
-    const { prompt, systemInstruction } = promptFor("spicy", { totalTeammateKnocks: 4, totalRevives: 2 });
-    expect(prompt).not.toContain("34.6%");
-    expect(prompt).toContain("- 전체 팀 평균 부활 성공률: 표본 부족으로 비교하지 않음 (아군 기절 4회, 5회 이상 필요)");
-    expect(systemInstruction).toContain("Revive rate is NOT evaluable for this squad (fewer than 5 measured knocks).");
+describe("팀 성적과 기절 후 대응 재료", () => {
+  it.each(["spicy", "mild"] as const)("비율과 전체 평균 비교 없이 횟수만 넘긴다 (%s)", (style) => {
+    const { prompt, systemInstruction } = promptFor(style, { totalTeammateKnocks: 12, totalRevives: 4, totalSmokeRescues: 3,
+      knockResponse: { matchCount: 5, assessable: 10, responded: 7, revives: 4, trades: 4, both: 1, impossible: 2 } }, PERFORMANCE);
+    expect(prompt).toContain("- 팀 성적: B 등급, 57점 (경기가 적어 임시)");
+    expect(prompt).toContain("적을 눕힌 횟수 21번, 우리 팀이 누운 횟수 14번");
+    expect(prompt).toContain("- 순위: 5경기 평균 6.4위, 우승 1회");
+    expect(prompt).toContain("손쓸 수 있었던 아군 기절 10번 중 7번 대응 (살림 4번, 눕힌 적을 잡음 4번");
+    expect(prompt).not.toMatch(/34\.6%|3\.9%|부활 성공률|복수 성공률|구출률|딜 균형|소생 점수/);
+    expect(systemInstruction).toContain("Never state or derive a revive, rescue, smoke-rescue or trade success rate");
   });
 
-  it("shows the team revive rate next to the global rate when the knock sample is enough", () => {
-    const { prompt, systemInstruction } = promptFor("mild", { totalTeammateKnocks: 10, totalRevives: 4 });
-    expect(prompt).toContain("- 전체 팀 평균 부활 성공률: 34.6% (우리 팀 부활 성공률: 40%, 아군 기절 10회 중 4회 부활)");
-    expect(systemInstruction).not.toContain("Revive rate is NOT evaluable");
-  });
-
-  it("never prints the global smoke rate, since no team smoke rate is computed to compare with", () => {
-    for (const style of ["spicy", "mild"] as const) {
-      const { prompt } = promptFor(style, { totalTeammateKnocks: 12, totalSmokeRescues: 3 });
-      expect(prompt).not.toContain("3.9%");
-      expect(prompt).toContain("팀 연막 구출률은 산출하지 않으므로 비교하지 않음");
-    }
+  it("기록이 없으면 평가하지 않음으로 적는다", () => {
+    const { prompt } = promptFor("spicy");
+    expect(prompt).toContain("- 등급을 낼 만큼 기록이 없어 평가하지 않음");
+    expect(prompt).toContain("- 기록 없음. 평가하지 않음");
   });
 });
 

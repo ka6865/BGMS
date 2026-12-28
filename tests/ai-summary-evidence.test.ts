@@ -2,31 +2,36 @@ import { describe, expect, it } from 'vitest';
 import { buildSummaryCardEvidence } from '../lib/pubg-analysis/aiSummaryCardEvidence';
 
 describe('server summary card evidence', () => {
-  it('keeps utility composition, rescue attempts, and rescue success separate', () => {
-    const rows = buildSummaryCardEvidence({ totalUtilityThrows: 17, totalObservedSmokes: 8, totalLethalThrows: 8, totalObservedRescueSmokes: 1, totalTeammateKnocks: 5, totalSmokeRescues: 0 }, {
-      sampleCount: 42, avgSmokeRate: 5.55555555555556, metricSampleCounts: { avgSmokeRate: 36 },
+  it('기절 후 대응은 소생과 눕힌 적 처치를 합친 기록만 보이고 비교 평균을 붙이지 않는다', () => {
+    const rows = buildSummaryCardEvidence({ mLen: 5, totalUtilityThrows: 17, totalObservedSmokes: 8, totalLethalThrows: 8,
+      knockResponse: { matchCount: 5, assessable: 8, responded: 3, revives: 2, trades: 1, impossible: 1 }, metricMatchCounts: { knock_response: 5 } }, {
+      sampleCount: 42, avgSmokeRate: 5.5, avgTradeRate: 14, metricSampleCounts: { avgSmokeRate: 36, avgTradeRate: 36 },
     });
     expect(rows.find(row => row.metricId === 'utility_throws')).toMatchObject({ userValue: '17회', benchmarkValue: null });
     expect(rows.find(row => row.metricId === 'utility_smokes')?.userValue).toBe('8회');
     expect(rows.find(row => row.metricId === 'utility_lethal_throws')?.userValue).toBe('8회');
-    expect(rows.find(row => row.metricId === 'smoke_rescue_attempts')?.userValue).toBe('1회');
-    expect(rows.find(row => row.metricId === 'smoke_opportunity_rate')).toMatchObject({ userValue: '0.0%', benchmarkValue: '5.6%', numerator: 0, denominator: 5, sampleCount: 36 });
+    expect(rows.find(row => row.metricId === 'knock_response')).toMatchObject({ userValue: '37.5%', benchmarkValue: null, numerator: 3, denominator: 8, unavailableReason: expect.stringContaining('똑같이 세고') });
+    // 이전 계산 경기만 있으면 소생 횟수로 추정하지 않고 측정 불가로 둔다.
+    expect(buildSummaryCardEvidence({ mLen: 5, knockResponse: null, totalRevCount: 3, totalTeammateKnocks: 5, metricMatchCounts: { knock_response: 0 } }, null)
+      .find(row => row.metricId === 'knock_response')?.userValue).toBeNull();
+    // 예전 비율은 더 이상 근거로 만들지 않는다.
+    expect(rows.map(row => row.metricId)).not.toEqual(expect.arrayContaining([expect.stringMatching(/smoke_opportunity_rate|trade_success_rate|revive_rate/)]));
     // 내 관측이 5건 미만인 비율은 비교 평균과 견주지 않는다.
-    expect(buildSummaryCardEvidence({ totalTeammateKnocks: 4, totalSmokeRescues: 0 }, { sampleCount: 42, avgSmokeRate: 5.5, metricSampleCounts: { avgSmokeRate: 36 } })
-      .find(row => row.metricId === 'smoke_opportunity_rate')).toMatchObject({ userValue: '0%', benchmarkValue: null, sampleCount: null, unavailableReason: '내 관측이 4건이라 비교 평균과 견주지 않습니다.' });
+    expect(buildSummaryCardEvidence({ totalInitiativeAttempts: 4, totalInitiativeSuccess: 0 }, { sampleCount: 42, avgInitiativeRate: 5.5, metricSampleCounts: { avgInitiativeRate: 36 } })
+      .find(row => row.metricId === 'initiative_rate')).toMatchObject({ userValue: '0%', benchmarkValue: null, sampleCount: null, unavailableReason: '내 관측이 4건이라 비교 평균과 견주지 않습니다.' });
     expect(buildSummaryCardEvidence({}, null).find(row => row.metricId === 'utility_smokes')?.userValue).toBeNull();
   });
   it('distinguishes missing, partial, and observed zero opportunity records', () => {
     const rows = buildSummaryCardEvidence({
       mLen: 4, avgDamage: 0, totalUtilityThrows: null,
       totalDuelWins: 0, totalDuelLosses: 0, avgDuelWinRate: null,
-      totalTradeKills: 0, totalTeammateKnocks: 0,
-      metricMatchCounts: { damage_average: 1, utility_throws: 3, duel_win_rate: 0, trade_success_rate: 4 },
+      knockResponse: { matchCount: 4, assessable: 0, responded: 0, revives: 0, trades: 0, impossible: 0 },
+      metricMatchCounts: { damage_average: 1, utility_throws: 3, duel_win_rate: 0, knock_response: 4 },
     }, null);
     expect(rows.find(row => row.metricId === 'damage_average')).toMatchObject({ userValue: '0', userMatchCount: 1 });
     expect(rows.find(row => row.metricId === 'utility_throws')).toMatchObject({ userValue: null, userMatchCount: 3, unavailableReason: '선택된 4경기 중 3경기만 기록이 확인되어 전체 합계·비율을 표시하지 않습니다.' });
     expect(rows.find(row => row.metricId === 'duel_win_rate')).toMatchObject({ userValue: null, userMatchCount: 0, unavailableReason: '이 지표를 측정할 수 있는 기록이 없습니다.' });
-    expect(rows.find(row => row.metricId === 'trade_success_rate')).toMatchObject({ userValue: null, userMatchCount: 4, unavailableReason: '해당 지표를 계산할 기회가 관측되지 않았습니다.' });
+    expect(rows.find(row => row.metricId === 'knock_response')).toMatchObject({ userValue: null, userMatchCount: 4, unavailableReason: '해당 지표를 계산할 기회가 관측되지 않았습니다.' });
   });
   it('explains absent successful revenge and kill-composition samples without calling them failures', () => {
     const rows = buildSummaryCardEvidence({
@@ -49,8 +54,8 @@ describe('server summary card evidence', () => {
   it('never turns absent opportunities or undersampled comparisons into zero evidence', () => {
     const rows = buildSummaryCardEvidence(stats, { sampleCount: 10, avgDamage: 300, metricSampleCounts: { avgDamage: 4 } });
     expect(rows.find(row => row.metricId === 'damage_average')?.benchmarkValue).toBeNull();
-    expect(rows.find(row => row.metricId === 'smoke_opportunity_rate')).toMatchObject({ userValue: null, denominator: 0 });
-    expect(rows.find(row => row.metricId === 'trade_success_rate')?.userValue).toBeNull();
+    expect(rows.find(row => row.metricId === 'duel_win_rate')).toMatchObject({ userValue: null, denominator: 0 });
+    expect(rows.find(row => row.metricId === 'knock_response')?.userValue).toBeNull();
   });
   it('preserves valid benchmark zero and formats rates without floating point tails', () => {
     const rows = buildSummaryCardEvidence(stats, { sampleCount: 40, avgDamage: 0, avgInitiativeRate: 61.2647058823529, metricSampleCounts: { avgDamage: 30, avgInitiativeRate: 30 } });
@@ -73,12 +78,12 @@ describe('server summary card evidence', () => {
       { sampleCount: 94, avgIsolationIndex: 1.0967741935483886, metricSampleCounts: { avgIsolationIndex: 93 } })
       .find(row => row.metricId === 'isolation_average');
     expect(isolation).toMatchObject({ userValue: '0.28', benchmarkValue: '1.10' });
-    const trade = buildSummaryCardEvidence({ ...stats, totalTradeKills: 2, totalTeammateKnocks: 8 },
-      { sampleCount: 40, avgTradeRate: 14.3, metricSampleCounts: { avgTradeRate: 30 } })
-      .find(row => row.metricId === 'trade_success_rate');
-    expect(trade).toMatchObject({ userValue: '25.0%', benchmarkValue: '14.3%' });
-    const userOnly = buildSummaryCardEvidence({ ...stats, totalTradeKills: 2, totalTeammateKnocks: 8 }, null)
-      .find(row => row.metricId === 'trade_success_rate');
+    const initiative = buildSummaryCardEvidence({ ...stats, totalInitiativeSuccess: 2, totalInitiativeAttempts: 8 },
+      { sampleCount: 40, avgInitiativeRate: 14.3, metricSampleCounts: { avgInitiativeRate: 30 } })
+      .find(row => row.metricId === 'initiative_rate');
+    expect(initiative).toMatchObject({ userValue: '25.0%', benchmarkValue: '14.3%' });
+    const userOnly = buildSummaryCardEvidence({ ...stats, totalInitiativeSuccess: 2, totalInitiativeAttempts: 8 }, null)
+      .find(row => row.metricId === 'initiative_rate');
     expect(userOnly?.userValue).toBe('25%');
   });
   it('keeps a benchmark under the comparison sample threshold user-only with a reason', () => {

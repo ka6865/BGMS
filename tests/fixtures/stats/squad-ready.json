@@ -20,15 +20,17 @@
         "avgTradeLatency": 1000,
         "totalSmokeRescues": 1,
         "totalRevives": 1,
-        "avgCoverRate": 0.5,
-        "totalTeamWipes": 1
+        "totalTeammateKnocks": 14,
+        "totalTradeKills": 5,
+        "knockResponse": { "matchCount": 2, "assessable": 9, "responded": 7, "revives": 5, "trades": 4, "both": 2, "impossible": 2 },
+        "avgCoverRate": null,
+        "totalTeamWipes": null
       },
-      "scores": {
-        "formation": 80,
-        "backupSpeed": 81,
-        "survivalCare": 82,
-        "focusFire": 83,
-        "teamWipe": 84
+      "scores": { "fightBalance": 78, "placement": 63 },
+      "performance": {
+        "matchCount": 3, "grade": "A", "score": 71, "provisional": true, "enemyDowns": 21, "teamDowns": 12,
+        "avgPlace": 4.3, "avgPlaceRatio": 0.27, "wins": 1,
+        "firstDowns": { "matchCount": 3, "us": 4, "usAhead": 1, "them": 7, "themAhead": 6 }
       },
       "roleProfiles": [
         {
@@ -69,16 +71,11 @@
         "avgTradeLatency": 1400,
         "totalSmokeRescues": 2,
         "totalRevives": 2,
-        "avgCoverRate": 0.65,
-        "totalTeamWipes": 2
+        "avgCoverRate": null,
+        "totalTeamWipes": null
       },
-      "scores": {
-        "formation": 70,
-        "backupSpeed": 71,
-        "survivalCare": 72,
-        "focusFire": 73,
-        "teamWipe": 74
-      },
+      "scores": { "fightBalance": null, "placement": null },
+      "performance": null,
       "roleProfiles": [
         {
           "name": "FixturePlayer",

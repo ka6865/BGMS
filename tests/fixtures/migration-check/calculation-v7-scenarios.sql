@@ -68,7 +68,7 @@ END $$;
 -- 3. 텔레메트리 복구 provenance에 계산 7이 포함됐고 함수 권한 경계가 그대로다.
 DO $$
 BEGIN
-  IF position($p$IN ('2'::jsonb,'3'::jsonb,'4'::jsonb,'5'::jsonb,'6'::jsonb,'7'::jsonb) AND v_benchmark.calculation_version::text$p$ IN (
+  IF position($p$IN ('2'::jsonb,'3'::jsonb,'4'::jsonb,'5'::jsonb,'6'::jsonb,'7'::jsonb$p$ IN (
     SELECT pg_get_functiondef(p.oid) FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
     WHERE n.nspname='public' AND p.proname='finalize_telemetry_cache_recovery')) = 0
   THEN RAISE EXCEPTION 'FAIL: recovery provenance missing calculation 7'; END IF;

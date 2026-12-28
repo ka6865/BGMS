@@ -11,7 +11,7 @@ import {
   squadWithheldCopy,
 } from "@/lib/pubg-analysis/squadAiPolicy";
 
-const METRIC_LABELS = ["대열 유지", "백업 속도", "연막 구출", "아군 소생", "엄호·집중사격", "전멸 기여", "생존 케어"];
+const METRIC_LABELS = ["대열 유지", "백업 속도", "연막 구출", "아군 소생", "엄호·집중사격", "전멸 기여"];
 
 // 측정값이 전부 없는 팀이다. 모든 평가 지표가 보류 대상이 된다.
 const EMPTY_STATS = {

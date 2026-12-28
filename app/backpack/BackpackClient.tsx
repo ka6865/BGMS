@@ -273,7 +273,7 @@ export default function BackpackSimulator() {
         const item = prev.find(i => i.id === id);
         if (!item) return prev;
         const weightDiff = (newQty - item.quantity) * item.weight;
-        if (backpackWeight + weightDiff > maxBackpackCapacity) {
+        if (weightDiff > 0 && backpackWeight + weightDiff > maxBackpackCapacity) {
           toast.error("배낭 용량이 부족합니다!");
           return prev;
         }
@@ -284,7 +284,7 @@ export default function BackpackSimulator() {
         const item = prev.find(i => i.id === id);
         if (!item) return prev;
         const weightDiff = (newQty - item.quantity) * item.weight;
-        if (trunkWeight + weightDiff > maxTrunkCapacity) {
+        if (weightDiff > 0 && trunkWeight + weightDiff > maxTrunkCapacity) {
           toast.error("트렁크 용량이 부족합니다!");
           return prev;
         }
@@ -376,6 +376,10 @@ export default function BackpackSimulator() {
       });
     }
 
+    const [label, weight, capacity] = target === 'backpack'
+      ? ["배낭", backpackWeight, maxBackpackCapacity] as const
+      : ["트렁크", trunkWeight, maxTrunkCapacity] as const;
+    toast.success(`${item.name} 담음 · ${label} ${(weight + item.weight * qty).toFixed(1)}/${capacity}`, { id: "backpack-add" });
     trackBackpackSuccessOnce();
   };
 
@@ -488,14 +492,14 @@ export default function BackpackSimulator() {
             </div>
           </div>
 
-          {/* 중간: 인벤토리 목록 */}
-          <div className="xl:col-span-5 flex flex-col gap-8">
+          {/* 중간: 인벤토리 목록. 모바일에서는 담을 아이템 목록을 먼저 보여 준다. */}
+          <div className="order-last xl:order-none xl:col-span-5 flex flex-col gap-8">
             <div className="grid grid-cols-1 md:grid-cols-2 gap-8 flex-1">
               <div 
                 onDragOver={(e) => { e.preventDefault(); setDropTarget('backpack'); }}
                 onDragLeave={() => setDropTarget(null)}
                 onDrop={(e) => handleDrop(e, 'backpack')}
-                className={`bg-[#1a1a1a]/80 backdrop-blur-md rounded-[2.5rem] border transition-all duration-300 flex flex-col overflow-hidden min-h-[600px] shadow-2xl ${dropTarget === 'backpack' ? 'border-[#F2A900] scale-[1.02] bg-[#F2A900]/10' : 'border-white/5'}`}
+                className={`bg-[#1a1a1a]/80 backdrop-blur-md rounded-[2.5rem] border transition-all duration-300 flex flex-col overflow-hidden min-h-[200px] xl:min-h-[600px] shadow-2xl ${dropTarget === 'backpack' ? 'border-[#F2A900] scale-[1.02] bg-[#F2A900]/10' : 'border-white/5'}`}
               >
                 <div className="p-6 bg-white/5 border-b border-white/5 flex justify-between items-center">
                   <span className="font-black text-[14px] tracking-[0.05em] text-[#F2A900] uppercase">
@@ -516,7 +520,7 @@ export default function BackpackSimulator() {
                       removeFromInventory={removeFromInventory}
                     />
                   ))}
-                  {backpack.length === 0 && <div className="m-auto text-gray-700 font-black text-[11px] animate-pulse">여기로 드래그하세요</div>}
+                  {backpack.length === 0 && <div className="m-auto text-gray-400 font-bold text-xs">아이템 목록에서 담아 주세요</div>}
                 </div>
               </div>
 
@@ -524,7 +528,7 @@ export default function BackpackSimulator() {
                 onDragOver={(e) => { e.preventDefault(); setDropTarget('trunk'); }}
                 onDragLeave={() => setDropTarget(null)}
                 onDrop={(e) => handleDrop(e, 'trunk')}
-                className={`bg-[#1a1a1a]/80 backdrop-blur-md rounded-[2.5rem] border transition-all duration-300 flex flex-col overflow-hidden min-h-[600px] shadow-2xl ${dropTarget === 'trunk' ? 'border-blue-400 scale-[1.02] bg-blue-400/10' : 'border-white/5'}`}
+                className={`bg-[#1a1a1a]/80 backdrop-blur-md rounded-[2.5rem] border transition-all duration-300 flex flex-col overflow-hidden min-h-[200px] xl:min-h-[600px] shadow-2xl ${dropTarget === 'trunk' ? 'border-blue-400 scale-[1.02] bg-blue-400/10' : 'border-white/5'}`}
               >
                 <div className="p-6 bg-white/5 border-b border-white/5 flex justify-between items-center">
                   <span className="font-black text-[14px] tracking-[0.05em] text-blue-400 uppercase">
@@ -545,7 +549,7 @@ export default function BackpackSimulator() {
                       removeFromInventory={removeFromInventory}
                     />
                   ))}
-                  {trunk.length === 0 && <div className="m-auto text-gray-700 font-black text-[11px] animate-pulse">여기로 드래그하세요</div>}
+                  {trunk.length === 0 && <div className="m-auto text-gray-400 font-bold text-xs">아이템 목록에서 담아 주세요</div>}
                 </div>
               </div>
             </div>

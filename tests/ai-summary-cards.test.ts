@@ -39,7 +39,7 @@ function buildFixture(topics: readonly string[] = ["화력", "유틸리티 활�
     evidence: [
       evidence({ metricId: "damage_average", label: "평균 화력", unit: "", userValue: "0", benchmarkValue: "0", sampleCount: 12 }),
       evidence({ metricId: "utility_throws", label: "총 투척 횟수", unit: "회", userValue: "4회" }),
-      evidence({ metricId: "smoke_opportunity_rate", label: "아군 기절 대비 연막 구출률", unit: "%", userValue: "0%", benchmarkValue: "0%", sampleCount: 12, numerator: 0, denominator: 0 }),
+      evidence({ metricId: "utility_smokes", label: "연막 사용", unit: "회", userValue: "0회", benchmarkValue: "0회", sampleCount: 12, numerator: 0, denominator: 0 }),
       evidence({ metricId: "isolation_average", label: "평균 고립 지수", unit: "", userValue: "2.5" }),
     ],
   });
@@ -87,7 +87,7 @@ describe("ai summary v2 card catalog", () => {
         evidence({ metricId: "pressure_index", label: "압박 지수", unit: "", userValue: "3.03", benchmarkValue: "3.14", sampleCount: 12 }),
         evidence({ metricId: "reaction_latency", label: "평균 반응 시간", unit: "s", userValue: "0.4초", benchmarkValue: "0.6s", sampleCount: 12 }),
         evidence({ metricId: "utility_throws", label: "총 투척 횟수", unit: "회", userValue: "30회" }),
-        evidence({ metricId: "smoke_opportunity_rate", label: "연막 구출률", unit: "%", userValue: "0%", benchmarkValue: "0%", sampleCount: 12, denominator: 0 }),
+        evidence({ metricId: "utility_smokes", label: "연막 사용", unit: "회", userValue: "0회", benchmarkValue: "0회", sampleCount: 12, numerator: 0, denominator: 0 }),
       ],
     });
     expect(buildSummaryCardComparisonText(cards[0])).toBe("평균 화력은 비교 평균보다 높습니다.");
@@ -262,7 +262,7 @@ describe("ai summary v2 card catalog", () => {
   it("preserves usable cards while omitting an invented action target and withholding unavailable references", () => {
     const cards = buildFixture();
     const issues = cards.map(card => providerIssue(card));
-    issues[1].evidenceIds = ["ctx-v2:smoke_opportunity_rate"];
+    issues[1].evidenceIds = ["ctx-v2:utility_smokes"];
     const unsafeAction = "팀원과의 거리를 2.0 이하로 유지하세요.";
     const safeAction = { icon: "🎯", title: "경기 점검", desc: "다음 교전 전에 팀원의 위치를 확인하세요." };
     const result = normalizeSummaryCardFinal(providerFinal(cards, {
@@ -441,21 +441,21 @@ describe("ai summary v2 card catalog", () => {
 
   it.each([
     // 승자는 모델 선택이 아니라 비교 결과로 정한다: 모두 유리 kind, 섞이면 차이 합이 큰 쪽, 비등하면 draw, 같은 값만 있으면 null.
-    { trade: "33%", average: "17%", latency: "5s", latencyAverage: "15s", expected: "kind", mixed: false },
-    // 복수 -7%p(척도 -14)보다 백업 67% 빠름(척도 +67)이 커서 다정 승이다.
-    { trade: "10%", average: "17%", latency: "5s", latencyAverage: "15s", expected: "kind", mixed: true },
-    // 복수 +16%p(척도 +32)와 백업 33% 느림(척도 -33)이 비등하다.
-    { trade: "33%", average: "17%", latency: "20s", latencyAverage: "15s", expected: "draw", mixed: true },
-    { trade: "17%", average: "17%", latency: "15s", latencyAverage: "15s", expected: null, mixed: false },
-  ])("checks a mixed conclusion against outcome and latency directions: %j", ({ trade, average, latency, latencyAverage, expected, mixed }) => {
-    const cards = buildSummaryCards({ topics: ["복수 성공률 및 백업", "화력", "포지셔닝"], context, evidence: [
-      evidence({ metricId: "trade_success_rate", label: "복수 성공률", unit: "%", userValue: trade, benchmarkValue: average, sampleCount: 12 }),
-      evidence({ metricId: "backup_latency", label: "백업 속도", unit: "s", userValue: latency, benchmarkValue: latencyAverage, sampleCount: 4 }),
+    { rate: "33%", average: "17%", latency: "5s", latencyAverage: "15s", expected: "kind", mixed: false },
+    // 선제 -7%p(척도 -14)보다 반격 67% 빠름(척도 +67)이 커서 다정 승이다.
+    { rate: "10%", average: "17%", latency: "5s", latencyAverage: "15s", expected: "kind", mixed: true },
+    // 선제 +16%p(척도 +32)와 반격 33% 느림(척도 -33)이 비등하다.
+    { rate: "33%", average: "17%", latency: "20s", latencyAverage: "15s", expected: "draw", mixed: true },
+    { rate: "17%", average: "17%", latency: "15s", latencyAverage: "15s", expected: null, mixed: false },
+  ])("checks a mixed conclusion against outcome and latency directions: %j", ({ rate, average, latency, latencyAverage, expected, mixed }) => {
+    const cards = buildSummaryCards({ topics: ["교전 주도권", "화력", "포지셔닝"], context, evidence: [
+      evidence({ metricId: "initiative_rate", label: "선제 타격 성공률", unit: "%", userValue: rate, benchmarkValue: average, sampleCount: 12 }),
+      evidence({ metricId: "reaction_latency", label: "반격 소요 시간", unit: "s", userValue: latency, benchmarkValue: latencyAverage, sampleCount: 4 }),
       evidence({ metricId: "damage_average", label: "평균 화력", unit: "", userValue: "100", benchmarkValue: "100", sampleCount: 12 }),
     ] });
-    const provider = providerFinal(cards, { finalVerdict: "빠른 백업과 복수 성공률 사이의 조율이 필요합니다." });
+    const provider = providerFinal(cards, { finalVerdict: "빠른 반격과 선제 타격 성공률 사이의 조율이 필요합니다." });
     (provider.debateIssues as Array<Record<string, unknown>>)[0] = providerIssue(cards[0], {
-      winner: "draw", spicyOpinion: "다음 경기에서 교전 연계를 점검하세요.", evaluation: "빠른 백업과 복수 성공률 사이의 조율이 필요합니다.",
+      winner: "draw", spicyOpinion: "다음 경기에서 교전 연계를 점검하세요.", evaluation: "빠른 반격과 선제 타격 성공률 사이의 조율이 필요합니다.",
     });
     const result = normalizeSummaryCardFinal(provider, cards, { sanitizeText: (text) => text, hasUnsupportedMode: () => false });
     expect(result?.final.cards[0]).toMatchObject({ winner: expected, analysisStatus: "ready", evidence: cards[0].evidence });
@@ -573,7 +573,7 @@ describe("ai summary v2 card catalog", () => {
     expect(utility.dataStatus).toBe("user_only");
     expect(utility.question).toBe("유틸리티 활용에 대한 두 코치의 평가는?");
     expect(utility.evidenceIds).toEqual(["ctx-v2:utility_throws"]);
-    expect(utility.evidence).toContainEqual(expect.objectContaining({ metricId: "smoke_opportunity_rate", status: "unavailable", userValue: null, benchmarkValue: null }));
+    expect(utility.evidence).toContainEqual(expect.objectContaining({ metricId: "utility_smokes", status: "unavailable", userValue: null, benchmarkValue: null }));
 
     const positioning = cards[2];
     expect(positioning.dataStatus).toBe("user_only");
@@ -585,7 +585,7 @@ describe("ai summary v2 card catalog", () => {
       topics: ["유틸리티 활용", "화력", "포지셔닝"],
       context,
       evidence: [
-        evidence({ metricId: "smoke_opportunity_rate", label: "아군 기절 대비 연막 구출률", unit: "%", userValue: "0%", benchmarkValue: "0%", sampleCount: 12, numerator: 0, denominator: -1 }),
+        evidence({ metricId: "utility_smokes", label: "연막 사용", unit: "회", userValue: "0회", benchmarkValue: "0회", sampleCount: 12, numerator: 0, denominator: -1 }),
         evidence({ metricId: "damage_average", label: "평균 화력", unit: "", userValue: "100", benchmarkValue: "90", sampleCount: 0 }),
         evidence({ metricId: "isolation_average", label: "평균 고립 지수", unit: "", userValue: "1.0" }),
       ],

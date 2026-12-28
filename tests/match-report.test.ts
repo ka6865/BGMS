@@ -74,6 +74,36 @@ describe("경기 흐름 판정", () => {
     expect(report.fights[0]).toMatchObject({ opponentTeamIds: [2], dealt: 30, taken: 0, enemyDowns: 1, teamDowns: 0 });
   });
 
+  it("버전 5는 쓰러진 순서와 결말, 시작 인원, 다른 팀이 끼어든 시각을 남긴다", () => {
+    const roster = (id: string, teamId: number, names: string[]) => ({ id, type: "roster", attributes: { won: "false", stats: { rank: teamId, teamId } },
+      relationships: { participants: { data: names.map((name) => ({ type: "participant", id: `p.${name}` })) } } });
+    const participant = (name: string) => ({ id: `p.${name}`, type: "participant", attributes: { stats: { name, playerId: `account.${name}` } } });
+    const report = run([
+      groggy(50, B1, MATE), kill(51, B1, MATE),
+      damage(200, ME, A1), groggy(205, A2, ME), groggy(210, ME, A1), damage(215, B1, ME),
+      { _T: "LogPlayerRevive", _D: at(220), reviver: actor(MATE), victim: actor(ME) }, kill(222, ME, A1),
+    ], ["Me", "Mate", "EnemyA1", "EnemyA2"].map(participant), [roster("r1", 1, ["Me", "Mate"]), roster("r2", 2, ["EnemyA1", "EnemyA2"])]);
+    expect(report.version).toBe(5);
+    expect(report.fights[1]).toMatchObject({
+      downs: [{ timeMs: 205_000, side: "us", fate: "revived" }, { timeMs: 210_000, side: "them", fate: "dead" }],
+      standing: { us: 1, them: 2 }, thirdPartyMs: 215_000,
+    });
+    expect(report.fights[0]).toMatchObject({ standing: { us: 2, them: null }, thirdPartyMs: null });
+    expect(report.fightTotals).toEqual({ enemyDowns: 1, teamDowns: 2 });
+  });
+
+  it("기절 합계는 잘린 교전까지 더하고 봇은 뺀다", () => {
+    const bot: Who = { name: "Bot", teamId: 4, accountId: "ai.1" };
+    const report = run([
+      groggy(100, ME, bot),
+      damage(200, ME, A1), groggy(201, ME, bot), groggy(202, ME, A1),
+      ...Array.from({ length: 25 }, (_, index) => groggy(400 + index * 100, ME, { ...A2, name: `Enemy${index}` })),
+    ]);
+    expect(report.fights).toHaveLength(20);
+    expect(report.fights[1].downs?.map((down) => down.isBot ?? false)).toEqual([true, false]);
+    expect(report.fightTotals).toEqual({ enemyDowns: 26, teamDowns: 0 });
+  });
+
   it("자기장·낙하 피해는 교전으로 묶지 않는다", () => {
     const report = run([
       { ...damage(100, ME, ME, 5, "Damage_BlueZone"), attacker: null },

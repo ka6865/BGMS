@@ -3,7 +3,7 @@
 
 // 백업 속도는 트레이드(복수) 기록이 이 값 이상일 때만 평가한다. 한두 번의 우연으로 팀 특성을 말하지 않게 한다.
 export const SQUAD_MIN_TRADE_KILLS = 3;
-// 구조율·연막 기록은 아군 기절이 이 값 이상일 때만 비율로 평가한다.
+// 연막 구출 칭찬은 아군 기절이 이 값 이상일 때만 한다.
 export const SQUAD_MIN_KNOCKS = 5;
 
 type SampleStats = Record<string, unknown> | null | undefined;
@@ -19,11 +19,4 @@ export function isSquadTradeLatencyEvaluable(stats: SampleStats): boolean {
   const latency = finiteCount(stats?.avgTradeLatency);
   const tradeKills = finiteCount(stats?.totalTradeKills);
   return latency !== null && tradeKills !== null && tradeKills >= SQUAD_MIN_TRADE_KILLS;
-}
-
-/** 아군 기절 대비 소생률을 평가에 쓸 수 있는지 본다. 기절 표본이 기준 미만이면 false다. */
-export function isSquadReviveRateEvaluable(stats: SampleStats): boolean {
-  const revives = finiteCount(stats?.totalRevives);
-  const knocks = finiteCount(stats?.totalTeammateKnocks);
-  return revives !== null && knocks !== null && knocks >= SQUAD_MIN_KNOCKS && revives <= knocks;
 }

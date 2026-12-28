@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { SquadObservationCollector, aggregateSquadObservations } from '@/lib/pubg-analysis/squadObservations';
+import { SquadObservationCollector, aggregateSquadObservations, repeatedFirstKnocks } from '@/lib/pubg-analysis/squadObservations';
 const actor=(accountId:string,x=10000)=>({accountId,location:{x,y:10000,z:0}});
 const team=new Set(['a','b','c','d']);
 const event=(_T:string,fields:Record<string,unknown>={})=>({_T,...fields});
@@ -89,8 +89,30 @@ describe('tradeable knock aggregation',()=>{
     expect(result).toMatchObject({status:'observed',matchCount:2,knocks:12,eligibleMatchCount:1,eligibleKnocks:4,eligibleTradeKills:1});
     expect(aggregateSquadObservations([{matchId:'m2',observation:base}])).toMatchObject({eligibleMatchCount:0,eligibleKnocks:null});
   });
+  it('sums knock responses only over matches that recorded them',()=>{
+    const response={knocks:6,credits:3.5,responded:3,revives:2,trades:2,both:1,resolvedByTeam:0,impossible:2,alreadyResolved:0,noResult:1,unmeasured:0,assessable:4};
+    const rows=[{matchId:'m1',observation:{...base,knockResponse:response}},{matchId:'m2',observation:{...base,knockResponse:response}},{matchId:'m3',observation:base}];
+    expect(aggregateSquadObservations(rows).knockResponse).toEqual({matchCount:2,credits:7,assessable:8,responded:6,revives:4,trades:4,both:2,impossible:4});
+    expect(aggregateSquadObservations([rows[2]]).knockResponse).toBeNull();
+    expect(aggregateSquadObservations([{matchId:'m1',observation:{...base,knockResponse:{...response,credits:9}}}]).knockResponse).toBeNull();
+  });
   it('rejects tradeable counts that exceed their parents',()=>{
     expect(aggregateSquadObservations([{matchId:'m1',observation:{...base,eligibleKnocks:7,eligibleTradeKills:0}}]).status).toBe('missing');
     expect(aggregateSquadObservations([{matchId:'m1',observation:{...base,eligibleKnocks:4,eligibleTradeKills:3}}]).status).toBe('missing');
+  });
+});
+
+describe('반복해서 먼저 기절한 기록',()=>{
+  const match=(firstKnocks?:Array<[number,number,number]>)=>({...collect([]),...(firstKnocks?{firstKnocks}:{})});
+  it('5판·5번·팀 무너짐 3번·균등 몫의 1.3배를 모두 넘을 때만 횟수를 낸다',()=>{
+    const repeated=Array.from({length:5},(_,i)=>match(i<3?[[0,1,1]]:[[0,1,0]]));
+    expect([...repeatedFirstKnocks(repeated)]).toEqual([['a',{matchCount:5,count:5,collapsed:3}]]);
+    expect(repeatedFirstKnocks(repeated.slice(0,4)).size).toBe(0);
+    // 팀이 무너진 적이 적으면 말하지 않는다.
+    expect(repeatedFirstKnocks([...repeated.slice(0,2),match([[0,1,0]]),match([[0,1,0]]),match([[0,1,0]])]).size).toBe(0);
+    // 모두 비슷하게 먼저 눕는 팀은 한 사람을 집지 않는다.
+    expect(repeatedFirstKnocks(Array.from({length:5},()=>match([[0,1,1],[1,1,1],[2,1,1],[3,1,1]]))).size).toBe(0);
+    // 이전 계산 경기는 판수로 세지 않는다.
+    expect(repeatedFirstKnocks([...repeated.slice(0,4),match(),match()]).size).toBe(0);
   });
 });

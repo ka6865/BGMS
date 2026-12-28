@@ -268,11 +268,10 @@ describe("AI squad route stability", () => {
       { name: "Delta", totalKills: 3, shares: { damage: 20, kill: 20 }, records: null },
     ];
     for (const scenario of ["gap", "none", "wins", "same", "opposite"]) {
-      const stats = { avgIsolation: 1.5, ...(scenario === "gap" ? { totalTradeableKnocks: 20, totalTradeableTradeKills: 2 }
-        : scenario === "same" || scenario === "opposite" ? { avgTradeLatency: scenario === "same" ? 5000 : 15000, totalTradeKills: 5 } : {}) };
+      const stats = { avgIsolation: 1.5, ...(scenario === "same" || scenario === "opposite" ? { avgTradeLatency: scenario === "same" ? 5000 : 15000, totalTradeKills: 5 } : {}) };
       const fixture = squadFixture({
-        stats, scores: {}, squadGrade: null, roleProfiles: profiles,
-        benchmarkStats: { avgTradeableTradeRate: 30, avgTradeLatency: 10000 },
+        stats, scores: {}, performance: scenario === "gap" ? { enemyDowns: 12, teamDowns: 25 } : null, squadGrade: null, roleProfiles: profiles,
+        benchmarkStats: { avgTradeLatency: 10000 },
         recordedSummary: { matches: Array.from({ length: scenario === "gap" || scenario === "none" ? 3 : 5 }, (_, index) => ({ matchId: `recorded-${index}`, winPlace: scenario === "wins" ? 1 : scenario === "same" || scenario === "opposite" ? (index === 0 ? 1 : 4) : 4 })) },
       });
       mockGetSquadAnalysisData.mockResolvedValue(fixture);
@@ -290,8 +289,8 @@ describe("AI squad route stability", () => {
       expect(fresh.memberFeedbacks[2].praise).toBe(coachingStyle === "spicy" ? "팀 딜 23%와 킬 20%를 기록했네." : "팀 딜 23%와 킬 20%를 기록했습니다.");
       expect(fresh.memberFeedbacks[1].praise).toMatch(/47%.*화력/);
       if (scenario === "gap" && coachingStyle === "spicy") {
-        expect(fresh.weakness).toContain("복수 성공률 10%");
-        expect(fresh.coaching).toMatch(/면.*점검/);
+        expect(fresh.weakness).toContain("우리 팀이 누운 25번보다 적어");
+        expect(fresh.coaching).toContain("먼저 누운 교전");
       } else if (scenario === "opposite" && coachingStyle === "spicy") {
         expect(fresh.weakness).toContain("평균보다 느려.");
         expect(fresh.coaching).toMatch(/면.*확인/);

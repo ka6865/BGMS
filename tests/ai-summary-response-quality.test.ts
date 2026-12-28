@@ -193,7 +193,7 @@ describe('최근 요약 v37 응답 판정', () => {
 
   it('소표본·미미한 차이·1:1 승률을 비교 주제 후보에서 제외한다', () => {
     const stats = { avgDamage: 104, avgDuelWinRate: 20, avgMeasuredReactionLatency: '2.40s', avgPressureIndex: 5.71, metricMatchCounts: { damage_average: 4, pressure_index: 4, reaction_latency: 1 }, totalUtilityThrows: 5, avgIsolationStr: '1', avgDeathPhase: null };
-    const topics = selectSummaryDebateTopics(stats, benchmark, { userTradeRate: null });
+    const topics = selectSummaryDebateTopics(stats, benchmark);
     expect(topics).toEqual(['유틸리티 활용', '포지셔닝', '생존 운영']);
   });
 });

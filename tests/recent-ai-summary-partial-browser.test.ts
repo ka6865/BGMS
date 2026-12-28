@@ -122,10 +122,18 @@ async function clickText(page: Page, text: string) {
         return;
       }
       const record = ledger.start({ method: request.method(), url: request.url(), pathname: "/api/pubg/ai-summary", query: {}, body: JSON.parse(request.postData() ?? "{}"), semanticKey: "summary", category: "stats-api" });
+      const initiative = buildSummaryCards({
+        topics: ["교전 주도권", "화력", "포지셔닝"], context: cards[0].context, evidence: [
+          { metricId: "initiative_rate", label: "선제 타격 성공률", userValue: "60%", benchmarkValue: "70%", benchmarkLabel: "평균", unit: "%", sampleCount: 40, numerator: 6, denominator: 10 },
+          { metricId: "pressure_index", label: "압박 지수", userValue: "3.6", benchmarkValue: "3", benchmarkLabel: "평균", unit: "", sampleCount: 40 },
+        ],
+      })[0];
+      const result = [finalCards[0], { ...initiative, analysisStatus: "ready", winner: "draw", reason: "지표가 엇갈립니다.", evaluation: "무승부", kindOpinion: "압박 기록입니다.", spicyOpinion: "선제 타격 기록이야.",
+        matchCase: "비교한 5경기에서 내가 먼저 맞힌 교전 10번 중 6번이 성공으로 기록됐습니다. 최근 5번째 판(미라마) 2/2회 · 최근 6번째 판(미라마) 1/2회" }, finalCards[2]];
       const lines = [
         { type: "visuals", data: { overallTier: "A" } },
-        { type: "cards", data: cards },
-        { type: "final", data: JSON.stringify({ schemaVersion: 2, analysisStatus: "partial", cards: finalCards, retryAfterSeconds: 300, signature: null, actionItems: null, finalVerdict: "확인된 항목만 평가했습니다." }) },
+        { type: "cards", data: [cards[0], initiative, cards[2]] },
+        { type: "final", data: JSON.stringify({ schemaVersion: 2, analysisStatus: "partial", cards: result, retryAfterSeconds: 300, signature: null, actionItems: null, finalVerdict: "확인된 항목만 평가했습니다." }) },
         { type: "done", valid: true, partial: true, retryAfterSeconds: 300 },
       ];
       await request.respond({ status: 200, contentType: "application/x-ndjson", body: lines.map((line) => JSON.stringify(line)).join("\n") });
@@ -141,13 +149,16 @@ async function clickText(page: Page, text: string) {
       expect(ledger.records).toHaveLength(1);
       expect(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)).toBe(false);
       await clickText(page, "상세 분석 리포트 펼치기");
-      await clickText(page, "화력은 비슷한 조건 평균과 비교해 어떤가");
+      await clickText(page, "평균 피해량이 얼마나 앞섰고");
       await page.waitForFunction(() => document.body.innerText.includes("확인된 화력 해석입니다."));
       expect(await page.evaluate(() => document.body.innerText)).toContain("점수대 S/B+/B/C+");
       expect(await page.evaluate(() => document.body.innerText)).toContain("비교 표본 575건");
       expect(await page.evaluate(() => document.body.innerText)).toContain("300");
       expect(await page.evaluate(() => document.body.innerText)).toContain("250");
       expect(await page.evaluate(() => document.body.innerText)).toContain("착한맛 지지 항목");
+      expect(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)).toBe(false);
+      await clickText(page, "압박 지수는 높은데");
+      await page.waitForFunction(() => document.body.innerText.includes("최근 6번째 판(미라마)"), { timeout: 5000 });
       expect(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)).toBe(false);
       await page.evaluate(() => (window as unknown as { advanceSummaryTime(seconds: number): void }).advanceSummaryTime(300));
       await page.waitForFunction(() => !(document.querySelector('[role="status"] button') as HTMLButtonElement)?.disabled);

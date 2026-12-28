@@ -75,4 +75,27 @@ describe('single-match qualified reply evidence', () => {
     expect(screen.getByText('반격 소요 시간').parentElement).toHaveTextContent(expected);
     expect(screen.getAllByRole('progressbar', { name: '전투 점수' })[0]).toHaveAttribute('aria-valuenow', '30');
   });
+
+  const counts = { knocks: 4, credits: 2, assessable: 3, responded: 2, revives: 1, trades: 1, both: 0, resolvedByTeam: 0, impossible: 1, alreadyResolved: 0, noResult: 1, unmeasured: 0 };
+  const renderTeam = (calculationVersion: number, tradeStats: Record<string, unknown>, gameMode = 'squad') => {
+    const matchData = { ...structuredClone(detailReady), gameMode, calculationVersion } as unknown as MatchSummaryData;
+    Object.assign(matchData, { tradeStats: { ...matchData.tradeStats, ...tradeStats } });
+    render(createElement(MatchPerformancePanel, { matchData, isMobile: false, showTierDetails: true, onToggleTierDetails: () => {} }));
+    return screen.getAllByText('기절 후 대응')[0].parentElement!;
+  };
+
+  it('기절 후 대응은 횟수로 보이고 비율 세 줄은 없다', () => {
+    expect(renderTeam(8, { knockResponse: counts })).toHaveTextContent('3번 중 2번소생 1회 · 눕힌 적 처치 1회 · 살릴 수 없던 상황 1회 제외');
+    expect(screen.queryByText(/소생률|복수 성공률|연막 구출률|이전 기준 점수/)).not.toBeInTheDocument();
+  });
+
+  it('이전 계산 경기는 소생 횟수로 추정하지 않고 이전 기준이라고 알린다', () => {
+    expect(renderTeam(7, { knockResponse: undefined, teammateKnocks: 3, revCount: 1, tradeKills: 0 })).toHaveTextContent('기록 없음소생 1회 · 눕힌 적 처치 0회');
+    expect(screen.getByText('이전 기준 점수')).toBeInTheDocument();
+    cleanup();
+    // 솔로 배점은 그대로라 표시하지 않는다.
+    const solo = { ...structuredClone(detailReady), gameMode: 'solo', calculationVersion: 7 } as unknown as MatchSummaryData;
+    render(createElement(MatchPerformancePanel, { matchData: solo, isMobile: false, showTierDetails: true, onToggleTierDetails: () => {} }));
+    expect(screen.queryByText('이전 기준 점수')).not.toBeInTheDocument();
+  });
 });

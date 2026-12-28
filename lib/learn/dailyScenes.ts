@@ -213,7 +213,7 @@ export function buildDailySceneCandidates(source: DailyEvidence): DailyScene[] {
     const sourceIndices = [...ids.flatMap((id) => facts.find((item) => item.id === id)?.sourceIndices ?? []), ...actions.flatMap((item) => item.sourceIndices ?? [])];
     const sceneAction = fact.kind === "route" ? routeGroup.map((item) => `${timeLabel(item.timeSeconds)} ${item.text}`).join(" · ") : actionText;
     const sceneOutcome = fact.kind === "route" ? `${routeGroup.length}개 위치 표본을 ${timeLabel(fact.timeSeconds)}–${timeLabel(routeEnd)}에 관측했습니다.` : outcome;
-    const lesson = fact.kind === "revive" ? "팀원이 쓰러졌다면, 다음 이동 전에 소생 가능 여부와 합류 상태를 확인해 보세요." : undefined;
+    const lesson = fact.kind === "revive" ? "팀원이 쓰러졌다면, 살릴지 눕힌 적을 먼저 끊을지 남은 팀원과 정하고 함께 움직여 보세요." : undefined;
     const sceneSituation = fact.kind === "encounter" && encounter
       ? `${timeLabel(encounter.startSeconds)}–${timeLabel(encounter.endSeconds)} · ${firstHit ? `처음 확인된 피해 ${firstHit.actor} → ${firstHit.victim}` : "처음 확인된 교전 행동"}`
       : fact.kind === "revive" ? `${timeLabel(fact.timeSeconds)} · 소생 기록` : undefined;

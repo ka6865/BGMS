@@ -1,4 +1,5 @@
 import { isEarlyElimination } from "./benchmarkScore";
+import { myFriendlyKnocks } from "./knockResponse";
 
 // 단일 경기·최근 요약 매운맛의 비꼬는 한마디. 스쿼드(squadPunchlines)와 같이 서버가 측정값으로 고른다.
 // 한마디에는 확인된 생존 구간 외의 숫자, 의도·심리·소통·엄폐처럼 측정하지 않은 것을 쓰지 않는다. 수치는 사실 문장이 담는다.
@@ -20,6 +21,7 @@ const finite = (value: unknown): number | null => typeof value === "number" && N
 const MATCH_JABS = {
   first_five: ["첫 5분도 못 채우고 로비에서 다음 판을 준비했네.", "생존 시계가 5분을 찍기 전에 이번 판이 끝났네."],
   first_ten: ["10분을 채우기 전에 이번 판 생존 기록이 멈췄네.", "생존 시계가 10분을 찍기 전에 멈췄네."],
+  friendly_fire: ["근데 팀원은 왜 눕혀? 머리 위에 닉네임 뜨면 우리 편이야.", "팀원까지 눕혔네. 피아식별부터 하고 쏘자."],
   early_exit: ["자기장 구경도 제대로 못 하고 일찍 로비로 퇴근했네.", "낙하산 접고 짐 풀자마자 귀가한 판이었어."],
   duel_losing: ["1:1만 붙으면 상대 킬로그에 이름을 성실하게 올려 줬네.", "1:1 성적표는 거의 상대 하이라이트 영상 재료야."],
   quiet_gun: ["오래 살아남긴 했는데 총구는 끝까지 얌전했네.", "생존 시간은 긴데 딜량 칸은 관광 기록 수준이야."],
@@ -48,6 +50,7 @@ function recalledAfterDeath(match: any): boolean {
 export function matchSpicyJab(match: any): string | null {
   const stats = match?.stats ?? {};
   const seed = String(match?.matchId ?? "");
+  if (myFriendlyKnocks(match?.timeline) > 0) return pickVariant(MATCH_JABS.friendly_fire, seed);
   const damage = finite(stats.processedDamageDealt) ?? finite(stats.damageDealt);
   const survived = finite(stats.timeSurvived);
   const duels = finite(match?.duelStats?.totalDuels), wins = finite(match?.duelStats?.wins);
@@ -135,6 +138,19 @@ export function applyMatchSpicyJab(text: string, match: any): string {
       || (MATCH_HYPES.chicken as readonly string[]).includes(jab) && /우승|치킨/u.test(verdict)
     )) ? verdict : insertJab(verdict, jab));
     return withJab === parsed.finalVerdict ? text : JSON.stringify({ ...parsed, finalVerdict: withJab });
+  } catch {
+    return text;
+  }
+}
+
+const MILD_FRIENDLY_FIRE = "교전 중 팀원을 눕힌 장면도 있었습니다. 쏘기 전에 우리 편인지 한 번만 더 확인해 주세요.";
+/** 착한맛은 팀원을 눕힌 경기에만 피아식별 한마디를 붙인다. 이미 있으면 그대로 둔다(캐시 재적용). */
+export function applyMatchMildFriendlyFire(text: string, match: any): string {
+  if (!myFriendlyKnocks(match?.timeline)) return text;
+  try {
+    const parsed = JSON.parse(text);
+    if (typeof parsed?.finalVerdict !== "string" || parsed.finalVerdict.includes(MILD_FRIENDLY_FIRE)) return text;
+    return JSON.stringify({ ...parsed, finalVerdict: `${parsed.finalVerdict} ${MILD_FRIENDLY_FIRE}`.trim() });
   } catch {
     return text;
   }
@@ -393,29 +409,6 @@ const SUMMARY_METRIC_JABS: Readonly<Record<string, TieredLines>> = {
       "고립 지수만 보면 팀원이랑 국제 전화로 브리핑하겠다.",
     ],
   },
-  trade_success_rate: {
-    weak: [
-      "복수 성공률은 살짝 아쉽네.",
-      "복수 기록이 한 끗 모자랐어.",
-      "복수 성공률은 조금만 더 챙기자.",
-    ],
-    mid: [
-      "복수 성공률은 시원하게 갚았다고 하긴 어렵네.",
-      "복수 성공률이 왜 이렇게 밋밋해?",
-      "복수 성공률, 사이다 기대했는데 탄산이 좀 빠졌어.",
-      "복수 성공률에 통쾌하다는 말은 아껴 둘게.",
-      "복수 성공률 보고 나니까 복수극 제목을 바꾸고 싶네.",
-      "복수 성공률에 해피엔딩 붙이긴 어렵겠다.",
-    ],
-    strong: [
-      "복수 성공률 보니까 이건 복수극이 아니라 고구마 먹방이야.",
-      "이 성공률로 복수극 찍으면 관객이 먼저 복수하겠다.",
-      "복수 성공률이 내 뒤통수를 제대로 치네.",
-      "복수 성공률이 이러니 내 속이 다 막히네.",
-      "복수 성공률, 이래서야 예고편에 쓸 장면부터 걱정이다.",
-      "복수 성공률 보고 통쾌한 건 내 잔소리뿐이네.",
-    ],
-  },
   backup_latency: {
     weak: [
       "복수까지 반 박자 아쉽네.",
@@ -438,12 +431,6 @@ const SUMMARY_METRIC_JABS: Readonly<Record<string, TieredLines>> = {
       "갚긴 갚았지. 근데 복수할 때 할부로 긁었냐?",
       "복수는 성공했는데 이쯤 되면 지연 이자도 줘야지.",
     ],
-  },
-  // 연막 구출은 구할 수 없는 상황이 섞여 있어 강하게 놀리지 않는다.
-  smoke_opportunity_rate: {
-    weak: ["연막 구출 기록이 살짝 적었네.", "연막 구출은 한 끗 아쉬웠어.", "연막 구출이 조금 모자랐네."],
-    mid: ["연막 구출 기록이 평균보다 적었어.", "연막 구출은 조용한 편이었네.", "연막 구출 기록이 아쉬웠어."],
-    strong: ["연막 구출률 차이는 크지만 장면부터 보자.", "연막 구출률만 보고 잔소리하긴 이르지.", "연막 구출률은 차이가 커도 상황은 따져 봐야지."],
   },
 };
 const SUMMARY_HYPES: TieredLines = {

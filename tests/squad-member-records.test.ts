@@ -38,6 +38,19 @@ describe("buildSquadMemberRecords", () => {
     expect(build([{ team: [] }]).get("a")?.firstDeaths).toBeNull();
   });
 
+  it("팀원 본인이 저장한 값은 그 팀원에게만 붙이고 사람마다 경기 수를 따로 센다", () => {
+    const far = { atKnock: { nearestAliveTeammateM: 120, aliveTeammateCount: 2 }, atDeath: null };
+    const records = build([
+      { team: [], initiative_rate: 50, initiativeSampleCount: 4, mates: new Map([["b", { initiative_rate: 25, initiativeSampleCount: 8, deathContext: far }]]) },
+      { team: [], initiative_rate: 50, initiativeSampleCount: 2 },
+    ]);
+    expect(records.get("a")).toMatchObject({ initiative: { successes: 3, attempts: 6, matches: 2 }, farFromTeam: null });
+    expect(records.get("b")).toMatchObject({ initiative: { successes: 2, attempts: 8, matches: 1 }, farFromTeam: { count: 1, measured: 1 } });
+    expect(records.get("c")).toMatchObject({ initiative: null, farFromTeam: null });
+    // 시도가 많아도 한두 경기만 분석된 팀원은 지적하지 않는다.
+    expect(squadFaultCandidates([{ name: "B", records: { ...records.get("b")!, farFromTeam: null } }]).get("B")).toEqual([]);
+  });
+
   it("선제 타격은 본인에게만 붙이고 값이 없는 경기는 실패로 세지 않는다", () => {
     const records = build([
       { team: [], initiative_rate: 50, initiativeSampleCount: 4 },
@@ -85,7 +98,7 @@ describe("squadFaultCandidates", () => {
 
   it("선제 타격 성공이 시도의 절반 미만이고 시도가 6회 이상일 때만 후보가 된다", () => {
     const low = squadFaultCandidates([member("A", { firstDeaths: null, initiative: { successes: 2, attempts: 8, matches: 3 }, farFromTeam: null })]);
-    expect(low.get("A")).toEqual(["선제 타격은 8회 시도해 2회 성공했습니다."]);
+    expect(low.get("A")).toEqual(["선제 타격은 3경기에서 8회 시도해 2회 성공했습니다."]);
     const half = squadFaultCandidates([member("A", { firstDeaths: null, initiative: { successes: 4, attempts: 8, matches: 3 }, farFromTeam: null })]);
     expect(half.get("A")).toEqual([]);
     const few = squadFaultCandidates([member("A", { firstDeaths: null, initiative: { successes: 0, attempts: 5, matches: 3 }, farFromTeam: null })]);
@@ -160,7 +173,7 @@ describe("개인 기록을 담은 관측 블록", () => {
 
   it("개인 기록만 팀원 줄 아래에 적고, 못한 점 후보 문장은 모델에게 주지 않는다", () => {
     const block = buildSquadObservationBlock({ roleProfiles: profiles });
-    expect(block).toContain("  개인 기록: 생존 시간 팀 내 최단(생존 시간 측정 팀원 기준, 사망 순서 아님) 4/7경기 · 선제 타격 9회 중 2회 성공");
+    expect(block).toContain("  개인 기록: 생존 시간 팀 내 최단(생존 시간 측정 팀원 기준, 사망 순서 아님) 4/7경기 · 선제 타격 5경기에서 9회 중 2회 성공");
     expect(block).not.toContain("못한 점 후보");
   });
 
@@ -331,14 +344,17 @@ describe("매운맛 개인 칭찬", () => {
       expect(low.strength).toContain("팀 킬 합이 15회");
       expect(enough.strength).toContain("캐리");
       // 다른 팀원의 캐리, 이름이 더 긴 팀원, 킬 몫 별명은 남긴다.
-      const others: any = applySquadEvidencePolicy({ ...result, strength: "A가 먼저 쓰러졌지만 B가 팀을 캐리했어. A2은 팀 딜 12%를 혼자 떠안은 캐리야. A는 팀 킬 40%를 책임진 킬 캐리야." }, stats, "B", undefined, profiles(133), { coachingStyle });
+      const others: any = applySquadEvidencePolicy({ ...result, strength: "A가 먼저 쓰러졌지만 B가 팀을 캐리했어. A2은 팀 딜 42%를 혼자 떠안은 캐리야. A는 팀 킬 40%를 책임진 킬 캐리야." }, stats, "B", undefined, profiles(133), { coachingStyle });
       expect(others.strength).toContain("B가 팀을 캐리했어");
-      expect(others.strength).toContain("A2은 팀 딜 12%를 혼자 떠안은 캐리야");
+      expect(others.strength).toContain("A2은 팀 딜 42%를 혼자 떠안은 캐리야");
       expect(others.strength).toContain("킬 캐리야");
       // 다른 팀원이 별명의 주어이면 남기고, 소수점 비중도 문장 안으로 본다.
-      const subject: any = applySquadEvidencePolicy({ ...result, strength: "A 대신 B가 팀 딜 20%를 혼자 떠안은 캐리야. A는 팀 딜 54.5%를 혼자 떠안은 캐리야." }, stats, "B", undefined, profiles(133), { coachingStyle });
+      const subject: any = applySquadEvidencePolicy({ ...result, strength: "A 대신 B가 팀 딜 45%를 혼자 떠안은 캐리야. A는 팀 딜 54.5%를 혼자 떠안은 캐리야." }, stats, "B", undefined, profiles(133), { coachingStyle });
       expect(subject.strength).toContain("A 대신 B가");
       expect(subject.strength).not.toContain("54.5%");
+      // 균등 몫과 비슷한 비중은 이름과 상관없이 캐리로 부르지 않는다.
+      const even: any = applySquadEvidencePolicy({ ...result, strength: "화력의 31%를 혼자 떠안은 캐리가 있어. 팀 킬 합이 15회야." }, stats, "B", undefined, profiles(300), { coachingStyle });
+      expect(even.strength).toBe("팀 킬 합이 15회야.");
       expect(enough.memberFeedbacks[0].praise).toMatch(/^팀 딜 54%와 킬 40%, (?!.*기록했)/u);
     }
     // 비중 값 없이 불러도 평가어를 다시 붙이지 않는다.
@@ -349,9 +365,32 @@ describe("매운맛 개인 칭찬", () => {
 
 describe("펀치라인 라벨 정리", () => {
   it("모델이 옮겨 적은 → 한마디: 라벨은 지우고 문장은 남긴다", () => {
-    const input = { summary: "구조 성공률 46.3%로 평균보다 높습니다. → 한마디: 일으켜 세우는 손만큼은 평균을 가볍게 넘겼네.", strength: "", weakness: "", coaching: "", overallOpinion: "총평", memberFeedbacks: [] };
+    const input = { summary: "교전에서 적을 눕힌 횟수가 46번으로 우리 팀이 누운 20번보다 많습니다. → 한마디: 일으켜 세우는 손만큼은 평균을 가볍게 넘겼네.", strength: "", weakness: "", coaching: "", overallOpinion: "총평", memberFeedbacks: [] };
     const result = sanitizeSquadAbilityClaims(input);
-    expect(result.summary).toBe("구조 성공률 46.3%로 평균보다 높습니다. 일으켜 세우는 손만큼은 평균을 가볍게 넘겼네.");
+    expect(result.summary).toBe("교전에서 적을 눕힌 횟수가 46번으로 우리 팀이 누운 20번보다 많습니다. 일으켜 세우는 손만큼은 평균을 가볍게 넘겼네.");
     expect(sanitizeSquadAbilityClaims(result)).toEqual(result);
+  });
+});
+
+describe("피아식별 농담", () => {
+  const timeline = [
+    { type: "TEAM_KNOCK", ts: 1000, attacker: "A", playerName: "B" },
+    { type: "DOWNED", ts: 2000, attacker: "b", playerName: "A", isMe: true },
+    { type: "TEAM_KNOCK", ts: 3000, attacker: "Enemy", playerName: "C" },
+    { type: "TEAM_KNOCK", ts: 4000, attacker: "C", playerName: "C" },
+  ];
+  it("같은 팀원을 눕힌 사람에게만 횟수를 남기고 조언에 한 번 붙인다", () => {
+    const records = build([{ team: team(300, 900, 1200), timeline }, { team: team(300, 900, 1200), timeline: [] }]);
+    expect(records.get("a")?.friendlyKnocks).toEqual({ count: 1, matches: 2 });
+    expect(records.get("b")?.friendlyKnocks).toEqual({ count: 1, matches: 2 });
+    expect(records.get("c")).not.toHaveProperty("friendlyKnocks");
+    const roleProfiles = ["A", "B", "C"].map(name => ({ name, records: records.get(name.toLowerCase())! }));
+    const result = { summary: "요약", strength: "", weakness: "", coaching: "", overallOpinion: "총평", memberFeedbacks: ["A", "B", "C"].map(name => ({ name, praise: "", fault: "", advice: "" })) };
+    for (const coachingStyle of ["spicy", "mild"] as const) {
+      const once: any = applySquadEvidencePolicy(result, {}, null, undefined, roleProfiles, { coachingStyle });
+      expect(once.memberFeedbacks[0].advice).toMatch(/^관측 2판에서 우리 팀원을 눕힌 게 1번.*(?:닉네임|우리 편|피아식별)/u);
+      expect(once.memberFeedbacks[2].advice).not.toContain("눕힌");
+      expect(applySquadEvidencePolicy(once, {}, null, undefined, roleProfiles, { coachingStyle })).toEqual(once);
+    }
   });
 });

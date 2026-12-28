@@ -7,7 +7,9 @@ import { firstReplyLatencyMs } from "@/lib/pubg-analysis/firstReply";
 import { getObservedBasicMatchStat, type MatchSummaryData } from "@/lib/pubg-analysis/matchSummary";
 import { getMatchScoreMax } from "@/lib/pubg-analysis/matchVerdict";
 import { normalizeMatchBadges } from "@/lib/pubg-analysis/matchBadges";
-import { TACTICAL_THRESHOLDS } from "@/lib/pubg-analysis/constants";
+import { ANALYSIS_CALCULATION_VERSION, TACTICAL_THRESHOLDS } from "@/lib/pubg-analysis/constants";
+import { readKnockResponse } from "@/lib/pubg-analysis/knockResponse";
+import { tierScopeOfMode } from "@/lib/pubg-analysis/tierAveraging";
 import type { MatchData } from "@/types/stat";
 
 const ScoreBar = ({ label, score, max, color, compact = false }: { label: string, score: number, max: number, color: string, compact?: boolean }) => (
@@ -75,23 +77,31 @@ const joinEvidenceSummary = (parts: Array<string | false | undefined>, fallback 
   return cleanParts.length > 0 ? cleanParts.join(", ") : fallback;
 };
 
-const getOpportunityRate = (success?: number, total?: number) => {
-  if (!isFiniteNumber(total)) {
-    return { value: "응답 필드 없음", note: "아군 기절 샘플 필드 없음", isOpportunityMissing: false, isFieldMissing: true };
+// 살린 것과 눕힌 적을 잡은 것을 똑같이 한 번으로 센다. 기록이 없는 이전 경기는 소생 횟수로 추정하지 않는다.
+const knockResponseItem = (matchData: MatchSummaryData): TierEvidenceItem => {
+  const tradeStats = matchData.tradeStats;
+  const response = readKnockResponse(tradeStats?.knockResponse);
+  const label = "기절 후 대응";
+  if (response) {
+    return {
+      label,
+      value: response.assessable > 0 ? `${response.assessable}번 중 ${response.responded}번` : "대응할 기절 없음",
+      note: [`소생 ${response.revives}회`, `눕힌 적 처치 ${response.trades}회`, response.impossible > 0 && `살릴 수 없던 상황 ${response.impossible}회 제외`].filter(Boolean).join(" · "),
+    };
   }
-  if (total <= 0) {
-    return { value: "기회 없음 보정", note: "아군 기절 샘플 없음", isOpportunityMissing: true, isFieldMissing: false };
-  }
-  const safeSuccess = isFiniteNumber(success) ? success : 0;
-  const cappedSuccess = Math.min(safeSuccess, total);
-  const cappedNote = safeSuccess > total ? `점수 반영 ${cappedSuccess} / ${total}회, 실제 ${safeSuccess}회` : `${safeSuccess} / ${total}회`;
-  return {
-    value: formatPercent((cappedSuccess / total) * 100),
-    note: cappedNote,
-    isOpportunityMissing: false,
-    isFieldMissing: false
-  };
+  if (tradeStats?.teammateKnocks === 0) return { label, value: "대응할 기절 없음" };
+  const facts = [
+    isFiniteNumber(tradeStats?.revCount) && `소생 ${tradeStats.revCount}회`,
+    isFiniteNumber(tradeStats?.tradeKills) && `눕힌 적 처치 ${tradeStats.tradeKills}회`,
+  ].filter(Boolean).join(" · ");
+  return { label, value: "기록 없음", note: facts || undefined };
 };
+
+/** 계산 8에서 듀오·스쿼드 배점이 바뀌었다. 그 전에 계산한 팀 경기 점수는 이전 기준이다. */
+const isPreviousTeamScore = (matchData: MatchSummaryData): boolean => (
+  isFiniteNumber(matchData.calculationVersion) && matchData.calculationVersion < ANALYSIS_CALCULATION_VERSION
+  && tierScopeOfMode(matchData.gameMode) === "team"
+);
 
 export const buildTierEvidence = (matchData: MatchSummaryData) => {
   const stats = matchData.stats;
@@ -108,9 +118,7 @@ export const buildTierEvidence = (matchData: MatchSummaryData) => {
   const isEarlyDeath = timeSurvived === null ? null : timeSurvived < 600 || (isActualDeath && (matchData.deathPhase ?? 99) <= 3);
   const isHardEarlyDeath = timeSurvived === null ? null : timeSurvived < 300;
   const isolationIndex = matchData.isolationData?.isolationIndex;
-  const smokeRate = getOpportunityRate(tradeStats?.smokeRescues, totalTeammateKnocks);
-  const reviveRate = getOpportunityRate(tradeStats?.revCount, totalTeammateKnocks);
-  const tradeRate = getOpportunityRate(tradeStats?.tradeKills, totalTeammateKnocks);
+  const knockResponse = knockResponseItem(matchData);
   const initiativeSamples = matchData.initiativeSampleCount;
   const initiativeValue = isFiniteNumber(initiativeSamples) && initiativeSamples <= 0
     ? "측정 불가"
@@ -144,50 +152,6 @@ export const buildTierEvidence = (matchData: MatchSummaryData) => {
   const survivalRankNote = survivalRankPct !== null
     ? `순위 비율 ${formatPercent(Math.min(1, Math.max(0, survivalRankPct)) * 100)}`
     : undefined;
-  const allTeamOpportunityMissing = smokeRate.isOpportunityMissing && reviveRate.isOpportunityMissing && tradeRate.isOpportunityMissing;
-  const allTeamOpportunityFieldMissing = smokeRate.isFieldMissing && reviveRate.isFieldMissing && tradeRate.isFieldMissing;
-  const tacticalOpportunityItems: TierEvidenceItem[] = allTeamOpportunityFieldMissing
-    ? [
-        {
-          label: "팀 구출 지표",
-          value: "응답 필드 없음",
-          note: "아군 기절/구출/트레이드 입력값 없음"
-        }
-      ]
-    : allTeamOpportunityMissing
-    ? [
-        {
-          label: "팀 구출 기회",
-          value: "기회 없음 보정",
-          note: "연막/소생/트레이드 샘플 없음"
-        }
-      ]
-    : [
-        {
-          label: "연막 구출률",
-          value: smokeRate.value,
-          note: smokeRate.note
-        },
-        {
-          label: "소생률",
-          value: reviveRate.value,
-          note: reviveRate.note
-        },
-        {
-          label: "트레이드 성공률",
-          value: tradeRate.value,
-          note: tradeRate.note
-        }
-      ];
-  const tacticalOpportunitySummary = allTeamOpportunityMissing
-    ? "팀 구출 기회 없음 보정"
-    : allTeamOpportunityFieldMissing
-      ? undefined
-      : joinEvidenceSummary([
-        !smokeRate.isOpportunityMissing && `구출 ${smokeRate.value}`,
-        !reviveRate.isOpportunityMissing && `소생 ${reviveRate.value}`,
-        !tradeRate.isOpportunityMissing && `트레이드 ${tradeRate.value}`
-      ]);
   const summaryItems: TierEvidenceSummaryItem[] = [
     {
       label: "전투",
@@ -204,7 +168,7 @@ export const buildTierEvidence = (matchData: MatchSummaryData) => {
       accent: "bg-indigo-500",
       value: joinEvidenceSummary([
         isDisplayValueAvailable(pressureValue) && `압박 ${pressureValue}`,
-        tacticalOpportunitySummary
+        readKnockResponse(tradeStats?.knockResponse) !== null ? `기절 후 대응 ${knockResponse.value}` : knockResponse.note
       ], "전술 샘플 측정 불가")
     },
     {
@@ -246,7 +210,7 @@ export const buildTierEvidence = (matchData: MatchSummaryData) => {
           label: "압박 지수",
           value: pressureValue
         },
-        ...tacticalOpportunityItems,
+        knockResponse,
         {
           label: "견제 지원",
           value: supportValue,
@@ -390,7 +354,12 @@ export const MatchPerformancePanel = ({
       {benchmark && tierEvidence && (
         <>
           <div className="flex items-center justify-between gap-3">
-            <h4 className="text-sm font-black text-indigo-200">티어 산정 근거</h4>
+            <div className="flex min-w-0 flex-wrap items-center gap-2">
+              <h4 className="text-sm font-black text-indigo-200">티어 산정 근거</h4>
+              {isPreviousTeamScore(matchData) && (
+                <span className="rounded-full border border-white/15 bg-white/5 px-2 py-0.5 text-[10px] font-bold text-gray-300">이전 기준 점수</span>
+              )}
+            </div>
             <span className="rounded-full bg-indigo-500 px-2 py-0.5 text-[10px] font-black text-white">
               안정도 {benchmark.score} / 100
             </span>

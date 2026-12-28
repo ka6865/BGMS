@@ -100,3 +100,11 @@ describe("상자 전환 전 정산", () => {
     expect(result.current.stats.commonCount).toBe(1);
   });
 });
+
+it("G코인이 부족하면 상자를 열지 않고 충전 창을 연다", () => {
+  const { result } = setup([crate("A")]);
+  expect(result.current.isChargeModalOpen).toBe(false);
+  act(() => result.current.handleOpenLootCrateDirect("one", "gcoin"));
+  expect(result.current.isChargeModalOpen).toBe(true);
+  expect(result.current.tokens).toBe(0);
+});

@@ -4,6 +4,7 @@ import { RANKER_LOADOUT_WEAPONS } from "@/lib/pubg/weaponMetaLinks";
 import { useUrlParam } from "./useUrlParam";
 import { RefreshCw } from "lucide-react";
 import { RANKER_LOADOUT_LIMIT, type RankerLoadoutReport, type RankerPartAccuracyReport, type RankerPartBurstReport } from "@/lib/pubg-analysis/rankerWeaponLoadouts";
+import MergedLoadouts from "./MergedLoadouts";
 import PartAccuracy from "./PartAccuracy";
 import PartBurst from "./PartBurst";
 import { useWeaponMetaReport, type WeaponMetaReportHeader } from "./useWeaponMetaReport";
@@ -19,7 +20,7 @@ const attachmentNames: Record<string, string> = {
   Stock_Shotgun_BulletLoops: "탄띠", Stock_SniperRifle_BulletLoops: "탄띠", Stock_SniperRifle_CheekPad: "칙패드",
   Stock_UZI: "UZI용 개머리판", Upper_ACOG_01: "4배율 스코프", Upper_Aimpoint: "2배율 스코프", Upper_CQBSS: "8배율 스코프",
   Upper_DotSight_01: "레드 도트 사이트", Upper_Holosight: "홀로그램 조준기", Upper_PM2_01: "15배율 스코프",
-  Upper_Scope3x: "3배율 스코프", Upper_Scope6x: "6배율 스코프", Upper_Thermal: "열화상 스코프", Upper_DualOptic_4x1x: "1↔4배율 가변 스코프",
+  Upper_Scope3x: "3배율 스코프", Upper_Scope6x: "6배율 스코프", Upper_Thermal: "열화상 스코프", Upper_DualOptic_4x1x: "하이브리드 스코프",
 };
 
 export function attachmentLabel(id: string) {
@@ -57,6 +58,9 @@ export default function WeaponLoadouts() {
     RANKER_LOADOUT_WEAPONS.has(weapon_name) && sample_count > 0,
   );
   const active = report?.find(weapon => weapon.weapon_name === weaponName) ?? report?.[0];
+  const accuracy = data?.rankerPartAccuracy?.find(weapon => weapon.weapon_name === active?.weapon_name);
+  // 전체 조합 자료가 없는 패치·무기는 상위 조합 집계를 그대로 보여 준다.
+  const canMerge = accuracy?.combinations?.some(({ basis, shots }) => basis === "" && shots > 0);
   const combinations = active?.combinations.map(({ parts, votes }) => {
     const cells = attachmentSlots.map((): string[] => []);
     const other: string[] = [];
@@ -108,7 +112,7 @@ export default function WeaponLoadouts() {
               <p>파츠별 명중률을 불러오지 못했습니다.</p>
               <button className="mt-3 min-h-11 rounded-lg bg-white/10 px-4" onClick={retry}>다시 불러오기</button>
             </div>
-            : <PartAccuracy report={data.rankerPartAccuracy.find(weapon => weapon.weapon_name === active.weapon_name)} weaponName={active.weapon_name}
+            : <PartAccuracy report={accuracy} weaponName={active.weapon_name}
               patchVersion={selectedPatch || data.patchVersion || "버전 미확인"} partLabel={attachmentLabel} />)}
         </div>
         <div id="part-burst" hidden={view !== "burst"}>
@@ -120,7 +124,7 @@ export default function WeaponLoadouts() {
             : <PartBurst reports={data.rankerPartBurst} weaponName={active.weapon_name}
               patchVersion={selectedPatch || data.patchVersion || "버전 미확인"} partLabel={attachmentLabel} />)}
         </div>
-        {view === "loadouts" && <>
+        {view === "loadouts" && (accuracy && canMerge ? <MergedLoadouts report={accuracy} weaponName={active.weapon_name} partLabel={attachmentLabel} /> : <>
           <ol aria-label={`${active.weapon_name} 랭커 파츠 조합`} className="space-y-2 sm:hidden">
             {combinations.map(({ key, votes, cells, other }, index) => (
               <li key={key} className="rounded-xl border border-slate-700/80 bg-slate-800/80 p-3">
@@ -168,7 +172,7 @@ export default function WeaponLoadouts() {
               </tbody>
             </table>
           </div>
-        </>}
+        </>)}
       </> : <p role="status" className="text-sm text-zinc-300">이 패치에서 집계된 파츠 조합이 아직 없습니다.</p>}
     </section>
   );

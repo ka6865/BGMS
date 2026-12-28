@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { applyMatchSpicyBanmal, applyMatchSpicyJab, matchSpicyJab, summaryCardSpicyJab, SUMMARY_STRONG_JAB_PATTERN, toSummarySpicyBanmal } from "@/lib/pubg-analysis/spicyPunchlines";
+import { applyMatchMildFriendlyFire, applyMatchSpicyBanmal, applyMatchSpicyJab, matchSpicyJab, summaryCardSpicyJab, SUMMARY_STRONG_JAB_PATTERN, toSummarySpicyBanmal } from "@/lib/pubg-analysis/spicyPunchlines";
 import { applyMatchAiEvidencePolicy } from "@/lib/pubg-analysis/matchAiEvidence";
 import { findAiCoachingQualityFindings, sanitizeAiCoachingLanguageText } from "@/lib/pubg-analysis/aiCoachingQuality";
 import { hasUnsupportedSummaryAdvice, hasUnsupportedSummaryInference } from "@/lib/pubg-analysis/aiSummaryJudgment";
@@ -139,11 +139,11 @@ describe("spicy punchlines", () => {
   });
 
   it("요약 한마디는 못 미친 지표를 비꼬고, 모두 평균 이상이면 인정하며, 비교 불가면 붙이지 않는다", () => {
-    const ids = ["damage_average", "initiative_rate", "pressure_index", "counter_failure_rate", "reaction_latency", "duel_win_rate", "solo_kill_share", "death_phase", "isolation_average", "trade_success_rate", "backup_latency", "smoke_opportunity_rate"];
+    const ids = ["damage_average", "initiative_rate", "pressure_index", "counter_failure_rate", "reaction_latency", "duel_win_rate", "solo_kill_share", "death_phase", "isolation_average", "backup_latency"];
     for (const id of ids) {
       for (const intensity of ["weak", "mid", "strong"] as const) {
         const variants = new Set(Array.from({ length: 128 }, (_, i) => summaryCardSpicyJab([id], false, `ctx-${i}`, intensity)!));
-        expect(variants.size, `${id}:${intensity}`).toBeGreaterThanOrEqual(intensity === "weak" || id === "smoke_opportunity_rate" ? 3 : 6);
+        expect(variants.size, `${id}:${intensity}`).toBeGreaterThanOrEqual(intensity === "weak" ? 3 : 6);
         for (const jab of variants) {
           expect(jab).toBeTruthy();
           // 지표 이름의 "1:1"·"3초"만 허용하고 측정값 숫자는 쓰지 않는다.
@@ -151,10 +151,12 @@ describe("spicy punchlines", () => {
           expect(hasUnsupportedSummaryInference(jab) || hasUnsupportedSummaryAdvice(jab)).toBe(false);
           expect(findAiCoachingQualityFindings(jab, { blockingOnly: true })).toEqual([]);
           // 약한 차이에는 센 놀림을 쓰지 않는다.
-          if (intensity !== "strong" || id === "smoke_opportunity_rate") expect(jab).not.toMatch(SUMMARY_STRONG_JAB_PATTERN);
+          if (intensity !== "strong") expect(jab).not.toMatch(SUMMARY_STRONG_JAB_PATTERN);
         }
       }
     }
+    // 기절 후 대응은 사실만 보이므로 놀림 문장이 없다.
+    expect(summaryCardSpicyJab(["knock_response"], false, "ctx")).toBe(summaryCardSpicyJab(["unknown"], false, "ctx"));
     expect(summaryCardSpicyJab([], true, "ctx")).toMatch(/인정|머쓱/);
     expect(summaryCardSpicyJab([], false, "ctx")).toBeNull();
   });
@@ -337,4 +339,18 @@ it("개인 기록이 충분한 팀원에게만 약점 단정 없이 점검할 �
   expect(result.memberFeedbacks[0].advice).toContain("4경기 중 생존 시간 팀 내 최단은 1회");
   expect(result.memberFeedbacks[1].advice).toBe("");
   expect(applySquadEvidencePolicy(result, {}, null, undefined, profiles)).toEqual(result);
+});
+
+describe("단일 경기 피아식별 한마디", () => {
+  const own = { ...base, timeline: [{ type: "KNOCK", isMe: true, playerName: "Me", ts: 1 }, { type: "TEAM_KNOCK", attacker: "me", playerName: "Mate", ts: 2 }] };
+  const enemy = { ...base, timeline: [own.timeline[0], { type: "TEAM_KNOCK", attacker: "Enemy", playerName: "Mate", ts: 2 }] };
+  const text = JSON.stringify({ finalVerdict: "좋은 화력이었습니다." });
+  it("내가 팀원을 눕힌 경기에만 붙이고 다시 적용해도 한 번이다", () => {
+    expect(matchSpicyJab(own)).toMatch(/우리 편|피아식별/u);
+    expect(matchSpicyJab(enemy) ?? "").not.toMatch(/우리 편|피아식별/u);
+    const mild = applyMatchMildFriendlyFire(text, own);
+    expect(mild).toContain("우리 편인지");
+    expect(applyMatchMildFriendlyFire(mild, own)).toBe(mild);
+    expect(applyMatchMildFriendlyFire(text, enemy)).toBe(text);
+  });
 });

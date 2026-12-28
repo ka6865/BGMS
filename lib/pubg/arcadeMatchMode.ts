@@ -20,7 +20,11 @@ export const ARCADE_MATCH_RULES: readonly ArcadeMatchRule[] = [
     ["mapName", /^\s*(paradise_m_main|hacienda_m_main)\s*$/i],
   ] },
   { mode: "ibr", patterns: [["gameMode", /^\s*ibr\s*$/i]] },
-  { mode: "arcade", patterns: [["matchType", /^\s*(event|arcade)\s*$/i]] },
+  // 훈련장은 전적이 아니므로 일반전 승률·집계에서 빼고 아케이드로 묶는다.
+  { mode: "arcade", patterns: [
+    ["matchType", /^\s*(event|arcade|trainingroom)\s*$/i],
+    ["mapName", /^\s*range_main\s*$/i],
+  ] },
 ];
 
 export function classifyArcadeMatch(input: StatsMatchModeMeta): ArcadeMatchMode | undefined {

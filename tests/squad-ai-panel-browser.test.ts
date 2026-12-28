@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createServer, type Server } from "node:http";
-import { copyFile, mkdtemp, readdir, readFile, rm, stat } from "node:fs/promises";
+import { appendFile, copyFile, mkdtemp, readdir, readFile, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { build } from "esbuild";
@@ -122,6 +122,9 @@ const viewports = [{ width: 375, height: 667 }, { width: 390, height: 844 }, { w
       await page.waitForFunction(() => document.body.innerText.includes("AI 듀오 분석 피드백"), { timeout: 5000 });
       expect(ids).toEqual(["a", "b", "c"]);
       expect(await page.evaluate(() => document.body.innerText.includes("3경기를 팀 분석에 반영했습니다."))).toBe(true);
+      if (process.env.SQUAD_PANEL_SCREENSHOT_DIR) {
+        await (await page.$('section[aria-label$="팀 성적"]'))!.screenshot({ path: join(process.env.SQUAD_PANEL_SCREENSHOT_DIR, `withheld-${viewport.width}.png`) });
+      }
       expect(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)).toBe(false);
       expect(errors).toEqual([]);
     } finally { await page.close(); }
@@ -155,9 +158,18 @@ const viewports = [{ width: 375, height: 667 }, { width: 390, height: 844 }, { w
       await page.click('button[aria-label="팀 선택 · 선택한 팀 없음"]');
       await page.click('[aria-label="팀 목록"] button[value="g1"]');
       await page.waitForFunction(() => document.body.innerText.includes("더 오래된 경기가 들어 있어"), { timeout: 5000 });
-      await page.waitForFunction(() => document.body.innerText.includes("협동 시너지 밸런스"), { timeout: 5000 });
+      await page.waitForFunction(() => document.body.innerText.includes("최근 팀 성적"), { timeout: 5000 });
       expect(keys).toEqual(["g1"]);
       await capture("older");
+      // 등급 카드는 접힌 설명을 펼쳐도 폭을 넘지 않고, 글자가 잘리지 않아야 한다.
+      const card = (await page.$('section[aria-label$="팀 성적"]'))!;
+      await card.evaluate(el => { el.querySelector("details")!.open = true; });
+      expect(await card.evaluate(el => [...el.querySelectorAll<HTMLElement>("p, dt, dd, li, h4, h5, span")].filter(node => node.scrollWidth > node.clientWidth + 1 && getComputedStyle(node).display !== "inline").map(node => node.textContent))).toEqual([]);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)).toBe(false);
+      if (process.env.SQUAD_PANEL_SCREENSHOT_DIR) {
+        await card.screenshot({ path: join(process.env.SQUAD_PANEL_SCREENSHOT_DIR, `performance-${viewport.width}.png`) });
+        await page.screenshot({ path: join(process.env.SQUAD_PANEL_SCREENSHOT_DIR, `full-${viewport.width}.png`), fullPage: true });
+      }
       expect(errors).toEqual([]);
     } finally { await page.close(); }
   }, 60_000);
@@ -224,6 +236,108 @@ const viewports = [{ width: 375, height: 667 }, { width: 390, height: 844 }, { w
         await page.close();
       }
     }
+  }, 90_000);
+
+  it.each(viewports)("보고서 본문은 읽기 쉬운 크기와 폭이고 저장 이미지에 팀원 전원이 남는다 $width", async (viewport) => {
+    const names = ["FixturePlayer", "LongNickname_WWWW_01", "LongNickname_MMMM_02", "LongNickname_WMWM_03"];
+    const clip = "미라마 1:06 · 30초 안에 전원이 기절 또는 사망. 단체 관광 출발 장면이다. 이 장면 5초 전에 멈추고 각자 어디 있었는지만 말해 봐.";
+    const stories = ["론도 8판 중 TOP4 5번, 치킨 2번. 론도만 가면 사람이 바뀌네.", "최고 경기는 론도 1등, 최저는 태이고 17등. 팀 킬은 15 대 2. 두 판을 섞어 놓으면 우리도 다른 팀인 줄 알겠다."];
+    const pair = `관측 11판에서 ${names[1]}·${names[2]} 둘이 5초 안에 같은 적을 때린 게 3번. 상대 입장에선 누가 쏘나 봤더니 둘이네. 다음에도 핑 하나에 둘이 쏴.`;
+    const advice = ["관측 20판에서 우리 팀원을 눕힌 게 1번. 적보다 네 총구가 더 무섭겠다. 쏘기 전에 닉네임부터 읽어.", "선제 타격 45회 중 27회 성공. 나머지 18회도 먼저 맞히긴 했어. 첫발 맞히면 핑 좀 찍어 줘. 팀원들도 킬 맛 좀 보자."];
+    const coachingParts = [clip, ...stories, pair];
+    const spicy = {
+      squadGrade: "B+", summary: "상세 분석 가능한 20경기 기준 치킨 2번. 이 팀 기록을 봐.", strength: "20경기 중 TOP4 9번. 상위권 냄새는 맡고 다니네.", weakness: "복수 성공률은 10%야. 갚을 빚이 쌓였네.",
+      coaching: coachingParts.join(" "), coachingParts, overallOpinion: "론도 전세기부터 알아보자.",
+      memberFeedbacks: names.map((name, i) => ({ name, praise: "이번 20판 최고 기록은 론도 치킨 판에서 3킬. 이 판은 어깨 좀 펴도 돼.", fault: i === 3 ? "10판 중 4판은 생존 3분 미만이야." : "", advice: advice.join(" "), ...(i === 0 ? { adviceParts: advice } : {}) })),
+      awards: [{ name: names[1], title: "포복 훈련 교관", stat: "적 기절 27회 팀 최다" }],
+    };
+    const legacy = { ...spicy, coachingParts: undefined, memberFeedbacks: spicy.memberFeedbacks.map(({ name, praise, fault, advice }) => ({ name, praise, fault, advice })) };
+    const mild = { squadGrade: "B+", summary: "팀 기록입니다.", strength: "", weakness: "복수 성공률 10%입니다.", coaching: "다음 교전 전에 아군 위치를 함께 확인해 보세요.",
+      memberFeedbacks: names.map(name => ({ name, praise: "이번 20판 최고 기록은 론도 1등 판의 3킬입니다.", fault: "", advice: "다음 교전 전에 아군 위치를 확인해 보세요." })) };
+    const downloads = await mkdtemp(join(tmpdir(), "squad-report-"));
+    try {
+      for (const [name, body] of Object.entries({ spicy, legacy, mild })) {
+        const page = await browser.newPage();
+        const errors: string[] = [];
+        try {
+          await page.setViewport(viewport);
+          const client = await page.createCDPSession();
+          await client.send("Page.setDownloadBehavior", { behavior: "allow", downloadPath: downloads });
+          await page.setRequestInterception(true);
+          page.on("pageerror", error => errors.push(String(error)));
+          page.on("request", request => {
+            const url = new URL(request.url());
+            const json = (value: unknown) => request.respond({ status: 200, contentType: "application/json", body: JSON.stringify(value) });
+            if (url.pathname === "/api/pubg/squad-analyze") return json(url.searchParams.has("groupKey") ? squadReady.details.g1 : { groups: squadReady.groups });
+            if (url.pathname === "/api/pubg/ai-squad") return json(body);
+            return request.continue();
+          });
+          const click = (text: string) => page.evaluate(label => [...document.querySelectorAll("button")].find(b => b.textContent?.includes(label))!.click(), text);
+          await page.goto(baseUrl);
+          await page.waitForFunction(() => [...document.querySelectorAll("button")].some(b => b.textContent?.includes("AI 코칭 보고서 생성")));
+          if (name === "mild") await click("다정한 맛");
+          await click("AI 코칭 보고서 생성");
+          await page.waitForFunction(() => document.body.innerText.includes("분석 보고서"));
+          const report = (await page.evaluateHandle(() => [...document.querySelectorAll("div")].filter(el => el.textContent?.trim().match(/^BGMS AI .+ 분석 보고서$/u)).at(-1)!.parentElement!)).asElement() as import("puppeteer").ElementHandle<HTMLElement>;
+          const measured = await report.evaluate((el, members) => {
+            const texts = [...el.querySelectorAll<HTMLElement>("p")].filter(p => /다음 교전 전에|핑 좀 찍어|30초 안에 전원|이번 20판/u.test(p.textContent ?? ""));
+            const box = el.getBoundingClientRect();
+            return {
+              height: Math.round(box.height), width: Math.round(box.width),
+              textWidth: Math.min(...texts.map(p => Math.floor(p.getBoundingClientRect().width))),
+              fontSize: Math.min(...texts.map(p => parseFloat(getComputedStyle(p).fontSize))),
+              clipped: [...el.querySelectorAll<HTMLElement>("p, span, h5")].filter(node => getComputedStyle(node).display !== "inline" && node.scrollWidth > node.clientWidth + 1).map(node => node.textContent),
+              names: members.map(member => {
+                const label = [...el.querySelectorAll<HTMLElement>("span")].find(span => span.textContent === member);
+                const rect = label?.getBoundingClientRect();
+                return rect ? { x: rect.x - box.x, y: rect.y - box.y, width: rect.width, height: rect.height } : null;
+              }),
+            };
+          }, names);
+          await click("이미지 저장");
+          const file = join(downloads, "bgms-ai-squad-FixturePlayer.png");
+          await expect.poll(() => stat(file).then(info => info.size, () => 0), { timeout: 10_000 }).toBeGreaterThan(10_000);
+          const png = await readFile(file);
+          if (process.env.SQUAD_PANEL_SCREENSHOT_DIR) {
+            await copyFile(file, join(process.env.SQUAD_PANEL_SCREENSHOT_DIR, `report-png-${name}-${viewport.width}.png`));
+            await report.screenshot({ path: join(process.env.SQUAD_PANEL_SCREENSHOT_DIR, `report-screen-${name}-${viewport.width}.png`) });
+            await appendFile(join(process.env.SQUAD_PANEL_SCREENSHOT_DIR, "report-metrics.jsonl"), JSON.stringify({ name, viewport: viewport.width, ...measured, names: undefined }) + "\n");
+          }
+          await rm(file);
+
+          expect(measured.fontSize).toBeGreaterThanOrEqual(14);
+          if (viewport.width >= 390) expect(measured.textWidth).toBeGreaterThanOrEqual(300);
+          expect(measured.clipped).toEqual([]);
+          expect(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)).toBe(false);
+          // 구분 정보가 있으면 문단을 나누고, 없는 예전 응답은 한 문단 그대로 보여 준다.
+          const paragraphs = await report.evaluate(el => [...el.querySelectorAll("p")].map(p => p.textContent?.replace(/\u00a0/gu, " ")));
+          if (name === "spicy") for (const part of [...coachingParts, ...advice]) expect(paragraphs).toContain(part);
+          if (name !== "spicy") expect(paragraphs).toContain(body.coaching);
+          expect(paragraphs.filter(text => text === body.memberFeedbacks[1].advice)).toHaveLength(name === "spicy" ? 3 : 4);
+          // 저장 이미지는 화면의 보고서 전체이고 팀원 네 명의 이름 자리에 글자가 그려져 있어야 한다.
+          expect(Math.abs(png.readUInt32BE(16) - measured.width * 2)).toBeLessThanOrEqual(3);
+          expect(Math.abs(png.readUInt32BE(20) - measured.height * 2)).toBeLessThanOrEqual(3);
+          expect(measured.names).not.toContain(null);
+          const drawn = await page.evaluate(async (base64, boxes) => {
+            const image = new Image();
+            image.src = `data:image/png;base64,${base64}`;
+            await image.decode();
+            const canvas = document.createElement("canvas");
+            canvas.width = image.width; canvas.height = image.height;
+            const context = canvas.getContext("2d")!;
+            context.drawImage(image, 0, 0);
+            return boxes.map(box => {
+              const { data } = context.getImageData(Math.floor(box!.x * 2), Math.floor(box!.y * 2), Math.ceil(box!.width * 2), Math.ceil(box!.height * 2));
+              let count = 0;
+              for (let i = 0; i < data.length; i += 4) if (data[i] + data[i + 1] + data[i + 2] > 450) count++;
+              return count;
+            });
+          }, png.toString("base64"), measured.names);
+          expect(Math.min(...drawn)).toBeGreaterThan(100);
+          expect(errors).toEqual([]);
+        } finally { await page.close(); }
+      }
+    } finally { await rm(downloads, { recursive: true, force: true }); }
   }, 90_000);
 
   it.each(viewports)("결산 카드를 미리 보고 누를 때만 실제 PNG로 저장·공유한다 $width", async (viewport) => {

@@ -819,7 +819,8 @@ export function useCratesState({ initialCrates, selectedCrateId }: UseCratesStat
     }
 
     if (gcoin < price) {
-      toast.error("보유 가상 G-Coin이 부족합니다. 상단의 충전 버튼을 이용해주세요.");
+      toast.error("보유 가상 G-Coin이 부족합니다. 충전할 상품을 골라 주세요.", { position: "bottom-center" });
+      setIsChargeModalOpen(true);
       return;
     }
 
@@ -1125,7 +1126,8 @@ export function useCratesState({ initialCrates, selectedCrateId }: UseCratesStat
 
     if (paymentMethod === "gcoin") {
       if (gcoin < price) {
-        toast.error("보유 가상 G-Coin이 부족합니다. 상단의 충전 버튼을 이용해주세요.");
+        toast.error("보유 가상 G-Coin이 부족합니다. 충전할 상품을 골라 주세요.", { position: "bottom-center" });
+        setIsChargeModalOpen(true);
         return;
       }
       setGcoin((prev) => prev - price);

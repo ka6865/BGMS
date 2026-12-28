@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useMemo } from "react";
+import React, { useState, useEffect, useMemo, useRef } from "react";
 import { useRouter } from "next/navigation";
 import DOMPurify from "dompurify";
 import "react-quill-new/dist/quill.snow.css";
@@ -17,8 +17,9 @@ import ConfirmModal from "../common/ConfirmModal";
 import TurnstileWidget from "./TurnstileWidget";
 import { TURNSTILE_ACTIONS } from "@/lib/board/turnstileContract";
 import AdSenseBanner from "@/components/ads/AdSenseBanner";
-import { rewriteBoardImageUrls, toBoardImageProxyUrl } from "@/lib/board-image-proxy";
-import { fillMissingImageAlt } from "@/lib/board/imageAlt";
+import { toBoardImageProxyUrl } from "@/lib/board-image-proxy";
+import { prepareBoardContent } from "@/lib/board/contentHtml";
+import { boardListPath } from "@/lib/board/listLocation";
 import { postBasePath } from "@/lib/gta6/guides";
 import { AppModal } from "@/components/common/AppModal";
 import { ADSENSE_SLOTS } from "@/lib/ads/adsenseUnits";
@@ -422,7 +423,7 @@ export default function BoardDetailClient({
             if (error) throw error;
           }
           toast.success("삭제되었습니다.");
-          router.push(postBasePath(post.category));
+          router.push(boardListPath(postBasePath(post.category), post.id));
         } catch {
           toast.error("삭제 실패");
         }
@@ -480,28 +481,25 @@ export default function BoardDetailClient({
       toast.success("삭제되었습니다.");
       setGuestDeleteModal(null);
       if (targetType === 'post') {
-        router.push(postBasePath(post.category));
+        router.push(boardListPath(postBasePath(post.category), post.id));
       } else {
         fetchComments();
       }
     }
   };
 
-  const processedContent = useMemo(() => {
-    let sanitizedContent = sanitizeHTML(post.content || "", mounted);
-    sanitizedContent = rewriteBoardImageUrls(sanitizedContent);
-    sanitizedContent = fillMissingImageAlt(sanitizedContent, post.title || "");
-    sanitizedContent = sanitizedContent
-      .replace(/<p>\s*<\/p>/g, '<p class="board-empty-line"><br/></p>')
-      .replace(/<p><br><\/p>/g, '<p class="board-empty-line"><br/></p>')
-      .replace(/<p>&nbsp;<\/p>/g, '<p class="board-empty-line"><br/></p>')
-      .replace(/<div>\s*<\/div>/g, '<div class="board-empty-line"><br/></div>');
+  const contentRef = useRef<HTMLDivElement>(null);
+  const processedContent = useMemo(
+    () => prepareBoardContent(sanitizeHTML(post.content || "", mounted), post.title || ""),
+    [post.content, post.title, mounted],
+  );
 
-    return sanitizedContent.replace(
-      /<img/gi,
-      '<img style="max-width:100%!important;height:auto!important;display:block;border-radius:8px;margin:20px auto;"'
-    );
-  }, [post.content, post.title, mounted]);
+  // 하이드레이션 전에 축소본 로딩이 실패한 이미지는 오류 이벤트를 받을 수 없어 여기서 원본으로 되돌린다.
+  useEffect(() => {
+    contentRef.current?.querySelectorAll<HTMLImageElement>("img[srcset]").forEach((image) => {
+      if (image.complete && image.naturalWidth === 0) image.removeAttribute("srcset");
+    });
+  }, [processedContent]);
 
   const postImageUrl = toBoardImageProxyUrl(post.image_url);
 
@@ -670,7 +668,7 @@ export default function BoardDetailClient({
             `}</style>
             
             <div className="ql-container ql-snow" style={{ border: 'none', font: 'inherit', color: 'inherit' }}>
-              <div dangerouslySetInnerHTML={{ __html: processedContent }} className="ql-editor board-content text-[16px]" style={{ padding: 0 }} />
+              <div ref={contentRef} dangerouslySetInnerHTML={{ __html: processedContent }} onErrorCapture={(event) => (event.target as HTMLElement).removeAttribute("srcset")} className="ql-editor board-content text-[16px]" style={{ padding: 0 }} />
             </div>
           </div>
 
@@ -727,7 +725,7 @@ export default function BoardDetailClient({
           />
 
           <div className="mt-[40px] flex gap-[10px]">
-            <button onClick={() => router.push(postBasePath(post.category))} className="flex-1 p-[12px] bg-[#333] text-white border-none rounded-[4px] hover:bg-[#444] transition-colors text-[14px]">
+            <button onClick={() => router.push(boardListPath(postBasePath(post.category), post.id))} className="flex-1 p-[12px] bg-[#333] text-white border-none rounded-[4px] hover:bg-[#444] transition-colors text-[14px]">
               목록으로
             </button>
 

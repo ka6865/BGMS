@@ -175,7 +175,7 @@ describe("role metric extraction", () => {
       killContribFinal: { solo: 3, cleanup: 0, assist: 1 },
     });
     expect(metrics).toMatchObject({
-      rescueRate: 50, tradeRate: 25, shortShare: 60, longShare: 20, edgePerMatch: 2,
+      rescueRate: 25, tradeRate: 25, shortShare: 60, longShare: 20, edgePerMatch: 2,
       utilityHitsPerMatch: 0.5, tradeSec: 12.5, earlyDamagePerMatch: 50, assistShare: 25,
     });
   });
@@ -269,8 +269,14 @@ describe("role selection", () => {
 describe("weakness and badges", () => {
   it("reports the weakest metric only when it is in the bottom 20%", () => {
     expect(classify({ ...STRONG_POINT_MAN, avgDuelWinRate: 30, totalDuelWins: 3, totalDuelLosses: 7 }).weakness)
-      .toBe("1:1 승률이(가) 다른 플레이어 대비 하위 3%입니다.");
+      .toBe("1:1 승률 기록이 다른 플레이어 대비 하위 3%입니다.");
     expect(classify({ ...STRONG_POINT_MAN, ...MEDIAN_EXECUTOR }).weakness).toBeNull();
+  });
+
+  it("does not call a low revive or revenge rate a weakness", () => {
+    const result = classify({ ...STRONG_POINT_MAN, ...MEDIAN_EXECUTOR, totalTeammateKnocks: 12, totalRevCount: 0, totalTradeKills: 0 });
+    expect(result.scores.shield).toBeLessThan(20);
+    expect(result.weakness).toBeNull();
   });
 
   it("adds vehicle and signature weapon badges without replacing the role title", () => {
@@ -570,7 +576,7 @@ describe("role evidence amount", () => {
 
   it("counts contributing matches and flags missing fields instead of counting them as zero", () => {
     expect(countRoleEvidenceMatches([
-      { tradeStats: { tradeKills: 1, teammateKnocks: 3, tradeLatencyMs: 7500, revCount: 0, smokeRescues: 1 }, duelStats: { wins: 2, losses: 1, reversals: 0, reversalAttempts: 1 }, initiative_rate: 50, initiativeSampleCount: 2, killContribution: { solo: 1, cleanup: 0, assist: 1 } },
+      { tradeStats: { tradeKills: 1, teammateKnocks: 3, tradeLatencyMs: 7500, revCount: 1, smokeRescues: 0 }, duelStats: { wins: 2, losses: 1, reversals: 0, reversalAttempts: 1 }, initiative_rate: 50, initiativeSampleCount: 2, killContribution: { solo: 1, cleanup: 0, assist: 1 } },
       { tradeStats: { tradeKills: 0, teammateKnocks: 2, tradeLatencyMs: null, revCount: 0, smokeRescues: 0 }, duelStats: { wins: 0, losses: 2, reversals: 1, reversalAttempts: 1 }, initiative_rate: 0, initiativeSampleCount: 3, killContribution: { solo: 0, cleanup: 0, assist: 0 } },
     ])).toEqual({
       tradeRate: complete(1), tradeSec: complete(1), rescueRate: complete(1), duelWin: complete(1),

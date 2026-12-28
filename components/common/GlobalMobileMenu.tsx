@@ -76,8 +76,10 @@ export default function GlobalMobileMenu({ isOpen, setIsOpen, activeMapId, isAdm
                   BGMS 서비스 메뉴 및 맵 선택 도구입니다.
                 </Drawer.Description>
                 <button 
+                  type="button"
+                  aria-label="메뉴 닫기"
                   onClick={() => setIsOpen(false)} 
-                  className="p-2 bg-[#222] rounded-full text-[#666] active:bg-[#333] transition-colors"
+                  className="flex h-11 w-11 items-center justify-center bg-[#222] rounded-full text-[#aaa] active:bg-[#333] transition-colors"
                 >
                   <X size={20} />
                 </button>
@@ -92,7 +94,7 @@ export default function GlobalMobileMenu({ isOpen, setIsOpen, activeMapId, isAdm
                     </div>
                     <div className="flex flex-col">
                       <span className="text-white font-black text-lg">{visibleUser ? (displayName || "게이머") : "익명 사용자"}</span>
-                      <span className="text-[#666] text-xs">BGMS에 오신 것을 환영합니다</span>
+                      <span className="text-[#999] text-xs">BGMS에 오신 것을 환영합니다</span>
                     </div>
                   </div>
                   <div className="flex gap-2">
@@ -104,6 +106,8 @@ export default function GlobalMobileMenu({ isOpen, setIsOpen, activeMapId, isAdm
                     </button>
                     {visibleUser && (
                       <button
+                        type="button"
+                        aria-label="로그아웃"
                         onClick={handleLogout}
                         className="px-4 bg-[#222] text-[#888] py-3 rounded-xl font-bold text-sm border border-[#333] flex items-center justify-center gap-2 active:bg-[#2a2a2a]"
                       >
@@ -115,7 +119,7 @@ export default function GlobalMobileMenu({ isOpen, setIsOpen, activeMapId, isAdm
 
                 {/* Map Selection Section */}
                 <div className="flex flex-col gap-4">
-                  <h3 className="text-[#666] text-[11px] font-black uppercase tracking-widest ml-1">Map Selection</h3>
+                  <h3 className="text-[#999] text-[11px] font-black uppercase tracking-widest ml-1">Map Selection</h3>
                   <div className="grid grid-cols-3 gap-2">
                     {[
                       { id: "Erangel", label: "에란겔" },
@@ -143,7 +147,7 @@ export default function GlobalMobileMenu({ isOpen, setIsOpen, activeMapId, isAdm
 
                 {/* Tools Section */}
                 <div className="flex flex-col gap-4">
-                  <h3 className="text-[#666] text-[11px] font-black uppercase tracking-widest ml-1">Tactical Tools</h3>
+                  <h3 className="text-[#999] text-[11px] font-black uppercase tracking-widest ml-1">Tactical Tools</h3>
                   <div className="grid grid-cols-2 gap-2">
                     <button 
                       onClick={() => { router.push('/weapons'); setIsOpen(false); }}
@@ -154,7 +158,7 @@ export default function GlobalMobileMenu({ isOpen, setIsOpen, activeMapId, isAdm
                       </div>
                       <div className="flex flex-col items-center">
                         <span className="text-white font-bold text-xs">도감 및 메타</span>
-                        <span className="text-[#666] text-[9px] mt-0.5 leading-none">스탯 비교</span>
+                        <span className="text-[#999] text-[9px] mt-0.5 leading-none">스탯 비교</span>
                       </div>
                     </button>
 
@@ -167,7 +171,7 @@ export default function GlobalMobileMenu({ isOpen, setIsOpen, activeMapId, isAdm
                       </div>
                       <div className="flex flex-col items-center">
                         <span className="text-white font-bold text-xs">가방 시뮬</span>
-                        <span className="text-[#666] text-[9px] mt-0.5 leading-none">무게 계산</span>
+                        <span className="text-[#999] text-[9px] mt-0.5 leading-none">무게 계산</span>
                       </div>
                     </button>
 
@@ -180,7 +184,7 @@ export default function GlobalMobileMenu({ isOpen, setIsOpen, activeMapId, isAdm
                       </div>
                       <div className="flex flex-col items-center">
                         <span className="text-white font-bold text-xs">랭킹</span>
-                        <span className="text-[#666] text-[9px] mt-0.5 leading-none">주간 순위</span>
+                        <span className="text-[#999] text-[9px] mt-0.5 leading-none">주간 순위</span>
                       </div>
                     </button>
 
@@ -193,7 +197,7 @@ export default function GlobalMobileMenu({ isOpen, setIsOpen, activeMapId, isAdm
                       </div>
                       <div className="flex flex-col items-center">
                         <span className="text-white font-bold text-xs">상자 시뮬</span>
-                        <span className="text-[#666] text-[9px] mt-0.5 leading-none">상자깡 및 확률</span>
+                        <span className="text-[#999] text-[9px] mt-0.5 leading-none">상자깡 및 확률</span>
                       </div>
                     </button>
                   </div>
@@ -240,7 +244,7 @@ export default function GlobalMobileMenu({ isOpen, setIsOpen, activeMapId, isAdm
 
                 {/* Support Section */}
                 <div className="flex flex-col gap-4 mb-4">
-                  <h3 className="text-[#666] text-[11px] font-black uppercase tracking-widest ml-1">Support</h3>
+                  <h3 className="text-[#999] text-[11px] font-black uppercase tracking-widest ml-1">Support</h3>
                   <Link
                     href="/support"
                     onClick={() => setIsOpen(false)}
@@ -252,10 +256,10 @@ export default function GlobalMobileMenu({ isOpen, setIsOpen, activeMapId, isAdm
                       </div>
                       <div>
                         <p className="text-white font-bold text-sm">1:1 문의/FAQ</p>
-                        <p className="text-[#666] text-[11px] mt-1">문의 내역과 답변 확인</p>
+                        <p className="text-[#999] text-[11px] mt-1">문의 내역과 답변 확인</p>
                       </div>
                     </div>
-                    <ChevronRight size={18} className="text-[#666]" />
+                    <ChevronRight size={18} className="text-[#999]" />
                   </Link>
                   <a 
                     href="https://discord.gg/T97MR78awb"
@@ -271,7 +275,7 @@ export default function GlobalMobileMenu({ isOpen, setIsOpen, activeMapId, isAdm
                       </div>
                       <div className="flex flex-col">
                         <span className="text-white font-bold text-sm">Discord Community</span>
-                        <span className="text-[#666] text-[10px]">문의 및 업데이트 소식 확인</span>
+                        <span className="text-[#999] text-[10px]">문의 및 업데이트 소식 확인</span>
                       </div>
                     </div>
                     <ChevronRight size={18} className="text-[#444]" />

@@ -6,6 +6,7 @@
  */
 import { COMBAT_ATTRIBUTION_CALCULATION_VERSION, ISOLATION_NEAREST_CALCULATION_VERSION, WEAPON_NAMES } from "./constants";
 import { normalizeMatchBadges } from "./matchBadges";
+import { readKnockResponse } from "./knockResponse";
 import { firstReplyFailureRate, firstReplyLatencyMs } from "./firstReply";
 
 /** 경기의 모드 문자열(소문자, 공백 제거). 라우트의 모드 분류와 같은 필드 순서를 쓴다. */
@@ -550,6 +551,14 @@ export function aggregateMatches(matches: any[]) {
     ? new Date(Math.max(...validMatchTimes)).toISOString()
     : new Date(0).toISOString();
 
+  // 계산 8부터 있는 기록만 합친다. 기록이 없는 이전 경기를 소생 횟수로 추정하지 않는다.
+  const knockResponses = inputMatches.flatMap((m) => readKnockResponse(m.tradeStats?.knockResponse) ?? []);
+  const sumResponse = (key: "assessable" | "responded" | "revives" | "trades" | "impossible") => knockResponses.reduce((sum, item) => sum + item[key], 0);
+  const knockResponse = knockResponses.length === 0 ? null : {
+    matchCount: knockResponses.length, assessable: sumResponse("assessable"), responded: sumResponse("responded"),
+    revives: sumResponse("revives"), trades: sumResponse("trades"), impossible: sumResponse("impossible"),
+  };
+
   const observedCount = (values: unknown[]) => values.filter((value) => readObservedNonNegative(value) !== null).length;
   // 요약 카드 보조 지표(킬·생존 시간)는 기록이 있는 경기만 평균한다. 누락을 0으로 세지 않는다.
   const observedValues = (values: unknown[]) => values.map(readObservedNonNegative).filter((value): value is number => value !== null);
@@ -559,24 +568,22 @@ export function aggregateMatches(matches: any[]) {
   Object.assign(metricMatchCounts, {
     kills_average: observedKills.length,
     survival_time: observedSurvival.length,
-    revive_rate: inputMatches.filter((m) => [m.tradeStats?.revCount, m.tradeStats?.teammateKnocks].every((value) => readObservedNonNegative(value) !== null)).length,
+    knock_response: knockResponses.length,
     damage_average: observedCount(inputMatches.map((m) => firstObservedNonNegative(m.stats?.processedDamageDealt, m.stats?.damageDealt))),
     pressure_index: pressureIndexCount,
     reaction_latency: firstReplyMatches,
     counter_failure_rate: counterObservedMatches,
     backup_latency: backupLatencies.length,
-    trade_success_rate: inputMatches.filter((m) => [m.tradeStats?.tradeKills, m.tradeStats?.teammateKnocks].every((value) => readObservedNonNegative(value) !== null)).length,
-    smoke_opportunity_rate: inputMatches.filter((m) => [m.tradeStats?.smokeRescues, m.tradeStats?.teammateKnocks].every((value) => readObservedNonNegative(value) !== null)).length,
     utility_throws: observedCount(observedUtilityThrows),
     utility_smokes: observedCount(inputMatches.map((m) => m.itemUseSummary?.smokes)),
     utility_lethal_throws: observedCount(observedLethalThrows),
-    smoke_rescue_attempts: observedCount(inputMatches.map((m) => m.tradeStats?.smokeCount)),
     isolation_average: isolationCountFinal,
     death_phase: deathPhaseCount,
   });
 
   return {
     metricMatchCounts,
+    knockResponse,
     rawMetricValues: {
       kills_average: observedAverage(observedKills),
       survival_time: observedAverage(observedSurvival),

@@ -118,6 +118,15 @@ describe("MatchPageClient performance refresh", () => {
     expect(screen.queryByTestId("match-card")).toBeNull();
   });
 
+  it("links back to the player's stats and to the encounters of this match", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(jsonResponse({ matches: [] })));
+    render(createElement(MatchPageClient, { platform: "kakao", nickname: "한글 이름", matchId: "match-1" }));
+    await flushAsync();
+    const player = `/stats/kakao/${encodeURIComponent("한글 이름")}`;
+    expect(screen.getByRole("link", { name: "← 전적으로 돌아가기" })).toHaveAttribute("href", player);
+    expect(screen.getByRole("link", { name: "이 경기의 만난 상대" })).toHaveAttribute("href", `${player}/encounters?matchId=match-1`);
+  });
+
   it("does not request while the detail tab is hidden", async () => {
     const fetchMock = vi.fn().mockResolvedValue(jsonResponse({
       matches: [record],

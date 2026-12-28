@@ -52,7 +52,8 @@ function detail(groupKey: string) {
       avgCoverRate: 0.5,
       totalTeamWipes: 1,
     },
-    scores: { survivalCare: 80, backupSpeed: 81, smokeRescue: 82, damageBalance: 83, placement: 84 },
+    scores: { fightBalance: 78, placement: 63 },
+    performance: { matchCount: 6, grade: "A" as const, score: 71, provisional: false, enemyDowns: 46, teamDowns: 28, avgPlace: 4.2, avgPlaceRatio: 0.26, wins: 2, firstDowns: { matchCount: 6, us: 9, usAhead: 2, them: 14, themAhead: 11 } },
     squadGrade: "A",
     roleProfiles: [{
       name: "FixturePlayer",
@@ -74,6 +75,7 @@ function detailWithZeroTradeLatency(groupKey: string) {
     stats: {
       ...detail(groupKey).stats,
       avgTradeLatency: 0,
+      totalTradeKills: 1,
     },
   };
 }
@@ -213,10 +215,10 @@ describe("SquadAnalysisPanel controlled groupKey", () => {
     const requestCache = createSquadRequestCache();
     const props = { nickname: "FixturePlayer", platform: "steam" as StatsPlatform, groupKey: "g1", onGroupKeyChange: vi.fn(), requestCache };
     const first = render(createElement(SquadAnalysisPanel, props));
-    await screen.findByText("협동 시너지 밸런스");
+    await screen.findByText("최근 팀 성적");
     first.unmount();
     const second = render(createElement(SquadAnalysisPanel, props));
-    await screen.findByText("협동 시너지 밸런스");
+    await screen.findByText("최근 팀 성적");
     expect(listRequests()).toHaveLength(1);
     expect(detailRequests("g1")).toHaveLength(1);
     second.rerender(createElement(SquadAnalysisPanel, { ...props, requestCache: createSquadRequestCache() }));
@@ -234,7 +236,7 @@ describe("SquadAnalysisPanel controlled groupKey", () => {
     const view = render(createElement(SquadAnalysisPanel, props));
     await waitFor(() => expect(detailRequests("g1")).toHaveLength(1));
     view.rerender(createElement(SquadAnalysisPanel, { ...props, groupKey: "g2" }));
-    await screen.findByText("협동 시너지 밸런스");
+    await screen.findByText("최근 팀 성적");
     fireEvent.click(screen.getByRole("button", { name: /지도 펼치기/ }));
     expect(screen.getByTestId("squad-map")).toHaveTextContent("match-g2");
     await act(async () => { resolveOld(jsonResponse(detail("g1"))); });
@@ -247,7 +249,7 @@ describe("SquadAnalysisPanel controlled groupKey", () => {
     fetchMock.mockImplementation((input) => String(input) === "/api/pubg/ai-squad"
       ? new Promise<Response>((resolve) => { resolveAi = resolve; }) : normalFetch(input));
     const view = renderPanel("g1");
-    await screen.findByText("협동 시너지 밸런스");
+    await screen.findByText("최근 팀 성적");
     fireEvent.click(screen.getByRole("button", { name: "AI 코칭 보고서 생성" }));
     const signal = (aiRequests()[0][1] as RequestInit).signal!;
     view.unmount();
@@ -259,15 +261,14 @@ describe("SquadAnalysisPanel controlled groupKey", () => {
     } finally { aiManager.stopAnalysis("another-analysis"); }
   });
 
-  it("엄호 미측정은 등급을 보류하고 측정된 지표로 AI를 요청한다", async () => {
+  it("교전·순위 기록이 모자라면 등급을 보류하고 AI는 요청할 수 있다", async () => {
     const normalFetch = fetchMock.getMockImplementation() as (input: RequestInfo | URL) => Promise<Response>;
     fetchMock.mockImplementation((input) => String(input).includes("groupKey=g1")
-      ? Promise.resolve(jsonResponse({ ...detail("g1"), squadGrade: null, stats: { ...detail("g1").stats, avgCoverRate: null }, scores: { ...detail("g1").scores, focusFire: null } }))
+      ? Promise.resolve(jsonResponse({ ...detail("g1"), squadGrade: null, performance: null, scores: { fightBalance: null, placement: null } }))
       : normalFetch(input));
     renderPanel("g1");
     await screen.findByText("등급 보류");
-    expect(screen.getByText(/아직 집계하지 않는 지표/)).toBeInTheDocument();
-    expect(screen.queryByText(/권장 기준치: 30%/)).not.toBeInTheDocument();
+    expect(screen.queryByText("교전 손익")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "AI 코칭 보고서 생성" }));
     await screen.findByText("fixture summary");
     expect(aiRequests()).toHaveLength(1);
@@ -279,7 +280,7 @@ describe("SquadAnalysisPanel controlled groupKey", () => {
       ? Promise.resolve(jsonResponse({ errorCode: "PUBG_AI_SQUAD_CANONICAL_NOT_READY", retryable }, 409))
       : normalFetch(input));
     renderPanel("g1");
-    await screen.findByText("협동 시너지 밸런스");
+    await screen.findByText("최근 팀 성적");
     fireEvent.click(screen.getByRole("button", { name: "AI 코칭 보고서 생성" }));
     const status = await screen.findByRole("status");
     expect(status).toHaveTextContent("팀 분석 데이터 준비 필요");
@@ -301,7 +302,7 @@ describe("SquadAnalysisPanel controlled groupKey", () => {
       ? Promise.resolve(jsonResponse({ error: "서버가 정한 준비 안내", errorCode: "PUBG_AI_SQUAD_CANONICAL_NOT_READY", retryable: false }, 409))
       : normalFetch(input));
     renderPanel("g1");
-    await screen.findByText("협동 시너지 밸런스");
+    await screen.findByText("최근 팀 성적");
     fireEvent.click(screen.getByRole("button", { name: "AI 코칭 보고서 생성" }));
     const status = await screen.findByRole("status");
     expect(status).toHaveTextContent("서버가 정한 준비 안내");
@@ -314,7 +315,7 @@ describe("SquadAnalysisPanel controlled groupKey", () => {
       ? Promise.resolve(jsonResponse({ error: "3경기 이상 함께 플레이하면 AI 코칭을 이용할 수 있습니다.", errorCode: "PUBG_SQUAD_TOO_FEW_MATCHES", retryable: false, minMatchCount: 3, matchCount: 2 }, 409))
       : normalFetch(input));
     renderPanel("g1");
-    await screen.findByText("협동 시너지 밸런스");
+    await screen.findByText("최근 팀 성적");
     fireEvent.click(screen.getByRole("button", { name: "AI 코칭 보고서 생성" }));
     const status = await screen.findByRole("status");
     expect(status).toHaveTextContent("AI 코칭을 만들기에 함께한 경기가 부족합니다");
@@ -340,13 +341,13 @@ describe("SquadAnalysisPanel controlled groupKey", () => {
       }))
       : normalFetch(input));
     renderPanel("g1");
-    await screen.findByText("협동 시너지 밸런스");
+    await screen.findByText("최근 팀 성적");
     fireEvent.click(screen.getByRole("button", { name: "AI 코칭 보고서 생성" }));
     const status = await screen.findByRole("status");
     expect(status).toHaveTextContent("AI 해석을 완료하지 못했습니다");
     expect(status).toHaveClass("border-amber-500/20");
     expect(screen.queryByText("fixture summary")).not.toBeInTheDocument();
-    expect(screen.getByText("협동 시너지 밸런스")).toBeInTheDocument();
+    expect(screen.getByText("최근 팀 성적")).toBeInTheDocument();
     fail = false;
     fireEvent.click(screen.getByRole("button", { name: "다시 시도" }));
     await screen.findByText("fixture summary");
@@ -388,7 +389,7 @@ describe("SquadAnalysisPanel controlled groupKey", () => {
     fetchMock.mockImplementation((input) => String(input) === "/api/pubg/ai-squad" && fail
       ? Promise.resolve(jsonResponse({ error: "temporary failure" }, 503)) : normalFetch(input));
     renderPanel("g1");
-    await screen.findByText("협동 시너지 밸런스");
+    await screen.findByText("최근 팀 성적");
     fireEvent.click(screen.getByRole("button", { name: "AI 코칭 보고서 생성" }));
     expect(await screen.findByRole("alert")).toHaveClass("border-red-500/20");
     fail = false;
@@ -480,7 +481,7 @@ describe("SquadAnalysisPanel controlled groupKey", () => {
       : normalFetch(input));
 
     renderPanel("g1");
-    await screen.findByText("협동 시너지 밸런스");
+    await screen.findByText("최근 팀 성적");
     fireEvent.click(screen.getByRole("button", { name: "AI 코칭 보고서 생성" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("새 계산 기준 확인이 필요한 전적입니다");
     expect(screen.getByRole("alert")).toHaveTextContent(/기본 전적은 계속 확인할 수 있습니다/);
@@ -502,7 +503,7 @@ describe("SquadAnalysisPanel controlled groupKey", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("스쿼드 데이터를 불러오지 못했습니다");
     fail = false;
     fireEvent.click(screen.getByRole("button", { name: "다시 시도" }));
-    await screen.findByText("협동 시너지 밸런스");
+    await screen.findByText("최근 팀 성적");
     expect(detailRequests("g1")).toHaveLength(2);
     expect(listRequests()).toHaveLength(1);
   });
@@ -542,14 +543,14 @@ describe("SquadAnalysisPanel controlled groupKey", () => {
         { ...groups[1], matchCount: 0, pendingMatchIds: ["a", "b"] }] });
     });
     const view = renderPanel("g1", onChange);
-    await screen.findByText("협동 시너지 밸런스");
+    await screen.findByText("최근 팀 성적");
     view.rerender(createElement(SquadAnalysisPanel, {
       nickname: "FixturePlayer", platform: "steam", groupKey: "g2", onGroupKeyChange: onChange,
     }));
     expect(await screen.findByText("상세 분석 2판 채우기")).toBeEnabled();
     expect(onChange).not.toHaveBeenCalled();
     expect(detailRequests("g2")).toHaveLength(0);
-    expect(screen.queryByText("협동 시너지 밸런스")).toBeNull();
+    expect(screen.queryByText("최근 팀 성적")).toBeNull();
   });
 
   // 만료된 조합과 듀오 분리 전 형식처럼 목록에 없는 키는 비슷한 팀으로 추측하지 않는다.
@@ -596,7 +597,7 @@ describe("SquadAnalysisPanel controlled groupKey", () => {
       ? detail("g1") : { groups: [{ ...groups[0], matchCount, recordedMatchCount, pendingMatchIds: Array.from({ length: pending }, (_, i) => `p${i}`) }] }));
     renderPanel("g1");
     expect(await screen.findByRole("button", { name: /팀 선택 · Alpha/ })).toHaveTextContent(label);
-    await screen.findByText("협동 시너지 밸런스");
+    await screen.findByText("최근 팀 성적");
     expect(Boolean(screen.queryByText(/더 오래된 경기가 들어 있어/))).toBe(older);
   });
 
@@ -611,7 +612,7 @@ describe("SquadAnalysisPanel controlled groupKey", () => {
 
   it("마운트에서 AI POST는 0건이고 CTA payload·share groupKey/UTM·2D 맵을 보존한다", async () => {
     renderPanel("g2");
-    await screen.findByText("협동 시너지 밸런스");
+    await screen.findByText("최근 팀 성적");
     expect(aiRequests()).toHaveLength(0);
 
     fireEvent.click(screen.getByRole("button", { name: "AI 코칭 보고서 생성" }));
@@ -645,7 +646,7 @@ describe("SquadAnalysisPanel controlled groupKey", () => {
     expect(screen.getByTestId("squad-map")).toHaveTextContent("match-g2");
   });
 
-  it("finite zero trade latency is rendered as measured 0.00초", async () => {
+  it("finite zero trade latency is rendered as measured 0.0초", async () => {
     fetchMock.mockImplementation((input: RequestInfo | URL) => {
       const url = String(input);
       if (url === "/api/pubg/ai-squad") {
@@ -666,37 +667,24 @@ describe("SquadAnalysisPanel controlled groupKey", () => {
 
     renderPanel("g1");
 
-    await waitFor(() => expect(screen.getByText("0.00초")).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText(/되갚는 데 평균 0\.0초/)).toBeInTheDocument());
     expect(screen.queryByText("측정 불가")).not.toBeInTheDocument();
   });
 
-  it("does not render a radar polygon when fewer than three axes are measured", async () => {
-    fetchMock.mockImplementation((input: RequestInfo | URL) => {
-      const url = String(input);
-      if (url === "/api/pubg/ai-squad") {
-        return Promise.resolve(jsonResponse({
-          squadGrade: "A",
-          summary: "fixture summary",
-          strength: "fixture strength",
-          weakness: "fixture weakness",
-          coaching: "fixture coaching",
-        }));
-      }
-      const parsed = new URL(url, "http://localhost");
-      const selectedGroupKey = parsed.searchParams.get("groupKey");
-      return Promise.resolve(selectedGroupKey
-        ? jsonResponse({
-            ...detail(selectedGroupKey),
-            scores: { survivalCare: 80, backupSpeed: 81, smokeRescue: null, damageBalance: null, placement: null },
-          })
-        : jsonResponse({ groups }));
-    });
-
-    const view = renderPanel("g1");
-
-    await waitFor(() => expect(screen.getByText(/연막 구출 \(미측정\)/)).toBeInTheDocument());
-    expect(view.container.querySelector('polygon[stroke="rgba(168, 85, 247, 0.85)"]')).toBeNull();
-    expect(view.container.querySelectorAll('circle[fill="#a855f7"]')).toHaveLength(0);
+  it.each([
+    ["새 방식 기록", { matchCount: 4, assessable: 12, responded: 9, revives: 6, trades: 5, both: 2, impossible: 3 }, ["손쓸 수 있었던 아군 기절 12번 중 9번 대응했어요.", "살리러 갈 시간이 없던 3번은 뺐어요.", "새 방식으로 분석한 4경기 기준"]],
+    ["이전 기록", null, ["아군 기절 30번 중 14번 살렸고, 눕힌 적은 30초 안에 8번 잡았어요.", "앞으로 분석하는 경기부터 쌓여요"]],
+  ])("등급 근거와 기절 후 대응을 나눠 보여준다: %s", async (_, knockResponse, expected) => {
+    const base = detail("g1");
+    fetchMock.mockImplementation((input: RequestInfo | URL) => Promise.resolve(String(input).includes("groupKey=")
+      ? jsonResponse({ ...base, matchCount: 6, performance: { ...base.performance, provisional: true }, stats: { ...base.stats, totalTeammateKnocks: 30, totalRevives: 14, totalTradeKills: 8, knockResponse } })
+      : jsonResponse({ groups })));
+    renderPanel("g1");
+    const card = await screen.findByRole("region", { name: /팀 성적/ });
+    for (const text of ["임시", "71점 · S까지 7점", "적을 눕힌 횟수가 누운 횟수보다 많고, 평균 순위도 상위권이에요.", "먼저 눕힌 교전 14번11번 우세", "평균 상위 26%", "등급에는 안 들어가요", ...expected]) {
+      expect(card.textContent).toContain(text);
+    }
+    expect(card.textContent).not.toMatch(/딜 균형|성공률|undefined|NaN/);
   });
 
   it("같은 조합의 전적 기록 수와 상세 분석된 판 수를 안내한다", async () => {
@@ -711,17 +699,14 @@ describe("SquadAnalysisPanel controlled groupKey", () => {
         ? jsonResponse({
             ...detail(selectedGroupKey),
             recordedSummary: { windowDays: 14, total: 19, analyzed: 6, wins: 2 },
-            gradeBasis: { measuredAxes: 4, totalAxes: 5, score: 52.1 },
-            squadGrade: "B+",
           })
         : jsonResponse({ groups }));
     });
 
     renderPanel("g1");
 
-    await waitFor(() => expect(screen.getByText(/최근 14일 이 조합 19판 중 팀 지표에 사용한 경기는 6판/)).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText(/최근 14일 이 조합 19판 중 6판을 상세 분석했습니다/)).toBeInTheDocument());
     expect(screen.queryByText(/상세 분석 .*판 채우기/)).toBeNull();
-    expect(screen.getByText(/B\+ 등급 · 측정 4\/5/)).toBeInTheDocument();
   });
 
   it("renders unavailable role shares without a null percent label or bar width", async () => {
@@ -751,11 +736,11 @@ describe("SquadAnalysisPanel controlled groupKey", () => {
 
     const view = renderPanel("g1");
 
-    await waitFor(() => expect(screen.getByText("딜량 기여")).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText("팀 딜 비중")).toBeInTheDocument());
     expect(view.container.textContent).not.toContain("null%");
     expect(view.container.textContent).not.toContain("undefined");
     expect(view.container.textContent).toContain("측정 불가");
-    const shareLabel = screen.getByText("딜량 기여").parentElement?.querySelector("span:last-child");
+    const shareLabel = screen.getByText("팀 딜 비중").parentElement?.querySelector("span:last-child");
     expect(shareLabel).toHaveTextContent("측정 불가");
     const shareBar = shareLabel?.parentElement?.nextElementSibling?.firstElementChild as HTMLElement | null;
     expect(shareBar?.getAttribute("style") || "").not.toContain("null");

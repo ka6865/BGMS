@@ -347,6 +347,42 @@ export function comboAccuracyRows(report: RankerPartAccuracyReport | undefined, 
   return finish(groups, report);
 }
 
+export const MERGED_DOT_SIGHT = "merged-dot-sight";
+const DOT_SIGHT = /_Upper_(?:DotSight_01|Holosight)_/;
+export type LoadoutShare = { key: string; parts: (string | null)[]; shots: number; share: number };
+
+/** 전체 조합을 발사 수로 다시 묶는다. 아무도 쓰지 않은 슬롯은 빼고, 전체 조합 자료가 없으면 null이다. */
+export function mergedLoadouts(report: RankerPartAccuracyReport | undefined, { mergeMagazine, mergeDotSight }: { mergeMagazine: boolean; mergeDotSight: boolean }) {
+  const combos = (report?.combinations ?? []).filter(combo => combo.basis === "" && combo.shots > 0);
+  const total = combos.reduce((sum, combo) => sum + combo.shots, 0);
+  if (!total) return null;
+  const partIn = (parts: (string | null)[], slot: string) => {
+    const part = parts.find(id => id?.split("_", 4)[3] === slot) ?? null;
+    return mergeDotSight && part && DOT_SIGHT.test(part) ? MERGED_DOT_SIGHT : part;
+  };
+  const group = (slots: readonly string[]): LoadoutShare[] => {
+    const groups = new Map<string, LoadoutShare>();
+    for (const combo of combos) {
+      const parts = slots.map(slot => partIn(combo.parts, slot));
+      const key = JSON.stringify(parts);
+      const row = groups.get(key) ?? { key, parts, shots: 0, share: 0 };
+      row.shots += combo.shots;
+      row.share = 100 * row.shots / total;
+      groups.set(key, row);
+    }
+    return [...groups.values()].sort((a, b) => b.shots - a.shots);
+  };
+  const slots = PART_ACCURACY_SLOTS.filter(slot => combos.some(combo => partIn(combo.parts, slot)));
+  const comboSlots = slots.filter(slot => !mergeMagazine || slot !== "Magazine");
+  return {
+    total,
+    slots: slots.map(slot => ({ slot, rows: group([slot]) })),
+    comboSlots,
+    combinations: group(comboSlots),
+    hasDotSight: combos.some(combo => combo.parts.some(part => part && DOT_SIGHT.test(part))),
+  };
+}
+
 export type RankerPartBurstReport = {
   weapon_name: string; matches: number; parts: Omit<RankerPartBurst, "weapon_name">[];
   combinations?: Omit<RankerComboBurst, "weapon_name">[];

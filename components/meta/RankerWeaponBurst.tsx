@@ -10,8 +10,8 @@ import { useWeaponMetaReport, type WeaponMetaReportHeader } from "./useWeaponMet
 // 메타 탭의 경기 종류 필터와 별개인 랭커 표본이라 처음 펼칠 때만 조회한다.
 export default function RankerWeaponBurst({ highlight }: { highlight?: string }) {
   const [opened, setOpened] = useState(false);
-  return <details className="border-b border-zinc-700/75" onToggle={(event) => { if (event.currentTarget.open) setOpened(true); }}>
-    <summary className="group flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 text-sm font-semibold text-zinc-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 [&::-webkit-details-marker]:hidden">
+  return <details className="group border-b border-zinc-700/75" onToggle={(event) => { if (event.currentTarget.open) setOpened(true); }}>
+    <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 text-sm font-semibold text-zinc-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 [&::-webkit-details-marker]:hidden">
       랭커 첫 1초 피해 · 무기별
       <ChevronDown aria-hidden="true" className="size-4 shrink-0 text-zinc-300 group-open:rotate-180" />
     </summary>

@@ -2,6 +2,7 @@ import { isEarlyElimination } from "@/lib/pubg-analysis/benchmarkScore";
 import { normalizeMatchBadges } from "./matchBadges";
 import { buildBackupCoachingContext, type BackupCoachingContext } from "@/lib/pubg-analysis/backupCoaching";
 import { hasComparableBenchmarkMetric, type NormalizedBenchmark, type ObservedBenchmark } from "@/lib/pubg-analysis/benchmarkAdapter";
+import { myFriendlyKnocks, readKnockResponse } from "@/lib/pubg-analysis/knockResponse";
 import { firstReplyLatencyMs, readFirstReplyEvidence, firstReplyFailureRate } from "@/lib/pubg-analysis/firstReply";
 import { buildMatchAiSceneContext, formatMatchAiSceneLine } from "@/lib/pubg-analysis/matchAiScenes";
 import { formatMatchAiPercentileSection, type MatchAiPercentile } from "@/lib/pubg-analysis/matchAiPercentiles";
@@ -68,12 +69,6 @@ export function buildMatchAiCoachingPrompt({ matchData, scenes = buildMatchAiSce
     const numeric = finiteNonNegative(value);
     return numeric === null ? "측정 불가" : String(Math.round(numeric));
   };
-  const boundedRate = (numerator: unknown, denominator: unknown): number | null => {
-    const safeNumerator = finiteNonNegative(numerator);
-    const safeDenominator = finiteNonNegative(denominator);
-    if (safeNumerator === null || safeDenominator === null || safeDenominator <= 0) return null;
-    return Math.round(Math.max(0, Math.min(100, (safeNumerator / safeDenominator) * 100)));
-  };
   const formatCount = (value: unknown): string => {
     const numeric = finiteNonNegative(value);
     return numeric === null ? "측정 불가" : String(numeric);
@@ -95,9 +90,7 @@ export function buildMatchAiCoachingPrompt({ matchData, scenes = buildMatchAiSce
   const ridingKills = stats?.ridingShotKills ?? matchData.ridingShotKills ?? 0;
   const ridingKnocks = stats?.ridingShotKnocks ?? matchData.ridingShotKnocks ?? 0;
   const hasVehicleCombat = leadKills > 0 || leadKnocks > 0 || ridingKills > 0 || ridingKnocks > 0;
-  const personalReviveRate = boundedRate(tradeStats.revCount, tradeStats.teammateKnocks);
-  const smokeOpportunityRate = boundedRate(tradeStats.smokeRescues, tradeStats.teammateKnocks);
-  const smokeAttemptSuccessRate = boundedRate(tradeStats.smokeRescues, tradeStats.smokeCount);
+  const knockResponse = readKnockResponse(tradeStats.knockResponse);
   const totalThrows = finiteNonNegative(combatPressure.utilityStats?.throwCount);
   const lethalThrowValue = finiteNonNegative(combatPressure.utilityStats?.lethalThrowCount);
   const fallbackFragCount = finiteNonNegative(matchData.itemUseSummary?.frags);
@@ -155,6 +148,11 @@ export function buildMatchAiCoachingPrompt({ matchData, scenes = buildMatchAiSce
     ? "측정 불가"
     : isolationData.isCrossfire ? "있음" : "없음";
 
+  // 계산 7 이하 기록은 소생 수에 내가 눕힌 팀원을 살린 것이 섞여 있어 그만큼 뺀다.
+  const revivedCount = knockResponse?.revives ?? Math.max(0, (finiteNonNegative(tradeStats.revCount) ?? 0) - myFriendlyKnocks(matchData.timeline));
+  const tradedCount = knockResponse?.trades ?? finiteNonNegative(tradeStats.tradeKills) ?? 0;
+  const responseCount = revivedCount + tradedCount;
+  const responseText = [revivedCount > 0 && `아군을 살림 ${revivedCount}회`, tradedCount > 0 && `아군을 눕힌 적 처치 ${tradedCount}회`].filter(Boolean).join(", ");
   const playerReportSummary = `
 [기본 성적]
 - 매치: ${mapName} (${gameMode}), 순위: #${stats.winPlace}
@@ -170,7 +168,6 @@ export function buildMatchAiCoachingPrompt({ matchData, scenes = buildMatchAiSce
 
 [전술 지표 (유저 vs 비슷한 성적 경기 평균: 같은 모드에서 이번 경기와 순위대가 비슷한 BGMS 기록의 평균이며 엘리트·상위권 평균이 아님)]
 - 1:1 교전 승률: ${formatPercent(matchData.duelStats?.duelWinRate)} (교전 ${formatCount(matchData.duelStats?.totalDuels)}회, 비슷한 성적 경기 평균: ${formatBenchmarkPercent("avgDuelWinRate")})
-- 복수(Trade) 성공률: ${formatPercent(tradeStats.tradeRate)} (비슷한 성적 경기 평균: ${formatBenchmarkPercent("avgTradeRate")})
 - 선제 타격 성공률: ${formatPercent(matchData.initiative_rate)} (선제 시도 ${formatCount(matchData.initiativeSampleCount)}회, 비슷한 성적 경기 평균: ${formatBenchmarkPercent("avgInitiativeRate")})
 - 반격 소요 시간: ${(() => {
   const firstReply = firstReplyLatencyMs(matchData);
@@ -183,7 +180,9 @@ export function buildMatchAiCoachingPrompt({ matchData, scenes = buildMatchAiSce
 - 백업(Trade) 속도: ${backupLatencyText} (비슷한 성적 경기 평균: ${formatBenchmarkNumber("avgTradeLatency", "s")})
 - 백업 결과 해석: 복수 처치까지의 시간이며, 소생·합류·복구에 걸린 시간은 측정하지 않음
 - 전술 지원: 아군 처치 지원 ${formatCount(tradeStats.suppCount)}회 / 아군 처치 ${formatCount(tradeStats.teammateKills)}회 중 지원 비율 ${formatPercent(tradeStats.suppRate)} (비교 자료 없음)
-- 위기 관리: 내 소생률 ${formatPercent(personalReviveRate)} (아군 기절 ${formatCount(tradeStats.teammateKnocks)}회 중 내 소생 ${formatCount(tradeStats.revCount)}회, 비슷한 성적 경기 평균: ${formatBenchmarkPercent("avgReviveRate")}) / 내 연막 구출률 ${formatPercent(smokeOpportunityRate)} (아군 기절 대비 성공, 비슷한 성적 경기 평균: ${formatBenchmarkPercent("avgSmokeRate")}) / 구출 연막 시도 성공률 ${formatPercent(smokeAttemptSuccessRate)} (시도 ${formatCount(tradeStats.smokeCount)}회, 성공 ${formatCount(tradeStats.smokeRescues)}회)
+- 기절 후 대응: ${knockResponse
+  ? `판단할 수 있던 아군 기절 ${knockResponse.assessable}회 중 ${knockResponse.responded}회 대응 (내가 살림 ${knockResponse.revives}회, 눕힌 적 처치 ${knockResponse.trades}회. 살릴 수 없던 상황 ${knockResponse.impossible}회와 다른 팀원이 해결한 ${knockResponse.resolvedByTeam}회는 제외, 비교 자료 없음)`
+  : `평가 기록 없음 (내가 살림 ${formatCount(tradeStats.revCount)}회, 눕힌 적 처치 ${formatCount(tradeStats.tradeKills)}회)`}
 - 공간 전술: 고립 지수 ${finiteNonNegative(isolationData?.isolationIndex) === null ? "데이터 부족" : formatNumber(isolationData.isolationIndex)} (비슷한 성적 경기 평균: ${formatBenchmarkNumber("avgIsolationIndex")}) / 가장 가까운 아군까지의 평균 거리: ${formatNumber(isolationData?.minDist, "m")} / 고도차 ${formatNumber(isolationData?.heightDiff, "m")} / 십자포화 노출: ${isCrossfireText}
 - 투척 기록: 총 투척 ${formatCount(totalThrows)}회 / 피해형 투척 ${formatCount(lethalThrows)}회 / 피해 적중 ${formatCount(utilityHits)}회 / 피해형 투척 적중률 ${formatPercent(utilityAccuracy)} / 피해형 투척당 평균 딜 ${formatNumber(avgDamagePerLethalThrow)}
 - 투척 기록 해석: ${utilityInterpretation}
@@ -204,7 +203,7 @@ export function buildMatchAiCoachingPrompt({ matchData, scenes = buildMatchAiSce
     : `당신은 '매운맛 분석가'입니다. 같이 게임하는 친구가 리플레이를 보며 놀리듯 반말로 짚어 주는 말투입니다.
        게임 밈과 과장된 비유를 써도 되지만, 놀리는 대상은 장면과 수치뿐입니다. 사람의 성격·의도·실력 전체를 비하하지 마십시오.
        잘한 장면은 인정하는 척하다 한 번 꼬집고, 못한 장면은 무엇이 문제였는지 장면으로 콕 집으십시오. 존댓말 대신 반말(~했네, ~잖아, ~해 봐)로만 쓰십시오.
-       말투 예시(내용·숫자는 따라 하지 말 것): "먼저 쏘고도 쓰러진 건 좀 억울하겠다, 근데 그 교전 엄청 길었잖아." / "다음 판엔 원 밖에서 버티지 말고 먼저 들어가 봐."`;
+       말투 예시(내용·숫자는 따라 하지 말 것): "이 장면은 다시 봐도 좀 억울하겠다. 근데 솔직히 구경하는 맛은 있었잖아." / "다음 판엔 원 밖에서 버티지 말고 먼저 들어가 봐."`;
 
   const promptLines = [
     `당신은 PUBG 전술 분석 전문가입니다. 이번 매치의 전술 데이터를 바탕으로 유저에게 [${isMild ? "다정한 맛" : "매운맛"}] 분석 리포트를 제공하십시오.`,
@@ -231,23 +230,28 @@ export function buildMatchAiCoachingPrompt({ matchData, scenes = buildMatchAiSce
     "- [관측/추천 구분] 측정하지 않은 과거 행동(숨어 다님, 후방 대기, 아군 곁을 맴돎)을 만들지 마십시오. 다음 경기의 제안과 이번 경기의 관측 사실을 별도 문장으로 쓰십시오.",
     "- 이동 중 사망만으로 주변을 살피지 않았다거나 무작정 이동했다고 단정하지 마십시오. 투척 미적중은 낭비나 실력 부족으로 해석하지 말고 관측한 횟수만 설명하십시오.",
     "- [투척물 분석 규칙] 총 투척 수와 피해형 투척 수는 다릅니다. 예: 총 12회/피해형 4회/명중 1회라면 '총 투척 12회 중 피해형 4회, 명중 1회, 적중률 25%'입니다. 12회를 피해형 투척이라고 쓰지 마십시오. 측정 불가 적중 수를 0회로 바꾸지 마십시오.",
-    "  * '피해형 투척 적중률'은 수류탄/화염병/C4 등 피해형 투척물 기준입니다. 연막탄/M79 연막은 총 투척 수와 연막 구출 지표에서만 해석하십시오.",
-    "  * 피해형 투척이 0회이면 정확도 칭호를 만들거나 유틸리티 보조를 못했다고 말하지 말고, 연막 사용 또는 구출 기회 여부만 따로 설명하십시오.",
+    "  * '피해형 투척 적중률'은 수류탄/화염병/C4 등 피해형 투척물 기준입니다. 연막탄/M79 연막은 총 투척 수에서만 해석하십시오.",
+    "  * 피해형 투척이 0회이면 정확도 칭호를 만들거나 유틸리티 보조를 못했다고 말하지 말고, 연막 사용 횟수만 따로 설명하십시오.",
     "  * 피해형 투척 적중률이 30% 이상이면 '폭파 전문가', 킬까지 있다면 '투척물 마스터' 칭호를 고려하십시오.",
     "  * 피해형 투척당 평균 데미지는 피해량만 설명하며, 적 위치 파악 능력이나 정확한 의도를 입증하지 않습니다.",
     "  * 투척물 딜량이 0이면 정확도만으로 교전 보조 능력을 단정하지 마십시오.",
+    "- [기절 후 대응 해석] 아군을 살린 것과 아군을 눕힌 적을 잡은 것은 같은 가치입니다. 어느 쪽이 먼저였어야 한다고 말하지 마십시오. 대응하지 못한 횟수를 방치·실패·약점으로 지적하지 말고, 소생률·복수 성공률·연막 구출률 같은 비율을 만들지 마십시오. 살리다가 실패한 장면도 비난하지 마십시오. 장면 목록의 '아군 소생'은 내가 살린 것이고 '소생받음'은 팀원이 나를 살린 것입니다. '소생받음'을 내 대응으로 쓰지 마십시오. '내가 팀원을 눕힘'과 '내가 눕힌 팀원 소생'은 서버가 따로 말하므로 칭찬이나 피드백 장면으로 쓰지 마십시오.",
+    ...(responseCount > 0 ? [
+      `- [기절 후 대응 인정] 이번 경기에서 쓰러진 아군에게 대응한 기록이 있습니다(${responseText}). briefFeedback 중 정확히 하나는 이 사실을 잘한 점으로 쓰십시오. 실제로 한 대응만 말하고, 살린 장면이 목록에 있으면 그 시각을 함께 쓰십시오.`,
+    ] : []),
+    "- [결과 추정 금지] '덕분에 피해를 최소화했다', '전멸을 막았다', '교전 흐름을 지켜냈다', '덕분에 경기를 길게 이어갔다'처럼 그 행동이 없었을 때와 비교해야 알 수 있는 결과는 측정하지 않았으므로 쓰지 마십시오.",
     "- [백업 해석 규칙] 백업 속도는 아군 기절 후 복수 처치까지의 시간입니다. 이를 소생·합류·복구에 걸린 시간으로 해석하거나 복구 시간 단축을 지시하지 마십시오. 전멸 기여와 소생 횟수만으로 같은 사건의 복구 성공을 단정하지 마십시오.",
     "- [첫 반격 해석] 이미 사격 중이던 교전과 발사 근거가 부족한 교전은 반응 시간·실패율 평가에서 제외합니다. 반격 소요 시간은 인지·반사신경을 직접 측정한 값이 아닙니다. 측정 불가 값을 0초나 느린 반응으로 바꾸지 마십시오.",
     "- [표본과 비교] 투척 1~2회나 대응 사격 관측이 적을 때는 전반적인 능력을 단정하지 마십시오. 평균만으로 상위 백분위를 주장하지 말고, 선제 타격 성공률을 첫 발 명중률로 해석하지 마십시오.",
     "- [적은 표본] 1:1 교전·선제 시도·피해형 투척이 3회 미만인 지표는 횟수만 말하고, 능력이 부족하다거나 높이라는 평가·지시(actionItems 포함)의 근거로 쓰지 마십시오.",
     "- [비교 없는 평가 금지] 비슷한 성적 경기 평균가 측정 불가인 지표(예: 반격 소요 시간)는 빠르다/느리다/미흡하다로 평가하지 말고 관측값만 말하십시오.",
     "- [기여 인정] 처치·어시스트·기절·소생·적 팀 전멸 기여 중 하나라도 1회 이상이면 '아무 기여도 없다', '아무것도 남기지 못했다'처럼 쓰지 마십시오. 피해량이나 1:1 교전 승리가 있으면 화력·교전 성과가 전무하다고 쓰지 마십시오. 조기 탈락은 서버의 조기 탈락 분류를 따르고, 생존 시간과 사망 페이즈 사실로만 말하십시오.",
-    "- [인성 표현 금지] 무책임, 무능, 민폐, 한심, 이기적 같은 태도·인성 평가와 집중력·판단력·멘탈처럼 측정하지 않은 능력은 쓰지 마십시오.",
+    "- [인성 표현 금지] 무책임, 무능, 민폐, 한심, 이기적 같은 태도·인성 평가와 집중력·판단력·멘탈·침착함·경계 소홀처럼 측정하지 않은 능력은 쓰지 마십시오.",
     "- [진입 추정 금지] 진입 시점이나 무리한 진입 여부는 측정하지 않았습니다. '무리한 진입'을 원인이나 행동 제안으로 쓰지 마십시오. 화력 비중으로 '전선 돌파자', '대치선돌파수' 같은 돌파·돌입·진입 칭호를 만들지 마십시오.",
     "- [피드백 구성] briefFeedback 3개는 서로 다른 주제(화력·교전·팀플레이 또는 생존)를 다룹니다. 화면에 이미 보이는 수치를 문장으로 다시 읽어 주지 마십시오. 각 문장은 '근거(장면 또는 수치) → 이번 경기에서 그것이 손해·이득이었던 이유'를 함께 쓰십시오. 같은 수치를 반복하지 마십시오.",
     "- [장면 우선] [경기 흐름]에 교전·사망·자기장 기록이 있으면 briefFeedback 중 최소 2개는 그 기록의 한 교전이나 사망을 경과 시각과 함께 직접 가리키십시오(예: '13:05 교전은 상대가 먼저 쐈고 우리 팀만 2명 쓰러졌습니다'). 시각은 [장면 목록]·[경기 흐름]에 적힌 값만 그대로 쓰십시오.",
     "- [장면 해석 한계] [경기 흐름]은 누가 먼저 쐈는지, 결과, 준·받은 피해, 쓰러진 수, 사망 유형, 팀원 거리, 자기장 위치만 측정합니다. 엄폐·시야·진입 각도·소통·판단·파밍은 측정하지 않았으므로 장면을 설명할 때도 단정하지 마십시오. 원 밖 거리는 새 원이 정해진 순간의 위치일 뿐이라, '경기 중 받은 자기장 피해 합계'가 작으면 원 이동이 늦었다고 지적하지 마십시오.",
-    "- [마지막 한마디] finalVerdict는 이번 경기 기록에서 가장 중요한 사실 하나와 다음 경기 과제 하나를 한두 문장으로 쓰십시오. 분석 원칙이나 코치 자신의 태도를 말하지 마십시오.",
+    "- [마지막 한마디] finalVerdict는 이번 경기 기록에서 가장 중요한 사실 하나와 다음 경기 과제 하나를 한두 문장으로 쓰십시오. 과제는 actionItems에서 고른 행동과 같은 내용이어야 하며 새 과제를 만들지 마십시오. 분석 원칙이나 코치 자신의 태도를 말하지 마십시오.",
     "- [행동 제안] actionItems는 정확히 1개입니다. 이번 경기에서 가장 손해가 컸던 장면이나 표본이 충분한 지표 하나에서 나온, 다음 판에 바로 쓸 행동 하나로 좁히십시오. title은 행동 자체(12자 안팎), desc는 '어떤 상황이 오면 → 무엇을 한다'처럼 상황 조건과 행동을 함께 쓰십시오. '높이십시오', '개선하십시오'처럼 지표만 올리라는 막연한 지시는 금지합니다. [행동 후보]가 있으면 그중 하나를 actionCandidateId로 선택하고 후보의 시각·수치·행동을 보존하십시오. '엄폐물로 숨는다', '엄폐 후 반격'처럼 어느 경기에나 맞는 행동은 쓰지 마십시오.",
     "- [장면 근거] briefFeedbackSceneIds는 briefFeedback과 같은 순서·개수로 채우십시오. 문장이 아래 [장면 목록]의 한 장면을 직접 가리킬 때만 그 장면 ID를 그대로 쓰고, 아니면 null을 쓰십시오. [경기 흐름]의 교전·사망 줄에 적힌 장면 ID도 쓸 수 있습니다. actionItems의 sceneId도 같은 규칙입니다. 목록에 없는 ID를 만들지 말고, 장면의 시각·위치·상황을 새로 지어 문장에 쓰지 마십시오. 장면 ID는 sceneId 칸에만 쓰고 문장 본문에는 경과 시각만 쓰십시오. 장면 목록이 없으면 모두 null로 두십시오.",
     ...(percentiles.length > 0 ? [

@@ -162,3 +162,30 @@ describe("normalizeSummaryCardFinal reject reasons", () => {
     expect(dirty?.rejectReasons).not.toContain("action_items");
   });
 });
+
+describe("필수 의견 결손 진단", () => {
+  const cards = buildSummaryCards({ topics: ["화력", "유틸리티 활용", "포지셔닝"], context,
+    evidence: [evidence({ metricId: "damage_average", label: "평균 화력", unit: "", userValue: "300", benchmarkValue: "200", sampleCount: 40, userMatchCount: 5 })] });
+  const diagnose = (overrides: Record<string, unknown>, foreign = false) => {
+    const issues = cards.map(card => providerIssue(card));
+    issues[0] = providerIssue(cards[0], { kindOpinion: "화력이 돋보입니다.", spicyOpinion: "화력은 인정해.", ...overrides });
+    const result = normalizeSummaryCardFinal(providerFinal(cards, { debateIssues: issues }), cards,
+      { ...plainOptions, hasUnsupportedMode: () => foreign })!;
+    expect(result.rejectReasons).toContain("firepower:fields");
+    expect(result.cacheable).toBe(false);
+    expect(result.final.cards[0].analysisStatus).toBe("unavailable");
+    return result.dialogueAdoption.fieldIssues?.[0];
+  };
+  it("누락과 공백만 후보로 세고 원문은 남기지 않는다", () => {
+    expect(diagnose({ kindOpinion: undefined })).toEqual({ topicId: "firepower", kind: "missing", candidate: true });
+    expect(diagnose({ spicyOpinion: " " })).toEqual({ topicId: "firepower", spicy: "blank", candidate: true });
+    expect(diagnose({ spicyOpinion: null })).toMatchObject({ spicy: "null", candidate: false });
+    expect(diagnose({ kindOpinion: [] })).toMatchObject({ kind: "type", candidate: false });
+  });
+  it("양쪽 결손, 위조 참조, 다른 모드, 지원하지 않는 결론은 후보에서 제외한다", () => {
+    expect(diagnose({ kindOpinion: "", spicyOpinion: " " })).toMatchObject({ kind: "blank", spicy: "blank", candidate: false });
+    expect(diagnose({ kindOpinion: "", evidenceIds: ["foreign"] })?.candidate).toBe(false);
+    expect(diagnose({ kindOpinion: "" }, true)?.candidate).toBe(false);
+    expect(diagnose({ kindOpinion: "", spicyOpinion: "명중률이 높습니다." })?.candidate).toBe(false);
+  });
+});

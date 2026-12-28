@@ -4,13 +4,16 @@ import {
   estimateUserTier,
   getBenchmarkTier,
   getBaseTier,
+  getImpactGrade,
   getNextTierInfo,
+  KNOCK_RESPONSE_POINTS,
+  knockResponsePoints,
   type MatchTierInput,
 } from "@/lib/pubg-analysis/benchmarkScore";
 
 // docs-private/tier_score_rules.md의 산식을 구성 요소별로 고정한다.
 // 기본 입력은 모든 가변 점수를 0으로 두어 한 요소만 바꿨을 때의 변화를 그대로 관찰한다.
-// 스쿼드 기본값: 전투 5(딜량 순위 최하 구간) + 전술 0 + 생존 5(기절·사망 없음) = 10점
+// 스쿼드 기본값: 전투 5(딜량 순위 최하 구간) + 전술 0.1(기절 후 대응 0회) + 생존 5(기절·사망 없음) = 10.1점
 // 솔로 기본값: 전투 5 + 전술 0 + 생존 0 = 5점
 const BASE: MatchTierInput = {
   rankPct: 1,
@@ -18,10 +21,7 @@ const BASE: MatchTierInput = {
   initiativeRate: 0,
   counterLatencyMs: 3000,
   pressureIndex: 0,
-  smokeRate: 0,
   suppCount: 0,
-  reviveRate: 0,
-  tradeRate: 0,
   teamWipes: 0,
   reversalRate: 0,
   deathPhase: 0,
@@ -34,19 +34,24 @@ const BASE: MatchTierInput = {
   teamMode: "squad",
 };
 
+const responded = (credits: number, revives = 0, trades = 0): Partial<MatchTierInput> => ({ knockResponse: { credits, revives, trades } });
 const squad = (overrides: Partial<MatchTierInput> = {}) => calcBenchmarkScoreDetails({ ...BASE, ...overrides }, false);
 const solo = (overrides: Partial<MatchTierInput> = {}) => calcBenchmarkScoreDetails({ ...BASE, teamMode: "solo", ...overrides }, true);
 const squadResult = (overrides: Partial<MatchTierInput> = {}) => getBenchmarkTier({ ...BASE, ...overrides }, false);
 const soloResult = (overrides: Partial<MatchTierInput> = {}) => getBenchmarkTier({ ...BASE, teamMode: "solo", ...overrides }, true);
 
-// 임팩트 보정에 영향을 주지 않는 연속 요소만으로 원하는 스쿼드 총점을 만든다.
-// 딜량 순위는 구간 점수라 총점이 연속 요소 최대치(72.45)를 넘을 때만 상위 10%(+15점)를 사용한다.
+// 임팩트 보정에 영향을 주지 않는 연속 요소로 원하는 스쿼드 총점을 만든다.
+// 연속 요소 최대치(62.45)를 넘을 때만 딜량 상위 10%(+15점), 그래도 모자라면 기절 후 대응 만점(+9.9점, 임팩트 +6)을 쓴다.
 function squadInputWithTotal(total: number): MatchTierInput {
-  let remaining = total - 10;
+  let remaining = total - 10.1;
   const input: MatchTierInput = { ...BASE };
-  if (remaining > 72.45) {
+  if (remaining > 62.45) {
     input.rankPct = 0.10;
     remaining -= 15;
+  }
+  if (remaining > 62.45) {
+    Object.assign(input, responded(4));
+    remaining -= 9.9;
   }
   const take = (max: number) => {
     const value = Math.min(max, remaining);
@@ -58,9 +63,6 @@ function squadInputWithTotal(total: number): MatchTierInput {
   input.counterLatencyMs = 3000 - take(10) * 200;
   input.survivalRankPct = 1 - take(20) / 20;
   input.suppCount = take(5) * 1.2;
-  input.smokeRate = take(5) * 20;
-  input.reviveRate = (take(3) / 3) * 100;
-  input.tradeRate = take(2) * 50;
   input.suppRate = take(2) * 50;
   input.teamWipes = take(1.5) / 1.5;
   // 역전 승률 80% 이상은 임팩트 CLUTCH 보정을 주므로 79%(3.95점)까지만 사용한다
@@ -71,7 +73,7 @@ function squadInputWithTotal(total: number): MatchTierInput {
 
 describe("benchmark score base fixtures", () => {
   it("starts from the documented minimum components", () => {
-    expect(squad()).toEqual({ combat: 5, tactical: 0, survival: 5 });
+    expect(squad()).toEqual({ combat: 5, tactical: 0.1, survival: 5 });
     expect(solo()).toEqual({ combat: 5, tactical: 0, survival: 0 });
   });
 
@@ -97,8 +99,8 @@ describe("early death guard (survivalTime < 300)", () => {
   });
 
   it("scores a match that lasted exactly 300 seconds", () => {
-    expect(squadResult({ survivalTime: 300 }).score).toBe(10);
-    expect(squad({ survivalTime: 300 })).toEqual({ combat: 5, tactical: 0, survival: 5 });
+    expect(squadResult({ survivalTime: 300 }).score).toBe(10.1);
+    expect(squad({ survivalTime: 300 })).toEqual({ combat: 5, tactical: 0.1, survival: 5 });
   });
 });
 
@@ -163,7 +165,7 @@ describe("tactical score", () => {
     [10, 10],
     [-3, 0],
   ])("pressure index %s gives %s points", (pressureIndex, points) => {
-    expect(squad({ pressureIndex }).tactical).toBe(points);
+    expect(squad({ pressureIndex }).tactical).toBeCloseTo(points + 0.1, 5);
     expect(solo({ pressureIndex }).tactical).toBe(points);
   });
 
@@ -172,65 +174,72 @@ describe("tactical score", () => {
     [100, 5],
     [150, 5],
   ])("reversal rate %s%% gives %s points", (reversalRate, points) => {
-    expect(squad({ reversalRate }).tactical).toBe(points);
+    expect(squad({ reversalRate }).tactical).toBeCloseTo(points + 0.1, 5);
     expect(solo({ reversalRate }).tactical).toBe(points);
   });
 
   it("falls back reversal to the mode average when there was no reversal opportunity (calculation 4)", () => {
     // 계산 2·3은 조기 10%, 정상 50%, 무사망 20분 이상 100%. 계산 4는 생존과 무관하게 팀 13.2%, 솔로 33.0%.
     for (const survivalTime of [599, 1199, 1200]) {
-      expect(squad({ reversalRate: -1, survivalTime }).tactical).toBe(0.7);
+      expect(squad({ reversalRate: -1, survivalTime }).tactical).toBe(0.8);
       expect(solo({ reversalRate: -1, survivalTime }).tactical).toBe(1.7);
     }
-    expect(squad({ reversalRate: -1, survivalTime: 1500, myDeathCount: 1, deathPhase: 6 }).tactical).toBe(0.7);
+    expect(squad({ reversalRate: -1, survivalTime: 1500, myDeathCount: 1, deathPhase: 6 }).tactical).toBe(0.8);
   });
 
-  it("scores squad utility from smoke rescue rate and suppression count", () => {
-    expect(squad({ smokeRate: 100 }).tactical).toBe(5);
-    expect(squad({ suppCount: 1.2 }).tactical).toBe(1);
-    expect(squad({ suppCount: 6 }).tactical).toBe(5);
-    expect(squad({ suppCount: 12 }).tactical).toBe(5);
-    expect(squad({ smokeRate: 100, suppCount: 6 }).tactical).toBe(10);
-    expect(squad({ suppCount: -5 }).tactical).toBe(0);
+  it("scores suppression up to 5 points", () => {
+    expect(squad({ suppCount: 1.2 }).tactical).toBe(1.1);
+    expect(squad({ suppCount: 6 }).tactical).toBe(5.1);
+    expect(squad({ suppCount: 12 }).tactical).toBe(5.1);
+    expect(squad({ suppCount: -5 }).tactical).toBe(0.1);
   });
 
   it("scores squad team contribution with its documented weights and wipe cap", () => {
-    expect(squad({ reviveRate: 100 }).tactical).toBe(3);
-    expect(squad({ tradeRate: 100 }).tactical).toBe(2);
-    expect(squad({ suppRate: 100 }).tactical).toBe(2);
-    expect(squad({ teamWipes: 1 }).tactical).toBe(1.5);
-    expect(squad({ teamWipes: 2 }).tactical).toBe(3);
-    expect(squad({ teamWipes: 5 }).tactical).toBe(3);
-    expect(squad({ reviveRate: 100, tradeRate: 100, suppRate: 100, teamWipes: 5 }).tactical).toBe(10);
+    expect(squad({ suppRate: 100 }).tactical).toBe(2.1);
+    expect(squad({ teamWipes: 1 }).tactical).toBe(1.6);
+    expect(squad({ teamWipes: 2 }).tactical).toBe(3.1);
+    expect(squad({ teamWipes: 5 }).tactical).toBe(3.1);
+    expect(squad({ ...responded(4), suppCount: 6, suppRate: 100, teamWipes: 5 }).tactical).toBe(20);
   });
 
-  it("treats a non-finite rate as no opportunity", () => {
-    // 기회 없음 → 계산 4 평균 소생률 14.5% → 0.435점
-    expect(squad({ reviveRate: Number.NaN, survivalTime: 900 }).tactical).toBe(0.4);
+  it("reads the response table by credits and interpolates between whole numbers (calculation 8)", () => {
+    for (const mode of ["duo", "squad"] as const) {
+      KNOCK_RESPONSE_POINTS[mode].forEach((points, credits) => expect(knockResponsePoints(credits, mode)).toBeCloseTo(points, 5));
+      expect(knockResponsePoints(9, mode)).toBe(10);
+    }
+    expect(knockResponsePoints(1.5, "duo")).toBeCloseTo(3.75, 5);
+    expect(squad({ ...responded(2), teamMode: "duo" }).tactical).toBe(5);
+    expect(squad(responded(2)).tactical).toBe(3);
+  });
+
+  it("gives a revive and a trade the same score and never subtracts for a failed or missing opportunity (calculation 8)", () => {
+    expect(squadResult(responded(1, 1, 0)).score).toBe(squadResult(responded(1, 0, 1)).score);
+    expect(squadResult(responded(1, 1, 0)).impactBonus).toBe(squadResult(responded(1, 0, 1)).impactBonus);
+    for (const knockResponse of [undefined, null, { credits: Number.NaN, revives: 0, trades: 0 }, { credits: -1, revives: 0, trades: 0 }]) {
+      expect(squad({ knockResponse }).tactical).toBe(squad(responded(0)).tactical);
+    }
+  });
+
+  it("treats a non-finite initiative rate as no opportunity", () => {
     expect(squad({ initiativeRate: Number.NaN }).combat).toBe(5 + 7.5);
   });
 
-  it("caps rates above 100%", () => {
-    expect(squad({ reviveRate: 200 }).tactical).toBe(3);
-  });
-
-  it("falls back missing team opportunities to the observed average regardless of exit time (calculation 4)", () => {
-    const normal = { reviveRate: -1, tradeRate: -1, suppRate: -1, smokeRate: -1, survivalTime: 900 };
-    // 소생 14.5%×3 + 트레이드 8.1%×2 + 지원 9.7%×2 + 연막 5.7%×5 = 0.435 + 0.162 + 0.194 + 0.285
-    expect(squad(normal).tactical).toBe(1.1);
-    expect(squad({ ...normal, survivalTime: 599 }).tactical).toBe(1.1);
-    expect(squad({ ...normal, myDeathCount: 1, deathPhase: 3 }).tactical).toBe(1.1);
+  it("falls back a missing support opportunity to the observed average regardless of exit time (calculation 4)", () => {
+    // 대응 0회 0.1 + 지원 9.7%×2
+    for (const overrides of [{ survivalTime: 900 }, { survivalTime: 599 }, { survivalTime: 900, myDeathCount: 1, deathPhase: 3 }]) {
+      expect(squad({ suppRate: -1, ...overrides }).tactical).toBe(0.3);
+    }
   });
 
   it("never scores a missing opportunity above a measured failure plus the average", () => {
-    const noOpportunity = squad({ reviveRate: -1, tradeRate: -1, suppRate: -1, smokeRate: -1, reversalRate: -1, counterLatencyMs: -1 });
-    const averageObserved = squad({ reviveRate: 14.5, tradeRate: 8.1, suppRate: 9.7, smokeRate: 5.7, reversalRate: 13.2, counterLatencyMs: 2340 });
+    const noOpportunity = squad({ suppRate: -1, reversalRate: -1, counterLatencyMs: -1 });
+    const averageObserved = squad({ suppRate: 9.7, reversalRate: 13.2, counterLatencyMs: 2340 });
     expect(noOpportunity.tactical).toBe(averageObserved.tactical);
     expect(noOpportunity.combat).toBe(averageObserved.combat);
   });
 
   it("does not apply squad-only utility and team points to solo", () => {
-    expect(solo({ smokeRate: 100, suppCount: 6, reviveRate: 100, tradeRate: 100, suppRate: 100, teamWipes: 5 }).tactical).toBe(0);
+    expect(solo({ ...responded(4, 4, 4), suppCount: 6, suppRate: 100, teamWipes: 5 }).tactical).toBe(0);
   });
 
   it.each([
@@ -240,7 +249,7 @@ describe("tactical score", () => {
     [5, 7],
     [6.5, 7],
   ])("isolation index %s leaves squad tactical %s from 10", (isolationIndex, tactical) => {
-    expect(squad({ pressureIndex: 5, isolationIndex }).tactical).toBe(tactical);
+    expect(squad({ pressureIndex: 5, isolationIndex }).tactical).toBeCloseTo(tactical + 0.1, 5);
   });
 
   it("never lets the isolation penalty make tactical negative and ignores it for solo", () => {
@@ -299,10 +308,10 @@ describe("tier cutoffs", () => {
     expect(getBenchmarkTier(squadInputWithTotal(min - 0.1), false).tier).toBe(below);
   });
 
-  it("lowest reachable match score is 5 (D) and 6 becomes D+", () => {
-    // 딜량 최하 구간 5점이 항상 들어가므로 실제 경기는 5점 미만이 될 수 없다
+  it("lowest reachable match score is 5.1 (D) and 6 becomes D+", () => {
+    // 딜량 최하 구간 5점과 대응 0회 0.1점이 항상 들어가므로 실제 경기는 5.1점 미만이 될 수 없다
     const lowest = squadResult({ myKnockCount: 1, myDeathCount: 1, deathPhase: 6 });
-    expect(lowest.score).toBe(5);
+    expect(lowest.score).toBe(5.1);
     expect(lowest.tier).toBe("D");
     expect(squadResult({ myKnockCount: 1, myDeathCount: 1, deathPhase: 6, pressureIndex: 0.5 }).tier).toBe("D+");
   });
@@ -340,7 +349,7 @@ describe("match impact bonus", () => {
 
   it("adds nothing for a plain match", () => {
     const result = impact({});
-    expect(result).toMatchObject({ impactBonus: 0, impactScore: 10, impactReasons: [], contributionTypes: [] });
+    expect(result).toMatchObject({ impactBonus: 0, impactScore: 10.1, impactReasons: [], contributionTypes: [] });
   });
 
   it.each([
@@ -416,9 +425,8 @@ describe("match impact bonus", () => {
     ["kills", { kills: 5 }, 3],
     ["damage", { damageDealt: 500 }, 5],
     ["team damage share", { teamDamageShare: 35 }, 4],
-    ["trade kill", { tradeKills: 1 }, 3],
-    ["revive", { revives: 1 }, 3],
-  ] as const)("team wipes supported by %s give the finisher bonus", (_label, support, supportBonus) => {
+    ["knock response", responded(1), 3],
+  ] as Array<[string, Partial<MatchTierInput>, number]>)("team wipes supported by %s give the finisher bonus", (_label, support, supportBonus) => {
     const two = impact({ teamWipes: 2, ...support });
     expect(two.impactBonus).toBe(3 + supportBonus);
     expect(two.impactReasons).toContain("적 팀 전멸 결정 기여");
@@ -428,21 +436,19 @@ describe("match impact bonus", () => {
     expect(four.impactReasons).toContain("적 팀 전멸 다수 결정 기여");
   });
 
-  it("does not count a smoke rescue alone as finisher support", () => {
-    expect(impact({ teamWipes: 2, smokeRescues: 1 }).impactBonus).toBe(1 + 3);
-  });
-
   it.each([
-    ["tradeKills", "트레이드 성공", "SUPPORT"],
-    ["revives", "소생 성공", "RECOVERY"],
-    ["smokeRescues", "연막 구출 성공", "RECOVERY"],
-    ["safeRevivesWithoutSmoke", "연막 없이 안전 소생", "RECOVERY"],
-  ] as const)("%s adds a 3 point team role bonus outside solo", (field, reason, type) => {
-    const squadImpact = impact({ [field]: 1 });
-    expect(squadImpact.impactBonus).toBe(3);
-    expect(squadImpact.impactReasons).toEqual([reason]);
-    expect(squadImpact.contributionTypes).toEqual([type]);
-    expect(impact({ [field]: 1, teamWipes: 4 }, true).impactBonus).toBe(0);
+    [1, 3, "기절 후 대응 성공"],
+    [1.5, 3, "기절 후 대응 성공"],
+    [2, 6, "기절 후 대응 여러 번 성공"],
+    [5, 6, "기절 후 대응 여러 번 성공"],
+  ])("%s response credits add %s role points once outside solo (calculation 8)", (credits, bonus, reason) => {
+    const both = impact(responded(credits, 1, 1));
+    expect(both.impactBonus).toBe(bonus);
+    expect(both.impactReasons).toEqual([reason]);
+    expect(both.contributionTypes).toEqual(["RECOVERY", "SUPPORT"]);
+    expect(impact(responded(credits, 1, 0)).contributionTypes).toEqual(["RECOVERY"]);
+    expect(impact(responded(credits, 0, 1)).contributionTypes).toEqual(["SUPPORT"]);
+    expect(impact({ ...responded(credits, 1, 1), teamWipes: 4 }, true).impactBonus).toBe(0);
   });
 
   it("adds the clutch bonus from 80% reversal rate", () => {
@@ -456,9 +462,9 @@ describe("match impact bonus", () => {
 
   it("adds impact to the tactical score to make impactScore", () => {
     const result = impact({ kills: 10, damageDealt: 1000 });
-    expect(result.score).toBe(10);
+    expect(result.score).toBe(10.1);
     expect(result.impactBonus).toBe(20);
-    expect(result.impactScore).toBe(30);
+    expect(result.impactScore).toBe(30.1);
   });
 });
 
@@ -491,34 +497,31 @@ describe("win contribution evidence", () => {
     expect(bonusOf({ kills: 5, damageDealt: 500 })).toBe(7);
     expect(win({ kills: 5, damageDealt: 500 }).contributionTypes).toContain("SURVIVAL_CONTROL");
     expect(win({ kills: 5, damageDealt: 500 }).impactReasons).toContain("명확한 승리 기여");
-    expect(bonusOf({ kills: 5, damageDealt: 500, tradeKills: 1 })).toBe(10);
-    expect(win({ kills: 5, damageDealt: 500, tradeKills: 1 }).impactReasons).toContain("승리 기여 근거 4개 이상");
-    expect(win({ kills: 5, damageDealt: 500, tradeKills: 1 }).contributionTypes).toContain("SURVIVAL_CONTROL");
+    expect(bonusOf({ kills: 5, damageDealt: 500, ...responded(1) })).toBe(10);
+    expect(win({ kills: 5, damageDealt: 500, ...responded(1) }).impactReasons).toContain("승리 기여 근거 4개 이상");
+    expect(win({ kills: 5, damageDealt: 500, ...responded(1) }).contributionTypes).toContain("SURVIVAL_CONTROL");
   });
 
   it.each([
     ["top 10% damage rank", { rankPct: 0.10 }],
     ["team damage core", { teamDamageShare: 35 }],
     ["supported team wipes", { teamWipes: 2, kills: 5 }],
-    ["trade kill", { tradeKills: 1 }],
-    ["revive", { revives: 1 }],
-    ["smoke rescue", { smokeRescues: 1 }],
-    ["safe revive", { safeRevivesWithoutSmoke: 1 }],
+    ["knock response", responded(1)],
   ] as const)("counts %s as action evidence", (_label, evidence) => {
     expect(bonusOf(evidence as Partial<MatchTierInput>)).toBeGreaterThanOrEqual(4);
   });
 
   it("counts supported team wipes as a separate evidence from their support", () => {
-    // 트레이드 1 + 전멸 결정 1 + 무사망 1 = 3
-    expect(bonusOf({ teamWipes: 2, tradeKills: 1 })).toBe(7);
-    expect(bonusOf({ teamWipes: 1, tradeKills: 1 })).toBe(4);
+    // 기절 후 대응 1 + 전멸 결정 1 + 무사망 1 = 3
+    expect(bonusOf({ teamWipes: 2, ...responded(1) })).toBe(7);
+    expect(bonusOf({ teamWipes: 1, ...responded(1) })).toBe(4);
   });
 
   it("does not count weak finisher wipes or team actions in solo as evidence", () => {
     expect(bonusOf({ teamWipes: 2 })).toBe(0);
     const soloWin = (overrides: Partial<MatchTierInput>) =>
       soloResult({ winPlace: 1, ...overrides }).impactBonus - soloResult({ winPlace: 2, ...overrides }).impactBonus;
-    expect(soloWin({ tradeKills: 1, revives: 1 })).toBe(0);
+    expect(soloWin(responded(2, 1, 1))).toBe(0);
   });
 
   it("uses only an observed isolation below 2 as risk evidence after a death", () => {
@@ -533,7 +536,7 @@ describe("win contribution evidence", () => {
   });
 
   it("does not give the bonus to second place", () => {
-    const second = squadResult({ winPlace: 2, kills: 5, damageDealt: 500, tradeKills: 1 });
+    const second = squadResult({ winPlace: 2, kills: 5, damageDealt: 500, ...responded(1) });
     for (const reason of ["승리 기여 근거 4개 이상", "명확한 승리 기여", "승리 기여 근거 2개"]) {
       expect(second.impactReasons).not.toContain(reason);
     }
@@ -567,22 +570,23 @@ describe("impact risk penalty", () => {
 });
 
 describe("impact grade", () => {
+  it.each([[74.9, "NORMAL"], [75, "GOOD"], [95, "CARRY"], [94.9, "GOOD"], [110, "HARD_CARRY"], [109.9, "CARRY"], [130, "LEGEND"], [129.9, "HARD_CARRY"]] as const)(
+    "impact score %s is %s", (score, grade) => expect(getImpactGrade(score)).toBe(grade));
+
   // 점수와 무관한 보정만 더해 등급 경계를 맞춘다
   const plus20 = { kills: 10, damageDealt: 1000 };
-  // 10킬 8 + 800딜 8 + 팀 딜 45% 7 + 트레이드·소생·연막 구출·안전 소생 각 3
-  const plus35 = { kills: 10, damageDealt: 800, teamDamageShare: 45, tradeKills: 1, revives: 1, smokeRescues: 1, safeRevivesWithoutSmoke: 1 };
-  // 96점 이상은 딜량 상위 10%(+4)가 함께 들어가므로 10킬 8 + 1000딜 12 + 팀 딜 45% 7 + 트레이드 3을 더해 +34
-  const topRankPlus30 = { kills: 10, damageDealt: 1000, teamDamageShare: 45, tradeKills: 1 };
+  // 10킬 8 + 1000딜 12 + 팀 딜 45% 7 + 딜량 상위 10% 4. 72.55점을 넘으면 딜량 상위 10%(+4)가 함께 들어간다
+  const plus27 = { ...plus20, teamDamageShare: 45 };
 
   it.each([
+    [72.5, {}, "NORMAL"],
     [75, {}, "GOOD"],
-    [74.9, {}, "NORMAL"],
     [75, plus20, "CARRY"],
-    [74.9, plus20, "GOOD"],
-    [75, plus35, "HARD_CARRY"],
-    [74.9, plus35, "CARRY"],
-    [96, topRankPlus30, "LEGEND"],
-    [95.9, topRankPlus30, "HARD_CARRY"],
+    [72.5, plus20, "GOOD"],
+    [79, plus27, "HARD_CARRY"],
+    [78.9, plus27, "CARRY"],
+    [93, plus27, "LEGEND"],
+    [92.9, plus27, "HARD_CARRY"],
   ] as const)("score %s with extra impact reaches %s", (score, extra, grade) => {
     const input = { ...squadInputWithTotal(score), ...extra };
     const result = getBenchmarkTier(input, false);

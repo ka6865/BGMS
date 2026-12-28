@@ -1,5 +1,5 @@
 import { playerHistory } from "@/lib/pubg/playerHistory.server";
-import { isSupportedAnalysisCalculationVersion } from "@/lib/pubg-analysis/constants";
+import { ANALYSIS_CALCULATION_VERSION, isSupportedAnalysisCalculationVersion } from "@/lib/pubg-analysis/constants";
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { normalizeName } from "@/lib/pubg-analysis/utils";
@@ -24,13 +24,26 @@ const METRICS = [
   { key: "initiative_rate", label: "선제 타격 성공률",   icon: "🚀", unit: "%",  higherIsBetter: true },
   { key: "reversal_rate",   label: "역전 성공률",     icon: "🔄", unit: "%",  higherIsBetter: true },
   { key: "counter_latency_ms", label: "반격 소요 시간",    icon: "⚡", unit: "s",  higherIsBetter: false },
-  { key: "revive_rate",     label: "부활 성공률",     icon: "💚", unit: "%",  higherIsBetter: true },
-  { key: "trade_rate",      label: "복수 성공률",     icon: "🔄", unit: "%",  higherIsBetter: true },
+  // 기절이 많은 팀일수록 커지는 횟수라 우열을 내지 않고 기록만 보여준다. 계산 8 이상 경기에만 있다.
+  { key: "knock_response_credits", label: "경기당 기절 후 대응", icon: "🤝", unit: "회", higherIsBetter: true, recordOnly: true },
   { key: "solo_kill_rate",  label: "솔로 킬 비중",    icon: "🔥", unit: "%",  higherIsBetter: true },
   { key: "death_phase",     label: "평균 생존 페이즈", icon: "⏱️", unit: "ph", higherIsBetter: true },
 ] as const;
 
 type MetricKey = typeof METRICS[number]["key"];
+
+// 계산 8에서 팀 점수의 배점이 바뀌어, 양쪽이 같은 기준의 경기를 이만큼 가졌을 때만 등급을 비교한다.
+const TIER_MIN_MATCHES = 5;
+function tierRowsPair(rows1: any[], rows2: any[]): { rows1: any[]; rows2: any[]; basis: "current" | "previous" } | null {
+  for (const basis of ["current", "previous"] as const) {
+    const pick = (rows: any[]) => rows.filter((row) => isSupportedAnalysisCalculationVersion(row.calculation_version)
+      && (row.calculation_version >= ANALYSIS_CALCULATION_VERSION) === (basis === "current"));
+    const [picked1, picked2] = [pick(rows1), pick(rows2)];
+    const count = Math.min(picked1.length, picked2.length);
+    if (count >= TIER_MIN_MATCHES) return { rows1: picked1.slice(0, count), rows2: picked2.slice(0, count), basis };
+  }
+  return null;
+}
 
 function calcAvg(data: any[], key: MetricKey): number | null {
   const vals = data
@@ -157,7 +170,7 @@ export async function GET(request: Request) {
   }
 
   const SELECT_COLS = [
-    "match_id", "player_id", "calculation_version", "damage", "kills", "initiative_rate", "reversal_rate", "eligible_first_reply_latency_ms", "revive_rate", "trade_rate",
+    "match_id", "player_id", "calculation_version", "damage", "kills", "initiative_rate", "reversal_rate", "eligible_first_reply_latency_ms", "knock_response_credits",
     "duel_win_rate", "solo_kill_rate", "death_phase", "tier", "score", "game_mode", "created_at", "platform",
   ].join(", ");
 
@@ -225,7 +238,7 @@ export async function GET(request: Request) {
     
     let winner: "nick1" | "nick2" | "draw" = "draw";
 
-    if (v1 === null || v2 === null) {
+    if (v1 === null || v2 === null || "recordOnly" in m) {
       winner = "draw";
     } else {
       // 지표별 변별력을 위한 임계값 조정 (무승부 방지)
@@ -239,12 +252,13 @@ export async function GET(request: Request) {
       winner = diff < threshold ? "draw" : m.higherIsBetter ? (v1 > v2 ? "nick1" : "nick2") : (v1 < v2 ? "nick1" : "nick2");
     }
 
-    return { ...m, v1, v2, winner, comparable: v1 !== null && v2 !== null };
+    return { ...m, v1, v2, winner, comparable: !("recordOnly" in m) && v1 !== null && v2 !== null };
   });
 
   // 솔로와 팀은 배점이 달라 각자 경기가 많은 범위로 티어를 내고, 범위가 다르면 비교를 보류한다.
-  const scopedTier1 = tacticalComparable ? estimateScopedTierFromRows(rows1) : null;
-  const scopedTier2 = tacticalComparable ? estimateScopedTierFromRows(rows2) : null;
+  const tierRows = tacticalComparable ? tierRowsPair(availableRows1, availableRows2) : null;
+  const scopedTier1 = tierRows ? estimateScopedTierFromRows(tierRows.rows1) : null;
+  const scopedTier2 = tierRows ? estimateScopedTierFromRows(tierRows.rows2) : null;
   const tierScopeMismatch = Boolean(scopedTier1?.scope && scopedTier2?.scope && scopedTier1.scope !== scopedTier2.scope);
   const tier1 = tierScopeMismatch ? null : scopedTier1?.tier ?? null;
   const tier2 = tierScopeMismatch ? null : scopedTier2?.tier ?? null;
@@ -270,6 +284,7 @@ export async function GET(request: Request) {
     tierMatchCount1: scopedTier1?.matchCount ?? 0,
     tierMatchCount2: scopedTier2?.matchCount ?? 0,
     tierScopeMismatch,
+    tierBasis: tierRows?.basis ?? null,
     matchCount1: rows1.length,
     matchCount2: rows2.length,
     availableMatchCount1: availableRows1.length,
@@ -277,7 +292,7 @@ export async function GET(request: Request) {
     comparisonMatchCount,
     comparisons,
     tacticalComparable,
-    withheldCount: comparisons.filter(c => !c.comparable).length,
+    withheldCount: comparisons.filter(c => !c.comparable && !("recordOnly" in c)).length,
     score,
     overallWinner,
   });

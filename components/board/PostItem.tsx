@@ -40,7 +40,7 @@ export default function PostItem({ post, isMobile, onClickDesktop, formatTimeAgo
   if (isMobile) {
     return (
       <li className={`border-b border-white/5 ${post.is_notice ? "bg-[#F2A900]/5" : ""}`}>
-        <Link href={`/board/${post.id}`} className="flex flex-col gap-2 p-4 px-5 active:bg-white/5 transition-colors">
+        <Link href={`/board/${post.id}`} prefetch={false} className="flex flex-col gap-2 p-4 px-5 active:bg-white/5 transition-colors">
           <div className="flex justify-between items-center mb-0.5">
             <span className={`text-[10px] font-bold tracking-wider uppercase px-2.5 py-0.5 rounded-full ${
               post.is_notice 

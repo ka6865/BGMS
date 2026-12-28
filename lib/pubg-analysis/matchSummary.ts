@@ -24,6 +24,8 @@ const EMPTY_STATS = {
 
 export type MatchSummaryData = MatchData & {
   isSummary?: boolean;
+  /** 분석한 계산식 버전. 이전 기준 점수인지 표시할 때 쓴다. */
+  calculationVersion?: number;
   performanceOnly?: boolean;
   performanceHistorical?: boolean;
   performanceState?: import("../pubg/performanceCache").PerformanceState;
@@ -175,6 +177,7 @@ export function buildMatchSummary(fullResult: any): MatchSummaryData | null {
     edgePlay: fullResult.edgePlay,
     bluezoneWaste: fullResult.bluezoneWaste,
     v: fullResult.v || 0,
+    ...(typeof fullResult.calculationVersion === "number" ? { calculationVersion: fullResult.calculationVersion } : {}),
     benchmark: fullResult.benchmark,
     isValidBenchmark: fullResult.isValidBenchmark,
     matchInfo: fullResult.matchInfo,

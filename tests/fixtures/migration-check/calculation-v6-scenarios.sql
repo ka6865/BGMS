@@ -14,8 +14,8 @@ BEGIN
   next_benchmark := old_benchmark||'{"calculation_version":6,"isolation_index":-1}';
   BEGIN
     PERFORM public.upgrade_analysis_calculation('calc-v6-paired','steam','player_a',old_data,old_benchmark,
-      jsonb_set(next_result,'{calculationVersion}','8'),jsonb_set(next_benchmark,'{calculation_version}','8'));
-    RAISE EXCEPTION 'FAIL: unsupported calculation 8 accepted';
+      jsonb_set(next_result,'{calculationVersion}','9'),jsonb_set(next_benchmark,'{calculation_version}','9'));
+    RAISE EXCEPTION 'FAIL: unsupported calculation 9 accepted';
   EXCEPTION WHEN SQLSTATE '22023' THEN NULL; END;
   IF NOT public.upgrade_analysis_calculation('calc-v6-paired','steam','player_a',old_data,old_benchmark,next_result,next_benchmark)
   THEN RAISE EXCEPTION 'FAIL: paired 5 to 6 rejected'; END IF;

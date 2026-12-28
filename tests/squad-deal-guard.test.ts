@@ -70,8 +70,8 @@ describe("첫 사망 매운맛 문장 변형", () => {
 });
 
 describe("스쿼드 문장 반복·모순·영어 정리", () => {
-  const knocksFewStats = { totalTeammateKnocks: 31, observedMatchCount: 10, totalTradeableKnocks: 29, totalTradeableTradeKills: 4 };
-  const benchmarkStats = { avgTeammateKnocks: 4.4, avgTradeableTradeRate: 19.8 };
+  const knocksFewStats = { totalTeammateKnocks: 31, observedMatchCount: 10 };
+  const benchmarkStats = { avgTeammateKnocks: 4.4 };
   const profiles = [{ name: "o_o7ouo7o_o", shares: { damage: 37, kill: 43 } }, { name: "Androgynous_", shares: { damage: 30, kill: 26 } }, { name: "returnee99", shares: { damage: 34, kill: 31 } }];
 
   it("허용 목록 밖 영어 단어가 남은 문장은 빼고 닉네임은 허용한다", () => {
@@ -92,8 +92,8 @@ describe("스쿼드 문장 반복·모순·영어 정리", () => {
   });
 
   it("앞 칸 문장을 뒤 칸에서 반복하지 않고, 약점을 반복하던 코칭은 조건부 점검으로 채운다", () => {
-    const trade = "상세 분석 가능한 10경기 기준 100m 안에서 적에게 누운 아군 기절 29회 중 4회를 30초 안에 갚아 복수 성공률 13.8%, 전체 팀 평균 19.8%로 평균보다 낮아.";
-    const options = { coachingStyle: "spicy", benchmarkStats, matchesSummary: [] };
+    const trade = "상세 분석 가능한 10경기 기준 교전에서 적을 눕힌 횟수가 12번으로 우리 팀이 누운 25번보다 적어.";
+    const options = { performance: { enemyDowns: 12, teamDowns: 25 }, coachingStyle: "spicy", benchmarkStats, matchesSummary: [] };
     const once: any = applySquadEvidencePolicy({
       summary: "최근 26경기 중 최고 순위는 2위야.",
       strength: "최근 26경기 중 최고 순위는 2위야.",
@@ -103,7 +103,7 @@ describe("스쿼드 문장 반복·모순·영어 정리", () => {
     }, knocksFewStats, null, undefined, profiles, options);
     expect(once.summary).toBe("최근 26경기 중 최고 순위는 2위야.");
     expect(once.strength).toBe("");
-    expect(once.coaching).toBe("다음에도 가까운 거리에서 아군이 눕는다면, 30초 안에 같은 적을 잡을 수 있는 상황인지 점검해 봐.");
+    expect(once.coaching).toBe("먼저 누운 교전 하나만 골라서, 그때 다들 어디 서 있었는지 같이 돌려 봐.");
     expect(applySquadEvidencePolicy(once, knocksFewStats, null, undefined, profiles, options)).toEqual(once);
   });
 

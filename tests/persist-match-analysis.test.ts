@@ -386,6 +386,7 @@ describe("persistMatchAnalysis", () => {
       combat_score: 20.5,
       tactical_score: 14.5,
       survival_score: 9.5,
+      knock_response_credits: null,
       supp_count: 2,
       team_wipes: 1,
       match_type: "official",
@@ -417,6 +418,15 @@ describe("persistMatchAnalysis", () => {
       built,
       { onConflict: "match_id,platform,player_id" },
     );
+  });
+
+  it("기절 후 대응 인정 합계를 저장하고, 기록이 없는 경기는 비워 둔다", () => {
+    const withResponse = (knockResponse: { credits: number } | null) => buildBenchmarkRow({ ...input,
+      finalResult: { ...input.finalResult, tradeStats: { ...input.finalResult.tradeStats, knockResponse } } })?.knock_response_credits;
+    expect(withResponse({ credits: 2.5 })).toBe(2.5);
+    expect(withResponse({ credits: 0 })).toBe(0);
+    expect(withResponse(null)).toBeNull();
+    expect(buildBenchmarkRow(input)?.knock_response_credits).toBeNull();
   });
 
   it("recovery benchmark uses an atomic legacy-marker guard instead of an unconditional upsert", async () => {

@@ -1269,7 +1269,7 @@ export function sanitizeAiSummaryDebateQuestion(
   // issue topic untouched; recover to the issue-specific question rather than
   // displaying a cross-topic prompt. Keep this guard narrow so free-form,
   // non-topic questions remain valid.
-  const knownTopics = ["화력", "교전 주도권", "1:1 결정력", "복수 성공률 및 백업", "유틸리티 활용", "포지셔닝", "생존 운영"];
+  const knownTopics = ["화력", "교전 주도권", "1:1 결정력", "기절 후 대응", "유틸리티 활용", "포지셔닝", "생존 운영"];
   const compactQuestion = compactLabel(question);
   const compactTopic = compactLabel(normalizedTopic);
   const isKnownTopic = knownTopics.some((candidate) => compactLabel(candidate) === compactTopic);

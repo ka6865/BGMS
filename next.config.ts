@@ -8,6 +8,8 @@ const nextConfig: NextConfig = {
     ...(process.env.BGMS_TAILSCALE_DEV_HOST ? [process.env.BGMS_TAILSCALE_DEV_HOST] : []),
   ],
   images: {
+    // 원본 캐시가 1시간인 도감 이미지를 계속 다시 변환하지 않도록 7일간 보관한다.
+    minimumCacheTTL: 604800,
     /*
       허용 호스트를 와일드카드로 열어두면 제3자가 임의 외부 이미지를
       우리 이미지 최적화 쿼터로 변환할 수 있다. 실제 사용 호스트만 허용한다.
@@ -27,6 +29,11 @@ const nextConfig: NextConfig = {
         protocol: 'https',
         hostname: '*.daumcdn.net',
         pathname: '/**',
+      },
+      {
+        protocol: 'https',
+        hostname: 'wstatic-prod.pubg.com',
+        pathname: '/web/live/static/game-info/**',
       },
     ],
   },

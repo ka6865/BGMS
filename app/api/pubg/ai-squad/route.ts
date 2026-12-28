@@ -194,6 +194,7 @@ function canonicalSquadIdentity(data: any): unknown {
     selectedMatchIds: Array.isArray(data.selectedMatchIds) ? data.selectedMatchIds : [],
     stats: data.stats,
     scores: data.scores,
+    performance: data.performance ?? null,
     roleProfiles: data.roleProfiles,
     review: data.review,
     squadGrade: data.squadGrade,
@@ -449,6 +450,7 @@ async function runSquadRoute(request: Request, requestId: string, startedAt: num
     const matchIdsHash = hashParts(["canonical-squad", playerId, cachePlatform, canonical]);
     const canonicalStats = squadData.stats;
     const canonicalScores = squadData.scores;
+    const canonicalPerformance = squadData.performance ?? null;
     const canonicalRoleProfiles = squadData.roleProfiles;
     const canonicalGrade = typeof squadData.squadGrade === "string" && squadData.squadGrade.trim() ? squadData.squadGrade : null;
     const canonicalBenchmarkStats = squadData.benchmarkStats;
@@ -464,14 +466,16 @@ async function runSquadRoute(request: Request, requestId: string, startedAt: num
       teamMode: squadData.teamMode,
       coachingStyle: policyCoachingStyle,
       benchmarkStats: canonicalBenchmarkStats,
+      performance: canonicalPerformance,
       matchesSummary: canonicalMatchesSummary,
+      cardEvidence: { matchesSummary: squadData.matchesSummary, recordedSummary: squadData.recordedSummary },
       analyzedMatchCount: canonicalMatchCount,
       review: squadData.review,
     };
 
     // 결산 카드는 매번 현재 기록으로 만들어 응답에만 붙인다. AI 캐시에는 저장하지 않는다.
-    const withRecap = <T extends { roasts?: SquadAward[]; teamLine?: string }>(result: T) => {
-      const recap = buildSquadRecap(squadData, { style: policyCoachingStyle, roasts: result.roasts, teamLine: result.teamLine, matchesSummary: canonicalMatchesSummary });
+    const withRecap = <T extends { roasts?: SquadAward[]; teamLine?: string; overallOpinion?: string }>(result: T) => {
+      const recap = buildSquadRecap(squadData, { style: policyCoachingStyle, roasts: result.roasts, teamLine: result.teamLine, overallOpinion: result.overallOpinion, matchesSummary: canonicalMatchesSummary });
       return recap ? { ...result, recap } : result;
     };
 
@@ -493,6 +497,7 @@ async function runSquadRoute(request: Request, requestId: string, startedAt: num
           squadGrade: canonicalGrade,
           stats: canonicalStats,
           scores: canonicalScores,
+          performance: canonicalPerformance,
           benchmarkStats: canonicalBenchmarkStats,
         },
       }, { headers: { "Cache-Control": "no-store" } });
@@ -558,9 +563,10 @@ async function runSquadRoute(request: Request, requestId: string, startedAt: num
     const { prompt, systemInstruction } = buildSquadAiCoachingPrompt({
       groupKey,
       stats: canonicalStats,
-      scores: canonicalScores,
+      performance: canonicalPerformance,
       roleProfiles: canonicalRoleProfiles,
       review: policyOptions.review,
+      cardEvidence: policyOptions.cardEvidence,
       nickname,
       coachingStyle,
       squadGrade: canonicalGrade,

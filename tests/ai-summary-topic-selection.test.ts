@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { buildSummaryCardComparisonText, buildSummaryCardFactText, buildSummaryCards, selectSummaryCardTopics, summaryCardDebatePlan, type SummaryEvidenceInput } from "@/lib/pubg-analysis/aiSummaryCards";
-import { selectSummaryDebateTopics } from "@/lib/pubg-analysis/aiSummaryTopics";
-import { recentSummaryPattern, buildSummaryCardEvidenceForMatches, calculateBoundedRate, groupSummaryMatchesByMode, summaryBenchContext } from "@/lib/pubg-analysis/summaryCardInputs";
+import { recentSummaryPattern, buildSummaryCardEvidenceForMatches, groupSummaryMatchesByMode, summaryBenchContext } from "@/lib/pubg-analysis/summaryCardInputs";
 
 const row = (metricId: string, label: string, user: number | null, average: number | null, unit = "", extra: Partial<SummaryEvidenceInput> = {}): SummaryEvidenceInput => ({
   metricId, label, unit,
@@ -18,12 +17,12 @@ describe("근거 기반 토론 주제 선택", () => {
       // 대표 지표(선제)는 약점이지만 압박이 크게 앞서 카드 판정은 kind다. 반대 방향 후보가 아니다.
       row("initiative_rate", "선제 타격 성공률", 60, 70, "%", { numerator: 12, denominator: 20 }),
       row("pressure_index", "평균 압박 지수", 9, 3),
-      row("trade_success_rate", "복수 성공률", 20, 30, "%", { numerator: 2, denominator: 10 }),    // 약점 → spicy
+      row("backup_latency", "백업 속도", 20, 12, "s"),                                             // 약점 → spicy
       row("death_phase", "평균 사망 페이즈", 3, 4),                                                // 약점 → spicy, 점수 2
       row("isolation_average", "평균 고립 지수", 1.2, 1.3),                                        // 최소 의미 차이 이하
     ];
     const topics = selectSummaryCardTopics(evidence, 5);
-    expect(topics).toEqual(["화력", "복수 성공률 및 백업", "교전 주도권"]);
+    expect(topics).toEqual(["화력", "기절 후 대응", "교전 주도권"]);
     const winners = buildSummaryCards({ topics, evidence, context }).map((card) => summaryCardDebatePlan(card).serverWinner);
     expect(winners).toEqual(["kind", "spicy", "kind"]);
   });
@@ -96,16 +95,19 @@ describe("근거 기반 토론 주제 선택", () => {
     const evidence = buildSummaryCardEvidenceForMatches([match("a"), match("b"), match("c")], benchmark);
     const backup = evidence.find((item) => item.metricId === "backup_latency")!;
     expect(backup).toMatchObject({ benchmarkValue: null, unavailableReason: "복수 처치와 구출이 함께 있어 시간만으로 비교하지 않습니다." });
-    expect(selectSummaryCardTopics(evidence, 3)).not.toContain("복수 성공률 및 백업");
+    expect(selectSummaryCardTopics(evidence, 3)).not.toContain("기절 후 대응");
   });
 
-  it("이전 선택 대조군은 route처럼 정수 복수율로 고른다(경계 3%p)", () => {
-    // 복수 1/6 = 16.67%, 비교 평균 13.7%: 소수로 넣으면 2.97%p라 비슷함, route의 17%는 3.3%p라 비교 주제가 된다.
-    const stats = { totalTradeKills: 1, totalTeammateKnocks: 6, mLen: 5, totalUtilityThrows: 10, avgIsolationStr: "1", avgDeathPhase: 5 };
-    const bench = { sampleCount: 200, avgTradeRate: 13.7, metricSampleCounts: { avgTradeRate: 200 } };
-    expect(calculateBoundedRate(1, 6)).toBe(17);
-    expect(selectSummaryDebateTopics(stats, bench, { userTradeRate: calculateBoundedRate(1, 6) })[0]).toBe("복수 성공률 및 백업");
-    expect(selectSummaryDebateTopics(stats, bench, { userTradeRate: 100 / 6 })).not.toContain("복수 성공률 및 백업");
+  it("기절 후 대응 기록만으로는 비교 주제나 강점·약점이 되지 않는다", () => {
+    const evidence = [
+      row("knock_response", "기절 후 대응", 10, null, "%", { numerator: 1, denominator: 10 }),
+      row("damage_average", "평균 화력", 500, 300),
+      row("death_phase", "평균 사망 페이즈", 3, 4),
+      row("initiative_rate", "선제 타격 성공률", 80, 60, "%", { numerator: 16, denominator: 20 }),
+    ];
+    expect(selectSummaryCardTopics(evidence, 5)).not.toContain("기절 후 대응");
+    const [card] = buildSummaryCards({ topics: ["기절 후 대응", "화력", "생존 운영"], evidence, context });
+    expect(summaryCardDebatePlan(card)).toMatchObject({ serverWinner: null, roastIntensity: null });
   });
 
   it("주 모드는 solo/duo/squad 계열로 먼저 묶고 세부 모드는 그 계열 안에서 정한다", () => {

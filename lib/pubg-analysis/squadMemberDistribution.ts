@@ -99,7 +99,7 @@ export function buildSquadObservationBlock(input: SquadObservationInput): string
     const highs = memberHighs.get(member.name) ?? [];
     const recordParts = [
       member.records?.firstDeaths ? `생존 시간 팀 내 최단(생존 시간 측정 팀원 기준, 사망 순서 아님) ${member.records.firstDeaths.count}/${member.records.firstDeaths.matches}경기` : "",
-      member.records?.initiative ? `선제 타격 ${member.records.initiative.attempts}회 중 ${member.records.initiative.successes}회 성공` : "",
+      member.records?.initiative ? `선제 타격 ${member.records.initiative.matches}경기에서 ${member.records.initiative.attempts}회 중 ${member.records.initiative.successes}회 성공` : "",
       member.records?.farFromTeam ? `기절·사망 시점 가장 가까운 생존 팀원 ${TEAMMATE_FAR_DISTANCE_M}m 이상 ${member.records.farFromTeam.count}/${member.records.farFromTeam.measured}경기` : "",
     ].filter(Boolean);
     return [
