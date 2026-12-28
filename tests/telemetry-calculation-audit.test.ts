@@ -400,3 +400,15 @@ it('동일한 처치자일 때만 마무리 무기를 대신 쓴다', () => {
     killer: { accountId: 'a' }, finisher: { accountId }, finishDamageInfo: { damageCauserName: 'gun' } }, 0, 0);
   expect(state.mapEvents.map((e: any) => e.weapon)).toEqual(['gun', '']);
 });
+
+it('lite 리플레이는 본인 선사망 후에도 팀 전멸 뒤 30초까지 수집한다', () => {
+  const actor = (name: string) => ({ name, accountId: 'account.' + name, location: { x:100, y:200, z:0 } });
+  const enemy = actor('enemy');
+  const event = (ms:number, _T:string, fields = {}) => ({ _T, _D:new Date(1700000000000 + ms).toISOString(), ...fields });
+  const events = [event(0,'LogMatchStart'), event(10000,'LogPlayerKill',{victim:actor('me'), killer:enemy}),
+    event(50000,'LogPlayerKill',{victim:actor('mate'), killer:enemy}),
+    ...[55000,80000,80001].map(t => event(t,'LogPlayerPosition',{character:enemy}))];
+  const engine = new AnalysisEngine('me','account.me',new Set(['me','mate']),new Set(['account.me','account.mate']),new Set(),new Set(),'ours','lite');
+  const data = engine.run(events,{mapName:'Baltic_Main',gameMode:'duo'},[],[],{name:'me',kills:0,damageDealt:0,winPlace:2},[],{avg_damage:200}).mapData!;
+  expect(data.events.filter(e => e.type === 'position').map(e => e.relativeTimeMs)).toEqual([55000,80000]);
+});
