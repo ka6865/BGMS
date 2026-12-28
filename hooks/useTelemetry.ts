@@ -1,6 +1,7 @@
 // BGMS Refreshed V2
 import { resolveMapIdFromSlug } from "@/lib/map-ids";
 import { resolve2DReplayMapId } from "@/lib/replay/mapCapabilities";
+import { getReplayMaxTime } from "@/lib/replay/replay3dHelpers";
 import { advanceReplayTime, type ReplayLoop } from "@/lib/replay/replayShortcuts";
 import { useState, useEffect, useRef, useCallback, type SetStateAction } from "react";
 import { fetchTelemetryPayload, TelemetryFetchError } from "../lib/pubg-analysis/fetchTelemetryPayload";
@@ -215,13 +216,7 @@ export function useTelemetry(
       setIsFullMode(full);
 
 
-      if (evs.length > 0) {
-        // 배열이 완벽히 정렬되지 않았을 수 있으므로 reduce로 안전하게 최대값 탐색
-        const maxMs = evs.reduce((max: number, e: any) => Math.max(max, e.relativeTimeMs || 0), 0);
-        setMaxTimeMs(maxMs);
-      } else {
-        setMaxTimeMs(0);
-      }
+      setMaxTimeMs(Math.max(data.matchEndMs ?? 0, getReplayMaxTime(evs, 0), getReplayMaxTime(data.zoneEvents as any[], 0)));
     } catch (error: unknown) {
       if (controller.signal.aborted) return;
       setError(error instanceof Error ? error.message : "텔레메트리 요청에 실패했습니다.");

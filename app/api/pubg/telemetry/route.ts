@@ -422,6 +422,7 @@ export async function GET(request: Request) {
       const payload = createTelemetryPayload({
         identity: buildTelemetryPublicIdentity(identity),
         startTime: matchData.data.attributes.createdAt,
+        matchEndMs: result.mapData?.matchEndMs,
         teammates: pseudonymizeTelemetryTeammates(result.mapData?.teammates || []),
         teamNames: result.mapData?.teamNames || [canonicalNickname],
         events: pseudonymizeTelemetryAccountIds(result.mapData?.events || []),

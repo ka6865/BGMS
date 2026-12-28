@@ -693,6 +693,8 @@ export class AnalysisEngine {
       timeline: this.state.timeline.sort((a, b) => a.ts - b.ts),
       // [V26.0] 지도 리플레이용 데이터 포함
       mapData: {
+        ...(this.state.mode === "full" && this.state.matchEndRelativeTime != null
+          ? { matchEndMs: this.state.matchEndRelativeTime } : {}),
         events: orderedReplayEvents(this.state.mapEvents),
         zoneEvents: orderedReplayEvents(this.state.mapZoneEvents),
         teammates: Array.from(this.state.teamAccountIds),

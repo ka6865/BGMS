@@ -710,7 +710,7 @@ function Replay3DContent() {
       });
 
       // 5) 전체 재생 시간 산출 (입력 이벤트 순서에 의존하지 않음)
-      const finalMaxTime = getReplayMaxTime(events);
+      const finalMaxTime = Math.max(data.matchEndMs ?? 0, getReplayMaxTime(events, 0), getReplayMaxTime(data.zoneEvents as any[], 0));
 
       if (!isCurrent(request)) return;
       setSelectedMap(mapCapability.id);
