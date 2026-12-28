@@ -1,58 +1,15 @@
-interface Offset {
-  x: number;
-  y: number;
-}
-
-// 맵별 정밀 보정 오프셋 매핑 테이블 (1유닛 = 1m)
-// 실측 랜드마크 비교를 통해 맵별로 개별 튜닝합니다.
-export const MAP_OFFSETS: Record<string, Offset> = {
-  erangel: { x: 3.5, y: -2.0 },  // 에란겔 실측치 (동쪽 +3.5m, 북쪽 +2.0m)
-  miramar: { x: 15.0, y: 15.0 }, // 미라마 실측치 (동쪽 +15.0m, 남쪽 +15.0m)
-  rondo: { x: 0.0, y: 0.0 },     // 론도 (추후 실측 예정)
-  taego: { x: 0.0, y: 0.0 },     // 태이고 (추후 실측 예정)
-  deston: { x: 0.0, y: 0.0 },    // 데스턴 (추후 실측 예정)
-  vikendi: { x: 0.0, y: 0.0 },   // 비켄디 (추후 실측 예정)
-  karakin: { x: 0.0, y: 0.0 },   // 카라킨 (추후 실측 예정)
-  paramo: { x: 0.0, y: 0.0 },    // 파라모 (추후 실측 예정)
-  haven: { x: 0.0, y: 0.0 }      // 헤이븐 (추후 실측 예정)
-};
-
-const DEFAULT_OFFSET: Offset = { x: 0.0, y: 0.0 };
+import { TELEMETRY_TO_HEIGHTMAP } from "@/lib/heightmapCoords";
 
 /**
- * 펍지 텔레메트리 x, y 좌표를 맵별 타일셋 맞춤 오프셋을 반영하여
- * Leaflet 좌표계 [lat, lng]로 정밀 변환합니다.
+ * 저장된 텔레메트리 좌표(8km 맵에서 1칸 = 1m)를 지도 이미지 칸으로 바꾸는 배율.
+ * 맵 한 변은 8160m인데 이미지는 이를 8192칸에 그린다. 에란겔 이미지만 1칸 = 1m라 그대로 쓴다.
+ * 맵 이름이 없으면 에란겔로 본다.
  */
+export const telemetryImageScale = (mapName?: string): number =>
+  !mapName || /baltic|erangel|에란겔/i.test(mapName) ? 1 : TELEMETRY_TO_HEIGHTMAP;
+
+/** 텔레메트리 x, y 좌표를 지도 이미지에 맞춰 Leaflet 좌표계 [lat, lng]로 변환한다. 거리 계산에는 쓰지 않는다. */
 export function toCalibratedCoords(x: number, y: number, mapName?: string): [number, number] {
-  if (!mapName) {
-    const offset = MAP_OFFSETS.erangel;
-    return [8192 - (y + offset.y), x + offset.x];
-  }
-
-  const mapKey = mapName.toLowerCase().replace(/[\s\-_]/g, "");
-  let normalizedKey = mapKey;
-
-  // 한글 및 영문 맵명 모두에 대응하여 표준화된 영문 맵 키로 변환합니다.
-  if (mapKey.includes("baltic") || mapKey.includes("erangel") || mapKey.includes("에란겔")) {
-    normalizedKey = "erangel";
-  } else if (mapKey.includes("desert") || mapKey.includes("miramar") || mapKey.includes("미라마")) {
-    normalizedKey = "miramar";
-  } else if (mapKey.includes("neon") || mapKey.includes("rondo") || mapKey.includes("론도")) {
-    normalizedKey = "rondo";
-  } else if (mapKey.includes("tiger") || mapKey.includes("taego") || mapKey.includes("태이고")) {
-    normalizedKey = "taego";
-  } else if (mapKey.includes("kiki") || mapKey.includes("deston") || mapKey.includes("데스턴")) {
-    normalizedKey = "deston";
-  } else if (mapKey.includes("dihorotok") || mapKey.includes("vikendi") || mapKey.includes("비켄디")) {
-    normalizedKey = "vikendi";
-  } else if (mapKey.includes("summerland") || mapKey.includes("karakin") || mapKey.includes("카라킨")) {
-    normalizedKey = "karakin";
-  } else if (mapKey.includes("chimera") || mapKey.includes("paramo") || mapKey.includes("파라모")) {
-    normalizedKey = "paramo";
-  } else if (mapKey.includes("haven") || mapKey.includes("헤이븐")) {
-    normalizedKey = "haven";
-  }
-
-  const offset = MAP_OFFSETS[normalizedKey] || DEFAULT_OFFSET;
-  return [8192 - (y + offset.y), x + offset.x];
+  const scale = telemetryImageScale(mapName);
+  return [8192 - y * scale, x * scale];
 }

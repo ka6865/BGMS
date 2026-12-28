@@ -2,6 +2,9 @@
 // Leaflet CRS.Simple 좌표는 lat 8192가 북쪽이므로 행 방향이 반대다.
 const MAP_COORDINATE_MAX = 8192;
 
+/** 저장된 텔레메트리 좌표(8km 맵에서 1칸 = 1m)에 곱하면 하이트맵 칸이 된다. 맵 한 변 8160m를 8192칸에 담는다. */
+export const TELEMETRY_TO_HEIGHTMAP = 8192 / 8160;
+
 /** 맵 하이트맵 경로. 건물을 뺀 지형만 담은 8비트 흑백 무손실 PNG다. */
 export const heightmapUrl = (mapId: string): string => `/assets/map/${mapId}_HeightMap.png`;
 
@@ -23,7 +26,7 @@ export function leafletToHeightmapPixel(
   lng: number,
   width: number,
   height: number,
-  imageScale = 1,
+  imageScale: number,
 ): { x: number; y: number } {
   return {
     x: clampIndex(Math.round((lng / imageScale / MAP_COORDINATE_MAX) * width), width),

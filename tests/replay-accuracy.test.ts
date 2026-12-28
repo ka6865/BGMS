@@ -55,11 +55,23 @@ it("구형 차량은 가까운 동승자와 수송기만 합친다", () => {
   expect(sameReplayVehicle({vehicleUniqueId:"1"}, {vehicleUniqueId:"2"}, p, p)).toBe(false);
 });
 
-import { toCalibratedCoords } from "@/utils/coordinate";
-it.each(["Miramar", "Erangel", "Taego"])("%s 원점 보정을 전체 타일에 동일 적용", map => {
-  const [lat, dx] = toCalibratedCoords(0, 0, map);
-  const [y, x] = toCalibratedCoords(237, 6891, map);
-  expect([237 + dx - 4096, 6891 + 4096 - lat]).toEqual([x - 4096, 4096 - y]);
+import { telemetryImageScale, toCalibratedCoords } from "@/utils/coordinate";
+import { mapImageScale, TELEMETRY_TO_HEIGHTMAP } from "@/lib/heightmapCoords";
+it.each(["Miramar", "Desert_Main", "미라마", "Taego", "Rondo", "Deston", "Vikendi", "Sanhok"])("%s 좌표는 맵 끝 8160m가 이미지 끝 8192칸에 놓인다", map => {
+  expect(toCalibratedCoords(0, 0, map)).toEqual([8192, 0]);
+  const [lat, lng] = toCalibratedCoords(8160, 4080, map);
+  expect(lng).toBeCloseTo(8192, 6);
+  expect(lat).toBeCloseTo(4096, 6);
+});
+
+it.each(["Erangel", "Baltic_Main", "에란겔", undefined])("%s 이미지는 1칸이 1m라 좌표를 그대로 쓴다", map => {
+  expect(toCalibratedCoords(5664, 2497, map)).toEqual([8192 - 2497, 5664]);
+});
+
+it("에란겔 이미지 배율은 2D 좌표와 지형 조회에서 서로 맞는다", () => {
+  for (const map of ["Erangel", "Miramar"]) {
+    expect(telemetryImageScale(map)).toBeCloseTo(TELEMETRY_TO_HEIGHTMAP * mapImageScale(map), 12);
+  }
 });
 
 it("승하차와 공격 시점의 좌표를 적용하고 수송기 순간 이동은 제외한다", () => {
