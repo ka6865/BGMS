@@ -160,7 +160,9 @@ describe("historical telemetry route", () => {
     mocks.from.mockImplementation((table: string) => table === "telemetry_map_cache_entries" ? query([mapRow()])
       : table === "pubg_player_matches" ? query(playerMatchRow()) : query([]));
     mocks.downloadR2.mockResolvedValue(null);
-    const fetchMock = vi.fn(); vi.stubGlobal("fetch", fetchMock);
+    mocks.readMap.mockImplementationOnce(async (_identity, deps) => deps.download("missing"));
+    const fetchMock = vi.fn().mockResolvedValue(new Response(null, { status: 404 }));
+    vi.stubGlobal("fetch", fetchMock);
 
     const response = await GET(request());
 
@@ -169,6 +171,18 @@ describe("historical telemetry route", () => {
     expect(await response.json()).toEqual(expect.objectContaining({
       errorCode: "PUBG_MATCH_DETAIL_UNAVAILABLE", retryable: false,
     }));
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("ready 객체 유실 시 공유 원본으로 재생성한다", async () => {
+    mocks.from.mockImplementation((table: string) => table === "telemetry_map_cache_entries" ? query([mapRow()])
+      : table === "pubg_player_matches" ? query(playerMatchRow()) : query([]));
+    mocks.downloadR2.mockResolvedValue(null);
+    mocks.readMap.mockImplementationOnce(async (_identity, deps) => deps.download("missing"));
+    mocks.readShared.mockResolvedValue(shared);
+    const fetchMock = vi.fn(); vi.stubGlobal("fetch", fetchMock);
+    expect((await GET(request())).status).toBe(200);
+    expect(mocks.writeMap).toHaveBeenCalledTimes(1);
     expect(fetchMock).not.toHaveBeenCalled();
   });
 

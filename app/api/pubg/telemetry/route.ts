@@ -227,7 +227,12 @@ export async function GET(request: Request) {
       sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
       random: Math.random,
     };
+    let checkedPlayer: string | undefined;
+    let missingObject = false;
+    let storageFailed = false;
     const readOldMap = async (playerId: string) => {
+      if (checkedPlayer === playerId) return null;
+      checkedPlayer = playerId;
       const baseIdentity = historicalMapIdentity(matchId, platform, playerId, mode);
       const { data: cacheRows, error: cacheRowsError } = await supabase
         .from("telemetry_map_cache_entries")
@@ -240,18 +245,23 @@ export async function GET(request: Request) {
         .abortSignal(AbortSignal.timeout(HISTORICAL_LOOKUP_TIMEOUT_MS));
       if (cacheRowsError) throw cacheRowsError;
       const candidates = selectHistoricalMapCacheCandidates(cacheRows, baseIdentity, TELEMETRY_VERSION, HISTORICAL_MAP_CANDIDATE_LIMIT);
-      // 최신 후보의 객체가 없어도 이전 버전 후보가 정상이면 그것을 쓴다. 모두 실패했을 때만 없음으로 판정한다.
-      let missingObjectConfirmed = false;
+      // 캐시 유실과 원본 부재를 구별한다. 이전 버전도 없으면 원본 경로로 진행한다.
       for (const candidate of candidates) {
         try {
-          const cached = await readTelemetryMapCache(candidate.identity, cacheDeps);
+          const cached = await readTelemetryMapCache(candidate.identity, {
+            ...cacheDeps,
+            download: async key => {
+              const body = await cacheDeps.download(key);
+              if (body === null) missingObject = true;
+              return body;
+            },
+          });
           if (cached && cached.storagePath === candidate.storagePath) return responseFromCache(cached);
-          if (!cached && await downloadFromR2(candidate.storagePath) === null) missingObjectConfirmed = true;
         } catch {
-          // A stale or unreadable legacy object is a miss for this identity.
+          storageFailed = true;
         }
       }
-      return missingObjectConfirmed ? unavailableMatchDetailResponse() : null;
+      return null;
     };
 
     if (historicalPlayerId) {
@@ -267,6 +277,7 @@ export async function GET(request: Request) {
     try {
       sharedSource = await readSharedTelemetrySource(matchId, platform);
     } catch {
+      storageFailed = true;
       // Shared storage is an optimization; a transient read failure keeps the
       // established official match/telemetry fetch path available.
     }
@@ -294,7 +305,10 @@ export async function GET(request: Request) {
         `https://api.pubg.com/shards/${platform}/matches/${matchId}`,
         { headers, next: { revalidate: 3600 } },
       );
-      if (matchRes.status === 404) return notFound("매치를 찾을 수 없습니다.");
+      if (matchRes.status === 404) {
+        if (storageFailed) return NextResponse.json({ error: "저장소를 확인하지 못했습니다.", retryable: true }, { status: 503 });
+        return missingObject ? unavailableMatchDetailResponse() : notFound("매치를 찾을 수 없습니다.");
+      }
       if (!matchRes.ok) throw new Error("PUBG match request failed");
       matchData = await matchRes.json();
       if (!hasMatchingUpstreamMatchId(matchData, matchId)) return upstreamIdentityMismatch();
