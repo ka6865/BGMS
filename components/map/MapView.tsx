@@ -23,6 +23,7 @@ import type { HoldSpotResponse } from "@/lib/hold-spots/snapshot";
 import { supabase } from "../../lib/supabase";
 import { MAP_DIMENSIONS } from "../../lib/map_config";
 import { heightmapElevationMeters, heightmapUrl, leafletToHeightmapPixel } from "../../lib/heightmapCoords";
+import { solveMortar, type MortarSolution } from "../../lib/mortar";
 import { toast } from "sonner";
 import { InlineIconLabel } from "@/components/common/InlineIconLabel";
 
@@ -47,14 +48,10 @@ const emptyIcon = L.divIcon({
   iconSize: [0, 0],
 });
 
-type MortarAnalysis = {
+type MortarAnalysis = MortarSolution & {
   p1: L.LatLng;
   p2: L.LatLng;
-  horizontalDistance: number;
-  distance3D: number;
   deltaH: number;
-  mortarSetting: number;
-  isRangeValid: boolean;
 };
 const flightPointIcon = L.divIcon({
   className: "flight-point",
@@ -354,27 +351,10 @@ const MapView = memo(
 
       const p1 = mortarPoints[0];
       const p2 = mortarPoints[1];
-      const horizontalDistance = Math.round(
-        Math.sqrt(
-          Math.pow(p1.lat - p2.lat, 2) + Math.pow(p1.lng - p2.lng, 2)
-        ) * mapScale
-      );
-      const rawDeltaH = readElevation(p2) - readElevation(p1);
-      const deltaH = rawDeltaH * 0.4;
-      const distance3D = Math.round(
-        Math.sqrt(Math.pow(horizontalDistance, 2) + Math.pow(rawDeltaH, 2))
-      );
-      const mortarSetting = Math.round(horizontalDistance + deltaH);
+      const mapDistance = Math.hypot(p1.lat - p2.lat, p1.lng - p2.lng) * mapScale;
+      const deltaH = readElevation(p2) - readElevation(p1);
 
-      setMortarAnalysis({
-        p1,
-        p2,
-        horizontalDistance,
-        distance3D,
-        deltaH,
-        mortarSetting,
-        isRangeValid: mortarSetting >= 121 && mortarSetting <= 700,
-      });
+      setMortarAnalysis({ p1, p2, deltaH, ...solveMortar(mapDistance, deltaH) });
     }, [activeMapId, activeMode, heightmapVersion, mapScale, mortarPoints]);
 
 
@@ -679,7 +659,7 @@ const MapView = memo(
                         <div className="flex justify-between items-center gap-4">
                           <span className="text-xs text-slate-400 font-bold">조준 거리</span>
                           <span className="text-base font-extrabold text-red-500">
-                            {mortarAnalysis.isRangeValid ? `${mortarAnalysis.mortarSetting}m` : "도달 불가"}
+                            {mortarAnalysis.setting === null ? "도달 불가" : `${mortarAnalysis.setting}m`}
                           </span>
                         </div>
                       </div>

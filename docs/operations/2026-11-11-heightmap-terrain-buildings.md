@@ -4,7 +4,7 @@
 - `public/assets/map/{Map}_HeightMap.jpg`(8비트 JPG)를 `{Map}_HeightMap.png`(8비트 흑백 무손실)로 바꿨다. 대상: Erangel, Miramar, Vikendi, Taego, Deston, Rondo.
 - 높이 공식은 `(값 - 128) × 2m`다(`lib/heightmapCoords.ts`의 `heightmapElevationMeters`). 기존 JPG 공식의 2.048은 실제 한 단계 2m보다 2.4% 컸다.
 - 건물을 뺀 지형만 담는다. 건물은 `{Map}_Buildings.json`(중심 x·y, 폭, 길이, 회전각, 높이 m, 맵 8192 좌표)으로 따로 두고 3D 리플레이가 상자로 그린다.
-- 소비처: 3D 리플레이(`app/replay/3d/page.tsx`), 지도 박격포 고저차(`components/map/MapView.tsx`). 박격포는 두 지점의 차이를 쓰므로 영향은 배율 2.4% 정도다.
+- 소비처: 3D 리플레이(`app/replay/3d/page.tsx`), 지도 박격포 고저차(`components/map/MapView.tsx`). 박격포는 두 지점의 차이를 쓰므로 영향은 배율 2.4% 정도다. 조준 거리 계산은 2026-12-28부터 `lib/mortar.ts`의 고각 포물선을 쓰며, 맵 한 변 8160m 보정은 박격포에만 적용한다(공용 `MAP_SIZES`는 그대로).
 
 ## 생성
 `scripts/maps/build_heightmap_assets.py <16비트 PNG> <건물 없는 기준 지형> <맵> public/assets/map`
