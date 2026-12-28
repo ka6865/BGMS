@@ -5,7 +5,7 @@ import { sampleReplayZone, lowerBoundByTime, sameReplayVehicle } from "@/lib/rep
 import React, { useEffect, useRef } from "react";
 import { useMap } from "react-leaflet";
 import L from "leaflet";
-import { toCalibratedCoords } from "../../../utils/coordinate";
+import { telemetryImageScale, toCalibratedCoords } from "../../../utils/coordinate";
 import { buildReplayTracks, samplePosition, type PositionSample } from "../../../lib/replay/replayInterpolation";
 import { classifyThrowable, distinctDamagePlayers, isCombatDamage, type ReplayThrowableKind } from "../../../lib/pubg-analysis/replayEventKinds";
 import { collectTeamEngagements, recentOpponents, type ReplayEngagement } from "../../../lib/replay/replayEngagements";
@@ -253,7 +253,9 @@ export const TelemetryCanvasLayer = ({
         Math.min(SPEED_WINDOW_MS, timeMs),
         unitMeters,
       );
-      const next = nextAutoZoom(map.getZoom(), autoZoomFor(speed, map.getSize().x, unitMeters));
+      // 화면 폭은 이미지 칸 기준이라, 저장 좌표 1칸의 미터를 이미지 1칸의 미터로 바꾼다.
+      const imageUnitMeters = unitMeters / telemetryImageScale(dataRef.current?.mapName);
+      const next = nextAutoZoom(map.getZoom(), autoZoomFor(speed, map.getSize().x, imageUnitMeters));
       if (next === null) return;
       lastAutoZoomAtRef.current = now;
       map.setView(target, next, { animate: true });

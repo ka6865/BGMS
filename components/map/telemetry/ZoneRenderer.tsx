@@ -1,6 +1,6 @@
 import { sampleReplayZone } from "@/lib/replay/replay3dHelpers";
 import React from "react";
-import { toCalibratedCoords } from "@/utils/coordinate";
+import { telemetryImageScale, toCalibratedCoords } from "@/utils/coordinate";
 import { Circle } from "react-leaflet";
 
 /**
@@ -17,7 +17,7 @@ export const ZoneRenderer = ({ telemetryData, showZones = true }: { telemetryDat
       {latestZone.whiteX != null && latestZone.whiteY != null && latestZone.whiteRadius != null && (
         <Circle
           center={toCalibratedCoords(latestZone.whiteX, latestZone.whiteY, telemetryData.mapName)}
-          radius={latestZone.whiteRadius}
+          radius={latestZone.whiteRadius * telemetryImageScale(telemetryData.mapName)}
           pathOptions={{
             color: "#ffffff",
             fillColor: "transparent",

@@ -2,7 +2,6 @@
 
 import { hitWindowMs, lastReplayEvent } from "@/lib/replay/orderedEvents";
 import { advanceReplayTime, startReplayClock, type ReplayLoop } from "@/lib/replay/replayShortcuts";
-import { toCalibratedCoords } from "@/utils/coordinate";
 import { REPLAY_SPEEDS } from "@/hooks/useReplayKeys";
 import { visibleFollow, readReplayView, replayViewUrl } from "@/lib/pubg-analysis/replay3dRequest";
 import React, { useCallback, useEffect, useMemo, useRef, useState, Suspense } from "react";
@@ -53,7 +52,7 @@ import {
   type TerrainGrid,
   type VehicleCluster,
 } from "@/lib/replay/replay3dHelpers";
-import { packHeightRows, readHeight, heightmapUrl, threeToHeightmapPixel } from "@/lib/heightmapCoords";
+import { mapImageScale, packHeightRows, readHeight, heightmapUrl, TELEMETRY_TO_HEIGHTMAP, threeToHeightmapPixel } from "@/lib/heightmapCoords";
 import { collectTeamEngagements, findFightStarts, replayFeedWindowMs } from "@/lib/replay/replayEngagements";
 import { buildVehicleTracks, vehicleAt, approachDeath, buildReplayTracks, sampleCombatSegment, samplePosition } from "@/lib/replay/replayInterpolation";
 import { MAX_POSITION_INTERPOLATION_GAP_MS } from "@/lib/pubg-analysis/telemetryContract";
@@ -63,6 +62,8 @@ import { metersPerUnit } from "@/lib/replay/replayCamera";
 
 // PUBG 맵 크기 상수 (cm)
 const THREE_MAP_SIZE = 100; // Three.js 공간 상의 가로세로 크기
+// 3D 공간은 하이트맵·건물과 같은 범위(한 변 8160m)를 쓴다. 텔레메트리 좌표 1칸의 3D 길이다.
+const TELEMETRY_UNIT = (THREE_MAP_SIZE / 8192) * TELEMETRY_TO_HEIGHTMAP;
 const MOBILE_QUERY = "(max-width: 767px)";
 const COMPACT_QUERY = `${MOBILE_QUERY}, (max-height: 480px)`;
 const MOBILE_TERRAIN_SEGMENTS = 128;
@@ -277,6 +278,9 @@ async function buildHighResTileTexture(mapName: string): Promise<HTMLCanvasEleme
   return canvas;
 }
 
+const convertTo3D = (x: number, y: number, z = 0, scale = 0.02) =>
+  new THREE.Vector3(x * TELEMETRY_UNIT - THREE_MAP_SIZE / 2, z * scale, y * TELEMETRY_UNIT - THREE_MAP_SIZE / 2);
+
 // 차량 모형. 실제(약 4m)보다 크게 잡아 기본 시점에서 차종 대신 "차량"으로 읽히게 한다. 앞쪽이 +Z다.
 const createVehicleModel = (color: string): THREE.Group => {
   const model = new THREE.Group();
@@ -368,12 +372,6 @@ function Replay3DContent() {
   const viewQuery = searchParams.toString();
   const view = useMemo(() => readReplayView(viewQuery, maxTimeMs), [viewQuery, maxTimeMs]);
   const [selectedMap, setSelectedMap] = useState<Supported3DMapId | null>(null);
-  const convertTo3D = useMemo(() => {
-    const [lat, dx] = toCalibratedCoords(0, 0, selectedMap ?? "unknown");
-    const unit = THREE_MAP_SIZE / 8192;
-    return (x: number, y: number, z = 0, scale = 0.02) =>
-      new THREE.Vector3((x + dx - 4096) * unit, z * scale, (y + 4096 - lat) * unit);
-  }, [selectedMap]);
   
   // 프리미엄 기능 관련 상태
   const [fightStarts, setFightStarts] = useState<number[]>([]);
@@ -850,7 +848,7 @@ function Replay3DContent() {
       health: pts[0].health ?? 100,
       healthSampleTimeMs: pts[0].t,
     };
-  }, [convertTo3D]);
+  }, []);
 
   const getInterpolatedZone = useCallback((time: number) => sampleReplayZone(zones, time), [zones]);
 
@@ -919,8 +917,9 @@ function Replay3DContent() {
     controls.maxDistance = 160;
     controls.screenSpacePanning = false;
     if (view.center) {
-      const unit = THREE_MAP_SIZE / 8192;
-      controls.target.set((view.center.lng - 4096) * unit, 0, (4096 - view.center.lat) * unit);
+      // 공유 주소의 center는 2D 지도 이미지 좌표다.
+      const unit = THREE_MAP_SIZE / 8192 / mapImageScale(selectedMap);
+      controls.target.set(view.center.lng * unit - THREE_MAP_SIZE / 2, 0, (8192 - view.center.lat) * unit - THREE_MAP_SIZE / 2);
       camera.position.add(controls.target);
       controls.update();
     }
@@ -939,6 +938,10 @@ function Replay3DContent() {
     // zoom 2 타일 16장을 canvas에 합성해 1024x1024 고화질 텍스처 생성
     const texture = new THREE.Texture();
     texture.colorSpace = THREE.SRGBColorSpace;
+    // 에란겔 이미지는 지형보다 조금 넓은 범위를 담으므로 북서쪽 모서리를 맞추고 지형 범위만 쓴다.
+    const imageScale = mapImageScale(selectedMap);
+    texture.repeat.set(imageScale, imageScale);
+    texture.offset.set(0, 1 - imageScale);
     mapTextureRef.current = texture;
     const loadTiles = async () => {
       setTileFailed(false);
@@ -1350,7 +1353,7 @@ function Replay3DContent() {
       if (sceneRef.current === scene) sceneRef.current = null;
       if (controlsRef.current === controls) controlsRef.current = null;
     };
-  }, [convertTo3D, players, selectedMap, carePackages, view.center]);
+  }, [players, selectedMap, carePackages, view.center]);
 
   // 5. 재생 시간 경과 틱 관리
   useEffect(() => {
@@ -1413,7 +1416,7 @@ function Replay3DContent() {
     const markerTextures = markerTexturesRef.current;
     const followedPlayer = trackingPlayer ? players.find((p) => p.name === trackingPlayer) : undefined;
     let followedPos: THREE.Vector3 | null = null;
-    const enemyLabelRange = (ENEMY_LABEL_RANGE_M / (metersPerUnit(selectedMap) * 8192)) * THREE_MAP_SIZE;
+    const enemyLabelRange = (ENEMY_LABEL_RANGE_M / metersPerUnit(selectedMap)) * TELEMETRY_UNIT;
 
     // 1) 선수마다 현재 위치·상태를 구한다. 따라가는 선수를 먼저 처리해 적 이름표 거리 계산에 쓴다.
     // 같은 차량 탑승자 묶음. 모형을 한 대만 그리고 이름표를 위로 쌓는 데 쓴다.
@@ -1651,7 +1654,7 @@ function Replay3DContent() {
       if (!mesh) return;
       mesh.visible = showBluezone && radius > 0;
       if (!mesh.visible) return;
-      const scaledRadius = (radius / 8192) * THREE_MAP_SIZE;
+      const scaledRadius = radius * TELEMETRY_UNIT;
       const center = convertTo3D(x, y, 0, altitudeScale);
       mesh.scale.set(scaledRadius, wall.top - wall.bottom, scaledRadius);
       mesh.position.set(center.x, (wall.top + wall.bottom) / 2, center.z);
@@ -1661,7 +1664,7 @@ function Replay3DContent() {
     if (bluezoneMeshRef.current) {
       (bluezoneMeshRef.current.material as THREE.MeshBasicMaterial).opacity = isShrinking ? 0.38 : 0.25;
     }
-  }, [convertTo3D, players, selectedMap, showBluezone, showTrajectories, altitudeScale, damageEvents, carePackages, trackingPlayer, hiddenPlayers, showNames, knockTimeline, getInterpolatedZone, getTerrainHeight, getGroundMeters, getInterpolatedState]);
+  }, [players, selectedMap, showBluezone, showTrajectories, altitudeScale, damageEvents, carePackages, trackingPlayer, hiddenPlayers, showNames, knockTimeline, getInterpolatedZone, getTerrainHeight, getGroundMeters, getInterpolatedState]);
 
   useEffect(() => {
     updateReplaySceneRef.current = updateReplayScene;
@@ -1802,10 +1805,10 @@ function Replay3DContent() {
 
   const sceneUrl = (map: string | null) => {
     const target = controlsRef.current?.target;
-    const unit = 8192 / THREE_MAP_SIZE;
+    const unit = (8192 / THREE_MAP_SIZE) * mapImageScale(selectedMap ?? "");
     return replayViewUrl(map, matchId, nickname, platform,
       currentTimeRef.current, playbackSpeed, trackingPlayer, {
-        center: target ? { lat: 4096 - target.z * unit, lng: 4096 + target.x * unit } : view.center,
+        center: target ? { lat: 8192 - (target.z + THREE_MAP_SIZE / 2) * unit, lng: (target.x + THREE_MAP_SIZE / 2) * unit } : view.center,
         hidden: [...hiddenPlayers], zone: showBluezone, loop: loopRange,
       });
   };
