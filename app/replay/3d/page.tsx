@@ -57,7 +57,7 @@ import { packHeightRows, readHeight, heightmapUrl, threeToHeightmapPixel } from 
 import { collectTeamEngagements, findFightStarts, replayFeedWindowMs } from "@/lib/replay/replayEngagements";
 import { buildVehicleTracks, vehicleAt, approachDeath, buildReplayTracks, sampleCombatSegment, samplePosition } from "@/lib/replay/replayInterpolation";
 import { MAX_POSITION_INTERPOLATION_GAP_MS } from "@/lib/pubg-analysis/telemetryContract";
-import { isCombatDamage } from "@/lib/pubg-analysis/replayEventKinds";
+import { distinctDamagePlayers, isCombatDamage } from "@/lib/pubg-analysis/replayEventKinds";
 import { SQUAD_COLORS, enemyTeamColor } from "@/lib/replay/squadColors";
 import { metersPerUnit } from "@/lib/replay/replayCamera";
 
@@ -674,7 +674,7 @@ function Replay3DContent() {
       // 3) 총탄 트레이서용 데미지 공격/피해 및 전투 이벤트 필터링
       const parsedDamageEvs = events.filter((ev: any) => 
         // 교전 카메라는 양수 피해를, 아래 트레이서는 그중 총격만 사용한다.
-        (ev.type === "damage" && ev.attackerName && ev.victimName && ev.attackerName !== ev.victimName
+        (ev.type === "damage" && distinctDamagePlayers(ev.attackerName, ev.victimName)
           && isCombatDamage(ev.damage, ev.cause)) ||
         ev.type === "kill" ||
         ev.type === "groggy" ||

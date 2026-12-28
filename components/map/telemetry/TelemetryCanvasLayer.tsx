@@ -7,7 +7,7 @@ import { useMap } from "react-leaflet";
 import L from "leaflet";
 import { toCalibratedCoords } from "../../../utils/coordinate";
 import { buildReplayTracks, samplePosition, type PositionSample } from "../../../lib/replay/replayInterpolation";
-import { classifyThrowable, isCombatDamage, type ReplayThrowableKind } from "../../../lib/pubg-analysis/replayEventKinds";
+import { classifyThrowable, distinctDamagePlayers, isCombatDamage, type ReplayThrowableKind } from "../../../lib/pubg-analysis/replayEventKinds";
 import { collectTeamEngagements, recentOpponents, type ReplayEngagement } from "../../../lib/replay/replayEngagements";
 import { canFollowPosition, AUTO_ZOOM_HOLD_MS, SPEED_WINDOW_MS, autoZoomFor, isKnownEnemy, isZoomKey, metersPerUnit, nextAutoZoom, speedMetersPerSecond } from "../../../lib/replay/replayCamera";
 
@@ -494,7 +494,7 @@ export const TelemetryCanvasLayer = ({
               return;
             }
             // 자기장·낙하처럼 공격자와 피해자가 같은 피해는 명중선을 그리지 않는다.
-            if (!ev.attackerName || ev.attackerName === ev.victimName) return;
+            if (!distinctDamagePlayers(ev.attackerName, ev.victimName)) return;
             if (ageMs >= hitDuration) return;
             if (ev.cause === undefined) {
               if (!ev.victimName || hidden(ev.victimName)) return;

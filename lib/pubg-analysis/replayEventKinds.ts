@@ -75,3 +75,8 @@ export function classifyThrowable(itemId: unknown): ReplayThrowableKind | null {
   if (value.includes("flare")) return "flare";
   return null;
 }
+
+export function distinctDamagePlayers(attacker: unknown, victim: unknown): boolean {
+  return typeof attacker === "string" && typeof victim === "string" &&
+    !!attacker.trim() && !!victim.trim() && attacker.trim().toLowerCase() !== victim.trim().toLowerCase();
+}
