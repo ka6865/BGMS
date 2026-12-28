@@ -10,7 +10,7 @@ import { X, Hammer, Map as MapIcon, Crosshair, SlidersHorizontal, Menu, Flame, M
 import type { MapTab, MapMarker, AuthUser, PendingVehicle } from "../../types/map";
 import { useTelemetry } from "../../hooks/useTelemetry";
 import { collectTeamEngagements, findFightStarts, recentOpponents } from "../../lib/replay/replayEngagements";
-import { findSquadWipeMs, liteReplayEndMs, shouldOfferFullMatch, shouldWarmFullMatch } from "../../lib/replay/replayContinuation";
+import { shouldOfferFullMatch, shouldWarmFullMatch } from "../../lib/replay/replayContinuation";
 import { metersPerUnit } from "../../lib/replay/replayCamera";
 import getApiUrl from "../../lib/api-config";
 import { collectMatchPlayerNames } from "../../lib/replay/replayInterpolation";
@@ -147,7 +147,7 @@ const MapShell = memo(({
     const {
       correctMap, events: telemetryEvents, loading: telemetryLoading, error: telemetryError, retry: retryTelemetry,
       isPlaying, setIsPlaying, playbackSpeed, setPlaybackSpeed, loopRange, setLoopRange,
-      currentTimeMs, setCurrentTimeMs, maxTimeMs, currentStates, playheadRef, teamNames, zoneEvents,
+      currentTimeMs, setCurrentTimeMs, maxTimeMs, squadWipeMs, currentStates, playheadRef, teamNames, zoneEvents,
       isFullMode
     } = useTelemetry(playbackId, playbackNickname, playbackPlatform, playbackMode, activeMapId, requestedStartMs, lessonId);
     useEffect(() => {
@@ -312,19 +312,13 @@ const MapShell = memo(({
 
 
     // lite는 아군 전멸 30초 뒤에서 끝난다. 끝까지 오면 같은 시각부터 full로 경기 끝까지 이어 본다.
-    const squadWipeMs = useMemo(
-      () => (playbackMode === "lite" ? findSquadWipeMs(safeTelemetryEvents, safeTeamNames) : null),
-      [playbackMode, safeTelemetryEvents, safeTeamNames],
-    );
-    // 전멸 뒤 lite에는 다른 선수의 부활 이벤트만 드문드문 남으므로 타임라인은 "전멸 + 30초"에서 끝낸다.
-    const replayEndMs = liteReplayEndMs(playbackMode, squadWipeMs, maxTimeMs);
     const reachedLiteEnd = !loopRange && !rankerLesson && shouldOfferFullMatch({ mode: playbackMode, squadWipeMs, currentTimeMs, maxTimeMs });
     useEffect(() => {
       if (!reachedLiteEnd) return;
       if (isPlaying) setIsPlaying(false);
       // 종료 허용 구간에서 멈춰도 다음 재생이 처음부터 시작되도록 끝에 맞춘다.
-      if (currentTimeMs !== replayEndMs) setCurrentTimeMs(replayEndMs);
-    }, [reachedLiteEnd, isPlaying, setIsPlaying, currentTimeMs, replayEndMs, setCurrentTimeMs]);
+      if (currentTimeMs !== maxTimeMs) setCurrentTimeMs(maxTimeMs);
+    }, [reachedLiteEnd, isPlaying, setIsPlaying, currentTimeMs, maxTimeMs, setCurrentTimeMs]);
     const [isFullMatchOfferDismissed, setIsFullMatchOfferDismissed] = useState(false);
     const offerFullMatch = reachedLiteEnd && !isPlaying && !isFullMatchOfferDismissed;
     const warmedFullMatchRef = useRef<string | null>(null);
@@ -344,7 +338,7 @@ const MapShell = memo(({
     const continueFullMatch = () => {
       const query = new URLSearchParams(searchParams?.toString() || "");
       query.set("mode", "full");
-      setReplayMoment(query, Math.min(playheadRef.current.timeMs, replayEndMs), playbackSpeed, followPlayer, {
+      setReplayMoment(query, Math.min(playheadRef.current.timeMs, maxTimeMs), playbackSpeed, followPlayer, {
         center: centerReader.current?.(), hidden: hiddenPlayers, zone: showZone, loop: loopRange,
       });
       router.replace(`/maps/${activeMapId.toLowerCase()}?${query.toString()}`, { scroll: false });
@@ -807,10 +801,10 @@ const MapShell = memo(({
                 <div className={`peer absolute ${isMobile ? 'bottom-20 [@media(max-height:480px)]:bottom-14' : 'bottom-6 [@media(max-height:480px)]:bottom-0'} left-1/2 -translate-x-1/2 z-[1000] w-full max-w-2xl px-4`}>
                   <TelemetryPlayer
                     onRetry={playbackIdentityError ? undefined : retryTelemetry}
-                    getMomentMs={() => Math.min(playheadRef.current.timeMs, replayEndMs)}
+                    getMomentMs={() => Math.min(playheadRef.current.timeMs, maxTimeMs)}
                     events={safeTelemetryEvents} teamNames={safeTeamNames} isPlaying={isPlaying} setIsPlaying={setIsPlaying} playbackSpeed={playbackSpeed}
                     setPlaybackSpeed={setPlaybackSpeed} currentTimeMs={currentTimeMs} setCurrentTimeMs={setCurrentTimeMs}
-                    maxTimeMs={replayEndMs} loading={telemetryLoading} error={playbackIdentityError || telemetryError} showZone={showZone}
+                    maxTimeMs={maxTimeMs} loading={telemetryLoading} error={playbackIdentityError || telemetryError} showZone={showZone}
                     onToggleZone={() => setShowZone(!showZone)} showCombatDots={showCombatDots}
                     onToggleCombatDots={() => setShowCombatDots(!showCombatDots)} showShotDots={showShotDots}
                     onToggleShotDots={() => setShowShotDots(!showShotDots)} hiddenPlayers={hiddenPlayers}
@@ -832,7 +826,7 @@ const MapShell = memo(({
                     getCenter={() => centerReader.current?.()}
                     on3D={playbackPlatform && playbackNickname && !rankerLesson && resolve3DMapCapability(activeMapId)
                       ? () => router.push(replayViewUrl(null, playbackId, playbackNickname, playbackPlatform,
-                        Math.min(playheadRef.current.timeMs, replayEndMs), playbackSpeed, followPlayer, {
+                        Math.min(playheadRef.current.timeMs, maxTimeMs), playbackSpeed, followPlayer, {
                           center: centerReader.current?.(), hidden: hiddenPlayers, zone: showZone, loop: loopRange,
                         })) : undefined}
                     onClose={() => {

@@ -2,8 +2,9 @@
 import { resolveMapIdFromSlug } from "@/lib/map-ids";
 import { resolve2DReplayMapId } from "@/lib/replay/mapCapabilities";
 import { getReplayMaxTime } from "@/lib/replay/replay3dHelpers";
+import { findSquadWipeMs, liteReplayEndMs } from "@/lib/replay/replayContinuation";
 import { advanceReplayTime, type ReplayLoop } from "@/lib/replay/replayShortcuts";
-import { useState, useEffect, useRef, useCallback, type SetStateAction } from "react";
+import { useState, useEffect, useRef, useCallback, useMemo, type SetStateAction } from "react";
 import { fetchTelemetryPayload, TelemetryFetchError } from "../lib/pubg-analysis/fetchTelemetryPayload";
 import type { TelemetryMode, TelemetryPlatform } from "../lib/pubg-analysis/telemetryIdentity";
 import { getMatchDetailRetention, MATCH_DETAIL_EXPIRED_CODE, MATCH_DETAIL_EXPIRED_MESSAGE, MATCH_DETAIL_UNAVAILABLE_CODE } from "../lib/pubg-analysis/matchRetention";
@@ -128,7 +129,12 @@ export function useTelemetry(
   const [loopRange, setLoopRange] = useState<ReplayLoop | null>(null);
   const [playbackSpeed, setPlaybackSpeed] = useState(1);
   const [currentTimeMs, setUiTimeMs] = useState(0);
-  const [maxTimeMs, setMaxTimeMs] = useState(0);
+  const [dataEndMs, setDataEndMs] = useState(0);
+  const squadWipeMs = useMemo(
+    () => playbackMode === "lite" ? findSquadWipeMs(events, teamNames) : null,
+    [playbackMode, events, teamNames],
+  );
+  const maxTimeMs = liteReplayEndMs(playbackMode, squadWipeMs, dataEndMs);
   const [isFullMode, setIsFullMode] = useState(false);
   const lastUpdateRef = useRef<number>(0);
   const timerRef = useRef<number | null>(null);
@@ -153,8 +159,9 @@ export function useTelemetry(
 
   const setCurrentTimeMs = useCallback((value: SetStateAction<number>) => {
     setLoopRange(null);
-    commitPlayhead(typeof value === "function" ? value(playheadRef.current.timeMs) : value);
-  }, [commitPlayhead]);
+    const next = typeof value === "function" ? value(playheadRef.current.timeMs) : value;
+    commitPlayhead(Math.max(0, Math.min(next, maxTimeMs)));
+  }, [commitPlayhead, maxTimeMs]);
 
   const resetTelemetryState = useCallback(() => {
     if (timerRef.current !== null) cancelAnimationFrame(timerRef.current);
@@ -174,7 +181,7 @@ export function useTelemetry(
     setIsPlaying(false);
     setUiTimeMs(0);
     playheadRef.current = { timeMs: 0, states: {} };
-    setMaxTimeMs(0);
+    setDataEndMs(0);
     setIsFullMode(false);
     setCurrentStates({});
     statesRef.current = {};
@@ -216,7 +223,7 @@ export function useTelemetry(
       setIsFullMode(full);
 
 
-      setMaxTimeMs(Math.max(data.matchEndMs ?? 0, getReplayMaxTime(evs, 0), getReplayMaxTime(data.zoneEvents as any[], 0)));
+      setDataEndMs(Math.max(data.matchEndMs ?? 0, getReplayMaxTime(evs, 0), getReplayMaxTime(data.zoneEvents as any[], 0)));
     } catch (error: unknown) {
       if (controller.signal.aborted) return;
       setError(error instanceof Error ? error.message : "텔레메트리 요청에 실패했습니다.");
@@ -474,7 +481,7 @@ export function useTelemetry(
     setPlaybackSpeed,
     currentTimeMs,
     setCurrentTimeMs,
-    maxTimeMs,
+    maxTimeMs, squadWipeMs,
     currentStates,
     playheadRef,
     isFullMode,
