@@ -195,9 +195,13 @@ it("선수 패널의 방향키는 뒤의 시계를 움직이지 않고 Space 자
   const seek = vi.fn(), play = vi.fn();
   render(React.createElement(Timeline, { ...playerProps, setCurrentTimeMs: seek, setIsPlaying: play,
     players: [], timelineMarkers: [], formatTime: String }));
-  render(React.createElement("div", { role: "dialog", "aria-modal": true },
+  const panel = render(React.createElement("div", { role: "dialog", "aria-modal": true },
     React.createElement("button", null, "패널 닫기")));
   fireEvent.keyDown(screen.getByText("패널 닫기"), { key: "ArrowRight" });
+  fireEvent.keyDown(document.body, { key: "ArrowRight" });
+  fireEvent.keyDown(document.body, { key: " " });
+  expect(play).not.toHaveBeenCalled();
+  panel.unmount();
   expect(seek).not.toHaveBeenCalled();
   const time = screen.getByLabelText("재생 위치");
   fireEvent.keyDown(time, { key: " " });

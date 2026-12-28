@@ -485,8 +485,18 @@ function Replay3DContent() {
   useEffect(() => {
     if (!isSidebarOpen || !isNarrow) return;
     const trigger = containerRef.current?.querySelector<HTMLButtonElement>('[title="패널 닫기"], [title="패널 열기"]');
-    document.querySelector<HTMLButtonElement>("[data-sidebar-close]")?.focus({ preventScroll: true });
+    const closeButton = document.querySelector<HTMLButtonElement>("[data-sidebar-close]");
+    const panel = closeButton?.closest('[role="dialog"]');
+    closeButton?.focus({ preventScroll: true });
     const close = (event: KeyboardEvent) => {
+      if (event.key === "Tab" && panel) {
+        const controls = panel.querySelectorAll<HTMLElement>("button:enabled, input:enabled");
+        const first = controls[0], last = controls[controls.length - 1];
+        if (!panel.contains(document.activeElement) || document.activeElement === (event.shiftKey ? first : last)) {
+          event.preventDefault();
+          (event.shiftKey ? last : first)?.focus();
+        }
+      }
       if (event.key === "Escape") {
         event.preventDefault();
         setIsSidebarOpen(false);
