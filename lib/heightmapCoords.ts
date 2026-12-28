@@ -8,19 +8,26 @@ export const heightmapUrl = (mapId: string): string => `/assets/map/${mapId}_Hei
 /** 하이트맵 화소값(R)을 해발 높이(m)로 바꾼다. 128이 0m이고 한 단계가 2m다. */
 export const heightmapElevationMeters = (value: number): number => (value - 128) * 2;
 
+/**
+ * 하이트맵 대비 지도 이미지의 배율. 하이트맵은 맵 한 변 8160m를 8192칸에 담는다.
+ * 에란겔 이미지만 1칸 = 1m로 그려져 하이트맵보다 작고, 나머지 맵은 하이트맵과 겹친다.
+ */
+export const mapImageScale = (mapId: string): number => (mapId === "Erangel" ? 8160 / 8192 : 1);
+
 const clampIndex = (value: number, size: number): number =>
   Math.max(0, Math.min(size - 1, value));
 
-/** Leaflet 좌표(lat 8192 = 북쪽)를 하이트맵 픽셀 위치로 변환한다. */
+/** Leaflet 좌표(lat 8192 = 북쪽)를 하이트맵 픽셀 위치로 변환한다. imageScale은 mapImageScale 값이다. */
 export function leafletToHeightmapPixel(
   lat: number,
   lng: number,
   width: number,
   height: number,
+  imageScale = 1,
 ): { x: number; y: number } {
   return {
-    x: clampIndex(Math.round((lng / MAP_COORDINATE_MAX) * width), width),
-    y: clampIndex(Math.round(((MAP_COORDINATE_MAX - lat) / MAP_COORDINATE_MAX) * height), height),
+    x: clampIndex(Math.round((lng / imageScale / MAP_COORDINATE_MAX) * width), width),
+    y: clampIndex(Math.round(((MAP_COORDINATE_MAX - lat) / imageScale / MAP_COORDINATE_MAX) * height), height),
   };
 }
 
