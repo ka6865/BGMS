@@ -126,3 +126,10 @@ it.each([null, "Erangel"])("모드 전환 시 자유 시점과 유효한 반복�
   expect(readReplayView(query(null), 19000).loop).toBeNull();
   expect(readReplayView("follow=&center=,9000&loop=0&t=16", 50000)).toEqual({ hidden: [], zone: true, loop: null });
 });
+
+it("추적 선수는 복원과 공유에서 대소문자가 달라도 숨기지 않는다", () => {
+  expect(readReplayView("follow=Me&hide=me&hide=Enemy", 1000).hidden).toEqual(["Enemy"]);
+  const params = new URLSearchParams();
+  setReplayMoment(params, 10, 1, "Me", { hidden: ["ME", "A"], loop:null, zone:true });
+  expect(params.getAll("hide")).toEqual(["A"]);
+});

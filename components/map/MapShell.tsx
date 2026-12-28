@@ -15,7 +15,7 @@ import { metersPerUnit } from "../../lib/replay/replayCamera";
 import getApiUrl from "../../lib/api-config";
 import { collectMatchPlayerNames } from "../../lib/replay/replayInterpolation";
 import { REPLAY_SPEEDS } from "@/hooks/useReplayKeys";
-import { readReplayView, replayViewUrl, setReplayMoment } from "@/lib/pubg-analysis/replay3dRequest";
+import { visibleFollow, readReplayView, replayViewUrl, setReplayMoment } from "@/lib/pubg-analysis/replay3dRequest";
 import { resolve3DMapCapability } from "@/lib/replay/mapCapabilities";
 import TelemetryPlayer from "./TelemetryPlayer";
 import KillFeed from "./KillFeed";
@@ -260,7 +260,10 @@ const MapShell = memo(({
     // 다른 선수를 고르면 직접 줌으로 꺼졌던 자동 줌을 다시 켠다.
     const changeFollowPlayer = useCallback((name: string | null) => {
       setFollowPlayer(name);
-      if (name) setAutoZoom(true);
+      if (name) {
+        setHiddenPlayers(prev => visibleFollow(prev, name));
+        setAutoZoom(true);
+      }
     }, []);
     // Canvas는 playheadRef로 매 프레임 그리므로, 이 객체는 UI 갱신 주기(약 250ms)에만 바뀌게 고정한다.
     const isTelemetryActive = !!playbackId && !playbackIdentityError;
@@ -270,10 +273,10 @@ const MapShell = memo(({
     const centerReader = useRef<(() => { lat: number; lng: number }) | null>(null);
     useEffect(() => {
       if (!playbackId || !safeTelemetryEvents.length) return;
-      setHiddenPlayers(view.hidden);
+      setHiddenPlayers(visibleFollow(view.hidden, new URLSearchParams(viewQuery).get("follow") ?? (rankerLesson ? null : playbackNickname)));
       setShowZone(view.zone);
       setLoopRange(view.loop);
-    }, [playbackId, safeTelemetryEvents, view, setLoopRange]);
+    }, [playbackId, safeTelemetryEvents, view, setLoopRange, viewQuery, rankerLesson, playbackNickname]);
     const telemetryData = useMemo(() => ({
       centerReader, initialCenter: view.center,
       isActive: isTelemetryActive, isPlaying, playbackSpeed, playheadRef: isTelemetryActive ? playheadRef : undefined,
@@ -800,7 +803,14 @@ const MapShell = memo(({
                     onToggleZone={() => setShowZone(!showZone)} showCombatDots={showCombatDots}
                     onToggleCombatDots={() => setShowCombatDots(!showCombatDots)} showShotDots={showShotDots}
                     onToggleShotDots={() => setShowShotDots(!showShotDots)} hiddenPlayers={hiddenPlayers}
-                    onTogglePlayer={(n) => setHiddenPlayers(prev => prev.includes(n) ? prev.filter(x => x !== n) : [...prev, n])}
+                    onTogglePlayer={(n) => {
+                      if (followPlayer?.toLowerCase() === n.toLowerCase()) cancelFollow();
+                      setHiddenPlayers(prev => {
+                        const rest = visibleFollow(prev, n);
+                        return rest.length === prev.length ? [...prev, n] : rest;
+                      });
+                    }}
+                    onShowAll={() => setHiddenPlayers([])}
                     showPlayerNames={showPlayerNames} onTogglePlayerNames={() => setShowPlayerNames(!showPlayerNames)}
                     showFlightPath={showFlightPath} onToggleFlightPath={() => setShowFlightPath(!showFlightPath)}
                     showVision={showVision} onToggleVision={() => setShowVision(!showVision)}

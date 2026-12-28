@@ -30,6 +30,7 @@ interface TelemetryPlayerProps extends LoopControls {
   showShotDots: boolean;
   onToggleShotDots: () => void;
   hiddenPlayers: string[];
+  onShowAll?: () => void;
   onTogglePlayer: (name: string) => void;
   showPlayerNames: boolean;
   onTogglePlayerNames: () => void;
@@ -113,7 +114,7 @@ function TelemetryPlayerPanel({
   showShotDots,
   onToggleShotDots,
   hiddenPlayers,
-  onTogglePlayer,
+  onTogglePlayer, onShowAll,
   showPlayerNames,
   onTogglePlayerNames,
   showFlightPath,
@@ -451,12 +452,17 @@ function TelemetryPlayerPanel({
             <li className="text-gray-500">단축키 · 스페이스 재생/정지 · ←→ 5초 · Shift+←→ 30초</li>
           </ul>
       {/* 플레이어 컴러 레전드 + 개별 토글 바 */}
-      {teamNames.length > 0 && (
+      {(teamNames.length > 0 || hiddenPlayers.length > 0) && (
         <div className="px-4 py-1.5 flex items-center gap-2 bg-[#1e1e1e] border-b border-[#333] flex-wrap">
           <span className="text-[10px] font-bold text-gray-500 shrink-0">선수</span>
+          {hiddenPlayers.length > 0 && onShowAll && (
+            <button type="button" onClick={onShowAll} className="min-h-11 px-2 text-xs text-amber-400">
+              전체 표시 ({hiddenPlayers.length}명 숨김)
+            </button>
+          )}
           {teamNames.map((name, ni) => {
             const color = SQUAD_COLORS[ni % SQUAD_COLORS.length];
-            const isHidden = hiddenPlayers.includes(name);
+            const isHidden = hiddenPlayers.some(n => n.trim().toLowerCase() === name.toLowerCase());
             return (
               <button
                 key={name}

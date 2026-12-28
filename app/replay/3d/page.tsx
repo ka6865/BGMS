@@ -4,7 +4,7 @@ import { hitWindowMs, lastReplayEvent } from "@/lib/replay/orderedEvents";
 import { advanceReplayTime, type ReplayLoop } from "@/lib/replay/replayShortcuts";
 import { toCalibratedCoords } from "@/utils/coordinate";
 import { REPLAY_SPEEDS } from "@/hooks/useReplayKeys";
-import { readReplayView, replayViewUrl } from "@/lib/pubg-analysis/replay3dRequest";
+import { visibleFollow, readReplayView, replayViewUrl } from "@/lib/pubg-analysis/replay3dRequest";
 import React, { useCallback, useEffect, useMemo, useRef, useState, Suspense } from "react";
 import { useSearchParams, useRouter } from "next/navigation";
 import * as THREE from "three";
@@ -533,10 +533,18 @@ function Replay3DContent() {
 
     setLoopRange(view.loop);
     setShowBluezone(view.zone);
-    setHiddenPlayers(new Set(view.hidden));
+
     setCurrentTimeMs(target);
     currentTimeRef.current = target;
   }, [qStartSeconds, maxTimeMs, players.length, view]);
+
+  useEffect(() => {
+    const hidden = new Set(view.hidden.map(name => name.trim().toLowerCase()));
+    setHiddenPlayers(new Set(players.filter(p => hidden.has(p.name.toLowerCase())).map(p => p.name)));
+  }, [players, view]);
+  useEffect(() => {
+    if (trackingPlayer) setHiddenPlayers(prev => new Set(visibleFollow([...prev], trackingPlayer)));
+  }, [players, view, trackingPlayer]);
 
   useEffect(() => {
     renderStateVersionRef.current += 1;
