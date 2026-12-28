@@ -1,11 +1,14 @@
-import { useReplayScrub } from "@/hooks/useReplayScrub";
-import { FightControls, type LoopControls } from "@/components/replay/FightControls";
-import { useReplayKeys, REPLAY_SPEEDS } from "@/hooks/useReplayKeys";
 import React from "react";
-import { Play, Pause, RotateCcw } from "lucide-react";
-import { PlayerTrajectory } from "@/types/replay3d";
+import { ChevronDown, ChevronUp, Pause, Play, SkipBack, SkipForward } from "lucide-react";
+import { useReplayScrub } from "@/hooks/useReplayScrub";
+import { useReplayKeys, REPLAY_SPEEDS } from "@/hooks/useReplayKeys";
+import { FIGHT_LEAD_IN_MS, nextFightSeekMs } from "@/lib/replay/replayEngagements";
+import { kinds, type Moment } from "./ReplayMoments";
+import { SQUAD_COLORS } from "@/lib/replay/squadColors";
+import type { LoopControls } from "./FightControls";
+import type { PlayerTrajectory } from "@/types/replay3d";
 
-interface ReplayTimelineProps extends LoopControls {
+export interface ReplayTimelineProps extends LoopControls {
   getMomentMs: () => number;
   currentTimeMs: number;
   setCurrentTimeMs: (t: number) => void;
@@ -17,139 +20,77 @@ interface ReplayTimelineProps extends LoopControls {
   deathMs?: number;
   fightStarts: number[];
   timelineMarkers: any[];
-  players: PlayerTrajectory[];
+  players?: PlayerTrajectory[];
+  teamNames?: string[];
   formatTime: (ms: number) => string;
+  expanded?: boolean;
+  moments?: Moment[];
+  onFollow?: (name: string) => void;
+  onToggle?: React.MouseEventHandler<HTMLButtonElement>;
 }
 
-export default function ReplayTimeline({
-  getMomentMs,
-  currentTimeMs,
-  setCurrentTimeMs,
-  maxTimeMs,
-  isPlaying,
-  setIsPlaying,
-  playbackSpeed,
-  setPlaybackSpeed,
-  loopRange, setLoopRange,
-  deathMs,
-  fightStarts,
-  timelineMarkers,
-  players,
-  formatTime
-}: ReplayTimelineProps) {
+export default function ReplayTimeline(props: ReplayTimelineProps) {
+  const { getMomentMs, currentTimeMs, setCurrentTimeMs, maxTimeMs, isPlaying, setIsPlaying,
+    playbackSpeed, setPlaybackSpeed, fightStarts, timelineMarkers, players, teamNames, formatTime, onToggle, expanded } = props;
   const scrub = useReplayScrub(maxTimeMs, setIsPlaying, setCurrentTimeMs);
-  const togglePlayback = useReplayKeys({ isPlaying, getMomentMs, maxTimeMs, setIsPlaying, setCurrentTimeMs });
+  const togglePlayback = useReplayKeys(props);
+  const percent = maxTimeMs ? currentTimeMs / maxTimeMs * 100 : 0;
+  const previous = (ms: number) => fightStarts.findLast(t => t < ms - 500 * (isPlaying ? playbackSpeed : 1) && ms > 500);
   return (
-    <div className="absolute bottom-0 left-0 right-0 bg-[#161b22]/96 backdrop-blur-md border-t border-[#30363d] z-10 select-none pb-[max(0.25rem,env(safe-area-inset-bottom))] md:pb-0 touch-none">
-      
-      {/* 킬/기절 이벤트 마커가 있는 타임라인 트랙 */}
-      <div
-        className="relative w-full h-7 bg-[#0d1117] cursor-pointer"
-        {...scrub}
-      >
-        {/* 진행 바 */}
-        <div
-          className="absolute top-0 left-0 h-full bg-[#ff9f0a]/30 pointer-events-none"
-          style={{ width: `${maxTimeMs > 0 ? (currentTimeMs / maxTimeMs) * 100 : 0}%` }}
-        />
-        {/* 현재 위치 커서 */}
-        <div
-          className="absolute top-0 w-0.5 h-full bg-[#ff9f0a] pointer-events-none z-10"
-          style={{ left: `${maxTimeMs > 0 ? (currentTimeMs / maxTimeMs) * 100 : 0}%` }}
-        />
-        {/* 이벤트 마커 */}
-        {timelineMarkers.map((ev, i) => {
-          const ratio = maxTimeMs > 0 ? ev.relativeTimeMs / maxTimeMs : 0;
-          if (ratio < 0 || ratio > 1) return null;
-          const isKill = ev.type === "kill";
-          const attackerPlayer = players.find(p => p.name === ev.attackerName || p.name === ev.attacker);
-          const markerColor = attackerPlayer ? attackerPlayer.color : (isKill ? "#ef4444" : "#f97316");
-          return (
-            <div
-              key={`marker-${i}`}
-              title={`${ev.attackerName || ev.attacker || "?"} → ${ev.victim ?? "?"} (${isKill ? "킬" : "기절"})`}
-              data-event-ms={ev.relativeTimeMs}
-              className="absolute top-1/2 -translate-y-1/2 cursor-pointer hover:scale-125 transition-transform z-20"
-              style={{
-                left: `min(${ratio * 100}%, calc(100% - 4px))`,
-                width: isKill ? "4px" : "3px",
-                height: isKill ? "16px" : "10px",
-                backgroundColor: markerColor,
-                borderRadius: "1px",
-                boxShadow: `0 0 4px ${markerColor}`,
-              }}
-            />
-          );
-        })}
-      </div>
-
-      <FightControls markers={timelineMarkers} getMomentMs={getMomentMs} loopRange={loopRange} setLoopRange={setLoopRange} max={maxTimeMs} setSpeed={setPlaybackSpeed} deathMs={deathMs} setPlaying={setIsPlaying} speed={isPlaying ? playbackSpeed : 1} formatTime={formatTime} starts={fightStarts} time={currentTimeMs} seek={setCurrentTimeMs} />
-      {/* 컨트롤 바 (모바일 반응형 2-row 최적화) */}
-      <div className="px-3 py-1 flex flex-col sm:flex-row sm:items-center justify-between gap-0 bg-[#161b22]/98 sm:px-4 sm:py-2.5 sm:gap-3">
-        {/* 1. 슬라이더 (모바일에선 1열 풀 배치로 넉넉하게 스크러빙) */}
-        <div className="w-full sm:flex-1 order-1 sm:order-2 min-w-0 px-1 sm:px-4">
-          <input
-            data-replay-time="" aria-label="재생 위치" aria-valuetext={formatTime(currentTimeMs)}
-            onPointerUp={e => e.currentTarget.blur()}
-            type="range"
-            min={0}
-            max={maxTimeMs}
-            value={currentTimeMs}
-            onChange={(e) => {
-              setIsPlaying(false);
-              setCurrentTimeMs(Number(e.target.value));
-            }}
-            className="block w-full accent-[#ff9f0a] h-11 cursor-pointer"
-          />
+    <div data-replay-panel="" className="shrink-0 border-t border-white/10 bg-[#101318] px-3 pb-[max(.4rem,env(safe-area-inset-bottom))] md:px-6">
+      <div {...scrub} className="relative flex h-11 items-center focus-within:ring-2 focus-within:ring-amber-400">
+        <input type="range" min={0} max={maxTimeMs} value={currentTimeMs}
+          data-replay-time="" aria-label="재생 위치" aria-valuetext={formatTime(currentTimeMs)}
+          onPointerUp={e => e.currentTarget.blur()}
+          onChange={e => { setIsPlaying(false); setCurrentTimeMs(Number(e.target.value)); }}
+          className="absolute inset-0 h-full w-full cursor-pointer touch-none appearance-none opacity-0 [&::-webkit-slider-thumb]:w-px [&::-webkit-slider-thumb]:appearance-none [&::-moz-range-thumb]:w-px" />
+        <div className="pointer-events-none h-1 w-full rounded bg-[#414954]">
+          <div className="h-full rounded bg-amber-400" style={{ width: percent + "%" }} />
         </div>
-
-        {/* 2. 조작부 그룹 (모바일에선 2열 하단 가로 분배 배치) */}
-        <div className="w-full sm:w-auto flex items-center justify-between gap-2.5 order-2 sm:order-1 shrink-0">
-          {/* 재생 버튼 & 리셋 */}
-          <div className="flex items-center gap-2">
-            <button
-              aria-label={isPlaying ? "일시정지" : "재생"}
-              onClick={togglePlayback}
-              className="w-11 h-11 flex items-center justify-center bg-[#ff9f0a] hover:bg-[#e08b00] active:scale-95 text-[#0d1117] rounded-full transition-all cursor-pointer shadow-lg"
-            >
-              {isPlaying ? (
-                <Pause className="w-4 h-4 fill-current" />
-              ) : (
-                <Play className="w-4 h-4 fill-current ml-0.5" />
-              )}
-            </button>
-            <button
-              aria-label="처음으로"
-              onClick={() => {
-                setIsPlaying(false);
-                setCurrentTimeMs(0);
-              }}
-              className="w-11 h-11 flex items-center justify-center bg-[#21262d] hover:bg-[#30363d] border border-[#30363d] rounded-full text-[#e6edf3] transition-all cursor-pointer"
-            >
-              <RotateCcw className="w-3.5 h-3.5" />
-            </button>
-          </div>
-
-          {/* 시간 표시 */}
-          <div className="font-mono text-[11px] sm:text-sm font-bold whitespace-nowrap">
-            <span className="text-[#ff9f0a]">{formatTime(currentTimeMs)}</span>
-            <span className="text-[#484f58] mx-1">/</span>
-            <span className="text-[#8b949e]">{formatTime(maxTimeMs)}</span>
-          </div>
-
-          {/* 배속 선택 */}
-          <select
-            aria-label="재생 배속"
-            value={playbackSpeed}
-            onChange={(e) => setPlaybackSpeed(Number(e.target.value))}
-            className="min-h-11 bg-[#21262d] text-[#ff9f0a] text-[11px] font-bold border border-[#30363d] rounded-lg px-2 py-2 sm:py-1.5 outline-none cursor-pointer"
-          >
-            {REPLAY_SPEEDS.map((s) => (
-              <option key={s} value={s}>
-                {s}x
-              </option>
-            ))}
+        {timelineMarkers.map((ev, i) => {
+          const ratio = ev.relativeTimeMs / maxTimeMs;
+          if (!(ratio >= 0 && ratio <= 1)) return null;
+          const attacker = ev.attackerName || ev.attacker;
+          const index = teamNames?.indexOf(attacker) ?? -1;
+          const color = players?.find(p => p.name === attacker)?.color ?? (ev.type === "groggy" && ev.isTeamVictim
+            ? "#a855f7" : index >= 0 ? SQUAD_COLORS[index % SQUAD_COLORS.length] : ev.type === "kill" ? "#ef4444" : "#f97316");
+          return <div key={i} data-combat="" data-event-ms={ev.relativeTimeMs}
+            title={`${attacker || "환경"} → ${ev.victim || "대상"} (${ev.type === "kill" ? "킬" : "다운"})`}
+            className="absolute z-10 h-4 w-1 cursor-pointer rounded-sm border border-black/50 hover:scale-150"
+            style={{ left: `min(${ratio * 100}%, calc(100% - 4px))`, backgroundColor: color }} />;
+        })}
+        {maxTimeMs > 0 && props.moments?.map(({ relativeTimeMs, kind, who }, i) => {
+          const [label, , color] = kinds[kind];
+          return <div key={kind + i} data-event-ms={relativeTimeMs} title={label + " · " + who}
+            className={`absolute top-1 h-2.5 w-1 cursor-pointer rounded-sm bg-current hover:scale-150 ${color}`}
+            style={{ left: `min(${relativeTimeMs / maxTimeMs * 100}%, calc(100% - 4px))` }}/>;
+        })}
+        <div className="pointer-events-none absolute z-20 size-4 -translate-x-1/2 rounded-full border-2 border-zinc-900 bg-amber-400 ring-2 ring-amber-400/30" style={{ left: percent + "%" }} />
+      </div>
+      <div className="relative flex items-center justify-between text-xs font-bold md:text-sm">
+        <div className="font-mono text-amber-400">{formatTime(currentTimeMs)}<span className="hidden text-zinc-400 md:inline"> / {formatTime(maxTimeMs)}</span></div>
+        <div className="flex items-center md:absolute md:left-1/2 md:-translate-x-1/2 md:gap-3 [&>button]:grid [&>button]:size-11 [&>button]:place-items-center [&>button:disabled]:opacity-40">
+          <button title="이전 교전" disabled={previous(currentTimeMs) === undefined} onClick={() => {
+            const t = previous(getMomentMs());
+            if (t !== undefined) setCurrentTimeMs(Math.max(0, t - FIGHT_LEAD_IN_MS));
+          }}><SkipBack size={18}/><span className="sr-only">이전 교전</span></button>
+          <button className="rounded-full bg-amber-400 text-black hover:bg-amber-300" aria-label={isPlaying ? "일시정지" : "재생"} onClick={togglePlayback}>
+            {isPlaying ? <Pause size={18} fill="currentColor"/> : <Play size={18} fill="currentColor"/>}
+          </button>
+          <button title="다음 교전" disabled={nextFightSeekMs(fightStarts, currentTimeMs) === null} onClick={() => {
+            const t = nextFightSeekMs(fightStarts, getMomentMs());
+            if (t !== null) setCurrentTimeMs(t);
+          }}><SkipForward size={18}/><span className="sr-only">다음 교전</span></button>
+        </div>
+        <div className="flex items-center gap-1 md:gap-4">
+          <select aria-label="재생 배속" className="h-11 w-14 rounded-lg bg-[#232830] text-center md:w-20" value={playbackSpeed}
+            onChange={e => setPlaybackSpeed(Number(e.target.value))}>
+            {REPLAY_SPEEDS.map(s => <option key={s} value={s}>{s}x</option>)}
           </select>
+          <button className="hidden h-11 md:block" onClick={() => setCurrentTimeMs(Math.max(0, getMomentMs() - 15000))}>15초 전</button>
+          <button aria-expanded={expanded} className="flex h-11 min-w-11 items-center justify-center gap-1 text-amber-400 md:hidden" onClick={onToggle}>
+            {expanded ? <>접기 <ChevronDown size={14}/></> : <>분석 <ChevronUp size={14}/></>}
+          </button>
         </div>
       </div>
     </div>

@@ -22,13 +22,14 @@ export function useReplayKeys({ isPlaying, getMomentMs, maxTimeMs, setIsPlaying,
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       const timeline = event.target instanceof HTMLInputElement && event.target.hasAttribute("data-replay-time");
+      if (document.querySelector('[role="dialog"][aria-modal="true"]')) return;
       if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey || (!timeline && isTypingTarget(event.target))) return;
       const action = replayKeyAction(event.key, event.shiftKey);
       if (!action || (action.kind === "toggle" && isActivationTarget(event.target))) return;
       event.preventDefault();
       const state = keyStateRef.current;
       if (action.kind === "toggle") {
-        state.toggle();
+        if (!event.repeat) state.toggle();
         return;
       }
       state.setCurrentTimeMs(Math.min(state.maxTimeMs, Math.max(0, state.getMomentMs() + action.deltaMs)));

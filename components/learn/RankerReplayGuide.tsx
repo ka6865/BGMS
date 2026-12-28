@@ -16,7 +16,7 @@ type Props = {
 
 export default function RankerReplayGuide({ lesson, selectedSceneId, loading, error, onSelect, onClose, onRetry }: Props) {
   return (
-    <aside aria-label="랭커 경기 해설" className="flex h-full w-[min(340px,100vw)] flex-col border-l border-zinc-700 bg-zinc-950 text-zinc-100">
+    <aside aria-label="랭커 경기 해설" className="flex h-full w-full flex-col border-l border-zinc-700 bg-zinc-950 text-zinc-100">
       <div className="shrink-0 border-b border-zinc-800 p-4">
         <div className="flex items-center justify-between gap-2">
           <Link href="/learn" className="inline-flex min-h-11 items-center gap-1 text-xs text-emerald-300"><ArrowLeft size={15} /> 다른 경기 보기</Link>

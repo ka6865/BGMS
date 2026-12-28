@@ -1,7 +1,7 @@
 "use client";
 
 import { hitWindowMs, lastReplayEvent } from "@/lib/replay/orderedEvents";
-import { advanceReplayTime, type ReplayLoop } from "@/lib/replay/replayShortcuts";
+import { advanceReplayTime, startReplayClock, type ReplayLoop } from "@/lib/replay/replayShortcuts";
 import { toCalibratedCoords } from "@/utils/coordinate";
 import { REPLAY_SPEEDS } from "@/hooks/useReplayKeys";
 import { visibleFollow, readReplayView, replayViewUrl } from "@/lib/pubg-analysis/replay3dRequest";
@@ -9,12 +9,12 @@ import React, { useCallback, useEffect, useMemo, useRef, useState, Suspense } fr
 import { useSearchParams, useRouter } from "next/navigation";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
-import { AlertTriangle, ChevronLeft, ChevronRight, Loader2, PanelLeftOpen, RefreshCw } from "lucide-react";
+import { AlertTriangle, LocateFixed, Loader2, RefreshCw } from "lucide-react";
 
 import { PlayerTrajectory, ZoneState } from "@/types/replay3d";
-import ReplayHUD from "@/components/replay/ReplayHUD";
+import ReplayHUD, { ZoneStatus } from "@/components/replay/ReplayHUD";
 import ReplaySidebar from "@/components/replay/ReplaySidebar";
-import ReplayTimeline from "@/components/replay/ReplayTimeline";
+import ReplayFrame from "@/components/replay/ReplayFrame";
 import ReplayKillFeed from "@/components/replay/ReplayKillFeed";
 import {
   useLatestTelemetryRequest,
@@ -361,6 +361,8 @@ function Replay3DContent() {
   
   // 텔레메트리 파싱된 결과 상태
   const [players, setPlayers] = useState<PlayerTrajectory[]>([]);
+  const [zoneEvents, setZoneEvents] = useState<any[]>([]);
+  const [events, setEvents] = useState<any[]>([]);
   const [zones, setZones] = useState<ZoneState[]>([]);
   const [maxTimeMs, setMaxTimeMs] = useState(300000); // 5분 기본값
   const viewQuery = searchParams.toString();
@@ -393,9 +395,6 @@ function Replay3DContent() {
   const [hiddenPlayers, setHiddenPlayers] = useState<Set<string>>(new Set());
   // 현재 카메라가 고정 추적 중인 플레이어 닉네임
   const [trackingPlayer, setTrackingPlayer] = useState<string | null>(null);
-  // 사이드바 접기/펼치기 (모바일 대응)
-  const [isNarrow, setIsNarrow] = useState(false);
-  const [isSidebarOpen, setIsSidebarOpen] = useState(false);
   const [showNames, setShowNames] = useState(true);
 
   // Three.js 인스턴스 레퍼런스
@@ -451,6 +450,8 @@ function Replay3DContent() {
     setSelectedMap(null);
     setPlayers([]);
     setZones([]);
+    setZoneEvents([]);
+    setEvents([]);
     setFightStarts([]);
     setDamageEvents([]);
     setCarePackages([]);
@@ -466,38 +467,6 @@ function Replay3DContent() {
     isPlayingRef.current = false;
   }, []);
 
-
-  useEffect(() => {
-    const mobile = window.matchMedia(COMPACT_QUERY);
-    const narrow = window.matchMedia(MOBILE_QUERY);
-    const syncWidth = () => setIsNarrow(narrow.matches);
-    syncWidth();
-    narrow.addEventListener("change", syncWidth);
-    const applyViewportMode = () => setIsSidebarOpen(!mobile.matches);
-    applyViewportMode();
-    mobile.addEventListener("change", applyViewportMode);
-    return () => {
-      mobile.removeEventListener("change", applyViewportMode);
-      narrow.removeEventListener("change", syncWidth);
-    };
-  }, []);
-
-  useEffect(() => {
-    if (!isSidebarOpen || !isNarrow) return;
-    const trigger = containerRef.current?.querySelector<HTMLButtonElement>('[title="패널 닫기"], [title="패널 열기"]');
-    document.querySelector<HTMLButtonElement>("[data-sidebar-close]")?.focus({ preventScroll: true });
-    const close = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        event.preventDefault();
-        setIsSidebarOpen(false);
-      }
-    };
-    window.addEventListener("keydown", close);
-    return () => {
-      window.removeEventListener("keydown", close);
-      trigger?.focus({ preventScroll: true });
-    };
-  }, [isNarrow, isSidebarOpen]);
 
   useEffect(() => {
     isPlayingRef.current = isPlaying;
@@ -717,6 +686,8 @@ function Replay3DContent() {
       setSelectedMap(mapCapability.id);
       setPlayers(parsedPlayers);
       setZones(parsedZones);
+      setZoneEvents(zoneEvents);
+      setEvents(events);
       setFightStarts(findFightStarts(collectTeamEngagements(events, teamNames)));
       setDamageEvents(parsedDamageEvs);
       setCarePackages(parsedCarePackages);
@@ -1385,12 +1356,11 @@ function Replay3DContent() {
   useEffect(() => {
     if (!isPlaying) return;
 
-    let lastTime = performance.now();
+    const clock = startReplayClock(() => performance.now());
     let animationId: number;
 
     const tick = (now: number) => {
-      const delta = now - lastTime;
-      lastTime = now;
+      const delta = clock.elapsed(now);
 
       const next = advanceReplayTime(currentTimeRef.current + delta * playbackSpeedRef.current, maxTimeRef.current, loopRange);
       currentTimeRef.current = next;
@@ -1410,7 +1380,10 @@ function Replay3DContent() {
     };
 
     animationId = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(animationId);
+    return () => {
+      clock.stop();
+      cancelAnimationFrame(animationId);
+    };
   }, [isPlaying, loopRange]);
 
   // 선수별 기절 시각과 기절을 끝내는 시각(부활·사망·재배치)을 한 번만 모아 둔다.
@@ -1762,7 +1735,6 @@ function Replay3DContent() {
       // 정지 중에는 바뀐 것이 있어야 다시 그리므로 직접 알린다.
       renderStateVersionRef.current += 1;
     }
-    if (window.matchMedia(COMPACT_QUERY).matches) setIsSidebarOpen(false);
     setTrackingPlayer(null); // 단일 클릭 시 트래킹은 해제
   };
 
@@ -1772,7 +1744,6 @@ function Replay3DContent() {
     if (!player) return;
     
     if (hiddenPlayers.has(name)) togglePlayer(name);
-    if (window.matchMedia(COMPACT_QUERY).matches) setIsSidebarOpen(false);
     setTrackingPlayer(prev => (prev === name ? null : name));
   };
 
@@ -1863,9 +1834,9 @@ function Replay3DContent() {
   const killEvents = useMemo(() => damageEvents
     .filter(ev => ev.type === "kill" || ev.type === "groggy")
     .map((ev, eventIndex) => ({ ...ev, eventIndex })), [damageEvents]);
-  const timelineMarkers = useMemo(() => killEvents.filter(ev =>
+  const timelineMarkers = useMemo(() => damageEvents.filter(ev => (ev.type === "kill" || ev.type === "groggy") && (
     byName.get(ev.attackerName || ev.attacker)?.isTeam || byName.get(ev.victim)?.isTeam
-  ), [killEvents, byName]);
+  )), [damageEvents, byName]);
 
   const feedWindowMs = replayFeedWindowMs(isPlaying ? playbackSpeed : 1);
   const activeKillLogs = killEvents
@@ -1877,52 +1848,55 @@ function Replay3DContent() {
     .slice(0, 5);
 
   return (
-    <div className="fixed inset-0 z-50 flex bg-[#0d1117] text-[#e6edf3] font-sans overflow-hidden">
-
-      {/* 모바일 화면용 반투명 배경 가림막 (Overlay) */}
-      {isSidebarOpen && (
-        <div 
-          onClick={() => setIsSidebarOpen(false)}
-          className="fixed inset-0 bg-black/60 backdrop-blur-sm z-30 md:hidden animate-in fade-in duration-200"
+    <ReplayFrame mode="3D" ready={!isLoading && !webglFailed && !tileFailed && !errorMsg && players.length > 0}
+      events={events} mapName={selectedMap ?? undefined} alive={aliveCount}
+      zone={<ZoneStatus currentTimeMs={currentTimeMs} zones={zones} zoneEvents={zoneEvents}/>}
+      share={shareScene} shareStatus={shareStatus?.label} onSwitch={selectedMap ? openMap : undefined}
+      onBack={() => window.history.length > 1 ? router.back() : router.push("/stats")}
+      follow={<button className="flex h-11 max-w-44 items-center gap-2 px-3"
+        title={trackingPlayer ? "따라가기 해제" : "선수 따라가기"}
+        onClick={() => { if (trackingPlayer) setTrackingPlayer(null); else if (defaultFollowName) handlePlayerTrack(defaultFollowName); }}>
+        <LocateFixed size={16} className="shrink-0 text-amber-400"/><span className="truncate">{trackingPlayer ?? "선수 따라가기"}</span>
+      </button>}
+      feed={<ReplayKillFeed activeKillLogs={activeKillLogs} players={players}/>}
+      timeline={{ onFollow: name => {
+        if (trackingPlayer !== name) handlePlayerTrack(name);
+      }, getMomentMs: () => currentTimeRef.current, currentTimeMs, loopRange, setLoopRange,
+        setCurrentTimeMs: time => {
+          setLoopRange(null);
+          currentTimeRef.current = time;
+          setCurrentTimeMs(time);
+        },
+        maxTimeMs, isPlaying, setIsPlaying: playing => {
+          if (!playing) setCurrentTimeMs(currentTimeRef.current);
+          setIsPlaying(playing);
+        },
+        playbackSpeed, setPlaybackSpeed, deathMs: players.find(p => p.name.toLowerCase() === lowerNickname)?.deathTimeMs ?? undefined,
+        fightStarts, timelineMarkers, players, formatTime }}
+      content={(tab, close) => <>
+        {tab === "설정" && <ReplayHUD canFrameCombat={!!recentHitAt(currentTimeMs)} onFrameScene={frameScene}/>}
+        <ReplaySidebar settings={tab === "설정"}
+          players={players}
+          hiddenPlayers={hiddenPlayers}
+          trackingPlayer={trackingPlayer}
+          currentTimeMs={currentTimeMs}
+          altitudeScale={altitudeScale}
+          setAltitudeScale={setAltitudeScale}
+          togglePlayer={togglePlayer}
+          handlePlayerFocus={name => { handlePlayerFocus(name); if (window.matchMedia(COMPACT_QUERY).matches) close(); }}
+          handlePlayerTrack={name => { handlePlayerTrack(name); if (window.matchMedia(COMPACT_QUERY).matches) close(); }}
+          showBluezone={showBluezone}
+          setShowBluezone={setShowBluezone}
+          showTrajectories={showTrajectories}
+          setShowTrajectories={setShowTrajectories}
+          showNames={showNames}
+          setShowNames={setShowNames}
+          isLoading={isLoading}
+          isMapLoading={isMapLoading}
+          handleFetchTelemetry={handleFetchTelemetry}
         />
-      )}
-
-      {/* 1. 사이드바 (플레이어 목록 & 텔레메트리 검색 폼) */}
-      <ReplaySidebar
-        isOpen={isSidebarOpen}
-        onClose={() => setIsSidebarOpen(false)}
-        players={players}
-        hiddenPlayers={hiddenPlayers}
-        trackingPlayer={trackingPlayer}
-        currentTimeMs={currentTimeMs}
-        altitudeScale={altitudeScale}
-        setAltitudeScale={setAltitudeScale}
-        togglePlayer={togglePlayer}
-        handlePlayerFocus={handlePlayerFocus}
-        handlePlayerTrack={handlePlayerTrack}
-        showBluezone={showBluezone}
-        setShowBluezone={setShowBluezone}
-        showTrajectories={showTrajectories}
-        setShowTrajectories={setShowTrajectories}
-        showNames={showNames}
-        setShowNames={setShowNames}
-        isLoading={isLoading}
-        isMapLoading={isMapLoading}
-        handleFetchTelemetry={handleFetchTelemetry}
-      />
-
-      {/* 사이드바 토글 탭 (PC 전용) */}
-      <button
-        aria-expanded={isSidebarOpen} aria-label="선수 패널"
-        onClick={() => setIsSidebarOpen(o => !o)}
-        className="hidden md:flex fixed md:absolute top-1/2 -translate-y-1/2 z-50 w-11 h-14 items-center justify-center bg-[#21262d] border border-[#30363d] rounded-r-lg text-[#8b949e] hover:text-[#ff9f0a] hover:bg-[#30363d] transition-all cursor-pointer"
-        style={{ left: isSidebarOpen ? "288px" : "0px" }}
-      >
-        {isSidebarOpen ? <ChevronLeft className="w-3.5 h-3.5" /> : <ChevronRight className="w-3.5 h-3.5" />}
-      </button>
-
-      {/* ── 뷰포트 ── */}
-      <div ref={containerRef} inert={isNarrow && isSidebarOpen} className="flex-1 relative bg-[#0d1117] min-w-0">
+      </>}>
+      <div ref={containerRef} className="absolute inset-0 bg-[#0d1117]">
         <canvas ref={canvasRef} className="w-full h-full block cursor-grab active:cursor-grabbing" />
 
         {(webglFailed || tileFailed) && selectedMap && (
@@ -1932,51 +1906,6 @@ function Replay3DContent() {
             <button type="button" className="min-h-11 rounded-lg bg-[#ff9f0a] px-4 font-bold text-black"
               onClick={openMap}>2D로 보기</button>
           </div>
-        )}
-
-        {/* 2. 좌상단 HUD 오버레이 */}
-        {!isLoading && players.length > 0 && (
-          <ReplayHUD
-            currentTimeMs={currentTimeMs}
-            maxTimeMs={maxTimeMs}
-            aliveCount={aliveCount}
-            zones={zones}
-            onShare={shareScene} shareStatus={shareStatus?.label}
-            onMap={selectedMap ? openMap : undefined}
-            onBack={() => {
-              if (window.history.length > 1) {
-                router.back();
-              } else {
-                router.push("/stats");
-              }
-            }}
-            formatTime={formatTime}
-            isSidebarOpen={isSidebarOpen}
-            onToggleSidebar={() => setIsSidebarOpen(o => !o)}
-            canFrameCombat={!!recentHitAt(currentTimeMs)}
-            onFrameScene={frameScene}
-            followName={trackingPlayer}
-            onToggleFollow={() => { if (trackingPlayer) setTrackingPlayer(null); else if (defaultFollowName) handlePlayerTrack(defaultFollowName); }}
-          />
-        )}
-
-        {!isLoading && players.length === 0 && (
-          <button
-            type="button"
-            onClick={() => setIsSidebarOpen(true)}
-            title="패널 열기"
-            className="absolute left-3 top-3 z-10 flex h-9 w-9 items-center justify-center rounded-lg border border-[#30363d] bg-[#161b22]/95 text-[#8b949e] shadow-lg backdrop-blur transition-all hover:border-[#ff9f0a] hover:text-[#ff9f0a] md:hidden"
-          >
-            <PanelLeftOpen className="h-4 w-4" />
-          </button>
-        )}
-
-        {/* 3. 실시간 킬로그 피드 */}
-        {!isLoading && players.length > 0 && (
-          <ReplayKillFeed
-            activeKillLogs={activeKillLogs}
-            players={players}
-          />
         )}
 
         {/* 로딩 오버레이 */}
@@ -2029,46 +1958,13 @@ function Replay3DContent() {
                   다시 시도
                 </button>
               )}
-              <button
-                type="button"
-                onClick={() => setIsSidebarOpen(true)}
-                className="inline-flex min-h-9 items-center justify-center gap-1.5 rounded-md border border-[#30363d] bg-[#21262d] px-3 text-[11px] font-bold text-[#8b949e] transition-colors hover:border-[#ff9f0a] hover:text-[#ff9f0a]"
-              >
-                <PanelLeftOpen className="h-3.5 w-3.5" />
-                패널
-              </button>
+              {canRetry && <button type="button" onClick={() => router.push("/stats")} className="min-h-11 px-3 text-xs">전적 검색</button>}
             </div>
           </div>
         )}
-
-        {/* 4. 하단 타임라인 조작 바 */}
-        {!webglFailed && !tileFailed && !errorMsg && players.length > 0 && (
-          <ReplayTimeline
-            getMomentMs={() => currentTimeRef.current}
-            currentTimeMs={currentTimeMs}
-            loopRange={loopRange} setLoopRange={setLoopRange}
-            setCurrentTimeMs={time => {
-              setLoopRange(null);
-              currentTimeRef.current = time;
-              setCurrentTimeMs(time);
-            }}
-            maxTimeMs={maxTimeMs}
-            isPlaying={isPlaying}
-            setIsPlaying={playing => {
-              if (!playing) setCurrentTimeMs(currentTimeRef.current);
-              setIsPlaying(playing);
-            }}
-            playbackSpeed={playbackSpeed}
-            setPlaybackSpeed={setPlaybackSpeed}
-            deathMs={players.find(p => p.name.toLowerCase() === lowerNickname)?.deathTimeMs ?? undefined}
-            fightStarts={fightStarts}
-            timelineMarkers={timelineMarkers}
-            players={players}
-            formatTime={formatTime}
-          />
-        )}
+        {!players.length && !isLoading && !errorMsg && <button className="absolute left-4 top-4 min-h-11" onClick={() => router.push("/stats")}>전적 검색</button>}
       </div>
-    </div>
+    </ReplayFrame>
   );
 }
 

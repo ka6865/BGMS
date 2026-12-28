@@ -25,6 +25,8 @@ vi.mock("../lib/pubg-analysis/fetchTelemetryPayload", () => ({
 }));
 
 import { useTelemetry } from "../hooks/useTelemetry";
+import { buildVehicleTracks, vehicleAt } from "../lib/replay/replayInterpolation";
+import { joinVehicleCluster, sameReplayVehicle, type VehicleCluster } from "../lib/replay/replay3dHelpers";
 import type { TelemetryMode, TelemetryPlatform } from "../lib/pubg-analysis/telemetryIdentity";
 import { TelemetryFetchError } from "../lib/pubg-analysis/fetchTelemetryPayload";
 
@@ -380,7 +382,7 @@ describe("useTelemetry 재생 루프", () => {
     fetchTelemetryPayloadMock.mockReset();
     frames = [];
     now = 1_000_000;
-    vi.spyOn(Date, "now").mockImplementation(() => now);
+    vi.spyOn(performance, "now").mockImplementation(() => now);
     vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => {
       frames.push(callback);
       return frames.length;
@@ -399,6 +401,28 @@ describe("useTelemetry 재생 루프", () => {
     frames = [];
     act(() => pending.forEach((callback) => callback(now)));
   }
+
+  it("60배속에서도 숨긴 탭의 시간을 건너뛰지 않고 복귀 후 이어 간다", async () => {
+    fetchTelemetryPayloadMock.mockResolvedValue({ ...telemetryPayload("match-1", "Me"), matchEndMs: 600_000 });
+    const { result, unmount } = renderHook(() => useTelemetry("match-1", "Me", "steam", "full", "erangel"));
+    await waitFor(() => expect(result.current.maxTimeMs).toBe(600_000));
+    act(() => {
+      result.current.setPlaybackSpeed(60);
+      result.current.setIsPlaying(true);
+    });
+    runFrame(100);
+    const hidden = vi.spyOn(document, "hidden", "get").mockReturnValue(true);
+    document.dispatchEvent(new Event("visibilitychange"));
+    runFrame(500);
+    expect(result.current.playheadRef.current.timeMs).toBe(6000);
+    now += 4000;
+    hidden.mockReturnValue(false);
+    document.dispatchEvent(new Event("visibilitychange"));
+    runFrame(100);
+    expect(result.current.playheadRef.current.timeMs).toBe(12000);
+    expect(result.current.isPlaying).toBe(true);
+    unmount();
+  });
 
   it("매 프레임 playheadRef만 진행하고 React 시간은 250ms 간격과 정지 시점에만 반영한다", async () => {
     fetchTelemetryPayloadMock.mockResolvedValue({
@@ -492,4 +516,37 @@ it("잘못된 지도에서는 선수 좌표를 노출하지 않고 실제 지도
   const { result } = renderHook(() => useTelemetry("match-1", "Me", "steam", "full", "miramar"));
   await waitFor(() => expect(result.current.correctMap).toBe("Erangel"));
   expect(result.current.events).toEqual([]);
+});
+
+it("같은 차종이 나란히 달려도 2D와 3D에서 승하차 기록으로 동승자를 유지한다", async () => {
+  const ride = (name: string, relativeTimeMs: number, x: number, type = "ride") =>
+    ({ name, relativeTimeMs, x, y: 100, type, vehicle: "Urus" });
+  const events = [
+    ride("C", 0, 104), ride("A", 4000, 101), ride("A", 4090, 101, "leave"),
+    ride("A", 4091, 100), ride("B", 6000, 102),
+    ...["A", "B", "C"].map((name, i) => ({
+      type: "position", name, relativeTimeMs: 20000, x: 500 + i, y: 100, vehicleId: "Urus",
+    })),
+    ride("A", 57000, 1000, "leave"), ride("A", 57000, 1001),
+    ride("C", 57074, 950, "leave"), ride("A", 57075, 1001, "leave"),
+    ride("B", 57330, 1001, "leave"), ride("B", 57331, 1002), ride("B", 58140, 1002, "leave"),
+  ];
+  fetchTelemetryPayloadMock.mockResolvedValue({ ...telemetryPayload("match-1", "A"), events });
+  const { result } = renderHook(() => useTelemetry("match-1", "A", "steam", "full", "erangel"));
+  await waitFor(() => expect(result.current.events).toHaveLength(events.length));
+  const tracks = buildVehicleTracks(events);
+  for (const time of [20000, 57050, 7000]) {
+    act(() => result.current.setCurrentTimeMs(time));
+    const { a, b, c } = result.current.currentStates;
+    expect(a.vehicleUniqueId).toBeTruthy();
+    expect(sameReplayVehicle(a, b, a, b)).toBe(true);
+    expect(sameReplayVehicle(a, c, a, c)).toBe(false);
+    const clusters: VehicleCluster[] = [];
+    for (const rider of [a, b, c]) {
+      const v = vehicleAt(tracks.get(rider.name.toLowerCase()), time)!;
+      expect(v.unique).toBe(rider.vehicleUniqueId);
+      joinVehicleCluster(clusters, { name: rider.name, vehicleId: v.id!, uniqueId: v.unique, x: 0, z: 0 });
+    }
+    expect(clusters.map(c => c.riders)).toEqual([2, 1]);
+  }
 });

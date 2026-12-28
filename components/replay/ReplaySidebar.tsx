@@ -4,8 +4,7 @@ import { PlayerTrajectory } from "@/types/replay3d";
 import { awaitingReplayPosition, getActiveDeathTime } from "@/lib/replay/replay3dHelpers";
 
 interface ReplaySidebarProps {
-  isOpen: boolean;
-  onClose: () => void;
+  settings: boolean;
   players: PlayerTrajectory[];
   hiddenPlayers: Set<string>;
   trackingPlayer: string | null;
@@ -29,7 +28,7 @@ interface ReplaySidebarProps {
 }
 
 export default function ReplaySidebar({
-  isOpen, onClose,
+  settings,
   players,
   hiddenPlayers,
   trackingPlayer,
@@ -111,14 +110,8 @@ export default function ReplaySidebar({
   ];
 
   return (
-    <div
-      className={`fixed md:relative top-0 bottom-0 left-0 z-40 w-[min(18rem,86vw)] bg-[#161b22]/98 backdrop-blur border-r border-[#30363d] flex-col p-4 gap-4 overflow-y-auto no-scrollbar shrink-0 select-none transition-transform duration-300 md:w-72 md:transform-none ${
-        isOpen ? "flex translate-x-0" : "hidden"
-      }`}
-      style={{ height: "100%" }}
-    >
-      <button type="button" data-sidebar-close="" onClick={onClose}
-        className="md:hidden min-h-11 shrink-0 rounded-lg border border-[#455162] text-sm font-bold">선수 패널 닫기</button>
+    <div className="flex flex-col gap-4 p-4 select-none">
+      {settings ? <>
       {/* 헤더 */}
       <div className="flex items-center justify-between border-b border-[#30363d] pb-3 shrink-0">
         <div className="flex items-center gap-2">
@@ -192,7 +185,7 @@ export default function ReplaySidebar({
         </div>
       </div>
 
-      <hr className="border-[#30363d]" />
+      </> : <>
 
       <input type="search" aria-label="선수 검색" placeholder="선수 검색" value={query}
         onChange={e => setQuery(e.target.value)} className="shrink-0 h-11 bg-zinc-900 rounded px-3" />
@@ -234,6 +227,7 @@ export default function ReplaySidebar({
           </div>
         )}
       </div>
+      </>}
     </div>
   );
 }

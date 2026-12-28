@@ -2,7 +2,7 @@ import React from "react";
 import { PlayerState } from "../../../hooks/useTelemetry";
 
 interface TelemetrySidebarProps {
-  onClose?: () => void;
+  onFollow?: (name: string | null) => void;
   currentStates: Record<string, PlayerState>;
   /** 최근 아군과 교전한 상대 이름(소문자). */
   engagedOpponents?: ReadonlySet<string>;
@@ -30,7 +30,7 @@ function HealthBar({ player }: { player: PlayerState }) {
   );
 }
 
-export const TelemetrySidebar: React.FC<TelemetrySidebarProps> = ({ currentStates, engagedOpponents, followPlayer, onClose }) => {
+export const TelemetrySidebar: React.FC<TelemetrySidebarProps> = ({ currentStates, engagedOpponents, followPlayer, onFollow }) => {
   const engaged = engagedOpponents ?? new Set<string>();
   const followed = followPlayer ? normalize(followPlayer) : "";
   const players = Object.values(currentStates);
@@ -48,13 +48,11 @@ export const TelemetrySidebar: React.FC<TelemetrySidebarProps> = ({ currentState
     .sort((a, b) => teamRank(teams[a], engaged) - teamRank(teams[b], engaged) || a - b);
 
   return (
-    <div className="w-72 h-full bg-[#1a1a1a]/95 border-l border-white/10 flex flex-col overflow-hidden text-sm text-gray-300">
+    <div className="w-full h-full bg-[#1a1a1a]/95 border-l border-white/10 flex flex-col overflow-hidden text-sm text-gray-300">
       <div className="p-4 border-b border-white/10 bg-black/20">
         <div className="flex justify-between items-center text-xs font-bold text-gray-500 tracking-wider">
           <span>선수 / 팀</span>
           <span>K / D / A</span>
-          {onClose && <button type="button" aria-label="팀 목록 닫기" onClick={onClose}
-            className="min-h-11 min-w-11 rounded-lg bg-white/10 text-white">닫기</button>}
         </div>
       </div>
 
@@ -98,9 +96,12 @@ export const TelemetrySidebar: React.FC<TelemetrySidebarProps> = ({ currentState
                             className={`w-2 h-2 rounded-full shrink-0 ${isFollowed ? "ring-2 ring-sky-400" : ""}`}
                             style={{ backgroundColor: p.color || "#fff" }}
                           />
-                          <span className={`truncate font-medium ${p.isDead ? "line-through" : "text-white"}`}>
+                          <button type="button" aria-label={p.name + " 추적"} aria-pressed={isFollowed}
+                            disabled={!onFollow || p.isDead || !!p.awaitingPosition}
+                            onClick={() => onFollow?.(isFollowed ? null : p.name)}
+                            className={`min-h-11 truncate font-medium hover:text-amber-400 ${p.isDead ? "line-through" : "text-white"}`}>
                             {p.name}
-                          </span>
+                          </button>
                           {p.awaitingPosition && <span className="text-[11px] text-amber-300 shrink-0">복귀 위치 대기</span>}
                           {p.isGroggy && !p.isDead && <span className="text-[11px] text-red-400 font-bold shrink-0">기절</span>}
                         </div>

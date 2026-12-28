@@ -1,10 +1,10 @@
 import React, { memo, useState, useEffect, useMemo, useCallback, useRef } from "react";
 import { useSearchParams, useRouter } from "next/navigation";
-import Link from "next/link";
 import L from "leaflet";
 import Sidebar from "../Sidebar";
 import MobileBottomSheet from "./MobileBottomSheet";
-import { normalizeReplayZoneEvents, zoneShrinking } from "@/lib/replay/replay3dHelpers";
+import { ZoneStatus } from "../replay/ReplayHUD";
+import { normalizeReplayZoneEvents } from "@/lib/replay/replay3dHelpers";
 import MapView from "./MapView";
 import { X, Hammer, Map as MapIcon, Crosshair, SlidersHorizontal, Menu, Flame, MapPin, ShieldCheck, Target } from 'lucide-react';
 import type { MapTab, MapMarker, AuthUser, PendingVehicle } from "../../types/map";
@@ -70,12 +70,6 @@ const getDistanceToLineSegment = (px: number, py: number, x1: number, y1: number
 // 재생 식별 오류 시 넘기는 빈 값. 매 렌더 새 객체를 만들지 않도록 고정한다.
 const NO_ITEMS: never[] = [];
 const NO_STATES: Record<string, never> = {};
-
-const formatTime = (ms: number) => {
-  const s = Math.floor(ms / 1000);
-  const m = Math.floor(s / 60);
-  return `${m}:${(s % 60).toString().padStart(2, "0")}`;
-};
 
 // 꿀자리 NEW 표시: 도구 메뉴를 열면 도구 배지, 꿀자리를 켜면 항목 배지가 사라진다. 기간이 지나면 모두에게 숨긴다.
 const HOLD_SPOTS_NEW_UNTIL = Date.parse("2027-01-15T00:00:00+09:00");
@@ -229,32 +223,7 @@ const MapShell = memo(({
       setShowHoldSpots(false);
     };
     const [isMenuOpen, setIsMenuOpen] = useState(false);
-    const teamToggle = useRef<HTMLButtonElement>(null);
-    const teamPanel = useRef<HTMLDivElement>(null);
-    useEffect(() => {
-      if (!playbackId || !isMobile || !isMenuOpen) return;
-      const trigger = teamToggle.current;
-      teamPanel.current?.querySelector<HTMLButtonElement>("button")?.focus({ preventScroll: true });
-      const close = (event: KeyboardEvent) => {
-        if (event.key === "Escape") setIsMenuOpen(false);
-        if (["ArrowLeft", "ArrowRight", " ", "?"].includes(event.key)) event.stopPropagation();
-        if (event.key !== "Tab") return;
-        const items = Array.from(teamPanel.current?.querySelectorAll<HTMLElement>(
-          'button:not(:disabled), a[href], input:not(:disabled), select:not(:disabled), [tabindex="0"]'
-        ) ?? []).filter(el => el.getClientRects().length > 0);
-        const first = items[0], last = items.at(-1);
-        if (document.activeElement === (event.shiftKey ? first : last) ||
-          !teamPanel.current?.contains(document.activeElement)) {
-          event.preventDefault();
-          (event.shiftKey ? last : first)?.focus({ preventScroll: true });
-        }
-      };
-      document.addEventListener("keydown", close);
-      return () => {
-        document.removeEventListener("keydown", close);
-        trigger?.focus({ preventScroll: true });
-      };
-    }, [playbackId, isMobile, isMenuOpen]);
+    const [teamFeedOnly, setTeamFeedOnly] = useState(true);
     const [showZone, setShowZone] = useState(true);
     const [showCombatDots, setShowCombatDots] = useState(false);
     const [showShotDots, setShowShotDots] = useState(true);
@@ -281,6 +250,7 @@ const MapShell = memo(({
     const viewQuery = searchParams?.toString() ?? "";
     const view = useMemo(() => readReplayView(viewQuery, maxTimeMs), [viewQuery, maxTimeMs]);
     const sampledZones = useMemo(() => normalizeReplayZoneEvents(safeZoneEvents), [safeZoneEvents]);
+    const zoomBy = useRef<((delta: number) => void) | null>(null);
     const centerReader = useRef<(() => { lat: number; lng: number }) | null>(null);
     useEffect(() => {
       if (!playbackId || !safeTelemetryEvents.length) return;
@@ -289,7 +259,7 @@ const MapShell = memo(({
       setLoopRange(view.loop);
     }, [playbackId, safeTelemetryEvents, view, setLoopRange, viewQuery, rankerLesson, playbackNickname]);
     const telemetryData = useMemo(() => ({
-      centerReader, initialCenter: view.center,
+      zoomBy, centerReader, initialCenter: view.center,
       isActive: isTelemetryActive, isPlaying, playbackSpeed, playheadRef: isTelemetryActive ? playheadRef : undefined,
       mapName: activeMapId || "Erangel", events: safeTelemetryEvents, currentTimeMs, currentStates: safeCurrentStates,
       teamNames: safeTeamNames, zoneEvents: safeZoneEvents, sampledZones, showZone, showCombatDots, showShotDots, hiddenPlayers, showPlayerNames, showFlightPath,
@@ -362,7 +332,6 @@ const MapShell = memo(({
       query.set("scene", scene.id);
       query.set("t", String(scene.startSeconds));
       router.replace(`/maps/${activeMapId.toLowerCase()}?${query}`, { scroll: false });
-      if (isMobile) setIsMenuOpen(false);
     };
 
     // Reset instruction dismissal when activeMode changes
@@ -439,10 +408,129 @@ const MapShell = memo(({
       });
     }
 
+    const mapView = (
+      <MapView
+        activeMapId={activeMapId} currentMap={currentMap} bounds={bounds} icons={icons} imageHeight={imageHeight} imageWidth={imageWidth}
+        activeMode={activeMode} mortarPoints={mortarPoints} flightPoints={flightPoints} flightPolygonCoords={flightPolygonCoords}
+        displayedVehicles={displayedVehicles} isGridOn={isGridOn} mapScale={mapScale} setMortarPoints={setMortarPoints}
+        setFlightPoints={setFlightPoints} setIsVehicleFilterOn={setIsVehicleFilterOn} setActiveMode={setActiveMode}
+        setReportLocation={setReportLocation} reportLocation={reportLocation} currentUser={currentUser} isAdmin={isAdmin}
+        pendingVehicles={playbackId ? [] : pendingVehicles} filters={filters} isHotDropOn={isHotDropOn}
+        holdSpots={displayHoldSpots && holdSpotMap && mapHoldSpots?.data
+          ? { map: holdSpotMap, data: mapHoldSpots.data } : undefined}
+        telemetryData={telemetryData}
+        simulatorStep={simulatorStep}
+        simulatorPhases={simulatorPhases}
+        setSimulatorStep={setSimulatorStep}
+        setSimulatorPhases={setSimulatorPhases}
+      />
+    );
+
+    if (playbackId) return (
+      <div data-map-playback="" className="fixed inset-0 z-[5500] flex flex-col bg-[#101318]">
+        <TelemetryPlayer
+          onRetry={playbackIdentityError ? undefined : retryTelemetry}
+          getMomentMs={() => Math.min(playheadRef.current.timeMs, maxTimeMs)}
+          events={safeTelemetryEvents} teamNames={safeTeamNames} isPlaying={isPlaying} setIsPlaying={setIsPlaying} playbackSpeed={playbackSpeed}
+          setPlaybackSpeed={setPlaybackSpeed} currentTimeMs={currentTimeMs} setCurrentTimeMs={setCurrentTimeMs}
+          maxTimeMs={maxTimeMs} loading={telemetryLoading} error={playbackIdentityError || telemetryError} showZone={showZone}
+          onToggleZone={() => setShowZone(!showZone)} showCombatDots={showCombatDots}
+          onToggleCombatDots={() => setShowCombatDots(!showCombatDots)} showShotDots={showShotDots}
+          onToggleShotDots={() => setShowShotDots(!showShotDots)} hiddenPlayers={hiddenPlayers}
+          onTogglePlayer={(n) => {
+            if (followPlayer?.toLowerCase() === n.toLowerCase()) cancelFollow();
+            setHiddenPlayers(prev => {
+              const rest = visibleFollow(prev, n);
+              return rest.length === prev.length ? [...prev, n] : rest;
+            });
+          }}
+          onShowAll={() => setHiddenPlayers([])}
+          showPlayerNames={showPlayerNames} onTogglePlayerNames={() => setShowPlayerNames(!showPlayerNames)}
+          showFlightPath={showFlightPath} onToggleFlightPath={() => setShowFlightPath(!showFlightPath)}
+          showVision={showVision} onToggleVision={() => setShowVision(!showVision)}
+          autoZoom={autoZoom} onToggleAutoZoom={() => setAutoZoom(!autoZoom)}
+          followPlayer={followPlayer} onFollowPlayerChange={changeFollowPlayer}
+          loopRange={loopRange} setLoopRange={setLoopRange}
+          deathMs={deathMs} fightStarts={fightStarts}
+          onZoom={delta => {
+            if (delta === 0) changeFollowPlayer(safeTeamNames.find(n => n.toLowerCase() === playbackNickname?.toLowerCase()) ?? playbackNickname);
+            else { cancelAutoZoom(); zoomBy.current?.(delta); }
+          }}
+          getCenter={() => centerReader.current?.()}
+          on3D={playbackPlatform && playbackNickname && !rankerLesson && resolve3DMapCapability(activeMapId)
+            ? () => router.push(replayViewUrl(null, playbackId, playbackNickname, playbackPlatform,
+              Math.min(playheadRef.current.timeMs, maxTimeMs), playbackSpeed, followPlayer, {
+                center: centerReader.current?.(), hidden: hiddenPlayers, zone: showZone, loop: loopRange,
+              })) : undefined}
+          onClose={() => {
+            if (rankerLesson) { router.push("/learn"); return; }
+            const p = new URLSearchParams(searchParams?.toString() || "");
+            p.delete("playback");
+            p.delete("nickname");
+            p.delete("platform");
+            p.delete("mode");
+            p.delete("lesson");
+            p.delete("scene");
+            p.delete("t");
+            p.delete("speed");
+            p.delete("follow");
+            for (const key of ["center", "loop", "hide", "zone"]) p.delete(key);
+            router.push(`/maps/${(activeMapId || "Erangel").toLowerCase()}?${p.toString()}`);
+          }}
+          mapName={currentMap?.label} guide={!!rankerLesson}
+          alive={<>{aliveCount}<span className="hidden md:inline">생존 {observed.length === matchPlayerNames.size && `· ${aliveTeams}팀`}</span></>}
+          zone={<ZoneStatus zones={sampledZones} currentTimeMs={currentTimeMs} zoneEvents={safeZoneEvents}/>}
+          feed={history => <KillFeed history={history} events={safeTelemetryEvents} currentTimeMs={currentTimeMs}
+            teamNames={safeTeamNames} playbackSpeed={isPlaying ? playbackSpeed : 1}
+            showOnlyTeam={teamFeedOnly} setShowOnlyTeam={setTeamFeedOnly}/>}
+          roster={close => rankerLesson ? (
+            <RankerReplayGuide lesson={rankerLesson} selectedSceneId={selectedSceneId}
+              loading={telemetryLoading} error={playbackIdentityError || telemetryError}
+              onSelect={scene => { selectLessonScene(scene); if (isMobile) close(); }} onClose={close}
+              onRetry={() => window.location.reload()}/>
+          ) : <TelemetrySidebar onFollow={name => { changeFollowPlayer(name); if (isMobile) close(); }} currentStates={matchStates} engagedOpponents={engagedOpponents} followPlayer={followPlayer}/>}
+        >
+          <div className="relative min-h-0 flex-1">{mapView}</div>
+          {/*  데이터 로딩 오버레이 */}
+          {telemetryLoading && (
+            <div className="absolute inset-0 z-[5000] bg-black/80 backdrop-blur-md flex flex-col items-center justify-center">
+              <div className="relative">
+                <div className={`w-20 h-20 border-4 ${isFullMode ? 'border-yellow-500/20 border-t-yellow-500' : 'border-indigo-500/20 border-t-indigo-500'} rounded-full animate-spin`} />
+                <div className="absolute inset-0 flex items-center justify-center text-2xl animate-pulse">
+                  <BgmsIcon name={isFullMode ? "award" : "activity"} size={28} className={isFullMode ? "text-yellow-400" : "text-indigo-300"} />
+                </div>
+              </div>
+              <h3 className="mt-6 text-white font-black text-xl tracking-tighter uppercase px-4 text-center">
+                {isFullMode ? "경기 끝까지 불러오는 중..." : "전투 데이터 복기 중..."}
+              </h3>
+            </div>
+          )}
+
+          {offerFullMatch && (
+            <div className="absolute inset-x-0 top-1/3 z-[5100] flex justify-center px-4 pointer-events-none">
+              <div role="dialog" aria-label="경기 끝까지 이어 보기" className="pointer-events-auto max-w-sm rounded-2xl border border-white/10 bg-[#111]/95 px-5 py-4 text-center shadow-2xl backdrop-blur">
+                <p className="text-sm font-bold text-white">아군 전멸</p>
+                <p className="mt-1 text-xs text-gray-400">이 리플레이는 아군 전멸 30초 뒤까지입니다. 남은 경기도 이어서 볼 수 있습니다.</p>
+                <div className="mt-3 flex justify-center gap-2">
+                  <button type="button" onClick={continueFullMatch} className="h-9 rounded-lg bg-[#F2A900] px-4 text-xs font-bold text-black hover:bg-yellow-400">
+                    경기 끝까지 이어 보기
+                  </button>
+                  <button type="button" onClick={() => setIsFullMatchOfferDismissed(true)} className="h-9 rounded-lg border border-white/10 px-3 text-xs font-bold text-gray-300 hover:text-white">
+                    닫기
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+
+        </TelemetryPlayer>
+      </div>
+    );
+
     return (
       <div className="flex w-full h-full overflow-hidden">
         {/* 리플레이 중에는 고젠 지도용 카테고리 필터를 숨겨 지도 폭을 넓힌다. */}
-        {!isMobile ? (!playbackId &&
+        {!isMobile ? (
           <Sidebar isOpen={isSidebarOpen} setIsOpen={onSetSidebarOpen} mapLabel={currentMap?.label || "지도"} activeMapId={activeMapId} filters={filters} toggleFilter={onToggleFilter} getCount={onGetCount} />
         ) : (
           <MobileBottomSheet isOpen={isSidebarOpen} setIsOpen={onSetSidebarOpen} mapLabel={currentMap?.label || "지도"} activeMapId={activeMapId} filters={filters} toggleFilter={onToggleFilter} getCount={onGetCount} />
@@ -450,7 +538,7 @@ const MapShell = memo(({
 
         <div className="flex-1 flex overflow-hidden relative bg-[#0a0a0a]">
           {/* Left: Map Area */}
-          <div inert={!!playbackId && isMobile && isMenuOpen} className="flex-1 flex flex-col relative min-w-0">
+          <div className="flex-1 flex flex-col relative min-w-0">
             <HomeNotice />
 
             {/* 구형 상태바 제거됨 */}
@@ -684,22 +772,7 @@ const MapShell = memo(({
 
             {/* 지도 캔버스는 남은 높이를 채우고, 하단 광고 영역과 높이를 나눠 갖는다. */}
             <div className={`flex-1 min-h-0 relative ${holdSpotsStyles.mapFrame}`}>
-            <MapView
-              activeMapId={activeMapId} currentMap={currentMap} bounds={bounds} icons={icons} imageHeight={imageHeight} imageWidth={imageWidth}
-              activeMode={activeMode} mortarPoints={mortarPoints} flightPoints={flightPoints} flightPolygonCoords={flightPolygonCoords}
-              displayedVehicles={displayedVehicles} isGridOn={isGridOn} mapScale={mapScale} setMortarPoints={setMortarPoints}
-              setFlightPoints={setFlightPoints} setIsVehicleFilterOn={setIsVehicleFilterOn} setActiveMode={setActiveMode}
-              setReportLocation={setReportLocation} reportLocation={reportLocation} currentUser={currentUser} isAdmin={isAdmin}
-              pendingVehicles={playbackId ? [] : pendingVehicles} filters={filters} isHotDropOn={isHotDropOn}
-              holdSpots={displayHoldSpots && holdSpotMap && mapHoldSpots?.data
-                ? { map: holdSpotMap, data: mapHoldSpots.data } : undefined}
-              telemetryData={telemetryData}
-              simulatorStep={simulatorStep}
-              simulatorPhases={simulatorPhases}
-              setSimulatorStep={setSimulatorStep}
-              setSimulatorPhases={setSimulatorPhases}
-            />
-
+            {mapView}
             {/*  히트맵 범례 (핫드랍 또는 시뮬레이터 활성화 시) */}
             {displayHoldSpots && (
               <HoldSpotsLegend
@@ -720,7 +793,7 @@ const MapShell = memo(({
               지도 캔버스 위 오버레이는 광고 정책 위반이며 히트맵 범례와 위치가 겹치므로
               캔버스 바깥 하단 고정 높이 영역에 배치한다. 리플레이 재생 중에는 숨긴다.
             */}
-            {!isMobile && !playbackId && (
+            {!isMobile && (
               <div className="shrink-0 h-[100px] w-full flex items-center justify-center border-t border-white/5 bg-[#0b0f19]" aria-label="광고">
                 <AdSenseBanner
                   slot={ADSENSE_SLOTS.mapBottom}
@@ -730,155 +803,7 @@ const MapShell = memo(({
               </div>
             )}
 
-            {playbackId && (
-              <>
-                {/*  고도화된 통합 상단 상태바 (모바일 최적화) */}
-                <div className={`absolute ${isMobile ? 'top-2 pl-2 pr-16' : 'top-6'} left-1/2 -translate-x-1/2 z-[1000] flex flex-col items-center gap-2 w-full max-w-xl pointer-events-none`}>
-                  {/* 재생 시각·생존·자기장을 한 줄 칩으로 묶는다. */}
-                  <div className="bg-black/80 backdrop-blur-md px-3 py-1 rounded-full border border-white/10 shadow-2xl flex items-center gap-2.5 text-[11px] font-bold whitespace-nowrap">
-                    <span className="font-mono text-white">{formatTime(currentTimeMs)}</span>
-                    <span className="w-px h-3 bg-white/15" />
-                    <span className="text-[#F2A900]">생존 {aliveCount}{observed.length === matchPlayerNames.size && <span className="text-gray-400 font-medium"> · {aliveTeams}팀</span>}</span>
-                    {safeZoneEvents.length > 0 && (
-                      <>
-                        <span className="w-px h-3 bg-white/15" />
-                        <ZoneStatus zones={sampledZones} currentTimeMs={currentTimeMs} zoneEvents={safeZoneEvents} />
-                      </>
-                    )}
-                  </div>
-                </div>
-
-                {/*  데이터 로딩 오버레이 */}
-                {telemetryLoading && (
-                  <div className="absolute inset-0 z-[5000] bg-black/80 backdrop-blur-md flex flex-col items-center justify-center">
-                    <div className="relative">
-                      <div className={`w-20 h-20 border-4 ${isFullMode ? 'border-yellow-500/20 border-t-yellow-500' : 'border-indigo-500/20 border-t-indigo-500'} rounded-full animate-spin`} />
-                      <div className="absolute inset-0 flex items-center justify-center text-2xl animate-pulse">
-                        <BgmsIcon name={isFullMode ? "award" : "activity"} size={28} className={isFullMode ? "text-yellow-400" : "text-indigo-300"} />
-                      </div>
-                    </div>
-                    <h3 className="mt-6 text-white font-black text-xl tracking-tighter uppercase px-4 text-center">
-                      {isFullMode ? "경기 끝까지 불러오는 중..." : "전투 데이터 복기 중..."}
-                    </h3>
-                  </div>
-                )}
-
-                {/* 모바일용 팀 리스트 토글 버튼 */}
-                {isMobile && (
-                  <button 
-                    onClick={() => setIsMenuOpen(!isMenuOpen)}
-                    ref={teamToggle}
-                    aria-label={rankerLesson ? "전술 해설 열기" : "팀 목록 열기"}
-                    aria-expanded={isMenuOpen}
-                    className="absolute top-4 right-4 z-[2000] pointer-events-auto flex items-center justify-center gap-1 min-w-11 h-11 px-2 bg-black/80 backdrop-blur-md border border-white/10 rounded-xl text-[#F2A900]"
-                  >
-                    <Menu size={20} />
-                    {rankerLesson && <span className="text-xs font-bold">해설</span>}
-                  </button>
-                )}
-                {rankerLesson && isMobile && (
-                  <Link href="/learn" className="absolute left-3 top-4 z-[2000] flex h-11 items-center rounded-xl border border-white/10 bg-black/80 px-3 text-xs text-emerald-300">경기 목록</Link>
-                )}
-
-                {offerFullMatch && (
-                  <div className="absolute inset-x-0 top-1/3 z-[5100] flex justify-center px-4 pointer-events-none">
-                    <div role="dialog" aria-label="경기 끝까지 이어 보기" className="pointer-events-auto max-w-sm rounded-2xl border border-white/10 bg-[#111]/95 px-5 py-4 text-center shadow-2xl backdrop-blur">
-                      <p className="text-sm font-bold text-white">아군 전멸</p>
-                      <p className="mt-1 text-xs text-gray-400">이 리플레이는 아군 전멸 30초 뒤까지입니다. 남은 경기도 이어서 볼 수 있습니다.</p>
-                      <div className="mt-3 flex justify-center gap-2">
-                        <button type="button" onClick={continueFullMatch} className="h-9 rounded-lg bg-[#F2A900] px-4 text-xs font-bold text-black hover:bg-yellow-400">
-                          경기 끝까지 이어 보기
-                        </button>
-                        <button type="button" onClick={() => setIsFullMatchOfferDismissed(true)} className="h-9 rounded-lg border border-white/10 px-3 text-xs font-bold text-gray-300 hover:text-white">
-                          닫기
-                        </button>
-                      </div>
-                    </div>
-                  </div>
-                )}
-
-                {/* 하단 플레이어 컨트롤러 */}
-                <div className={`peer absolute ${isMobile ? 'bottom-20 [@media(max-height:480px)]:bottom-14' : 'bottom-6 [@media(max-height:480px)]:bottom-0'} left-1/2 -translate-x-1/2 z-[1000] w-full max-w-2xl px-4`}>
-                  <TelemetryPlayer
-                    onRetry={playbackIdentityError ? undefined : retryTelemetry}
-                    getMomentMs={() => Math.min(playheadRef.current.timeMs, maxTimeMs)}
-                    events={safeTelemetryEvents} teamNames={safeTeamNames} isPlaying={isPlaying} setIsPlaying={setIsPlaying} playbackSpeed={playbackSpeed}
-                    setPlaybackSpeed={setPlaybackSpeed} currentTimeMs={currentTimeMs} setCurrentTimeMs={setCurrentTimeMs}
-                    maxTimeMs={maxTimeMs} loading={telemetryLoading} error={playbackIdentityError || telemetryError} showZone={showZone}
-                    onToggleZone={() => setShowZone(!showZone)} showCombatDots={showCombatDots}
-                    onToggleCombatDots={() => setShowCombatDots(!showCombatDots)} showShotDots={showShotDots}
-                    onToggleShotDots={() => setShowShotDots(!showShotDots)} hiddenPlayers={hiddenPlayers}
-                    onTogglePlayer={(n) => {
-                      if (followPlayer?.toLowerCase() === n.toLowerCase()) cancelFollow();
-                      setHiddenPlayers(prev => {
-                        const rest = visibleFollow(prev, n);
-                        return rest.length === prev.length ? [...prev, n] : rest;
-                      });
-                    }}
-                    onShowAll={() => setHiddenPlayers([])}
-                    showPlayerNames={showPlayerNames} onTogglePlayerNames={() => setShowPlayerNames(!showPlayerNames)}
-                    showFlightPath={showFlightPath} onToggleFlightPath={() => setShowFlightPath(!showFlightPath)}
-                    showVision={showVision} onToggleVision={() => setShowVision(!showVision)}
-                    autoZoom={autoZoom} onToggleAutoZoom={() => setAutoZoom(!autoZoom)}
-                    followPlayer={followPlayer} onFollowPlayerChange={changeFollowPlayer}
-                    loopRange={loopRange} setLoopRange={setLoopRange}
-                    deathMs={deathMs} fightStarts={fightStarts}
-                    getCenter={() => centerReader.current?.()}
-                    on3D={playbackPlatform && playbackNickname && !rankerLesson && resolve3DMapCapability(activeMapId)
-                      ? () => router.push(replayViewUrl(null, playbackId, playbackNickname, playbackPlatform,
-                        Math.min(playheadRef.current.timeMs, maxTimeMs), playbackSpeed, followPlayer, {
-                          center: centerReader.current?.(), hidden: hiddenPlayers, zone: showZone, loop: loopRange,
-                        })) : undefined}
-                    onClose={() => {
-                      if (rankerLesson) { router.push("/learn"); return; }
-                      const p = new URLSearchParams(searchParams?.toString() || "");
-                      p.delete("playback");
-                      p.delete("nickname");
-                      p.delete("platform");
-                      p.delete("mode");
-                      p.delete("lesson");
-                      p.delete("scene");
-                      p.delete("t");
-                      p.delete("speed");
-                      p.delete("follow");
-                      for (const key of ["center", "loop", "hide", "zone"]) p.delete(key);
-                      router.push(`/maps/${(activeMapId || "Erangel").toLowerCase()}?${p.toString()}`);
-                    }}
-                  />
-                </div>
-                {safeTelemetryEvents.length > 0 && (
-                  <KillFeed events={safeTelemetryEvents} currentTimeMs={currentTimeMs} teamNames={safeTeamNames} playbackSpeed={isPlaying ? playbackSpeed : 1} />
-                )}
-              </>
-            )}
           </div>
-
-          {/* Right Sidebar (모바일에서는 오버레이 형태로 전환) */}
-          {playbackId && (
-            <div ref={teamPanel} role={isMobile ? "dialog" : undefined}
-              aria-modal={isMobile && isMenuOpen || undefined}
-              aria-label={rankerLesson ? "전술 해설" : "팀 목록"} inert={!!isMobile && !isMenuOpen} className={`
-              ${isMobile 
-                ? `absolute inset-y-0 right-0 z-[3000] transition-transform duration-300 ${isMenuOpen ? 'translate-x-0' : 'translate-x-full'}` 
-                : 'relative'
-              }
-            `}>
-              {isMobile && isMenuOpen && (
-                <div 
-                  className="absolute inset-0 -left-full bg-black/40 backdrop-blur-sm z-[-1]"
-                  onClick={() => setIsMenuOpen(false)}
-                />
-              )}
-              {rankerLesson ? (
-                <RankerReplayGuide
-                  lesson={rankerLesson} selectedSceneId={selectedSceneId}
-                  loading={telemetryLoading} error={playbackIdentityError || telemetryError}
-                  onSelect={selectLessonScene} onClose={() => setIsMenuOpen(false)}
-                  onRetry={() => window.location.reload()}
-                />
-              ) : <TelemetrySidebar onClose={isMobile ? () => setIsMenuOpen(false) : undefined} currentStates={matchStates} engagedOpponents={engagedOpponents} followPlayer={followPlayer} />}
-            </div>
-          )}
         </div>
 
         {/*  박격포 고저차 면책 고지 안내 모달 (pubg.plus 스타일 방어책) */}
@@ -946,69 +871,5 @@ const MapShell = memo(({
 });
 
 MapShell.displayName = "MapShell";
-
-const ZoneStatus = ({ currentTimeMs, zoneEvents, zones }: { currentTimeMs: number, zoneEvents: any[], zones: ReturnType<typeof normalizeReplayZoneEvents> }) => {
-  if (!zoneEvents || zoneEvents.length === 0) return null;
-
-  const index = zones.findLastIndex(z => z.t <= currentTimeMs);
-  if (index < 0) return null;
-  const currentZone = zoneEvents.findLast(z => z.relativeTimeMs <= currentTimeMs);
-  const isMoving = zoneShrinking(zones[index], zones[index + 1]);
-  if (!currentZone || currentZone.phase === 0) return <span>첫 안전구역 발표 전</span>;
-
-  let phaseEndTime = zones[index].t;
-  // [V58.0] 현재 시간까지의 데이터 중 가장 높은 페이즈를 선택 (명시적 필드 + 폴백)
-  let phase = zoneEvents.length > 0 ? 1 : 0;
-  let lastWhite = zoneEvents[0]?.whiteRadius || 0;
-
-  for (const z of zoneEvents) {
-    if (z.relativeTimeMs <= currentTimeMs) {
-      // 1. 명시적 페이즈 필드(V58.0) 우선 활용
-      if (z.phase && z.phase > phase) {
-        phase = z.phase;
-      } 
-      // 2. 명시적 데이터가 없거나 0인 경우 화이트존 반경 축소를 통해 페이즈 전환 감지 (폴백)
-      else if (!z.phase || z.phase === 0) {
-        if (z.whiteRadius != null && lastWhite > 0 && z.whiteRadius < lastWhite - 100) {
-          phase++;
-          lastWhite = z.whiteRadius;
-        }
-      }
-      
-      if (z.whiteRadius != null) lastWhite = z.whiteRadius;
-    } else {
-      break;
-    }
-  }
-  
-  for (let i = index + 1; i < zones.length; i++) {
-    if (zoneShrinking(zones[i], zones[i + 1]) !== isMoving) {
-      phaseEndTime = zones[i].t;
-      break;
-    }
-  }
-
-  // 페이즈 종료 시간을 찾지 못한 경우 (마지막 자기장 등) 처리
-  if (phaseEndTime <= currentTimeMs) {
-    phaseEndTime = currentTimeMs; 
-  }
-
-  const remainingSec = Math.max(0, Math.floor((phaseEndTime - currentTimeMs) / 1000));
-  const m = Math.floor(remainingSec / 60);
-  const s = remainingSec % 60;
-  const timeStr = remainingSec > 0 ? `${m}:${s.toString().padStart(2, "0")}` : "--:--";
-
-  return (
-    <div className="flex items-center gap-2">
-      <div className={`w-2 h-2 rounded-full ${isMoving ? "bg-blue-500 animate-pulse" : "bg-white/40"}`} />
-      <span className="text-[11px] font-bold text-gray-300">
-        {phase}단계 {isMoving ? "축소 중" : "대기"}
-      </span>
-      <span className="text-[11px] font-mono font-bold text-[#F2A900] ml-1">
-        {timeStr}
-      </span>
-    </div>
-  );
-};
 
 export default MapShell;

@@ -957,7 +957,7 @@ describeBrowser("stats browser smoke", () => {
         await page.tap('[aria-label="팀 목록 열기"]');
         await page.waitForFunction(() => document.activeElement?.getAttribute("aria-label") === "팀 목록 닫기");
         await page.keyboard.press("ArrowRight");
-        // 팀 목록은 현재 버튼이 하나다. 같은 패널에 두 번째 버튼이 있을 때의 순환도 검사한다.
+        // 패널 끝에 버튼을 추가해 첫 항목과 마지막 항목 사이의 초점 순환을 확인한다.
         await page.$eval('[role="dialog"][aria-label="팀 목록"]', panel => {
           const last = document.createElement("button");
           last.textContent = "마지막";
@@ -986,7 +986,7 @@ describeBrowser("stats browser smoke", () => {
         }));
         await page.click('[aria-label="리플레이 설정"]');
         await page.waitForSelector("[data-replay-feed]", { hidden: true });
-        expect(await page.$$eval("[data-replay-feed] button[aria-expanded]", buttons =>
+        expect(await page.$$eval("[data-analysis] button[aria-expanded]", buttons =>
           buttons.some(button => button.textContent?.includes("팀 교전 기록")))).toBe(true);
         expect(await page.$eval('[aria-label="재생 종료"]', button => {
           const r = button.getBoundingClientRect();
@@ -1000,7 +1000,7 @@ describeBrowser("stats browser smoke", () => {
             filter.click();
           }, label);
         }
-        await page.waitForFunction(() => document.querySelectorAll("[data-event-ms]").length === 5);
+        await page.waitForFunction(() => document.querySelectorAll("[data-combat][data-event-ms]").length === 5);
         const marker = await page.$eval("[data-event-ms]", el => el.getBoundingClientRect().toJSON());
         await page.mouse.move(marker.x + 1, marker.y + 5);
         await page.mouse.down();
@@ -1036,10 +1036,16 @@ describeBrowser("stats browser smoke", () => {
             const input = document.querySelector<HTMLInputElement>("[data-replay-time]")!;
             return Math.abs(track.left + track.width * input.valueAsNumber / Number(input.max) - 275) < 2;
           }, { timeout: 5000 });
+          if (mode === "2D") await page.click('[aria-label="리플레이 설정"]');
+          await page.click('[data-replay-panel] button[aria-expanded]');
           const first = await page.$eval("[data-event-ms]", marker => Number(marker.getAttribute("data-event-ms")));
           await page.select('[aria-label="사건 목록"]', "0");
           await page.waitForFunction(expected =>
             document.querySelector<HTMLInputElement>("[data-replay-time]")?.valueAsNumber === expected, {}, first);
+          await page.click('[data-sidebar-close]');
+          await page.click('[title="조작부 숨기기"]');
+          await page.waitForSelector("[data-replay-panel]", { hidden: true });
+          await page.click('[aria-label="조작부 표시"]');
         }
         await page.evaluate(() => Object.defineProperty(navigator, "clipboard", {
           configurable: true, value: { writeText: async (url: string) => { document.body.dataset.copiedUrl = url; } },
