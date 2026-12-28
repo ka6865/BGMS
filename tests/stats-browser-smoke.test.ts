@@ -947,18 +947,32 @@ describeBrowser("stats browser smoke", () => {
             : original(url, init);
         }, identity, replay);
         const query = new URLSearchParams({ playback: identity.matchId, nickname: "You1shuo1-_-", platform: "steam", mode: "full", t: "782" });
-        await page.goto(baseUrl + "/maps/erangel?" + query, { waitUntil: "domcontentloaded" });
+        // 공개 스쿼드의 실제 지도는 에란겔이다. 잘못된 주소를 고쳐도 같은 시각으로 간다.
+        await page.goto(baseUrl + "/maps/miramar?" + query, { waitUntil: "domcontentloaded" });
         await page.waitForSelector("[data-event-ms]", { visible: true });
+        expect(new URL(page.url()).pathname).toBe("/maps/erangel");
         await page.waitForFunction(() =>
           document.querySelector<HTMLSelectElement>('[aria-label="따라갈 선수"]')?.value.toLowerCase() === "you1shuo1-_-");
         const mapLeft = await page.$eval("[data-replay-panel]", el => el.getBoundingClientRect().left);
         await page.tap('[aria-label="팀 목록 열기"]');
         await page.waitForFunction(() => document.activeElement?.getAttribute("aria-label") === "팀 목록 닫기");
         await page.keyboard.press("ArrowRight");
+        // 팀 목록은 현재 버튼이 하나다. 같은 패널에 두 번째 버튼이 있을 때의 순환도 검사한다.
+        await page.$eval('[role="dialog"][aria-label="팀 목록"]', panel => {
+          const last = document.createElement("button");
+          last.textContent = "마지막";
+          last.id = "test-last-control";
+          panel.append(last);
+          last.style.position = "absolute";
+          last.style.bottom = "0";
+        });
         await page.keyboard.down("Shift");
         await page.keyboard.press("Tab");
         await page.keyboard.up("Shift");
+        expect(await page.evaluate(() => document.activeElement?.id)).toBe("test-last-control");
+        await page.keyboard.press("Tab");
         expect(await page.evaluate(() => document.activeElement?.getAttribute("aria-label"))).toBe("팀 목록 닫기");
+        await page.$eval("#test-last-control", button => button.remove());
         expect(await page.$eval("[data-replay-time]", el => (el as HTMLInputElement).value)).toBe("782000");
         await page.keyboard.press("Escape");
         await page.waitForFunction(() => document.activeElement?.getAttribute("aria-label") === "팀 목록 열기"
