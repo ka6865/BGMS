@@ -237,6 +237,17 @@ const MapShell = memo(({
       teamPanel.current?.querySelector<HTMLButtonElement>("button")?.focus({ preventScroll: true });
       const close = (event: KeyboardEvent) => {
         if (event.key === "Escape") setIsMenuOpen(false);
+        if (["ArrowLeft", "ArrowRight", " ", "?"].includes(event.key)) event.stopPropagation();
+        if (event.key !== "Tab") return;
+        const items = Array.from(teamPanel.current?.querySelectorAll<HTMLElement>(
+          'button:not(:disabled), a[href], input:not(:disabled), select:not(:disabled), [tabindex="0"]'
+        ) ?? []).filter(el => el.getClientRects().length > 0);
+        const first = items[0], last = items.at(-1);
+        if (document.activeElement === (event.shiftKey ? first : last) ||
+          !teamPanel.current?.contains(document.activeElement)) {
+          event.preventDefault();
+          (event.shiftKey ? last : first)?.focus({ preventScroll: true });
+        }
       };
       document.addEventListener("keydown", close);
       return () => {
@@ -445,7 +456,7 @@ const MapShell = memo(({
 
         <div className="flex-1 flex overflow-hidden relative bg-[#0a0a0a]">
           {/* Left: Map Area */}
-          <div className="flex-1 flex flex-col relative min-w-0">
+          <div inert={!!playbackId && isMobile && isMenuOpen} className="flex-1 flex flex-col relative min-w-0">
             <HomeNotice />
 
             {/* 구형 상태바 제거됨 */}
@@ -850,7 +861,9 @@ const MapShell = memo(({
 
           {/* Right Sidebar (모바일에서는 오버레이 형태로 전환) */}
           {playbackId && (
-            <div ref={teamPanel} inert={!!isMobile && !isMenuOpen} className={`
+            <div ref={teamPanel} role={isMobile ? "dialog" : undefined}
+              aria-modal={isMobile && isMenuOpen || undefined}
+              aria-label={rankerLesson ? "전술 해설" : "팀 목록"} inert={!!isMobile && !isMenuOpen} className={`
               ${isMobile 
                 ? `absolute inset-y-0 right-0 z-[3000] transition-transform duration-300 ${isMenuOpen ? 'translate-x-0' : 'translate-x-full'}` 
                 : 'relative'

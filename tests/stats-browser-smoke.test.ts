@@ -954,6 +954,12 @@ describeBrowser("stats browser smoke", () => {
         const mapLeft = await page.$eval("[data-replay-panel]", el => el.getBoundingClientRect().left);
         await page.tap('[aria-label="팀 목록 열기"]');
         await page.waitForFunction(() => document.activeElement?.getAttribute("aria-label") === "팀 목록 닫기");
+        await page.keyboard.press("ArrowRight");
+        await page.keyboard.down("Shift");
+        await page.keyboard.press("Tab");
+        await page.keyboard.up("Shift");
+        expect(await page.evaluate(() => document.activeElement?.getAttribute("aria-label"))).toBe("팀 목록 닫기");
+        expect(await page.$eval("[data-replay-time]", el => (el as HTMLInputElement).value)).toBe("782000");
         await page.keyboard.press("Escape");
         await page.waitForFunction(() => document.activeElement?.getAttribute("aria-label") === "팀 목록 열기"
           && document.activeElement.getAttribute("aria-expanded") === "false");
