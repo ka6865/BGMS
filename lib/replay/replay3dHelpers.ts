@@ -434,7 +434,7 @@ type Rider = { vehicleId?: string; vehicleUniqueId?: string };
 export function sameReplayVehicle(a: Rider, b: Rider, p: { x: number; y: number }, q: { x: number; y: number }) {
   if (a.vehicleUniqueId || b.vehicleUniqueId) return a.vehicleUniqueId === b.vehicleUniqueId;
   return !!a.vehicleId && a.vehicleId === b.vehicleId &&
-    (/aircraft|c130/i.test(a.vehicleId) || Math.hypot(p.x - q.x, p.y - q.y) <= VEHICLE_JOIN_DISTANCE * 8192 / 100);
+    (isTransportPlane(a.vehicleId) || Math.hypot(p.x - q.x, p.y - q.y) <= VEHICLE_JOIN_DISTANCE * 8192 / 100);
 }
 
 /** rAF 시각의 반올림을 허용하고, 탭 복귀 등 긴 공백은 한 프레임부터 다시 시작한다. */
@@ -474,13 +474,14 @@ export function zoneShrinking(current?: { blueRadius?: number }, next?: { blueRa
   return current?.blueRadius != null && next?.blueRadius != null && next.blueRadius < current.blueRadius;
 }
 
-// 비상호출 수송 비행기 판정 헬퍼 함수
-export const isAirplane = (vehicleId: string | null | undefined): boolean => {
-  if (!vehicleId) return false;
-  const lower = vehicleId.toLowerCase();
-  return lower.includes("emergency") || lower.includes("plane") || lower.includes("flight") || lower.includes("air");
-};
+// 수송기 탑승만 대기 위치에서 기체로 순간 이동한다. 비상 호출은 탑승 지점부터 이동한다.
+export function isTransportPlane(vehicleId: string | null | undefined): boolean {
+  return /aircraft|c130/i.test(vehicleId ?? "");
+}
 
+export function isAirplane(vehicleId: string | null | undefined): boolean {
+  return isTransportPlane(vehicleId) || /emergency|plane|flight/i.test(vehicleId ?? "");
+}
 
 export function flightElevation(points: PlayerTrajectory["waypoints"], index: number, maxGap: number) {
   const current = points[index];

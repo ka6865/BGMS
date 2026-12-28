@@ -40,7 +40,7 @@ import {
   createBuildingIndex,
   findWaypointSegment,
   getHeadingAt,
-  getReplayMaxTime, isAirplane, flightElevation,
+  getReplayMaxTime, isTransportPlane, isAirplane, flightElevation,
   interpolateSmooth,
   isGroggyAt,
   joinVehicleCluster,
@@ -849,7 +849,7 @@ function Replay3DContent() {
     if (p2) {
       // 재배치 같은 긴 공백은 2D 리플레이와 같은 기준으로 잇지 않고 이전 위치에 머문다.
       // 수송기 탑승도 순간이동이라 대기 장소에서 수송기까지 잇지 않는다.
-      const isBoarding = !isAirplane(p1.vehicleId) && isAirplane(p2.vehicleId);
+      const isBoarding = !isTransportPlane(p1.vehicleId) && isTransportPlane(p2.vehicleId);
       const ratio = (p2.t - p1.t > MAX_POSITION_INTERPOLATION_GAP_MS || isBoarding) && time < p2.t ? 0 : (time - p1.t) / (p2.t - p1.t);
       const smooth = ratio === 0
         ? p1

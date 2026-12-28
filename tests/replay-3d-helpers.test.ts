@@ -10,7 +10,7 @@ import {
   joinVehicleCluster,
   lowerBoundByTime,
   type VehicleCluster,
-  getReplayMaxTime, flightElevation,
+  getReplayMaxTime, flightElevation, isTransportPlane, isAirplane,
   matchCarePackageLandings,
   normalizeReplayZoneEvents,
   sampleTerrainHeight,
@@ -269,4 +269,12 @@ it("마지막 비행 표본도 같은 기체와 연속 구간의 관측만 이�
   expect(flightElevation([a,b],1,10)).toBe(200);
   expect(flightElevation([a,b],1,9)).toBeUndefined();
   expect(flightElevation([a,{ ...b, vehicleUniqueId:"2" }],1,10)).toBeUndefined();
+});
+
+it("비상 호출은 이동을 이어 가고 수송기만 탑승 시 순간 이동한다", () => {
+  expect(isTransportPlane("BP_EmergencyPickupVehicle_C")).toBe(false);
+  expect(isAirplane("BP_EmergencyPickupVehicle_C")).toBe(true);
+  expect(isTransportPlane("Aircraft_C")).toBe(true);
+  expect(isTransportPlane("BP_C130_C")).toBe(true);
+  expect(isAirplane("AirBoat_V2_C")).toBe(false);
 });
