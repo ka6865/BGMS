@@ -295,7 +295,7 @@ function TelemetryPlayerPanel({
           return (
             <div 
               key={`event-${i}-${relMs}`}
-              className="absolute top-1/2 -translate-y-1/2 w-[3px] h-3 rounded-sm transition-all duration-300 pointer-events-auto hover:w-2 hover:h-4 hover:z-[6000] cursor-help"
+              className="absolute top-1/2 -translate-y-1/2 w-[3px] h-3 rounded-sm transition-all duration-300 pointer-events-auto hover:w-2 hover:h-4 hover:z-[6000] cursor-pointer"
               style={{ 
                 left: `min(${ratio * 100}%, calc(100% - 3px))`,
                 backgroundColor: markerColor,
