@@ -37,3 +37,14 @@ export function threeToHeightmapPixel(
     y: clampIndex(Math.round(((threeZ + mapSize / 2) / mapSize) * height), height),
   };
 }
+
+export function packHeightRows(data: Uint8ClampedArray, pixels: Uint8Array, valid: Uint8Array, offset: number) {
+  for (let i = 0; i < data.length; i += 4, offset++) {
+    pixels[offset] = data[i];
+    if (data[i + 3]) valid[offset >> 3] |= 1 << (offset & 7);
+  }
+}
+
+export function readHeight(data: { pixels: Uint8Array; valid: Uint8Array }, index: number) {
+  return data.valid[index >> 3] & (1 << (index & 7)) ? heightmapElevationMeters(data.pixels[index]) : null;
+}

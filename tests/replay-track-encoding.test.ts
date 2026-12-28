@@ -81,3 +81,10 @@ describe("리플레이 track 인코딩", () => {
     expect(() => decodeReplayEvents({ version: 2, timeBaseMs: 0 }, encoded.events, encoded.tracks)).toThrow("encoding");
   });
 });
+
+it("full 종료 시각은 저장 후에도 유지되고 구형 자료와 호환된다", () => {
+  const payload = loadReplay("2026-09-22-squad");
+  expect(payload.matchEndMs).toBeUndefined();
+  const saved = serializeTelemetryPayload({ ...payload, matchEndMs: 1600000 });
+  expect(parseTelemetryPayload(JSON.parse(saved)).matchEndMs).toBe(1600000);
+});

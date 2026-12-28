@@ -2,8 +2,11 @@ import { normalizeName } from "./utils";
 
 export type TelemetryFilterMode = "lite" | "full";
 
+type AltitudeSource = "upstream" | "shared" | undefined;
+
 export type TelemetryFilterContext = {
   mode: TelemetryFilterMode;
+  altitudeSource?: AltitudeSource;
   teamNames: ReadonlySet<string>;
   teamAccountIds: ReadonlySet<string>;
 };
@@ -201,7 +204,7 @@ function projectVehicle(value: unknown): unknown {
   return result;
 }
 
-function projectActor(value: unknown): PlainRecord | null {
+function projectActor(value: unknown, sourceKind: AltitudeSource): PlainRecord | null {
   if (typeof value === "string") return { name: value };
   if (!isRecord(value)) return null;
 
@@ -213,7 +216,14 @@ function projectActor(value: unknown): PlainRecord | null {
   // `location` is canonical; use `loc` only when location is absent/null.
   const locationSource = value.location ?? value.loc;
   const location = normalizeTelemetryLocation(locationSource);
-  if (location) result.location = location;
+  // 원본 선수 좌표에서는 미관측 고도와 해발 0m를 구별한다.
+  if (location && isRecord(locationSource)) {
+    const observed = Number.isFinite(locationSource.z)
+      && (sourceKind !== "shared" || location.z !== 0 || locationSource.zeroObserved === true);
+    result.location = !observed ? { x: location.x, y: location.y }
+      : location.z === 0 && (sourceKind === "upstream" || locationSource.zeroObserved === true)
+        ? { ...location, zeroObserved: true } : location;
+  }
 
   if (hasValue(value, "vehicle")) {
     result.vehicle = projectVehicle(value.vehicle);
@@ -230,10 +240,10 @@ function projectItem(value: unknown): unknown {
   return result;
 }
 
-function projectActorWrapper(value: unknown): unknown {
-  if (!isRecord(value)) return projectActor(value);
+function projectActorWrapper(value: unknown, sourceKind: AltitudeSource): unknown {
+  if (!isRecord(value)) return projectActor(value, sourceKind);
   if (!Object.prototype.hasOwnProperty.call(value, "character")) {
-    return projectActor(value);
+    return projectActor(value, sourceKind);
   }
 
   const result: PlainRecord = {};
@@ -243,7 +253,7 @@ function projectActorWrapper(value: unknown): unknown {
     if (key === "character") return;
     if (item === null || typeof item !== "object") result[key] = cloneValue(item);
   });
-  const character = projectActor(value.character);
+  const character = projectActor(value.character, sourceKind);
   if (character) result.character = character;
   return result;
 }
@@ -295,15 +305,15 @@ function projectOfficialAccountArray(
   result[aliasKey] = [...values];
 }
 
-function copyCharacters(source: PlainRecord, eventType: string, result: PlainRecord): void {
+function copyCharacters(source: PlainRecord, eventType: string, result: PlainRecord, sourceKind: AltitudeSource): void {
   if (eventType !== "LogPlayerRedeployBRStart" && eventType !== "LogMatchEnd") return;
   if (!Array.isArray(source.characters)) return;
-  result.characters = source.characters.map((item) => projectActorWrapper(item));
+  result.characters = source.characters.map((item) => projectActorWrapper(item, sourceKind));
 }
 
-function copyRecalledPlayers(source: PlainRecord, result: PlainRecord): void {
+function copyRecalledPlayers(source: PlainRecord, result: PlainRecord, sourceKind: AltitudeSource): void {
   if (!Array.isArray(source.recalledPlayers)) return;
-  result.recalledPlayers = source.recalledPlayers.map((item) => projectActorWrapper(item));
+  result.recalledPlayers = source.recalledPlayers.map((item) => projectActorWrapper(item, sourceKind));
 }
 
 function copyItemPackage(source: PlainRecord, result: PlainRecord): void {
@@ -324,6 +334,10 @@ function copyItemPackage(source: PlainRecord, result: PlainRecord): void {
 
 /** Project one official event into the shared, bounded consumer contract. */
 export function projectTelemetryEvent(event: unknown): TelemetryEventRecord | null {
+  return projectEvent(event, undefined);
+}
+
+function projectEvent(event: unknown, sourceKind: AltitudeSource): TelemetryEventRecord | null {
   if (!isRecord(event) || typeof event._T !== "string") return null;
   const eventType = canonicalTelemetryEventType(event._T);
   if (!ALLOWLIST.has(eventType)) return null;
@@ -340,7 +354,7 @@ export function projectTelemetryEvent(event: unknown): TelemetryEventRecord | nu
 
   ACTOR_KEYS.forEach((key) => {
     if (!hasValue(event, key)) return;
-    const actor = projectActor(event[key]);
+    const actor = projectActor(event[key], sourceKind);
     if (actor) result[key] = actor;
   });
 
@@ -368,9 +382,9 @@ export function projectTelemetryEvent(event: unknown): TelemetryEventRecord | nu
 
   projectOfficialAccountArray(event, "assists_AccountId", "assistantAccountIds", result);
   projectOfficialAccountArray(event, "teamKillers_AccountId", "teamKillerAccountIds", result);
-  copyRecalledPlayers(event, result);
+  copyRecalledPlayers(event, result, sourceKind);
   copyItemPackage(event, result);
-  copyCharacters(event, eventType, result);
+  copyCharacters(event, eventType, result, sourceKind);
 
   // Existing match-end consumers use these two bounded, event-specific fields.
   if (event._T === "LogMatchEnd" && hasValue(event, "allWeaponStats")) {
@@ -403,7 +417,7 @@ export function filterTelemetryEvents(
 ): TelemetryEventRecord[] {
   const keepEnemyPosition = createEnemyPositionSampler();
   return events.flatMap((event) => {
-    const projected = projectTelemetryEvent(event);
+    const projected = projectEvent(event, context.altitudeSource);
     if (!projected) return [];
     if (projected._T !== "LogPlayerPosition" || context.mode === "full") {
       return [projected];

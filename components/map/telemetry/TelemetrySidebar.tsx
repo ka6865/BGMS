@@ -2,6 +2,7 @@ import React from "react";
 import { PlayerState } from "../../../hooks/useTelemetry";
 
 interface TelemetrySidebarProps {
+  onClose?: () => void;
   currentStates: Record<string, PlayerState>;
   /** 최근 아군과 교전한 상대 이름(소문자). */
   engagedOpponents?: ReadonlySet<string>;
@@ -19,7 +20,7 @@ function teamRank(players: PlayerState[], engaged: ReadonlySet<string>): number 
 }
 
 function HealthBar({ player }: { player: PlayerState }) {
-  if (player.isDead) return null;
+  if (player.isDead || player.awaitingPosition) return null;
   const pct = Math.max(0, Math.min(100, player.health ?? 0));
   const color = player.isGroggy ? "#ef4444" : pct > 50 ? "#22c55e" : pct > 20 ? "#f59e0b" : "#ef4444";
   return (
@@ -29,7 +30,7 @@ function HealthBar({ player }: { player: PlayerState }) {
   );
 }
 
-export const TelemetrySidebar: React.FC<TelemetrySidebarProps> = ({ currentStates, engagedOpponents, followPlayer }) => {
+export const TelemetrySidebar: React.FC<TelemetrySidebarProps> = ({ currentStates, engagedOpponents, followPlayer, onClose }) => {
   const engaged = engagedOpponents ?? new Set<string>();
   const followed = followPlayer ? normalize(followPlayer) : "";
   const players = Object.values(currentStates);
@@ -52,6 +53,8 @@ export const TelemetrySidebar: React.FC<TelemetrySidebarProps> = ({ currentState
         <div className="flex justify-between items-center text-xs font-bold text-gray-500 tracking-wider">
           <span>선수 / 팀</span>
           <span>K / D / A</span>
+          {onClose && <button type="button" aria-label="팀 목록 닫기" onClick={onClose}
+            className="min-h-11 min-w-11 rounded-lg bg-white/10 text-white">닫기</button>}
         </div>
       </div>
 
@@ -98,6 +101,7 @@ export const TelemetrySidebar: React.FC<TelemetrySidebarProps> = ({ currentState
                           <span className={`truncate font-medium ${p.isDead ? "line-through" : "text-white"}`}>
                             {p.name}
                           </span>
+                          {p.awaitingPosition && <span className="text-[11px] text-amber-300 shrink-0">복귀 위치 대기</span>}
                           {p.isGroggy && !p.isDead && <span className="text-[11px] text-red-400 font-bold shrink-0">기절</span>}
                         </div>
 
@@ -106,8 +110,8 @@ export const TelemetrySidebar: React.FC<TelemetrySidebarProps> = ({ currentState
                             {p.kills}
                           </span>
                           <span className="text-gray-700">/</span>
-                          <span className={(p.isDead ? 1 : 0) > 0 ? "text-red-400 font-bold" : "text-gray-500"}>
-                            {p.isDead ? 1 : 0}
+                          <span className={(p.deaths ?? 0) > 0 ? "text-red-400 font-bold" : "text-gray-500"}>
+                            {p.deaths ?? 0}
                           </span>
                           <span className="text-gray-700">/</span>
                           <span className={(p.assists || 0) > 0 ? "text-blue-400 font-bold" : "text-gray-500"}>

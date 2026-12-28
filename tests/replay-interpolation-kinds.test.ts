@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { buildPositionTracks, samplePosition, sampleHealth, toPositionTrack } from "@/lib/replay/replayInterpolation";
-import { classifyDamageCause, classifyThrowable, isCombatDamageCause } from "@/lib/pubg-analysis/replayEventKinds";
+import { sampleCombatSegment, buildReplayTracks, buildPositionTracks, samplePosition, sampleHealth, toPositionTrack } from "@/lib/replay/replayInterpolation";
+import { distinctDamagePlayers, classifyDamageCause, classifyThrowable, isCombatDamageCause } from "@/lib/pubg-analysis/replayEventKinds";
 
 const position = (name: string, relativeTimeMs: number, x: number, health?: number) =>
   ({ type: "position", name, relativeTimeMs, x, y: 0, ...(health === undefined ? {} : { health }) });
@@ -66,4 +66,21 @@ describe("피해 원인·투척물 분류 (실제 텔레메트리 값)", () => {
   ])("%s → %s", (itemId, expected) => {
     expect(classifyThrowable(itemId)).toBe(expected);
   });
+});
+
+it("피격 위치를 반영하되 체력과 장기 공백, 실제 위치 표본은 보존한다", () => {
+  const hit = { type: "damage", victimName: "A", x: 8, y: 2, damage: 10, health: 0 };
+  const track = buildReplayTracks([position("A", 0, 1, 90), position("A", 10000, 12),
+    position("A", 500000, 50), ...[0, 5000, 5000, 20000].map(relativeTimeMs => ({ ...hit, relativeTimeMs }))]).get("a");
+  expect(track?.map(p => p.t)).toEqual([0, 5000, 10000, 500000]);
+  expect(samplePosition(track, 5000)?.x).toBe(8);
+  expect(sampleHealth(track, 5000)).toBe(90);
+  expect(sampleCombatSegment(track, 0, 10000, 5000)?.x).toBe(8);
+  expect(sampleCombatSegment(track?.slice(0, 2), 0, 5000, 2500)).toBeNull();
+});
+
+it("양쪽 모드의 피해 지점에는 서로 다른 두 선수만 허용한다", () => {
+  expect(distinctDamagePlayers("A", " a ")).toBe(false);
+  expect(distinctDamagePlayers(null, "B")).toBe(false);
+  expect(distinctDamagePlayers("A", "B")).toBe(true);
 });

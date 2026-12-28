@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  nextRenderDeadline,
   createBuildingIndex,
   findWaypointSegment,
   getActiveDeathTime,
@@ -9,10 +10,11 @@ import {
   joinVehicleCluster,
   lowerBoundByTime,
   type VehicleCluster,
-  getReplayMaxTime,
+  getReplayMaxTime, flightElevation, isTransportPlane, isAirplane,
   matchCarePackageLandings,
   normalizeReplayZoneEvents,
   sampleTerrainHeight,
+  sampleReplayZone, zoneShrinking,
   shouldMarkPlayerDeadFromHealth,
 } from "@/lib/replay/replay3dHelpers";
 
@@ -32,6 +34,13 @@ describe("3D replay helpers", () => {
     expect(sampleTerrainHeight(terrain, -50, 50)).toBe(30);
     expect(sampleTerrainHeight(terrain, 50, 50)).toBe(40);
     expect(sampleTerrainHeight(terrain, 0, 0)).toBe(25);
+  });
+
+  it("경사면에서 반대쪽 삼각형 높이가 지면에 섞이지 않는다", () => {
+    const terrain = { grid: [[0, 0], [0, 40]], size: 2 };
+    expect(sampleTerrainHeight(terrain, -25, -25)).toBe(0);
+    expect(sampleTerrainHeight(terrain, 0, 0)).toBe(0);
+    expect(sampleTerrainHeight(terrain, 25, 25)).toBe(20);
   });
 
   it("uses the greatest timestamp even when replay events arrive out of order", () => {
@@ -66,7 +75,8 @@ describe("3D replay helpers", () => {
     ]);
 
     expect(zones.map((zone) => zone.t)).toEqual([0, 10_000, 20_000]);
-    expect(zones[0]).toMatchObject({ whiteX: 2_000, whiteY: 2_100, blueX: 2_000, blueY: 2_100 });
+    expect(zones[0]).toMatchObject({ whiteRadius: 0, blueRadius: 0 });
+    expect(sampleReplayZone(zones, 5000).blueRadius).toBe(0);
     expect(zones.every((zone) => zone.whiteX >= 0 && zone.whiteX <= 8_192)).toBe(true);
     expect(zones.every((zone) => zone.blueX >= 0 && zone.blueX <= 8_192)).toBe(true);
   });
@@ -214,4 +224,57 @@ describe("3D replay playback helpers", () => {
     expect(joinVehicleCluster(clusters, { name: "B", vehicleId: "Dacia", uniqueId: "v1", x: 10.1, z: 10 }).cluster.anchor).toBe("A");
     expect(joinVehicleCluster(clusters, { name: "C", vehicleId: "Dacia", uniqueId: "v2", x: 10.2, z: 10 }).cluster.anchor).toBe("C");
   });
+});
+
+it.each([[60,30],[60,60],[120,30],[144,60]])("%iHz에서 목표 %i회 렌더를 지킨다", (hz, fps) => {
+  let due = 0, count = 0;
+  for (let frame = 0; frame < hz * 10; frame++) {
+    const next = nextRenderDeadline(Math.round(frame * 10000 / hz) / 10, due, 1000 / fps);
+    if (next !== null) { due = next; count++; }
+  }
+  expect(count).toBe(fps * 10);
+  expect(nextRenderDeadline(60000, due, 1000 / fps)).toBe(60000 + 1000 / fps);
+});
+
+it("흰 원은 발표 시각에만 바뀌며 파란 원은 계속 이동한다", () => {
+  const zones = [
+    { t: 1000, whiteX: 0, whiteY: 0, whiteRadius: 0, blueX: 20, blueY: 30, blueRadius: 400 },
+    { t: 11000, whiteX: 3516, whiteY: 2973, whiteRadius: 1921, blueX: 40, blueY: 50, blueRadius: 300 },
+  ];
+  expect(sampleReplayZone(zones, 0).blueRadius).toBe(0);
+  expect(sampleReplayZone(zones, 6000)).toMatchObject({ whiteRadius: 0, whiteX: 0, blueX: 30, blueRadius: 350 });
+  expect(sampleReplayZone(zones, 11000)).toEqual(zones[1]);
+});
+
+it("반경 누락 구간의 수축 시작은 직전 관측 기준이다", () => {
+  const zones = normalizeReplayZoneEvents([100, null, 80, 80].map((blueRadius, relativeTimeMs) =>
+    ({ blueX: 50, blueY: 50, blueRadius, relativeTimeMs })));
+  expect(zones.map((z, i) => zoneShrinking(z, zones[i+1]))).toEqual([false, true, false, false]);
+});
+
+it("누락 고도까지 0m로 하강하지 않고 실측 0m는 보간한다", () => {
+  const a = { t: 0, x: 0, y: 0, z: 200 };
+  const b = { t: 10, x: 1, y: 1 };
+  expect(interpolateSmooth([a,b],0,0,100,10).z).toBe(200);
+  expect(interpolateSmooth([a,b],0,5,100,10).z).toBeUndefined();
+  expect(interpolateSmooth([a,b],0,10,100,10).z).toBeUndefined();
+  expect(interpolateSmooth([a,{...b,z:0}],0,5,100,10).z).toBe(100);
+  expect(interpolateSmooth([a,b,{...a,t:20}],1,15,100,10).z).toBeUndefined();
+});
+
+it("마지막 비행 표본도 같은 기체와 연속 구간의 관측만 이어 쓴다", () => {
+  const p = { t:0, x:0, y:0, vehicleId:"plane" };
+  const a = { ...p, z:200 };
+  const b = { ...p, t:10 };
+  expect(flightElevation([a,b],1,10)).toBe(200);
+  expect(flightElevation([a,b],1,9)).toBeUndefined();
+  expect(flightElevation([a,{ ...b, vehicleUniqueId:"2" }],1,10)).toBeUndefined();
+});
+
+it("비상 호출은 이동을 이어 가고 수송기만 탑승 시 순간 이동한다", () => {
+  expect(isTransportPlane("BP_EmergencyPickupVehicle_C")).toBe(false);
+  expect(isAirplane("BP_EmergencyPickupVehicle_C")).toBe(true);
+  expect(isTransportPlane("Aircraft_C")).toBe(true);
+  expect(isTransportPlane("BP_C130_C")).toBe(true);
+  expect(isAirplane("AirBoat_V2_C")).toBe(false);
 });

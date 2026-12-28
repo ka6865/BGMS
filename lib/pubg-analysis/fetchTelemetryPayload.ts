@@ -1,4 +1,4 @@
-import { orderedReplayEvents } from "../replay/orderedEvents";
+import { orderedReplayEvents, replayLifeEvents } from "../replay/orderedEvents";
 import getApiUrl from "../api-config";
 import { getRankerLesson, lessonMatchesReplay } from "../learn/lessons";
 import { normalizeName } from "./utils";
@@ -101,25 +101,30 @@ async function requestJson(
     response = await fetchFn(input, { signal, cache: "no-store" });
   } catch (error) {
     if (isAbortError(error)) throw error;
-    throw new Error(failureMessage);
+    throw new TelemetryFetchError(failureMessage, { retryable: true });
   }
 
   if (!response.ok) {
     let body: { error?: string; errorCode?: string; retryable?: boolean } = {};
     try {
-      body = await response.clone().json() as typeof body;
+      body = (await response.clone().json() as typeof body) ?? {};
     } catch {
       // 응답 본문이 없거나 JSON이 아닌 경우에는 기존 요청 오류 문구를 사용한다.
     }
+    const retryable = body.errorCode !== MATCH_DETAIL_EXPIRED_CODE &&
+      (body.retryable ?? (response.status >= 500 || response.status === 429 || response.status === 408));
     if (body.errorCode === MATCH_DETAIL_EXPIRED_CODE || body.errorCode === MATCH_DETAIL_UNAVAILABLE_CODE
       || body.errorCode === "PUBG_MATCH_DETAIL_RETENTION_UNAVAILABLE") {
       throw new TelemetryFetchError(body.error || failureMessage, {
         status: response.status,
         errorCode: body.errorCode,
-        retryable: body.retryable,
+        retryable,
       });
     }
-    throw new Error(failureMessage);
+    throw new TelemetryFetchError(failureMessage, {
+      status: response.status,
+      retryable,
+    });
   }
 
   try {
@@ -153,7 +158,7 @@ export async function fetchTelemetryPayload(
     if (payload.mapName !== lesson.replayMapName || !payload.teamNames.some(name => normalizeName(name) === normalizeName(lesson.nickname))) {
       throw new Error(VALIDATION_ERROR);
     }
-    return { ...payload, events: orderedReplayEvents(payload.events), zoneEvents: orderedReplayEvents(payload.zoneEvents) };
+    return { ...payload, events: replayLifeEvents(payload.events), zoneEvents: orderedReplayEvents(payload.zoneEvents) };
   }
   const envelopeValue = await requestJson(
     fetchFn,
@@ -180,7 +185,7 @@ export async function fetchTelemetryPayload(
   );
   try {
     const payload = parseTelemetryPayload(payloadValue, envelope.identity);
-    return { ...payload, events: orderedReplayEvents(payload.events), zoneEvents: orderedReplayEvents(payload.zoneEvents) };
+    return { ...payload, events: replayLifeEvents(payload.events), zoneEvents: orderedReplayEvents(payload.zoneEvents) };
   } catch {
     throw new Error(VALIDATION_ERROR);
   }

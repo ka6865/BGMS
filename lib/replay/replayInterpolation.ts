@@ -2,9 +2,9 @@
 // 위치는 두 관측 사이를 선형 보간하되 긴 공백(재배치 등)은 잇지 않고, 체력은 보간하지 않고 마지막 관측값을 쓴다.
 import { MAX_POSITION_INTERPOLATION_GAP_MS } from "@/lib/pubg-analysis/telemetryContract";
 
-export type PositionSample = { t: number; x: number; y: number; z?: number; health?: number };
+export type PositionSample = { lifeStart?: number; death?: boolean; t: number; x: number; y: number; z?: number; health?: number };
 
-type PositionEvent = { type?: unknown; name?: unknown; relativeTimeMs?: unknown; x?: unknown; y?: unknown; z?: unknown; health?: unknown };
+type PositionEvent = { victimName?: unknown; damage?: unknown; type?: unknown; name?: unknown; relativeTimeMs?: unknown; x?: unknown; y?: unknown; z?: unknown; health?: unknown };
 
 const isFiniteNumber = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value);
 
@@ -42,8 +42,62 @@ export function buildPositionTracks(events: readonly unknown[]): Map<string, Pos
   return tracks;
 }
 
+/** 교전·승하차 좌표는 인접한 위치 관측 사이의 평면 이동만 보정한다. */
+export function buildReplayTracks(events: readonly unknown[]) {
+  const tracks = buildPositionTracks(events);
+  tracks.forEach((track, key) => tracks.set(key, track.filter(p => p.x !== 0 || p.y !== 0)));
+  const additions = new Map<string, Map<number, PositionSample>>();
+  function add(name: unknown, event: PositionEvent) {
+    if (typeof name !== "string") return;
+    const key = name.trim().toLowerCase();
+    const track = tracks.get(key);
+    const point = toSample(event);
+    if (!track || !point || point.x <= 0 || point.y <= 0 || point.x > 8192 || point.y > 8192) return;
+    const { t, x, y } = point;
+    const i = lastIndexAtOrBefore(track, t);
+    if (i < 0 || !track[i + 1] || track[i].t === t || track[i + 1].t - track[i].t > 15_000) return;
+    const points = additions.get(key) ?? new Map<number, PositionSample>();
+    points.set(t, { t, x, y });
+    additions.set(key, points);
+  }
+  for (const raw of events) {
+    const event = raw as PositionEvent & { vehicle?: string; attackerName?: unknown; attackerX?: unknown; attackerY?: unknown };
+    if ((event?.type === "ride" || event?.type === "leave") && !/aircraft|c130/i.test(event.vehicle ?? "")) add(event.name, event);
+    if (event?.type !== "damage" || !isFiniteNumber(event.damage) || event.damage <= 0) continue;
+    add(event.attackerName, { relativeTimeMs: event.relativeTimeMs, x: event.attackerX, y: event.attackerY });
+    add(event.victimName, event);
+  }
+  additions.forEach((points, key) => {
+    const track = tracks.get(key)!;
+    track.push(...points.values());
+    track.sort((a, b) => a.t - b.t);
+  });
+  const lifecycle = (events as readonly any[]).filter(e => (e?.type === "create" || e?.type === "kill") &&
+    isFiniteNumber(e.relativeTimeMs)).sort((a, b) => a.relativeTimeMs - b.relativeTimeMs);
+  for (const event of lifecycle) {
+    if (event?.type !== "kill" || typeof event.victim !== "string" || !isFiniteNumber(event.relativeTimeMs)) continue;
+    const key = event.victim.trim().toLowerCase();
+    const track = tracks.get(key);
+    if (!track?.length) continue;
+    const t = event.relativeTimeMs;
+    const previous = track[lastIndexAtOrBefore(track, t)];
+    const valid = isFiniteNumber(event.victimX) && isFiniteNumber(event.victimY) &&
+      (event.victimX !== 0 || event.victimY !== 0);
+    if (!valid && !previous) continue;
+    const death: PositionSample = { t, death: true, health: 0, z: valid && isFiniteNumber(event.victimZ) ? event.victimZ : track.findLast(p => p.t <= t && p.z !== undefined)?.z,
+      x: valid ? event.victimX : previous.x, y: valid ? event.victimY : previous.y };
+    const create = lifecycle.find(e => e.type === "create" && typeof e.name === "string" && e.name.trim().toLowerCase() === key && e.relativeTimeMs > t) as PositionEvent | undefined;
+    const first = isFiniteNumber(create?.relativeTimeMs)
+      ? track.find(p => p.t >= Number(create.relativeTimeMs) && p.health !== 0 && !additions.get(key)?.has(p.t))
+      : undefined;
+    if (first) first.lifeStart = first.t;
+    tracks.set(key, [...track.filter(p => p.t < t), death, ...(first ? track.slice(track.indexOf(first)) : [])]);
+  }
+  return tracks;
+}
+
 /** timeMs 이하인 마지막 표본의 위치. 없으면 -1. */
-function lastIndexAtOrBefore(track: readonly PositionSample[], timeMs: number): number {
+function lastIndexAtOrBefore(track: readonly { t: number }[], timeMs: number): number {
   let low = 0;
   let high = track.length - 1;
   let found = -1;
@@ -73,7 +127,7 @@ export function samplePosition(
   if (index < 0) return { x: track[0].x, y: track[0].y, z: track[0].z };
   const previous = track[index];
   const next = track[index + 1];
-  if (!next || next.t === previous.t || next.t - previous.t > gapLimitMs) {
+  if (previous.death || !next || next.lifeStart !== undefined || next.t === previous.t || next.t - previous.t > gapLimitMs) {
     return { x: previous.x, y: previous.y, z: previous.z };
   }
   const ratio = (timeMs - previous.t) / (next.t - previous.t);
@@ -105,4 +159,42 @@ export function collectMatchPlayerNames(events: readonly unknown[]): Set<string>
     if (track.some((sample) => sample.t >= 0)) names.add(name);
   });
   return names;
+}
+
+/** 추가 표본이 없는 구간은 기존 3D 곡선을 유지한다. */
+export function sampleCombatSegment(track: readonly PositionSample[] | undefined, start: number, end: number, time: number) {
+  if (!track || end - start > 15_000) return null;
+  const index = lastIndexAtOrBefore(track, start);
+  if (index < 0 || track[index].t !== start || !track[index + 1] || track[index + 1].t >= end) return null;
+  return samplePosition(track, time);
+}
+
+export function approachDeath(track: readonly PositionSample[] | undefined, time: number) {
+  if (!track) return null;
+  const i = lastIndexAtOrBefore(track, time);
+  if (i < 0 || !track[i + 1]?.death) return null;
+  const point = samplePosition(track, time);
+  return point && { ...point, z: point.z ?? track[i + 1].z };
+}
+
+export type VehicleSample = { t: number; id: string | null; unique: string | null };
+
+export function buildVehicleTracks(events: readonly any[]) {
+  const tracks = new Map<string, VehicleSample[]>();
+  for (const e of events) {
+    if (!["ride", "leave", "position", "kill", "create"].includes(e?.type) || !isFiniteNumber(e.relativeTimeMs)) continue;
+    const name = e.type === "kill" ? e.victim : e.name;
+    if (typeof name !== "string") continue;
+    const key = name.trim().toLowerCase();
+    const track = tracks.get(key) ?? [];
+    const id = e.type === "position" ? e.vehicleId : e.type === "ride" ? e.vehicle : null;
+    track.push({ t: e.relativeTimeMs, id: id || null, unique: id && e.vehicleUniqueId != null ? String(e.vehicleUniqueId) : null });
+    tracks.set(key, track);
+  }
+  tracks.forEach(track => track.sort((a, b) => a.t - b.t));
+  return tracks;
+}
+
+export function vehicleAt(track: readonly VehicleSample[] | undefined, time: number) {
+  return track?.[lastIndexAtOrBefore(track, time)] ?? null;
 }

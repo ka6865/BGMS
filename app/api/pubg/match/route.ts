@@ -926,6 +926,7 @@ async function loadAndValidateTelemetry(
   }
 
   const filtered = filterTelemetryEvents(rawTelemetry, {
+    altitudeSource: "upstream",
     // Analysis needs every player position; sampling is only for display payloads.
     mode: "full",
     teamNames: new Set([normalizeName(nickname)]),

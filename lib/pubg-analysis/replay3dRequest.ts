@@ -82,3 +82,53 @@ export function resolveReplay3DRequest(query: Replay3DQuery): Replay3DRequest {
     throw new Error(QUERY_ERROR);
   }
 }
+
+export function visibleFollow(hidden: readonly string[], follow?: string | null) {
+  const target = follow?.trim().toLowerCase();
+  return hidden.filter(name => name.trim() && name.trim().toLowerCase() !== target);
+}
+
+export function setReplayMoment(params: URLSearchParams, timeMs: number, speed: number, follow: string | null, view?: ReplayView) {
+  params.set("t", String(Math.round(timeMs) / 1000));
+  params.set("speed", String(speed));
+  params.set("follow", follow ?? "");
+  if (view) {
+    for (const key of ["center", "loop", "hide", "zone"]) params.delete(key);
+    if (!follow && view.center) params.set("center", [view.center.lat, view.center.lng].map(Math.round).join(","));
+    if (view.loop) params.set("loop", String(Math.round(view.loop.start)));
+    if (!view.zone) params.set("zone", "off");
+    for (const name of visibleFollow(view.hidden, follow)) params.append("hide", name);
+  }
+}
+
+export type ReplayView = {
+  center?: { lat: number; lng: number };
+  loop: { start: number; end: number } | null;
+  hidden: string[];
+  zone: boolean;
+};
+
+export function readReplayView(query: string, maxMs: number): ReplayView {
+  const params = new URLSearchParams(query);
+  const center = params.get("center") ?? "";
+  const [lat, lng] = center.split(",").map(Number);
+  const start = Number(params.get("loop") ?? NaN);
+  const end = start + 15000;
+  const time = parseReplayStartMs(params.get("t"));
+  return {
+    center: params.get("follow") === "" && /^[0-9]+,[0-9]+$/.test(center) && lat >= 0 && lat <= 8192 && lng >= 0 && lng <= 8192
+      ? { lat, lng } : undefined,
+    loop: time !== null && start >= 0 && start <= time && time < end && end <= maxMs ? { start, end } : null,
+    hidden: visibleFollow(params.getAll("hide"), params.get("follow")).slice(0, 100),
+    zone: params.get("zone") !== "off",
+  };
+}
+
+export function replayViewUrl(map: string | null, matchId: string, nickname: string, platform: string,
+  timeMs: number, speed: number, follow: string | null, view?: ReplayView) {
+  const params = new URLSearchParams({
+    [map ? "playback" : "matchId"]: matchId, nickname, platform, mode: "full",
+  });
+  setReplayMoment(params, timeMs, speed, follow, view);
+  return (map ? `/maps/${encodeURIComponent(map.toLowerCase())}` : "/replay/3d") + "?" + params;
+}

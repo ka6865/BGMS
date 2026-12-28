@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import ReplayKillFeed from "@/components/replay/ReplayKillFeed";
 import React from "react";
 import { cleanup, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
@@ -57,4 +58,13 @@ describe("팀 번호가 없는 선수", () => {
     expect(screen.getByText("팀 ?")).toBeTruthy();
     expect(screen.queryByText("팀 999")).toBeNull();
   });
+});
+
+it("같은 시각의 다른 교전이 사라져도 펼쳐 본 선수 이름을 유지한다", () => {
+  const events = [0, 1].map(eventIndex => ({ eventIndex, relativeTimeMs: 100, type: "kill", victim: "v" + eventIndex }));
+  const feed = (activeKillLogs: typeof events) => React.createElement(ReplayKillFeed, { activeKillLogs, players: [] });
+  const { container, rerender } = render(feed(events));
+  container.querySelectorAll("details")[1].open = true;
+  rerender(feed(events.slice(1)));
+  expect(container.querySelector("details")?.open).toBe(true);
 });

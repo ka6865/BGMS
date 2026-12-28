@@ -153,7 +153,14 @@ function isSupportedParticipantAccountId(accountId: string): boolean {
   }
 }
 
-function responseFromCache(cache: { downloadUrl: string; payload: { identity: unknown } }) {
+class ReplayExpiredError extends Error {
+  constructor(readonly playedAt: unknown) {
+    super("Replay expired before signing");
+  }
+}
+
+function responseFromCache(cache: { downloadUrl: string; payload: { identity: unknown } }, playedAt: unknown) {
+  if (isMatchDetailExpired(playedAt)) return expiredMatchDetailResponse(playedAt);
   return NextResponse.json(
     { downloadUrl: cache.downloadUrl, identity: cache.payload.identity },
     { headers: { "Cache-Control": "no-store" } },
@@ -214,7 +221,8 @@ export async function GET(request: Request) {
       upload: uploadToR2,
       sign: (key, requestedSeconds) => {
         const safeSeconds = getMatchDetailPresignTtlSeconds(trustedPlayedAtForSigning);
-        return getPresignedUrlFromR2(key, safeSeconds === null ? 1 : Math.min(requestedSeconds, safeSeconds));
+        if (safeSeconds === null) throw new ReplayExpiredError(trustedPlayedAtForSigning);
+        return getPresignedUrlFromR2(key, Math.min(requestedSeconds, safeSeconds));
       },
       claim: (row) => claimTelemetryMapCacheReservation(supabase, row),
       release: (row) => releaseTelemetryMapCacheReservation(supabase, row),
@@ -227,7 +235,12 @@ export async function GET(request: Request) {
       sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
       random: Math.random,
     };
+    let checkedPlayer: string | undefined;
+    let missingObject = false;
+    let storageFailed = false;
     const readOldMap = async (playerId: string) => {
+      if (checkedPlayer === playerId) return null;
+      checkedPlayer = playerId;
       const baseIdentity = historicalMapIdentity(matchId, platform, playerId, mode);
       const { data: cacheRows, error: cacheRowsError } = await supabase
         .from("telemetry_map_cache_entries")
@@ -240,18 +253,24 @@ export async function GET(request: Request) {
         .abortSignal(AbortSignal.timeout(HISTORICAL_LOOKUP_TIMEOUT_MS));
       if (cacheRowsError) throw cacheRowsError;
       const candidates = selectHistoricalMapCacheCandidates(cacheRows, baseIdentity, TELEMETRY_VERSION, HISTORICAL_MAP_CANDIDATE_LIMIT);
-      // 최신 후보의 객체가 없어도 이전 버전 후보가 정상이면 그것을 쓴다. 모두 실패했을 때만 없음으로 판정한다.
-      let missingObjectConfirmed = false;
+      // 캐시 유실과 원본 부재를 구별한다. 이전 버전도 없으면 원본 경로로 진행한다.
       for (const candidate of candidates) {
         try {
-          const cached = await readTelemetryMapCache(candidate.identity, cacheDeps);
-          if (cached && cached.storagePath === candidate.storagePath) return responseFromCache(cached);
-          if (!cached && await downloadFromR2(candidate.storagePath) === null) missingObjectConfirmed = true;
-        } catch {
-          // A stale or unreadable legacy object is a miss for this identity.
+          const cached = await readTelemetryMapCache(candidate.identity, {
+            ...cacheDeps,
+            download: async key => {
+              const body = await cacheDeps.download(key);
+              if (body === null) missingObject = true;
+              return body;
+            },
+          });
+          if (cached && cached.storagePath === candidate.storagePath) return responseFromCache(cached, trustedPlayedAtForSigning);
+        } catch (error) {
+          if (error instanceof ReplayExpiredError) throw error;
+          storageFailed = true;
         }
       }
-      return missingObjectConfirmed ? unavailableMatchDetailResponse() : null;
+      return null;
     };
 
     if (historicalPlayerId) {
@@ -267,6 +286,7 @@ export async function GET(request: Request) {
     try {
       sharedSource = await readSharedTelemetrySource(matchId, platform);
     } catch {
+      storageFailed = true;
       // Shared storage is an optimization; a transient read failure keeps the
       // established official match/telemetry fetch path available.
     }
@@ -294,7 +314,10 @@ export async function GET(request: Request) {
         `https://api.pubg.com/shards/${platform}/matches/${matchId}`,
         { headers, next: { revalidate: 3600 } },
       );
-      if (matchRes.status === 404) return notFound("매치를 찾을 수 없습니다.");
+      if (matchRes.status === 404) {
+        if (storageFailed) return NextResponse.json({ error: "저장소를 확인하지 못했습니다.", retryable: true }, { status: 503 });
+        return missingObject ? unavailableMatchDetailResponse() : notFound("매치를 찾을 수 없습니다.");
+      }
       if (!matchRes.ok) throw new Error("PUBG match request failed");
       matchData = await matchRes.json();
       if (!hasMatchingUpstreamMatchId(matchData, matchId)) return upstreamIdentityMismatch();
@@ -361,7 +384,7 @@ export async function GET(request: Request) {
       }),
     };
     const cacheAccess = await claimOrWaitForTelemetryMapCache(identity, deps);
-    if (cacheAccess.kind === "hit") return responseFromCache(cacheAccess.cache);
+    if (cacheAccess.kind === "hit") return responseFromCache(cacheAccess.cache, trustedPlayedAt);
     if (cacheAccess.kind === "pending") {
       return NextResponse.json(
         { error: "텔레메트리 생성이 진행 중입니다. 잠시 후 다시 시도해 주세요." },
@@ -383,6 +406,7 @@ export async function GET(request: Request) {
           return upstreamIdentityMismatch();
         }
         const fullEvents = filterTelemetryEvents(rawTelemetry, {
+          altitudeSource: "upstream",
           mode: "full", teamNames: new Set(), teamAccountIds: new Set(),
         });
         if (!fullEvents.length || !containsTelemetryAccountEvidence(fullEvents, playerId)) {
@@ -399,7 +423,7 @@ export async function GET(request: Request) {
         await releaseTelemetryMapCacheRow(reservedRow, deps);
         return upstreamIdentityMismatch();
       }
-      const events = filterTelemetryEvents(telemetryEvents, { mode: "full", teamNames, teamAccountIds });
+      const events = filterTelemetryEvents(telemetryEvents, { mode: "full", teamNames, teamAccountIds, altitudeSource: "shared" });
       if (!events.length || !containsTelemetryAccountEvidence(events, playerId)) {
         await releaseTelemetryMapCacheRow(reservedRow, deps);
         return upstreamIdentityMismatch();
@@ -421,6 +445,7 @@ export async function GET(request: Request) {
       const payload = createTelemetryPayload({
         identity: buildTelemetryPublicIdentity(identity),
         startTime: matchData.data.attributes.createdAt,
+        matchEndMs: result.mapData?.matchEndMs,
         teammates: pseudonymizeTelemetryTeammates(result.mapData?.teammates || []),
         teamNames: result.mapData?.teamNames || [canonicalNickname],
         events: pseudonymizeTelemetryAccountIds(result.mapData?.events || []),
@@ -432,13 +457,13 @@ export async function GET(request: Request) {
         return expiredMatchDetailResponse(trustedPlayedAt);
       }
       const cachedResult = await writeTelemetryMapCache(identity, payload, deps, { reservedRow });
-      if (isMatchDetailExpired(trustedPlayedAt)) return expiredMatchDetailResponse(trustedPlayedAt);
-      return responseFromCache(cachedResult);
+      return responseFromCache(cachedResult, trustedPlayedAt);
     } catch (error) {
       await releaseTelemetryMapCacheRow(reservedRow, deps).catch(() => undefined);
       throw error;
     }
-  } catch {
+  } catch (error) {
+    if (error instanceof ReplayExpiredError) return expiredMatchDetailResponse(error.playedAt);
     await reportPubgApiError({
       route: "/api/pubg/telemetry",
       status: 500,

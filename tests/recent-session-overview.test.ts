@@ -68,8 +68,19 @@ describe("리플레이 단축키와 공유 링크", () => {
     expect(isActivationTarget(null)).toBe(false);
   });
 
-  it("공유 링크는 기존 쿼리를 유지하고 t(초)만 바꾼다", () => {
-    expect(buildReplayShareUrl("https://example.test/maps/Erangel?playback=m1&nickname=A&t=3", 754_900))
-      .toBe("https://example.test/maps/Erangel?playback=m1&nickname=A&t=754");
+  it("공유 링크에 현재 추적·배속·밀리초를 반영하고 경기 정보는 유지한다", () => {
+    const href = "https://example.test/maps/Erangel?playback=m1&nickname=A&t=3&speed=1&follow=A";
+    const link = new URL(buildReplayShareUrl(href, 754901, 8, "B&2"));
+    expect(Object.fromEntries(link.searchParams)).toEqual({
+      playback:"m1", nickname:"A", t:"754.901", speed:"8", follow:"B&2",
+    });
+    expect(new URL(buildReplayShareUrl(href, 0, 1, null)).searchParams.get("follow")).toBe("");
   });
+});
+
+it("공유 시 과거 반복·중심·자기장·숨김을 현재 상태로 교체한다", () => {
+  const url = new URL(buildReplayShareUrl("https://example.test/?loop=847000&zone=off&hide=A&hide=B&center=1,2",
+    848000, 1, "P", { loop: null, hidden: ["C"], zone: true }));
+  expect(Object.fromEntries(url.searchParams)).toEqual({ t:"848", speed:"1", follow:"P", hide:"C" });
+  expect(url.searchParams.getAll("hide")).toEqual(["C"]);
 });

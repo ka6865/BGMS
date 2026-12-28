@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import { readFileSync } from "node:fs";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -71,6 +72,23 @@ function deferred<T>() {
 describe("useTelemetry identity 전환", () => {
   beforeEach(() => {
     fetchTelemetryPayloadMock.mockReset();
+  });
+
+  it("마지막 좌표 뒤에는 남은 위치를 다시 탐색하지 않고 되감기 때 갱신한다", async () => {
+    const payload = telemetryPayload("match-1", "A");
+    payload.events.push({ ...payload.events[0], name: "B", relativeTimeMs: 5000 });
+    fetchTelemetryPayloadMock.mockResolvedValue(payload);
+    const { result } = renderHook(() => useTelemetry("match-1", "A", "steam", "lite", "erangel"));
+    await waitFor(() => expect(result.current.events).toHaveLength(2));
+    const read = vi.fn(() => "B");
+    Object.defineProperty(result.current.events[1], "name", { get: read });
+    act(() => result.current.setCurrentTimeMs(500));
+    const first = read.mock.calls.length;
+    expect(first).toBeGreaterThan(0);
+    act(() => result.current.setCurrentTimeMs(600));
+    expect(read).toHaveBeenCalledTimes(first);
+    act(() => result.current.setCurrentTimeMs(400));
+    expect(read.mock.calls.length).toBeGreaterThan(first);
   });
 
   it("platform이 누락되면 이전 events·team·zone·timeline을 즉시 비운다", async () => {
@@ -242,13 +260,70 @@ describe("useTelemetry 재생 상태 보간", () => {
     };
   }
 
+  it("복귀·중복 사망·되감기에 맞춰 해당 시각까지 사망 수를 센다", async () => {
+    const death = {type:"kill", victim:"Me", relativeTimeMs:1000};
+    fetchTelemetryPayloadMock.mockResolvedValue({
+      ...telemetryPayload("match-1", "Me"),
+      events: [positionAt(0,100,100), death, {...death},
+        {type:"create", name:"Me", relativeTimeMs:3000}, positionAt(4100,800,100),
+        {...death, relativeTimeMs:6000}],
+    });
+    const {result} = renderHook(() => useTelemetry("match-1","Me","steam","full","erangel"));
+    await waitFor(() => expect(result.current.events).toHaveLength(6));
+    for (const [time, deaths] of [[3000,1],[4100,1],[6000,2],[500,0],[6000,2]]) {
+      act(() => result.current.setCurrentTimeMs(time));
+      const me = result.current.currentStates.me;
+      expect(me.deaths ?? 0).toBe(deaths);
+      expect(me.returnedAtMs).toBe(time >= 4100 ? 4100 : undefined);
+    }
+  });
+
+  it("공개 스쿼드 경기에서 복귀 대기와 누적 사망 수가 탐색 방향에 무관하다", async () => {
+    const data = JSON.parse(readFileSync("public/learn/replays/2026-09-22-squad.json", "utf8"));
+    fetchTelemetryPayloadMock.mockResolvedValue(data);
+    const {result} = renderHook(() => useTelemetry(data.identity.matchId, "Curry77777", "steam", "full", "Erangel"));
+    await waitFor(() => expect(result.current.events).toHaveLength(data.events.length));
+    const seek = (time: number) => {
+      act(() => result.current.setCurrentTimeMs(time));
+      return result.current.playheadRef.current.states;
+    };
+    const gap = seek(540309);
+    expect(gap.curry77777).toMatchObject({awaitingPosition:true, deaths:1});
+    expect(seek(542463).curry77777).toMatchObject({awaitingPosition:false, returnedAtMs:542463, deaths:1});
+    const end = seek(result.current.maxTimeMs);
+    expect([end.curry77777.deaths, end.damx1ng.deaths, end.wuhusihai_yanque.deaths]).toEqual([1,2,2]);
+    expect(seek(540309)).toEqual(gap);
+    expect(seek(result.current.maxTimeMs)).toEqual(end);
+  });
+
+  it("긴 순방향 탐색과 처음부터 재구성한 팀·차량·사망 상태가 같다", async () => {
+    fetchTelemetryPayloadMock.mockResolvedValue({
+      ...telemetryPayload("match-1", "Me"),
+      events: [{...positionAt(0,100,100), teamId:7},
+        {type:"ride", name:"Me", vehicle:"UAZ", relativeTimeMs:5000},
+        {type:"kill", victim:"Other", isSystem:true, attacker:"환경/자연사", relativeTimeMs:7000},
+        positionAt(15000,400,100)],
+    });
+    const {result} = renderHook(() => useTelemetry("match-1","Me","steam","full","erangel"));
+    await waitFor(() => expect(result.current.events).toHaveLength(4));
+    const seek = (time: number) => act(() => result.current.setCurrentTimeMs(time));
+    seek(5500);
+    seek(11000);
+    const forward = result.current.currentStates;
+    expect(forward.me).toMatchObject({teamId:7, isInVehicle:true});
+    expect(forward.other.deaths).toBe(1);
+    seek(0);
+    seek(11000);
+    expect(result.current.currentStates).toEqual(forward);
+  });
+
   it("위치는 보간하고 체력은 다음 관측 전까지 마지막 관측값을 유지한다", async () => {
     fetchTelemetryPayloadMock.mockResolvedValue({
       ...telemetryPayload("match-1", "Me"),
       events: [positionAt(0, 100, 100), positionAt(10_000, 300, 40)],
     });
 
-    const { result } = renderHook(() => useTelemetry("match-1", "Me", "steam", "lite", "miramar"));
+    const { result } = renderHook(() => useTelemetry("match-1", "Me", "steam", "lite", "erangel"));
     await waitFor(() => expect(result.current.events).toHaveLength(2));
 
     act(() => result.current.setCurrentTimeMs(5_000));
@@ -263,7 +338,7 @@ describe("useTelemetry 재생 상태 보간", () => {
       events: [positionAt(0, 100, 20), positionAt(10_000, 300, 0)],
     });
 
-    const { result } = renderHook(() => useTelemetry("match-1", "Me", "steam", "lite", "miramar"));
+    const { result } = renderHook(() => useTelemetry("match-1", "Me", "steam", "lite", "erangel"));
     await waitFor(() => expect(result.current.events).toHaveLength(2));
 
     act(() => result.current.setCurrentTimeMs(5_000));
@@ -287,7 +362,7 @@ describe("useTelemetry 긴 좌표 공백", () => {
       ],
     });
 
-    const { result } = renderHook(() => useTelemetry("match-1", "Me", "steam", "lite", "miramar"));
+    const { result } = renderHook(() => useTelemetry("match-1", "Me", "steam", "lite", "erangel"));
     await waitFor(() => expect(result.current.events).toHaveLength(2));
 
     act(() => result.current.setCurrentTimeMs(210_000));
@@ -334,7 +409,7 @@ describe("useTelemetry 재생 루프", () => {
       ],
     });
 
-    const { result } = renderHook(() => useTelemetry("match-1", "Me", "steam", "lite", "miramar"));
+    const { result } = renderHook(() => useTelemetry("match-1", "Me", "steam", "lite", "erangel"));
     await waitFor(() => expect(result.current.events).toHaveLength(2));
 
     act(() => result.current.setIsPlaying(true));
@@ -366,7 +441,7 @@ describe("useTelemetry 재생 루프", () => {
       ],
     });
 
-    const { result } = renderHook(() => useTelemetry("match-1", "Me", "steam", "lite", "miramar"));
+    const { result } = renderHook(() => useTelemetry("match-1", "Me", "steam", "lite", "erangel"));
     await waitFor(() => expect(result.current.events).toHaveLength(2));
 
     act(() => result.current.setCurrentTimeMs(30_000));
@@ -374,4 +449,47 @@ describe("useTelemetry 재생 루프", () => {
     expect(result.current.playheadRef.current.timeMs).toBe(30_000);
     expect(result.current.playheadRef.current.states.me.x).toBe(400);
   });
+});
+
+import { useReplayKeys } from "../hooks/useReplayKeys";
+it("종료한 경기에서 버튼과 Space 모두 처음부터 재생한다", () => {
+  const setCurrentTimeMs = vi.fn(), setIsPlaying = vi.fn();
+  const {result, unmount} = renderHook(() => useReplayKeys({
+    isPlaying:false, getMomentMs:() => 4000, maxTimeMs:4000, setCurrentTimeMs, setIsPlaying,
+  }));
+  result.current();
+  window.dispatchEvent(new KeyboardEvent("keydown", {key:" "}));
+  expect(setCurrentTimeMs.mock.calls).toEqual([[0],[0]]);
+  expect(setIsPlaying.mock.calls).toEqual([[true],[true]]);
+  unmount();
+});
+
+it("고배속 방향키는 화면 갱신 사이에도 실시간 위치를 기준으로 이동한다", () => {
+  let ms = 1000;
+  const seek = vi.fn();
+  const { unmount } = renderHook(() => useReplayKeys({
+    isPlaying: true, getMomentMs: () => ms, maxTimeMs: 60000, setCurrentTimeMs: seek, setIsPlaying: vi.fn(),
+  }));
+  ms += 12000;
+  window.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight" }));
+  expect(seek).toHaveBeenCalledWith(18000);
+  unmount();
+});
+
+it("일시 오류 후 재시도하면 요청한 시각에서 다시 연다", async () => {
+  fetchTelemetryPayloadMock.mockRejectedValueOnce(new TelemetryFetchError("실패", { retryable: true }))
+    .mockResolvedValueOnce(telemetryPayload("match-1", "Player"));
+  const { result, unmount } = renderHook(() => useTelemetry("match-1", "Player", "steam", "lite", "erangel", 80));
+  await waitFor(() => expect(result.current.retry).toBeDefined());
+  act(() => result.current.retry?.());
+  await waitFor(() => expect(result.current.currentTimeMs).toBe(80));
+  expect(result.current.retry).toBeUndefined();
+  unmount();
+});
+
+it("잘못된 지도에서는 선수 좌표를 노출하지 않고 실제 지도만 반환한다", async () => {
+  fetchTelemetryPayloadMock.mockResolvedValue(telemetryPayload("match-1", "Me"));
+  const { result } = renderHook(() => useTelemetry("match-1", "Me", "steam", "full", "miramar"));
+  await waitFor(() => expect(result.current.correctMap).toBe("Erangel"));
+  expect(result.current.events).toEqual([]);
 });

@@ -8,6 +8,7 @@ import { decodeReplayEvents, encodeReplayEvents } from "./replayTrackEncoding";
 export type TelemetryPayload = {
   identity: TelemetryPublicIdentity;
   startTime: string;
+  matchEndMs?: number;
   teammates: string[];
   teamNames: string[];
   events: unknown[];
@@ -122,6 +123,9 @@ export function parseTelemetryPayload(
   return {
     identity,
     startTime: parseDateTime(payload.startTime),
+    ...(identity.mode === "full" && typeof payload.matchEndMs === "number" &&
+      Number.isSafeInteger(payload.matchEndMs) && payload.matchEndMs >= 0
+      ? { matchEndMs: payload.matchEndMs } : {}),
     teammates,
     teamNames: parseStringArray(payload.teamNames, "teamNames"),
     events,

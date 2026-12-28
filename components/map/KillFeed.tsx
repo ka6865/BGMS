@@ -1,5 +1,6 @@
 "use client";
 
+import { replayFeedWindowMs } from "@/lib/replay/replayEngagements";
 import React, { useMemo, useState } from "react";
 import { SQUAD_COLORS } from "@/lib/replay/squadColors";
 import { BgmsIcon } from "@/components/common/BgmsIcon";
@@ -117,17 +118,13 @@ function getWeaponName(raw: string): string {
 }
 
 
-const DISPLAY_WINDOW_MS = (speed: number) => {
-  if (speed >= 30) return 3000;
-  if (speed >= 10) return 6000;
-  if (speed >= 5) return 10000;
-  return 5000;
-};
+
 
 export default function KillFeed({ events, currentTimeMs, teamNames, playbackSpeed }: KillFeedProps) {
+  const [showMore, setShowMore] = useState(false);
   const [isLogOpen, setIsLogOpen] = useState(false);
   const [showOnlyTeam, setShowOnlyTeam] = useState(true);
-  const windowMs = DISPLAY_WINDOW_MS(playbackSpeed);
+  const windowMs = replayFeedWindowMs(playbackSpeed);
 
   const recentEvents = useMemo(() => {
     return events
@@ -157,19 +154,27 @@ export default function KillFeed({ events, currentTimeMs, teamNames, playbackSpe
   const teamDowned = allEvents.filter((e) => (e as any).isTeamVictim && e.type === "groggy").length;
 
   return (
-    <div className="absolute top-[20px] md:top-[80px] right-3 md:right-4 z-[4500] flex flex-col gap-1.5 pointer-events-auto select-none" style={{ maxWidth: "280px" }}>
+    <div data-replay-feed="" className="max-md:peer-has-[[data-replay-settings=true]]:hidden [@media(max-height:480px)]:peer-has-[[data-replay-settings=true]]:hidden absolute top-16 md:top-20 right-3 md:right-4 z-[900] max-h-[40%] overflow-y-auto [&>*]:shrink-0 flex flex-col gap-1.5 pointer-events-auto select-none" style={{ maxWidth: "280px" }}>
       
       {/* 보기 필터 토글 */}
       <div className="flex justify-end gap-1 mb-0.5">
+        {recentEvents.length > 2 && (
+          <button type="button" aria-expanded={showMore} onClick={() => setShowMore(value => !value)}
+            className="md:hidden min-h-11 min-w-11 rounded bg-black/80 px-2 text-xs text-white">
+            {showMore ? "접기" : "+" + (recentEvents.length - 2) + "건"}
+          </button>
+        )}
         <button
+          aria-pressed={!showOnlyTeam}
           onClick={() => setShowOnlyTeam(false)}
-          className={`px-2 py-0.5 text-[11px] font-bold rounded transition-colors ${!showOnlyTeam ? 'bg-[#F2A900] text-black' : 'bg-black/60 text-white/40 hover:text-white/60'}`}
+          className={`min-h-11 min-w-11 px-2 py-0.5 text-[11px] font-bold rounded transition-colors ${!showOnlyTeam ? 'bg-[#F2A900] text-black' : 'bg-black/60 text-white/40 hover:text-white/60'}`}
         >
           전체
         </button>
         <button
+          aria-pressed={showOnlyTeam}
           onClick={() => setShowOnlyTeam(true)}
-          className={`px-2 py-0.5 text-[11px] font-bold rounded transition-colors ${showOnlyTeam ? 'bg-blue-600 text-white' : 'bg-black/60 text-white/40 hover:text-white/60'}`}
+          className={`min-h-11 min-w-11 px-2 py-0.5 text-[11px] font-bold rounded transition-colors ${showOnlyTeam ? 'bg-blue-600 text-white' : 'bg-black/60 text-white/40 hover:text-white/60'}`}
         >
           아군만
         </button>
@@ -193,14 +198,14 @@ export default function KillFeed({ events, currentTimeMs, teamNames, playbackSpe
             : "#ffffffcc";
           
           const age = currentTimeMs - ((ev as any).relativeTimeMs ?? 0);
-          const opacity = Math.max(0.3, 1 - age / windowMs);
+          const opacity = Math.max(0.65, 1 - age / windowMs);
 
           const isKill = ev.type === "kill";
 
           return (
             <div
               key={`live-${i}`}
-              className={`flex flex-col rounded-lg backdrop-blur-sm shadow-lg border overflow-hidden transition-all ${isTeamVictim ? 'border-red-500/50 scale-105' : 'border-white/10'}`}
+              className={`${i >= 2 && !showMore ? "max-md:hidden" : ""} flex flex-col rounded-lg backdrop-blur-sm shadow-lg border overflow-hidden transition-all ${isTeamVictim ? 'border-red-500/50 scale-105' : 'border-white/10'}`}
               style={{
                 backgroundColor: isTeamVictim ? "rgba(45,0,0,0.85)" : (isTeamAttacker ? "rgba(10,10,10,0.92)" : "rgba(30,30,30,0.6)"),
                 borderColor: isInvolved ? undefined : "rgba(255,255,255,0.1)",
@@ -217,13 +222,13 @@ export default function KillFeed({ events, currentTimeMs, teamNames, playbackSpe
                   {victim}
                 </span>
                 <span
-                  className="text-[8px] font-black px-1 rounded flex-shrink-0 ml-auto"
+                  className="text-[11px] font-black px-1 rounded flex-shrink-0 ml-auto"
                   style={{
                     backgroundColor: isKill ? "#ef444433" : "#f9731633",
                     color: isKill ? "#ef4444" : "#f97316",
                   }}
                 >
-                  {isKill ? "KILL" : "DOWN"}
+                  {isKill ? "처치" : "기절"}
                 </span>
               </div>
               
@@ -251,8 +256,9 @@ export default function KillFeed({ events, currentTimeMs, teamNames, playbackSpe
       {/* 팀 교전 기록 토글 버튼 */}
       {allEvents.length > 0 && (
         <button
+          aria-expanded={isLogOpen}
           onClick={() => setIsLogOpen((p) => !p)}
-          className="flex items-center justify-between w-full px-2.5 py-1.5 rounded-lg text-xs font-bold border transition-all"
+          className="flex min-h-11 items-center justify-between w-full px-2.5 py-1.5 rounded-lg text-xs font-bold border transition-all"
           style={{
             backgroundColor: isLogOpen ? "rgba(242,169,0,0.15)" : "rgba(10,10,10,0.85)",
             borderColor: "#F2A90066",

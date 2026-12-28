@@ -17,7 +17,7 @@ import { getWeaponDisplayName } from "@/lib/pubg-analysis/constants";
 import { fetchTelemetryPayload } from "@/lib/pubg-analysis/fetchTelemetryPayload";
 import { parseTelemetryPlatform } from "@/lib/pubg-analysis/telemetryIdentity";
 import { svgIcon } from "@/lib/ui/icon-svg";
-import { samplePosition, sampleHealth, toPositionTrack } from "@/lib/replay/replayInterpolation";
+import { buildVehicleTracks, vehicleAt, samplePosition, sampleHealth, buildReplayTracks, type PositionSample, toPositionTrack } from "@/lib/replay/replayInterpolation";
 import { SQUAD_COLORS } from "@/lib/replay/squadColors";
 
 const skullMarkerSvg = svgIcon("skull", { color: "currentColor", size: 13 });
@@ -79,11 +79,12 @@ import { toCalibratedCoords as toLeafletCoords } from "@/utils/coordinate";
 
 // 위치 보간은 지도 리플레이와 같은 규칙(긴 공백은 잇지 않음)을 쓴다.
 const interpolatePosition = (
-  posEvs: { relativeTimeMs: number; x: number; y: number }[],
+  track: PositionSample[],
   timeMs: number,
   mapName?: string
 ): [number, number] | null => {
-  const pos = samplePosition(toPositionTrack(posEvs), timeMs);
+  if (track.findLast(p => p.t <= timeMs)?.death) return null;
+  const pos = samplePosition(track, timeMs);
   return pos ? toLeafletCoords(pos.x, pos.y, mapName) : null;
 };
 
@@ -97,23 +98,6 @@ const interpolateRawPosition = (
 
 // 특정 시점의 플레이어 상태를 반환하는 함수
 const getPlayerStatusAtTime = replayPlayerStatus;
-
-// 특정 시간(playbackTimeMs)과 가장 가까운 위치 이벤트에서 vehicleId 조회
-const getVehicleIdAtTime = (posEvs: any[], timeMs: number): string | null => {
-  if (!posEvs || posEvs.length === 0) return null;
-  let closestEv = posEvs[0];
-  let minDiff = Math.abs(posEvs[0].relativeTimeMs - timeMs);
-  
-  for (const ev of posEvs) {
-    const diff = Math.abs(ev.relativeTimeMs - timeMs);
-    if (diff < minDiff) {
-      minDiff = diff;
-      closestEv = ev;
-    }
-  }
-  
-  return minDiff < 3000 ? (closestEv.vehicleId || null) : null;
-};
 
 // 공격자 이름을 정제하여 환경 요인이나 시스템 킬일 경우 적합한 한글 명칭으로 변환합니다.
 const getCleanAttackerName = (attacker: string): string => {
@@ -456,6 +440,8 @@ export default function Squad2DMap({ matchId, nickname, platform, mapName, focus
       engagedEnemyTeamIds.add(targetEnemyTeamId);
     }
 
+    const tracks = buildReplayTracks(events.filter((e: any) => e.relativeTimeMs >= startMs && e.relativeTimeMs <= endMs));
+    const trackFor = (positions: any[]) => tracks.get(positions[0]?.name?.trim().toLowerCase()) ?? toPositionTrack(positions);
     const playerPaths = teamNames.map((name: string, idx: number) => {
       const posEvs = events.filter(
         (ev: any) =>
@@ -465,13 +451,20 @@ export default function Squad2DMap({ matchId, nickname, platform, mapName, focus
           ev.relativeTimeMs <= endMs
       );
 
-      const coords: [number, number][] = posEvs.map((ev: any) => toLeafletCoords(ev.x, ev.y, mapName));
+      const track = trackFor(posEvs);
+      const coords: [number, number][] = track.map((ev: any) => toLeafletCoords(ev.x, ev.y, mapName));
 
       return {
         name,
         color: SQUAD_COLORS[idx % SQUAD_COLORS.length],
         coords,
+        segments: track.reduce((lines, point, index) => {
+          if (point.lifeStart !== undefined || !lines.length) lines.push([]);
+          lines[lines.length - 1].push(coords[index]);
+          return lines;
+        }, [] as [number, number][][]),
         posEvs,
+        track,
       };
     });
 
@@ -509,6 +502,7 @@ export default function Squad2DMap({ matchId, nickname, platform, mapName, focus
         return {
           name,
           posEvs: sortedEvs,
+          track: trackFor(sortedEvs),
           health: lastEv.health ?? 100,
           isSameSquad,
         };
@@ -542,7 +536,7 @@ export default function Squad2DMap({ matchId, nickname, platform, mapName, focus
       const minLng = Math.min(...lngs);
       const maxLng = Math.max(...lngs);
       
-      const enemyCoords = enemies.flatMap(e => e.posEvs.map(pe => toLeafletCoords(pe.x, pe.y, mapName)));
+      const enemyCoords = enemies.flatMap(e => e.track.map(pe => toLeafletCoords(pe.x, pe.y, mapName)));
       const enemyLats = enemyCoords.map(c => c[0]);
       const enemyLngs = enemyCoords.map(c => c[1]);
       
@@ -582,7 +576,8 @@ export default function Squad2DMap({ matchId, nickname, platform, mapName, focus
       firstKnock: activeKnock,
       bounds: mapBounds,
       enemies,
-      attackerPosEvs,
+      vehicles: buildVehicleTracks(events),
+      attackerTrack: trackFor(attackerPosEvs),
       knocks,
       combatEvents, startMs, endMs,
     };
@@ -818,13 +813,14 @@ export default function Squad2DMap({ matchId, nickname, platform, mapName, focus
     );
   }
 
-  const { paths, firstKnock, enemies, knocks, attackerPosEvs } = mapData;
+  const { paths, firstKnock, enemies, knocks } = mapData;
+  const vehicleFor = (name: string) => vehicleAt(mapData.vehicles.get(name?.trim().toLowerCase()), playbackTimeMs)?.id;
 
   // 1. 재생 시점 기준 아군들의 실시간 위치 및 상태 계산
   const computedPlayers = paths.map((p: any) => {
-    const pos = interpolatePosition(p.posEvs, playbackTimeMs, mapName);
+    const pos = interpolatePosition(p.track, playbackTimeMs, mapName);
     const status = getPlayerStatusAtTime(telemetry.events, p.name, playbackTimeMs);
-    const vehicleId = getVehicleIdAtTime(p.posEvs, playbackTimeMs);
+    const vehicleId = vehicleFor(p.name);
     return {
       ...p,
       currentPos: pos,
@@ -835,18 +831,18 @@ export default function Squad2DMap({ matchId, nickname, platform, mapName, focus
 
   // 2. 재생 시점 기준 공격자의 실시간 위치 계산
   const attackerCurrentPos = firstKnock && firstKnock.attacker
-    ? interpolatePosition(attackerPosEvs, playbackTimeMs, mapName)
+    ? interpolatePosition(mapData.attackerTrack, playbackTimeMs, mapName)
     : null;
 
   // 3. 재생 시점 기준 주변 적들의 실시간 위치 및 상태 계산
   const computedEnemies = enemies.map((e: any) => {
-    const pos = interpolatePosition(e.posEvs, playbackTimeMs, mapName);
+    const pos = interpolatePosition(e.track, playbackTimeMs, mapName);
     const status = getPlayerStatusAtTime(telemetry.events, e.name, playbackTimeMs);
-    const vehicleId = getVehicleIdAtTime(e.posEvs, playbackTimeMs);
+    const vehicleId = vehicleFor(e.name);
     return {
       ...e,
       // 체력은 보간하지 않고 재생 시각까지 마지막으로 관측된 값을 쓴다.
-      health: sampleHealth(toPositionTrack(e.posEvs), playbackTimeMs) ?? e.health,
+      health: sampleHealth(e.track, playbackTimeMs) ?? e.health,
       currentPos: pos,
       status,
       vehicleId,
@@ -972,7 +968,7 @@ export default function Squad2DMap({ matchId, nickname, platform, mapName, focus
       : toLeafletCoords(firstKnock.victimX, firstKnock.victimY, mapName);
 
     const attackerPos = attackerCurrentPos || toLeafletCoords(firstKnock.x, firstKnock.y, mapName);
-    const attackerVehicleId = getVehicleIdAtTime(attackerPosEvs, playbackTimeMs);
+    const attackerVehicleId = vehicleFor(firstKnock.attacker);
     const attackerIsInVehicle = !!attackerVehicleId;
     const attackerBadgeHtml = attackerIsInVehicle 
       ? `<div class="absolute -bottom-1 -right-1 w-3.5 h-3.5 bg-zinc-950 border border-zinc-800 rounded-full flex items-center justify-center text-[8px] shadow-md z-[1001]">${vehicleMarkerSvg}</div>`
@@ -1220,7 +1216,7 @@ export default function Squad2DMap({ matchId, nickname, platform, mapName, focus
           dragging={!isMobile}
           scrollWheelZoom={!isMobile}
           doubleClickZoom={!isMobile}
-          touchZoom={!isMobile}
+          touchZoom
         >
           <MapUpdater center={currentCenter} />
           <TileLayer
@@ -1237,7 +1233,7 @@ export default function Squad2DMap({ matchId, nickname, platform, mapName, focus
           {showPaths && paths.map((p: any) => (
             <Polyline
               key={`line-${p.name}`}
-              positions={p.coords}
+              positions={p.segments}
               color={p.color}
               weight={2}
               opacity={0.3}
@@ -1270,7 +1266,7 @@ export default function Squad2DMap({ matchId, nickname, platform, mapName, focus
         <div className="flex items-center gap-3">
           <span className="font-mono text-[9px] text-zinc-500 font-bold">{isOverview ? formatTime(startMs) : `${((startMs - T) / 1000).toFixed(1)}s`}</span>
           <input
-            type="range"
+            aria-label="스쿼드 재생 위치" type="range"
             min={startMs}
             max={endMs}
             value={playbackTimeMs}

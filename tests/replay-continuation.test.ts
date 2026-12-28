@@ -1,3 +1,5 @@
+import { readReplayView } from "@/lib/pubg-analysis/replay3dRequest";
+import { advanceReplayTime } from "@/lib/replay/replayShortcuts";
 import { describe, expect, it } from "vitest";
 import {
   FULL_MATCH_WARMUP_PROGRESS,
@@ -30,6 +32,15 @@ describe("lite 리플레이 이어 보기", () => {
     expect(liteReplayEndMs("full", 279_000, 1_642_000)).toBe(1_642_000);
   });
 
+  it("60배속에서도 종료선을 넘지 않고 종료선을 가로지르는 공유 반복은 복원하지 않는다", () => {
+    const events = [kill("Me", 279_000), create("Other", 1_447_641)];
+    const end = liteReplayEndMs("lite", findSquadWipeMs(events, ["Me"]), 1_447_641);
+    const { loop } = readReplayView("loop=300000&t=308", end);
+    expect(loop).toBeNull();
+    expect(advanceReplayTime(308_000 + 250 * 60, end, loop)).toBe(309_000);
+    expect(readReplayView("loop=294000&t=308", end).loop).toEqual({ start: 294_000, end });
+  });
+
   it("lite에서 전멸한 경기가 lite 끝에 도달하면 제안한다", () => {
     const base = { mode: "lite", squadWipeMs: 279_000, currentTimeMs: 309_000, maxTimeMs: 1_447_641 };
     expect(shouldOfferFullMatch(base)).toBe(true);
@@ -44,4 +55,8 @@ describe("lite 리플레이 이어 보기", () => {
     expect(shouldWarmFullMatch({ ...base, currentTimeMs: 100_000 })).toBe(false);
     expect(shouldWarmFullMatch({ ...base, squadWipeMs: null, currentTimeMs: 999_000 })).toBe(false);
   });
+});
+
+it("lite 종료 200ms 전에도 종료 안내와 끝 시각 보정을 적용한다", () => {
+  expect(shouldOfferFullMatch({ mode:"lite", squadWipeMs:60000, currentTimeMs:89800, maxTimeMs:120000 })).toBe(true);
 });

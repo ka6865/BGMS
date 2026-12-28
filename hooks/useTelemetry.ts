@@ -1,5 +1,10 @@
 // BGMS Refreshed V2
-import { useState, useEffect, useRef, useCallback, type SetStateAction } from "react";
+import { resolveMapIdFromSlug } from "@/lib/map-ids";
+import { resolve2DReplayMapId } from "@/lib/replay/mapCapabilities";
+import { getReplayMaxTime } from "@/lib/replay/replay3dHelpers";
+import { findSquadWipeMs, liteReplayEndMs } from "@/lib/replay/replayContinuation";
+import { advanceReplayTime, type ReplayLoop } from "@/lib/replay/replayShortcuts";
+import { useState, useEffect, useRef, useCallback, useMemo, type SetStateAction } from "react";
 import { fetchTelemetryPayload, TelemetryFetchError } from "../lib/pubg-analysis/fetchTelemetryPayload";
 import type { TelemetryMode, TelemetryPlatform } from "../lib/pubg-analysis/telemetryIdentity";
 import { getMatchDetailRetention, MATCH_DETAIL_EXPIRED_CODE, MATCH_DETAIL_EXPIRED_MESSAGE, MATCH_DETAIL_UNAVAILABLE_CODE } from "../lib/pubg-analysis/matchRetention";
@@ -8,7 +13,7 @@ import { enemyTeamColor, squadColor } from "../lib/replay/squadColors";
 import { restoreNameCase } from "../lib/replay/displayNames";
 
 export interface TelemetryEvent {
-  type: "position" | "enemy_position" | "ride" | "leave" | "kill" | "groggy" | "took_damage" | "shot" | "revive" | "create" | "throw" | "throw_explode" | "grenade" | "smoke" | "damage";
+  type: "position" | "enemy_position" | "ride" | "leave" | "kill" | "groggy" | "took_damage" | "shot" | "revive" | "create" | "recall_pending" | "landing" | "throw" | "throw_explode" | "grenade" | "smoke" | "damage";
   time: string;
   name?: string;
   accountId?: string;
@@ -51,6 +56,7 @@ export interface PlayerState {
   teamId?: number;
   health: number;
   kills: number;
+  deaths?: number;
   assists?: number;
   color?: string;
   vehicleId?: string;
@@ -58,6 +64,7 @@ export interface PlayerState {
   vehicleUniqueId?: string;
   // 부활한 뒤 첫 위치 기록이 오기 전까지는 사망 지점이 남아 있으므로 그리지 않는다.
   awaitingPosition?: boolean;
+  returnedAtMs?: number;
   lastUpdateMs?: number;
   lastDeathMs?: number;
   deathX?: number; 
@@ -105,6 +112,7 @@ export function useTelemetry(
   const routeParams = typeof window === "undefined" ? null : new URLSearchParams(window.location.search);
   const routePlayedAt = routeParams?.get("playback") === matchId ? routeParams.get("playedAt") : null;
   const activePlayedAt = playedAt ?? routePlayedAt;
+  const [correction, setCorrectMap] = useState<{ match: string; map: string } | null>(null);
   const [events, setEvents] = useState<TelemetryEvent[]>([]);
   const [teammates, setTeammates] = useState<string[]>([]);
   const [teamNames, setTeamNames] = useState<string[]>([]); 
@@ -112,13 +120,21 @@ export function useTelemetry(
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [errorCode, setErrorCode] = useState<string | null>(null);
+  const [retryCount, setRetryCount] = useState(0);
+  const [canRetry, setCanRetry] = useState(false);
   const [errorKind, setErrorKind] = useState<"expired" | "unavailable" | "unknown" | "network" | null>(null);
   const [expiresAt, setExpiresAt] = useState<string | null>(null);
 
   const [isPlaying, setIsPlaying] = useState(false);
+  const [loopRange, setLoopRange] = useState<ReplayLoop | null>(null);
   const [playbackSpeed, setPlaybackSpeed] = useState(1);
   const [currentTimeMs, setUiTimeMs] = useState(0);
-  const [maxTimeMs, setMaxTimeMs] = useState(0);
+  const [dataEndMs, setDataEndMs] = useState(0);
+  const squadWipeMs = useMemo(
+    () => playbackMode === "lite" ? findSquadWipeMs(events, teamNames) : null,
+    [playbackMode, events, teamNames],
+  );
+  const maxTimeMs = liteReplayEndMs(playbackMode, squadWipeMs, dataEndMs);
   const [isFullMode, setIsFullMode] = useState(false);
   const lastUpdateRef = useRef<number>(0);
   const timerRef = useRef<number | null>(null);
@@ -142,17 +158,22 @@ export function useTelemetry(
   }, []);
 
   const setCurrentTimeMs = useCallback((value: SetStateAction<number>) => {
-    commitPlayhead(typeof value === "function" ? value(playheadRef.current.timeMs) : value);
-  }, [commitPlayhead]);
+    setLoopRange(null);
+    const next = typeof value === "function" ? value(playheadRef.current.timeMs) : value;
+    commitPlayhead(Math.max(0, Math.min(next, maxTimeMs)));
+  }, [commitPlayhead, maxTimeMs]);
 
   const resetTelemetryState = useCallback(() => {
     if (timerRef.current !== null) cancelAnimationFrame(timerRef.current);
     timerRef.current = null;
+    setLoopRange(null);
+    setCorrectMap(null);
     setEvents([]);
     setTeammates([]);
     setTeamNames([]);
     setZoneEvents([]);
     setLoading(false);
+    setCanRetry(false);
     setError(null);
     setErrorCode(null);
     setErrorKind(null);
@@ -160,7 +181,7 @@ export function useTelemetry(
     setIsPlaying(false);
     setUiTimeMs(0);
     playheadRef.current = { timeMs: 0, states: {} };
-    setMaxTimeMs(0);
+    setDataEndMs(0);
     setIsFullMode(false);
     setCurrentStates({});
     statesRef.current = {};
@@ -188,6 +209,12 @@ export function useTelemetry(
       }, { signal: controller.signal });
       if (controller.signal.aborted) return;
 
+      const actual = resolveMapIdFromSlug(data.mapName) ?? resolve2DReplayMapId(data.mapName);
+      if (!actual) throw new Error("이 경기의 지도는 2D 리플레이를 지원하지 않습니다.");
+      if (actual !== resolveMapIdFromSlug(mapName)) {
+        setCorrectMap({ match: matchId, map: actual });
+        return;
+      }
       const evs = data.events as TelemetryEvent[];
       setEvents(evs);
       setTeammates(data.teammates || []);
@@ -196,18 +223,13 @@ export function useTelemetry(
       setIsFullMode(full);
 
 
-      if (evs.length > 0) {
-        // 배열이 완벽히 정렬되지 않았을 수 있으므로 reduce로 안전하게 최대값 탐색
-        const maxMs = evs.reduce((max: number, e: any) => Math.max(max, e.relativeTimeMs || 0), 0);
-        setMaxTimeMs(maxMs);
-      } else {
-        setMaxTimeMs(0);
-      }
+      setDataEndMs(Math.max(data.matchEndMs ?? 0, getReplayMaxTime(evs, 0), getReplayMaxTime(data.zoneEvents as any[], 0)));
     } catch (error: unknown) {
       if (controller.signal.aborted) return;
       setError(error instanceof Error ? error.message : "텔레메트리 요청에 실패했습니다.");
       if (error instanceof TelemetryFetchError) {
         const isExpired = error.errorCode === MATCH_DETAIL_EXPIRED_CODE;
+        setCanRetry(!isExpired && error.retryable);
         setErrorCode(error.errorCode);
         setErrorKind(isExpired ? "expired"
           : error.errorCode === MATCH_DETAIL_UNAVAILABLE_CODE ? "unavailable"
@@ -245,7 +267,7 @@ export function useTelemetry(
       controller.abort();
       if (telemetryRequestRef.current === controller) telemetryRequestRef.current = null;
     };
-  }, [activePlayedAt, fetchTelemetry, playbackMode, resetTelemetryState]);
+  }, [activePlayedAt, fetchTelemetry, playbackMode, resetTelemetryState, retryCount]);
 
   useEffect(() => {
     const retention = getMatchDetailRetention(activePlayedAt);
@@ -279,7 +301,7 @@ export function useTelemetry(
       const now = Date.now();
       const deltaMs = now - lastUpdateRef.current;
       lastUpdateRef.current = now;
-      const nextTime = Math.min(playheadRef.current.timeMs + deltaMs * playbackSpeed, maxTimeMs);
+      const nextTime = advanceReplayTime(playheadRef.current.timeMs + deltaMs * playbackSpeed, maxTimeMs, loopRange);
       const reachedEnd = nextTime >= maxTimeMs;
       playheadRef.current = { timeMs: nextTime, states: advanceRef.current(nextTime) };
       if (reachedEnd || now - lastUiCommitRef.current >= PLAYBACK_UI_INTERVAL_MS) {
@@ -300,22 +322,14 @@ export function useTelemetry(
       setUiTimeMs(playheadRef.current.timeMs);
       setCurrentStates(playheadRef.current.states);
     };
-  }, [isPlaying, playbackSpeed, maxTimeMs]);
+  }, [isPlaying, playbackSpeed, maxTimeMs, loopRange]);
 
   const advancePlayhead = useCallback((currentTimeMs: number): Record<string, PlayerState> => {
     if (events.length === 0) return {};
 
-    const isJump = Math.abs(currentTimeMs - lastProcessedTimeRef.current) > 2000 || currentTimeMs < lastProcessedTimeRef.current;
-    
-    if (isJump) {
+    // 고배속에서도 순방향은 마지막 처리 지점부터 읽는다. 되감기만 처음부터 재구성한다.
+    if (currentTimeMs < lastProcessedTimeRef.current) {
       statesRef.current = {};
-      teamNames.forEach(name => {
-        const pname = normalizePlayerName(name);
-        statesRef.current[pname] = {
-          name, x: -9999, y: -9999, isDead: false, isGroggy: false, isInVehicle: false, health: 100, kills: 0, assists: 0, isEnemy: false,
-          color: squadColor(teamNames, name)
-        };
-      });
       lastEventIndexRef.current = 0;
       historyPosRef.current = {};
       futurePosRef.current = {};
@@ -327,6 +341,7 @@ export function useTelemetry(
 
     while (i < evs.length && evs[i].relativeTimeMs <= currentTimeMs) {
       const ev = evs[i];
+      if (ev.type === "recall_pending" || ev.type === "landing") { i++; continue; }
       const involved = new Set<string>();
       if (typeof ev.name === "string") involved.add(ev.name);
       if (typeof ev.victim === "string") involved.add(ev.victim);
@@ -343,7 +358,7 @@ export function useTelemetry(
         const pname = normalizePlayerName(rawName);
         if (!pname) return;
         
-        if (!states[pname] && !ev.isSystem) {
+        if (!states[pname] && (!ev.isSystem || ev.victim === rawName)) {
           const isEnemy = !teamNames.map(t => normalizePlayerName(t)).includes(pname);
           const teamId = resolveEventTeamId(ev, rawName, isEnemy);
           states[pname] = { 
@@ -358,11 +373,13 @@ export function useTelemetry(
         const s = states[pname];
         if (!s) return;
         if (ev.type === "position" && ev.name === rawName) {
+          if (s.awaitingPosition && (ev.health === 0 || (!ev.x && !ev.y))) return;
           s.x = ev.x; s.y = ev.y; s.health = ev.health ?? s.health; s.lastUpdateMs = ev.relativeTimeMs;
           historyPosRef.current[pname] = { x: ev.x, y: ev.y, time: ev.relativeTimeMs };
-          futurePosRef.current[pname] = null;
+          delete futurePosRef.current[pname];
 
           // 🎯 차량 동승 유령 버그 해결: LogPlayerPosition 이벤트의 vehicleId 존재 여부에 맞춰 실시간 상태 보정
+          if (s.awaitingPosition) s.returnedAtMs = ev.relativeTimeMs;
           s.awaitingPosition = false;
           if (ev.vehicleId) {
             s.isInVehicle = true;
@@ -380,7 +397,9 @@ export function useTelemetry(
         } else if (ev.type === "kill" || ev.type === "groggy") {
           if (ev.victim === rawName) {
             if (ev.type === "kill") {
-              s.isDead = true; s.isGroggy = false; s.health = 0; s.lastDeathMs = ev.relativeTimeMs; 
+              s.isInVehicle = false; s.vehicleId = undefined; s.vehicleUniqueId = undefined;
+              if (!s.isDead) s.deaths = (s.deaths ?? 0) + 1;
+              s.awaitingPosition = false; s.isDead = true; s.isGroggy = false; s.health = 0; s.lastDeathMs = ev.relativeTimeMs;
               s.deathX = ev.victimX || s.x || 0; s.deathY = ev.victimY || s.y || 0;
             } else {
               s.isGroggy = true; s.isDead = false; s.health = 0;
@@ -413,7 +432,9 @@ export function useTelemetry(
     for (const pname in states) {
       const s = { ...states[pname] };
       if (!s.isDead) {
-        if (!futurePosRef.current[pname]) {
+        if (!Object.hasOwn(futurePosRef.current, pname)) {
+          // null은 현재 경기의 남은 구간에 위치 표본이 없다는 뜻이다.
+          futurePosRef.current[pname] = null;
           for (let j = i; j < evs.length; j++) {
             const nextEv = evs[j];
             if (nextEv.type === "position" && (nextEv.name || "").trim().toLowerCase() === pname) {
@@ -443,7 +464,7 @@ export function useTelemetry(
   }, [advancePlayhead, commitPlayhead]);
 
   return {
-    events,
+    correctMap: correction?.match === matchId ? correction?.map : null, events,
     teammates,
     teamNames,
     zoneEvents,
@@ -451,14 +472,16 @@ export function useTelemetry(
     error,
     errorCode,
     errorKind,
+    retry: canRetry ? () => setRetryCount(count => count + 1) : undefined,
     expiresAt,
     isPlaying,
     setIsPlaying,
+    loopRange, setLoopRange,
     playbackSpeed,
     setPlaybackSpeed,
     currentTimeMs,
     setCurrentTimeMs,
-    maxTimeMs,
+    maxTimeMs, squadWipeMs,
     currentStates,
     playheadRef,
     isFullMode,

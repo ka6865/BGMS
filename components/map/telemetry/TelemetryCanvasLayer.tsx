@@ -1,13 +1,15 @@
 "use client";
 
+import { hitWindowMs, orderedReplayEvents } from "@/lib/replay/orderedEvents";
+import { sampleReplayZone, lowerBoundByTime, sameReplayVehicle } from "@/lib/replay/replay3dHelpers";
 import React, { useEffect, useRef } from "react";
 import { useMap } from "react-leaflet";
 import L from "leaflet";
 import { toCalibratedCoords } from "../../../utils/coordinate";
-import { buildPositionTracks, samplePosition, type PositionSample } from "../../../lib/replay/replayInterpolation";
-import { classifyThrowable, isCombatDamageCause, type ReplayThrowableKind } from "../../../lib/pubg-analysis/replayEventKinds";
+import { buildReplayTracks, samplePosition, type PositionSample } from "../../../lib/replay/replayInterpolation";
+import { classifyThrowable, distinctDamagePlayers, isCombatDamage, type ReplayThrowableKind } from "../../../lib/pubg-analysis/replayEventKinds";
 import { collectTeamEngagements, recentOpponents, type ReplayEngagement } from "../../../lib/replay/replayEngagements";
-import { AUTO_ZOOM_HOLD_MS, SPEED_WINDOW_MS, autoZoomFor, isKnownEnemy, isZoomKey, metersPerUnit, nextAutoZoom, speedMetersPerSecond } from "../../../lib/replay/replayCamera";
+import { canFollowPosition, AUTO_ZOOM_HOLD_MS, SPEED_WINDOW_MS, autoZoomFor, isKnownEnemy, isZoomKey, metersPerUnit, nextAutoZoom, speedMetersPerSecond } from "../../../lib/replay/replayCamera";
 
 // 따라가기를 시작할 때 맞추는 최소 줌(CRS.Simple, 0이 원본 해상도). 기본 화면(-3)보다 8배 확대다.
 const FOLLOW_MIN_ZOOM = 0;
@@ -51,7 +53,7 @@ const THROW_MARKER_MS = 3_000;
 const BLAST_MARKER_MS = 1_500;
 /** 보급 상자는 착지 뒤 계속 표시하고, 착지 직후 이 시간 동안만 이름표를 붙인다. */
 const CARE_PACKAGE_LABEL_MS = 20_000;
-const HIT_LINE_MS = 600;
+
 
 const THROWABLE_STYLES: Record<ReplayThrowableKind, { color: string; label: string }> = {
   smoke: { color: "#cbd5e1", label: "연막" },
@@ -169,12 +171,12 @@ export const TelemetryCanvasLayer = ({
 
   useEffect(() => {
     const evs = telemetryData.events;
-    effectEventsRef.current = (evs || []).filter((ev: any) =>
-      ["groggy", "kill", "throw", "damage", "shot"].includes(String(ev.type || "")));
+    effectEventsRef.current = orderedReplayEvents((evs || []).filter((ev: any) =>
+      ["groggy", "kill", "throw", "damage", "shot"].includes(String(ev.type || ""))));
     carePackagesRef.current = (evs || []).filter((ev: any) =>
       ev.type === "carepackage_land" && Number.isFinite(ev.x) && Number.isFinite(ev.y) && Number.isFinite(ev.relativeTimeMs));
     if (!evs) { tracksRef.current = new Map(); flightPathRef.current = null; return; }
-    tracksRef.current = buildPositionTracks(evs);
+    tracksRef.current = buildReplayTracks(evs);
 
     let startPt: {x: number, y: number} | null = null;
     let endPt: {x: number, y: number} | null = null;
@@ -217,8 +219,10 @@ export const TelemetryCanvasLayer = ({
     pane.appendChild(canvas);
     canvasRef.current = canvas;
 
-    const getInterpolatedPos = (rawName: string, time: number) =>
-      samplePosition(tracksRef.current.get((rawName || "").trim().toLowerCase()), time);
+    const getInterpolatedPos = (rawName: string, time: number) => {
+      const track = tracksRef.current.get((rawName || "").trim().toLowerCase());
+      return track?.length && time < track[0].t ? null : samplePosition(track, time);
+    };
 
     const findLivePlayer = (name: string) => {
       const playhead = dataRef.current?.playheadRef?.current;
@@ -226,16 +230,32 @@ export const TelemetryCanvasLayer = ({
       const timeMs = playhead?.timeMs ?? dataRef.current?.currentTimeMs ?? 0;
       const target = name.trim().toLowerCase();
       const state = Object.values(states).find((p: any) => typeof p?.name === "string" && p.name.trim().toLowerCase() === target) as any;
-      if (!state || state.isDead) return null;
+      if (!canFollowPosition(state)) return null;
       const pos = getInterpolatedPos(state.name, timeMs) || { x: state.x, y: state.y };
       if (!Number.isFinite(pos.x) || !Number.isFinite(pos.y) || pos.x < 0 || pos.y < 0) return null;
       return toCalibratedCoords(pos.x, pos.y, dataRef.current.mapName);
     };
 
+    // 낮은 화면에서는 상단 상태줄과 플레이어 사이에 선수를 둔다. CRS.Simple의 위도는 위쪽이 양수다.
+    const focusCenter = (target: [number, number], zoom: number): [number, number] => {
+      if (window.innerHeight > 480 && window.innerWidth >= 768) return target;
+      const panel = document.querySelector("[data-replay-panel]");
+      if (!panel) return target;
+      const origin = map.getContainer().getBoundingClientRect().top;
+      const top = panel.getBoundingClientRect().top - origin;
+      const feed = document.querySelector("[data-replay-feed]")?.getBoundingClientRect();
+      const upper = feed && feed.left < window.innerWidth / 2 ? Math.max(48, feed.bottom - origin) : 48;
+      const lift = map.getSize().y / 2 - Math.max(76, (top + Math.min(upper, top - 100)) / 2);
+      return [target[0] - lift / 2 ** zoom, target[1]];
+    };
+
     // 따라가는 선수의 최근 이동 속도로 화면에 담을 거리를 정한다. 멈추면 가깝게, 차량은 멀리 본다.
-    const applyAutoZoom = (name: string, target: L.LatLngExpression) => {
+    const applyAutoZoom = (name: string, target: [number, number]) => {
       const playhead = dataRef.current?.playheadRef?.current;
       const timeMs = playhead?.timeMs ?? dataRef.current?.currentTimeMs ?? 0;
+      const states = playhead?.states ?? dataRef.current?.currentStates;
+      const returnedAt = states?.[name.trim().toLowerCase()]?.returnedAtMs;
+      if (returnedAt != null && timeMs - returnedAt < SPEED_WINDOW_MS) return;
       const now = performance.now();
       // 줌 애니메이션 중 setView는 Leaflet이 무시하므로, 끝난 뒤에 다시 판단한다.
       if (zoomingRef.current || now - lastAutoZoomAtRef.current < AUTO_ZOOM_HOLD_MS) return;
@@ -249,7 +269,7 @@ export const TelemetryCanvasLayer = ({
       const next = nextAutoZoom(map.getZoom(), autoZoomFor(speed, map.getSize().x, unitMeters));
       if (next === null) return;
       lastAutoZoomAtRef.current = now;
-      map.setView(target, next, { animate: true });
+      map.setView(focusCenter(target, next), next, { animate: true });
     };
 
     // 따라가는 선수를 화면 가운데에 둔다. 1px 미만 차이는 무시해 멈춘 상태에서 다시 그리기가 반복되지 않게 한다.
@@ -259,17 +279,19 @@ export const TelemetryCanvasLayer = ({
       const target = findLivePlayer(name);
       if (!target) return;
       if (dataRef.current?.autoZoom) applyAutoZoom(name, target);
-      const point = map.latLngToContainerPoint(target);
+      const focus = focusCenter(target, map.getZoom());
+      const point = map.latLngToContainerPoint(focus);
       const center = map.getSize().divideBy(2);
       if (Math.abs(point.x - center.x) >= 1 || Math.abs(point.y - center.y) >= 1) {
-        map.panTo(target, { animate: false });
+        map.panTo(focus, { animate: false });
       }
     };
 
     followStartRef.current = (name: string) => {
       const target = findLivePlayer(name);
       if (!target) return;
-      map.setView(target, Math.max(map.getZoom(), FOLLOW_MIN_ZOOM), { animate: true });
+      const zoom = Math.max(map.getZoom(), FOLLOW_MIN_ZOOM);
+      map.setView(focusCenter(target, zoom), zoom, { animate: true });
     };
     const cancelFollowOnDrag = () => dataRef.current?.onFollowCancel?.();
     // 사용자가 직접 확대·축소하면 자동 줌을 끈다. Leaflet 줌 이벤트로는 코드가 바꾼 줌과 구분되지 않아 입력 자체를 본다.
@@ -310,7 +332,7 @@ export const TelemetryCanvasLayer = ({
       const playhead = dataRef.current?.playheadRef?.current;
       const states = playhead?.states ?? dataRef.current?.currentStates;
       const currentTimeMs = playhead?.timeMs ?? dataRef.current?.currentTimeMs;
-      const { zoneEvents, showZone } = dataRef.current || {};
+      const { sampledZones, showZone } = dataRef.current || {};
       ctx.clearRect(0, 0, canvas.width, canvas.height);
       if (!states || dataRef.current?.isActive === false) return;
 
@@ -333,40 +355,8 @@ export const TelemetryCanvasLayer = ({
 
       // [A] 인게임 스타일 자기장 (반전 채우기 & 보간 적용)
       const isZoneVisible = optionsRef.current.showZones && showZone !== false;
-      if (isZoneVisible && zoneEvents && Array.isArray(zoneEvents) && zoneEvents.length > 0) {
-        // 현재 시간 기준 이전(prev)과 다음(next) 상태 찾기
-        let prevZone = zoneEvents[0];
-        let nextZone = zoneEvents[zoneEvents.length - 1];
-        
-        for (let i = 0; i < zoneEvents.length; i++) {
-          if (zoneEvents[i].relativeTimeMs <= currentTimeMs) {
-            prevZone = zoneEvents[i];
-          } else {
-            nextZone = zoneEvents[i];
-            break;
-          }
-        }
-
-        if (prevZone && nextZone) {
-          // 보간 비율 계산
-          const timeDiff = nextZone.relativeTimeMs - prevZone.relativeTimeMs;
-          const rawRatio = timeDiff > 0 ? (currentTimeMs - prevZone.relativeTimeMs) / timeDiff : 1;
-          const ratio = Math.max(0, Math.min(1, rawRatio));
-          
-          // 위치 및 반지름 보간 (null 값은 상대 구간의 유효값으로 보정)
-          const startX = prevZone.blueX ?? nextZone.blueX;
-          const endX = nextZone.blueX ?? prevZone.blueX;
-          const startY = prevZone.blueY ?? nextZone.blueY;
-          const endY = nextZone.blueY ?? prevZone.blueY;
-          const startRadius = prevZone.blueRadius ?? nextZone.blueRadius;
-          const endRadius = nextZone.blueRadius ?? prevZone.blueRadius;
-
-          // Missing zone evidence must not hide players and combat layers.
-          if ([startX,endX,startY,endY,startRadius,endRadius].every(value => typeof value === "number" && Number.isFinite(value))) {
-          const interpX = startX + (endX - startX) * ratio;
-          const interpY = startY + (endY - startY) * ratio;
-          const interpRadius = startRadius + (endRadius - startRadius) * ratio;
-
+      if (isZoneVisible && sampledZones?.length) {
+          const { blueX: interpX, blueY: interpY, blueRadius: interpRadius } = sampleReplayZone(sampledZones, currentTimeMs);
           // 자기장(파란색) 원 영역 그리기
           if (typeof interpRadius === "number" && interpRadius > 0) {
             const center = getPoint(interpY, interpX);
@@ -399,9 +389,6 @@ export const TelemetryCanvasLayer = ({
               ctx.restore();
             }
           }
-        }
-      }
-
       }
 
       // [A-2] 비행기 경로 (Flight Path)
@@ -439,9 +426,10 @@ export const TelemetryCanvasLayer = ({
       const hidden = (name:string) => (dataRef.current.hiddenPlayers || []).some((value:string) => value.trim().toLowerCase() === name.trim().toLowerCase());
       // 이름 자동 표시: 아군, 따라가는 선수, 최근 아군과 교전한 상대. "전체"면 모두 표시한다.
       const opponents = recentOpponents(engagementsRef.current, currentTimeMs);
+      const nickname = dataRef.current.nickname?.trim().toLowerCase();
       const followed = (dataRef.current.followPlayer || "").trim().toLowerCase();
       const showName = (player: any) => {
-        if (dataRef.current.showPlayerNames || player.name === dataRef.current.nickname || !player.isEnemy) return true;
+        if (dataRef.current.showPlayerNames || player.name.trim().toLowerCase() === nickname || !player.isEnemy) return true;
         const name = String(player.name || "").trim().toLowerCase();
         return name === followed || opponents.has(name);
       };
@@ -450,7 +438,7 @@ export const TelemetryCanvasLayer = ({
       const followedState = followed
         ? Object.values(states).find((p: any) => String(p?.name || "").trim().toLowerCase() === followed) as any
         : null;
-      const followedPos = dataRef.current.showVision && followedState && !followedState.isDead
+      const followedPos = dataRef.current.showVision && canFollowPosition(followedState)
         ? getInterpolatedPos(followed, currentTimeMs) || { x: followedState.x, y: followedState.y }
         : null;
       const isUnknown = (player: any) => {
@@ -479,6 +467,7 @@ export const TelemetryCanvasLayer = ({
         if (pt.x === -9999) return;
         drawCarePackage(ctx, pt.x, pt.y, ageMs < CARE_PACKAGE_LABEL_MS, overlayLabels);
       });
+      const hitDuration = hitWindowMs(dataRef.current.isPlaying, dataRef.current.playbackSpeed);
       const drawEffect = (ev: any, type: string, ageMs: number, pt: { x: number; y: number }, labels: OverlayLabel[]) => {
           if (type === "groggy" || type === "kill") {
             if (ageMs >= 2500) return;
@@ -498,17 +487,28 @@ export const TelemetryCanvasLayer = ({
           }
 
           if (type === "damage") {
+            if (!isCombatDamage(ev.damage, ev.cause)) return;
             // 폭발·화염은 자기 투척물에 맞은 경우도 실제 피해 위치이므로 그린다.
             if (ev.cause === "grenade" || ev.cause === "explosion" || ev.cause === "fire") {
               if (ageMs < BLAST_MARKER_MS) drawBlastMarker(ctx, pt.x, pt.y, ev.cause, ageMs / BLAST_MARKER_MS, labels);
               return;
             }
             // 자기장·낙하처럼 공격자와 피해자가 같은 피해는 명중선을 그리지 않는다.
-            if (!ev.attackerName || ev.attackerName === ev.victimName) return;
-            if (!isCombatDamageCause(ev.cause) || ageMs >= HIT_LINE_MS) return;
+            if (!distinctDamagePlayers(ev.attackerName, ev.victimName)) return;
+            if (ageMs >= hitDuration) return;
+            if (ev.cause === undefined) {
+              if (!ev.victimName || hidden(ev.victimName)) return;
+              ctx.beginPath();
+              ctx.arc(pt.x, pt.y, 7, 0, Math.PI * 2);
+              ctx.strokeStyle = `rgba(255, 193, 77, ${1 - ageMs / hitDuration})`;
+              ctx.lineWidth = 2;
+              ctx.stroke();
+              return;
+            }
+            if (ev.cause !== "gun") return;
             if (!Number.isFinite(ev.attackerX) || !Number.isFinite(ev.attackerY)) return;
             const from = getPoint(ev.attackerY, ev.attackerX);
-            const op = 1 - ageMs / HIT_LINE_MS;
+            const op = 1 - ageMs / hitDuration;
             ctx.beginPath();
             ctx.moveTo(from.x, from.y);
             ctx.lineTo(pt.x, pt.y);
@@ -535,25 +535,27 @@ export const TelemetryCanvasLayer = ({
             ctx.fill();
           }
       };
-      if (effectEventsRef.current.length) {
-        effectEventsRef.current.forEach((ev: any) => {
-          const type = String(ev.type || "");
-          const ageMs = currentTimeMs - (ev.relativeTimeMs || 0);
-          if (ageMs < 0 || ageMs > THROW_MARKER_MS) return;
-          if ((type === "groggy" || type === "kill") && dataRef.current.showCombatDots === false) return;
-          if ((type === "shot" || type === "damage") && dataRef.current.showShotDots === false) return;
-          if (!Number.isFinite(ev.x) || !Number.isFinite(ev.y)) return;
-          const pt = getPoint(ev.y, ev.x);
-          if (pt.x === -9999) return;
-          const dimmed = isUnknownEffect(ev);
-          ctx.save();
-          if (dimmed) ctx.globalAlpha = DIM_ALPHA;
-          try {
-            drawEffect(ev, type, ageMs, pt, dimmed ? [] : overlayLabels);
-          } finally {
-            ctx.restore();
-          }
-        });
+      const effects = effectEventsRef.current;
+      const start = lowerBoundByTime(effects, currentTimeMs - Math.max(hitDuration, THROW_MARKER_MS), ev => ev.relativeTimeMs);
+      for (let index = start; index < effects.length; index++) {
+        const ev = effects[index];
+        const type = ev.type;
+        const ageMs = currentTimeMs - ev.relativeTimeMs;
+        if (ageMs < 0) break;
+        if (ageMs > THROW_MARKER_MS && type !== "damage") continue;
+        if ((type === "groggy" || type === "kill") && dataRef.current.showCombatDots === false) continue;
+        if ((type === "shot" || type === "damage") && dataRef.current.showShotDots === false) continue;
+        if (!Number.isFinite(ev.x) || !Number.isFinite(ev.y)) continue;
+        const pt = getPoint(ev.y, ev.x);
+        if (pt.x === -9999) continue;
+        const dimmed = isUnknownEffect(ev);
+        ctx.save();
+        if (dimmed) ctx.globalAlpha = DIM_ALPHA;
+        try {
+          drawEffect(ev, type, ageMs, pt, dimmed ? [] : overlayLabels);
+        } finally {
+          ctx.restore();
+        }
       }
 
       // [C] 플레이어 & 차량 (기존 로직 유지)
@@ -561,7 +563,7 @@ export const TelemetryCanvasLayer = ({
       const nameLabels: NameLabel[] = [];
       const labelPriority = (player: any) => {
         const name = String(player.name || "").trim().toLowerCase();
-        if (player.name === dataRef.current.nickname) return 0;
+        if (player.name.trim().toLowerCase() === nickname) return 0;
         if (followed && name === followed) return 1;
         return player.isEnemy ? 3 : 2;
       };
@@ -569,17 +571,18 @@ export const TelemetryCanvasLayer = ({
         if (p.isDead || p.awaitingPosition || hidden(p.name)) return;
         const pos = getInterpolatedPos(p.name, currentTimeMs) || { x: p.x, y: p.y };
         const pt = getPoint(pos.y, pos.x);
-        const isMe = p.name === dataRef.current.nickname;
+        const isMe = p.name.trim().toLowerCase() === nickname;
         const isGroggy = p.isGroggy;
         const radius = isMe ? 12 : 9;
 
         if (p.isInVehicle && p.vehicleId) {
           // 같은 차종 여러 대가 한 대로 묶이지 않도록 차량 인스턴스 ID를 우선 쓴다.
-          const vehicleKey = p.vehicleUniqueId || p.vehicleId;
-          if (handledVehicles.has(vehicleKey)) return;
-          handledVehicles.add(vehicleKey);
-          const occupants = Object.values(states).filter((o: any) => !o.isDead && !o.awaitingPosition && !hidden(o.name) && (o.vehicleUniqueId || o.vehicleId) === vehicleKey) as any[];
-          
+          if (handledVehicles.has(p.name)) return;
+          const occupants = Object.values(states).filter((o: any) =>
+            o.isInVehicle && !o.isDead && !o.awaitingPosition && !hidden(o.name) && !handledVehicles.has(o.name)
+            && sameReplayVehicle(p, o, pos, getInterpolatedPos(o.name, currentTimeMs) || o)) as any[];
+          occupants.forEach(o => handledVehicles.add(o.name));
+
           const isAirplane = p.vehicleId.toLowerCase().includes("aircraft") || p.vehicleId.toLowerCase().includes("c130");
           const vehicleUnknown = occupants.length > 0 && occupants.every(isUnknown);
 
@@ -656,9 +659,14 @@ export const TelemetryCanvasLayer = ({
         ctx.fillRect(-barWidth / 2, radius + 4, barWidth * hpPct, 4);
 
         if (!isGroggy && p.teamId != null) {
-          ctx.font = `bold ${radius * 0.9}px Pretendard`; ctx.fillStyle = "#ffffff";
+          ctx.font = `bold ${Math.max(10, radius)}px Pretendard, sans-serif`; ctx.fillStyle = "#ffffff";
           ctx.textAlign = "center"; ctx.textBaseline = "middle";
-          ctx.fillText(p.teamId.toString(), 0, 0);
+          ctx.lineJoin = "round";
+          ctx.strokeStyle = "#111111";
+          ctx.lineWidth = 2.5;
+          const number = String(p.teamId);
+          ctx.strokeText(number, 0, 0, radius * 1.65);
+          ctx.fillText(number, 0, 0, radius * 1.65);
         }
 
         ctx.restore();
@@ -679,6 +687,9 @@ export const TelemetryCanvasLayer = ({
       if (dataRef.current?.isPlaying) requestDraw();
     };
 
+    // 일시정지 중에도 교전 목록이나 설정 패널이 커지면 추적 위치를 옮긴다.
+    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(() => requestDraw());
+    document.querySelectorAll("[data-replay-feed], [data-replay-panel]").forEach(el => observer?.observe(el));
     requestDrawRef.current = requestDraw;
     map.on("viewreset move moveend zoom zoomend resize", requestDraw);
     map.on("dragstart", cancelFollowOnDrag);
@@ -692,6 +703,7 @@ export const TelemetryCanvasLayer = ({
     map.on("zoomend", onZoomEnd);
     requestDraw();
     return () => {
+      observer?.disconnect();
       map.off("viewreset move moveend zoom zoomend resize", requestDraw);
       map.off("dragstart", cancelFollowOnDrag);
       container.removeEventListener("wheel", cancelAutoZoomOnUserZoom);
@@ -708,6 +720,12 @@ export const TelemetryCanvasLayer = ({
       if (pane && canvas) try { pane.removeChild(canvas); } catch (e) {}
     };
   }, [map]);
+
+  React.useImperativeHandle(telemetryData.centerReader, () => () => map.getCenter(), [map]);
+  useEffect(() => {
+    const center = telemetryData.initialCenter;
+    if (map && center) map.setView([center.lat, center.lng], Math.max(map.getZoom(), FOLLOW_MIN_ZOOM), { animate: false });
+  }, [map, telemetryData.initialCenter]);
 
   // 지도 effect가 followStartRef를 연결한 뒤에 실행되도록 그 아래에 둔다.
   const followPlayer: string | null = telemetryData.followPlayer ?? null;

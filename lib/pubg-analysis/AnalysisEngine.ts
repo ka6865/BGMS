@@ -1,5 +1,5 @@
 import { SquadLinks } from "./squadLinks";
-import { orderedReplayEvents } from "../replay/orderedEvents";
+import { orderedReplayEvents, replayLifeEvents } from "../replay/orderedEvents";
 /**
  * @fileoverview PUBG Telemetry Analysis Engine (V11.9.2 Modularized)
  * 
@@ -18,6 +18,7 @@ import { CombatHandler } from './handlers/CombatHandler';
 import { ZoneHandler } from './handlers/ZoneHandler';
 import { UtilityHandler } from './handlers/UtilityHandler';
 import { PositionHandler } from './handlers/PositionHandler';
+import { LITE_WIPE_TAIL_MS } from "../replay/replayContinuation";
 import { MapReplayHandler } from './handlers/MapReplayHandler';
 import { getBenchmarkTier } from './benchmarkScore';
 import { MAP_SIZES } from './constants';
@@ -228,6 +229,9 @@ export class AnalysisEngine {
     const startTime = matchStartEv ? new Date(matchStartEv._D).getTime() : new Date(telemetry[0]?._D || 0).getTime();
     this.state.matchStartTime = startTime;
 
+    // 분석 집계의 기존 경계는 유지하고, 마지막 팀원 사망 뒤의 지도 사건만 별도로 수집한다.
+    let lastAliveTs = -Infinity;
+    const tail = new MapReplayHandler({ ...this.state, lastPosByPlayer: new Map(), groggyMap: new Map() });
     // 3. 이벤트 루프
 
     telemetry.forEach(e => {
@@ -241,6 +245,8 @@ export class AnalysisEngine {
       // 타임라인 기록 제한: 나 또는 아군 중 한 명이라도 살아있으면 계속 기록
       const isMyTeamAlive = Array.from(this.state.teamNames).some(name => this.state.playerAliveStatus.get(name) !== false);
 
+      // 상태 갱신 전이라 마지막 팀원이 사망한 사건의 시각까지 포함한다.
+      if (isMyTeamAlive) lastAliveTs = ts;
       // [V26.1] 부활/복귀전 관련 이벤트는 전멸 상태라도 무조건 처리해야 함
       const eventType = e._T || "";
       const isRecallEvent = [
@@ -282,6 +288,7 @@ export class AnalysisEngine {
         // 도메인 핸들러에게 위임
         this.handlers.forEach(h => h.handleEvent(e, ts, elapsed));
       } else {
+        if (ts <= lastAliveTs + LITE_WIPE_TAIL_MS) tail.handleEvent(e, ts, elapsed);
         // [계산 5] 적 사망 상태 전이와 전멸 판정은 lite 모드에서도 끝까지 처리한다(타임라인·교전 기록 제외).
         // 재투입 완료 이벤트는 위 isRecallEvent 경로에서 이미 전부 처리된다.
         if (e._T === "LogPlayerKill" || e._T === "LogPlayerKillV2") {
@@ -686,7 +693,9 @@ export class AnalysisEngine {
       timeline: this.state.timeline.sort((a, b) => a.ts - b.ts),
       // [V26.0] 지도 리플레이용 데이터 포함
       mapData: {
-        events: orderedReplayEvents(this.state.mapEvents),
+        ...(this.state.mode === "full" && this.state.matchEndRelativeTime != null
+          ? { matchEndMs: this.state.matchEndRelativeTime } : {}),
+        events: replayLifeEvents(this.state.mapEvents),
         zoneEvents: orderedReplayEvents(this.state.mapZoneEvents),
         teammates: Array.from(this.state.teamAccountIds),
         teamNames: Array.from(this.state.teamNames),

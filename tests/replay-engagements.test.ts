@@ -2,27 +2,33 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
   collectTeamEngagements,
+  replayFeedWindowMs,
   FIGHT_LEAD_IN_MS,
   findFightStarts,
   nextFightSeekMs,
   recentOpponents,
 } from "@/lib/replay/replayEngagements";
 
+it("고배속 알림은 재생 시간으로 최소 1.5초를 포함한다", () => {
+  expect(replayFeedWindowMs(1)).toBe(7000);
+  for (const speed of [8, 30, 60]) expect(replayFeedWindowMs(speed) / speed).toBeGreaterThanOrEqual(1500);
+});
+
 const team = ["Me", "Mate"];
 
 describe("리플레이 아군 교전", () => {
   it("아군이 공격자나 피해자인 피해·기절·처치만 모으고 상대 이름을 소문자로 남긴다", () => {
     const engagements = collectTeamEngagements([
-      { type: "damage", relativeTimeMs: 5_000, attackerName: "Enemy", victimName: "mate" },
-      { type: "damage", relativeTimeMs: 1_000, attackerName: "ME", victimName: "Enemy" },
-      { type: "damage", relativeTimeMs: 2_000, attackerName: "Other", victimName: "Enemy" },
+      { type: "damage", damage: 10, relativeTimeMs: 5_000, attackerName: "Enemy", victimName: "mate" },
+      { type: "damage", damage: 10, relativeTimeMs: 1_000, attackerName: "ME", victimName: "Enemy" },
+      { type: "damage", damage: 10, relativeTimeMs: 2_000, attackerName: "Other", victimName: "Enemy" },
       { type: "groggy", relativeTimeMs: 6_000, attacker: "Me", victim: "Enemy2" },
       { type: "kill", relativeTimeMs: 7_000, attacker: "", victim: "Mate" },
       { type: "shot", relativeTimeMs: 8_000, name: "Me" },
-      { type: "damage", relativeTimeMs: 9_000, attackerName: "Mate", victimName: "Mate", cause: "zone" },
-      { type: "damage", relativeTimeMs: 9_500, attackerName: "Enemy", victimName: "Me", cause: "bleed" },
-      { type: "damage", relativeTimeMs: 9_800, attackerName: "Enemy", victimName: "Me", cause: "fall" },
-      { type: "damage", relativeTimeMs: 10_000, attackerName: "Enemy3", victimName: "Me", cause: "grenade" },
+      { type: "damage", damage: 10, relativeTimeMs: 9_000, attackerName: "Mate", victimName: "Mate", cause: "zone" },
+      { type: "damage", damage: 10, relativeTimeMs: 9_500, attackerName: "Enemy", victimName: "Me", cause: "bleed" },
+      { type: "damage", damage: 10, relativeTimeMs: 9_800, attackerName: "Enemy", victimName: "Me", cause: "fall" },
+      { type: "damage", damage: 10, relativeTimeMs: 10_000, attackerName: "Enemy3", victimName: "Me", cause: "grenade" },
     ], team);
 
     // 공격자 없는 처치, 자기 피해, 자기장·출혈·낙하는 교전이 아니다.
@@ -61,8 +67,14 @@ describe("리플레이 아군 교전", () => {
     const engagements = collectTeamEngagements(replay.events, replay.teamNames);
     const starts = findFightStarts(engagements);
 
-    expect(engagements.length).toBeGreaterThan(200);
+    expect(engagements).toHaveLength(147 + 16 + 21); // 양수 피해 + 처치 + 기절
     expect(starts.length).toBeGreaterThan(3);
     expect(starts).toEqual([...starts].sort((a, b) => a - b));
   });
+});
+
+it("무피해·원인 미상의 구형 피해와 실제 총격을 구분한다", () => {
+  const hit = { type: "damage", attackerName: "Me", victimName: "Enemy", relativeTimeMs: 2000 };
+  expect(collectTeamEngagements([0, -1, NaN, Infinity, undefined].map(damage => ({ ...hit, damage, cause: "gun" })), team)).toEqual([]);
+  expect(collectTeamEngagements([{ ...hit, damage: 1 }], team)).toHaveLength(1);
 });

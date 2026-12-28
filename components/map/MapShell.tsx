@@ -4,15 +4,19 @@ import Link from "next/link";
 import L from "leaflet";
 import Sidebar from "../Sidebar";
 import MobileBottomSheet from "./MobileBottomSheet";
+import { normalizeReplayZoneEvents, zoneShrinking } from "@/lib/replay/replay3dHelpers";
 import MapView from "./MapView";
 import { X, Hammer, Map as MapIcon, Crosshair, SlidersHorizontal, Menu, Flame, MapPin, ShieldCheck, Target } from 'lucide-react';
 import type { MapTab, MapMarker, AuthUser, PendingVehicle } from "../../types/map";
 import { useTelemetry } from "../../hooks/useTelemetry";
-import { collectTeamEngagements, findFightStarts, nextFightSeekMs, recentOpponents } from "../../lib/replay/replayEngagements";
-import { findSquadWipeMs, liteReplayEndMs, shouldOfferFullMatch, shouldWarmFullMatch } from "../../lib/replay/replayContinuation";
+import { collectTeamEngagements, findFightStarts, recentOpponents } from "../../lib/replay/replayEngagements";
+import { shouldOfferFullMatch, shouldWarmFullMatch } from "../../lib/replay/replayContinuation";
 import { metersPerUnit } from "../../lib/replay/replayCamera";
 import getApiUrl from "../../lib/api-config";
 import { collectMatchPlayerNames } from "../../lib/replay/replayInterpolation";
+import { REPLAY_SPEEDS } from "@/hooks/useReplayKeys";
+import { visibleFollow, readReplayView, replayViewUrl, setReplayMoment } from "@/lib/pubg-analysis/replay3dRequest";
+import { resolve3DMapCapability } from "@/lib/replay/mapCapabilities";
 import TelemetryPlayer from "./TelemetryPlayer";
 import KillFeed from "./KillFeed";
 import HomeNotice from "./HomeNotice";
@@ -141,11 +145,16 @@ const MapShell = memo(({
           : null;
     
     const {
-      events: telemetryEvents, loading: telemetryLoading, error: telemetryError,
-      isPlaying, setIsPlaying, playbackSpeed, setPlaybackSpeed,
-      currentTimeMs, setCurrentTimeMs, maxTimeMs, currentStates, playheadRef, teamNames, zoneEvents,
+      correctMap, events: telemetryEvents, loading: telemetryLoading, error: telemetryError, retry: retryTelemetry,
+      isPlaying, setIsPlaying, playbackSpeed, setPlaybackSpeed, loopRange, setLoopRange,
+      currentTimeMs, setCurrentTimeMs, maxTimeMs, squadWipeMs, currentStates, playheadRef, teamNames, zoneEvents,
       isFullMode
     } = useTelemetry(playbackId, playbackNickname, playbackPlatform, playbackMode, activeMapId, requestedStartMs, lessonId);
+    useEffect(() => {
+      if (correctMap && playbackId && correctMap.toLowerCase() !== activeMapId.toLowerCase()) {
+        router.replace(`/maps/${correctMap.toLowerCase()}?${searchParams?.toString() ?? ""}`, { scroll: false });
+      }
+    }, [activeMapId, correctMap, playbackId, router, searchParams]);
     const safeTelemetryEvents = playbackIdentityError ? NO_ITEMS : telemetryEvents;
     const safeCurrentStates = playbackIdentityError ? NO_STATES : currentStates;
     const safeTeamNames = playbackIdentityError ? NO_ITEMS : teamNames;
@@ -220,6 +229,32 @@ const MapShell = memo(({
       setShowHoldSpots(false);
     };
     const [isMenuOpen, setIsMenuOpen] = useState(false);
+    const teamToggle = useRef<HTMLButtonElement>(null);
+    const teamPanel = useRef<HTMLDivElement>(null);
+    useEffect(() => {
+      if (!playbackId || !isMobile || !isMenuOpen) return;
+      const trigger = teamToggle.current;
+      teamPanel.current?.querySelector<HTMLButtonElement>("button")?.focus({ preventScroll: true });
+      const close = (event: KeyboardEvent) => {
+        if (event.key === "Escape") setIsMenuOpen(false);
+        if (["ArrowLeft", "ArrowRight", " ", "?"].includes(event.key)) event.stopPropagation();
+        if (event.key !== "Tab") return;
+        const items = Array.from(teamPanel.current?.querySelectorAll<HTMLElement>(
+          'button:not(:disabled), a[href], input:not(:disabled), select:not(:disabled), [tabindex="0"]'
+        ) ?? []).filter(el => el.getClientRects().length > 0);
+        const first = items[0], last = items.at(-1);
+        if (document.activeElement === (event.shiftKey ? first : last) ||
+          !teamPanel.current?.contains(document.activeElement)) {
+          event.preventDefault();
+          (event.shiftKey ? last : first)?.focus({ preventScroll: true });
+        }
+      };
+      document.addEventListener("keydown", close);
+      return () => {
+        document.removeEventListener("keydown", close);
+        trigger?.focus({ preventScroll: true });
+      };
+    }, [playbackId, isMobile, isMenuOpen]);
     const [showZone, setShowZone] = useState(true);
     const [showCombatDots, setShowCombatDots] = useState(false);
     const [showShotDots, setShowShotDots] = useState(true);
@@ -236,41 +271,54 @@ const MapShell = memo(({
     // 다른 선수를 고르면 직접 줌으로 꺼졌던 자동 줌을 다시 켠다.
     const changeFollowPlayer = useCallback((name: string | null) => {
       setFollowPlayer(name);
-      if (name) setAutoZoom(true);
+      if (name) {
+        setHiddenPlayers(prev => visibleFollow(prev, name));
+        setAutoZoom(true);
+      }
     }, []);
     // Canvas는 playheadRef로 매 프레임 그리므로, 이 객체는 UI 갱신 주기(약 250ms)에만 바뀌게 고정한다.
     const isTelemetryActive = !!playbackId && !playbackIdentityError;
+    const viewQuery = searchParams?.toString() ?? "";
+    const view = useMemo(() => readReplayView(viewQuery, maxTimeMs), [viewQuery, maxTimeMs]);
+    const sampledZones = useMemo(() => normalizeReplayZoneEvents(safeZoneEvents), [safeZoneEvents]);
+    const centerReader = useRef<(() => { lat: number; lng: number }) | null>(null);
+    useEffect(() => {
+      if (!playbackId || !safeTelemetryEvents.length) return;
+      setHiddenPlayers(visibleFollow(view.hidden, new URLSearchParams(viewQuery).get("follow") ?? (rankerLesson ? null : playbackNickname)));
+      setShowZone(view.zone);
+      setLoopRange(view.loop);
+    }, [playbackId, safeTelemetryEvents, view, setLoopRange, viewQuery, rankerLesson, playbackNickname]);
     const telemetryData = useMemo(() => ({
-      isActive: isTelemetryActive, isPlaying, playheadRef: isTelemetryActive ? playheadRef : undefined,
+      centerReader, initialCenter: view.center,
+      isActive: isTelemetryActive, isPlaying, playbackSpeed, playheadRef: isTelemetryActive ? playheadRef : undefined,
       mapName: activeMapId || "Erangel", events: safeTelemetryEvents, currentTimeMs, currentStates: safeCurrentStates,
-      teamNames: safeTeamNames, zoneEvents: safeZoneEvents, showZone, showCombatDots, showShotDots, hiddenPlayers, showPlayerNames, showFlightPath,
+      teamNames: safeTeamNames, zoneEvents: safeZoneEvents, sampledZones, showZone, showCombatDots, showShotDots, hiddenPlayers, showPlayerNames, showFlightPath,
       nickname: playbackNickname, followPlayer, onFollowCancel: cancelFollow, showVision, autoZoom, onAutoZoomCancel: cancelAutoZoom,
     }), [
-      isTelemetryActive, isPlaying, playheadRef, activeMapId, safeTelemetryEvents, currentTimeMs, safeCurrentStates,
-      safeTeamNames, safeZoneEvents, showZone, showCombatDots, showShotDots, hiddenPlayers, showPlayerNames, showFlightPath,
+      view.center, isTelemetryActive, isPlaying, playbackSpeed, playheadRef, activeMapId, safeTelemetryEvents, currentTimeMs, safeCurrentStates,
+      safeTeamNames, safeZoneEvents, sampledZones, showZone, showCombatDots, showShotDots, hiddenPlayers, showPlayerNames, showFlightPath,
       playbackNickname, followPlayer, cancelFollow, showVision, autoZoom, cancelAutoZoom,
     ]);
     const teamEngagements = useMemo(
       () => collectTeamEngagements(safeTelemetryEvents, safeTeamNames),
       [safeTelemetryEvents, safeTeamNames],
     );
+    const deathMs = useMemo(() => {
+      const name = playbackNickname?.trim().toLowerCase();
+      if (!name) return undefined;
+      return safeTelemetryEvents.findLast(ev => ev.type === "kill" && ev.victim?.trim().toLowerCase() === name)?.relativeTimeMs;
+    }, [safeTelemetryEvents, playbackNickname]);
     const fightStarts = useMemo(() => findFightStarts(teamEngagements), [teamEngagements]);
-    const nextFightMs = nextFightSeekMs(fightStarts, currentTimeMs);
+
 
     // lite는 아군 전멸 30초 뒤에서 끝난다. 끝까지 오면 같은 시각부터 full로 경기 끝까지 이어 본다.
-    const squadWipeMs = useMemo(
-      () => (playbackMode === "lite" ? findSquadWipeMs(safeTelemetryEvents, safeTeamNames) : null),
-      [playbackMode, safeTelemetryEvents, safeTeamNames],
-    );
-    // 전멸 뒤 lite에는 다른 선수의 부활 이벤트만 드문드문 남으므로 타임라인은 "전멸 + 30초"에서 끝낸다.
-    const replayEndMs = liteReplayEndMs(playbackMode, squadWipeMs, maxTimeMs);
-    const reachedLiteEnd = !rankerLesson && shouldOfferFullMatch({ mode: playbackMode, squadWipeMs, currentTimeMs, maxTimeMs });
+    const reachedLiteEnd = !loopRange && !rankerLesson && shouldOfferFullMatch({ mode: playbackMode, squadWipeMs, currentTimeMs, maxTimeMs });
     useEffect(() => {
       if (!reachedLiteEnd) return;
       if (isPlaying) setIsPlaying(false);
-      // 링크의 t나 고배속 재생으로 lite 끝을 넘으면 끝 시각으로 맞춘다.
-      if (currentTimeMs > replayEndMs) setCurrentTimeMs(replayEndMs);
-    }, [reachedLiteEnd, isPlaying, setIsPlaying, currentTimeMs, replayEndMs, setCurrentTimeMs]);
+      // 종료 허용 구간에서 멈춰도 다음 재생이 처음부터 시작되도록 끝에 맞춘다.
+      if (currentTimeMs !== maxTimeMs) setCurrentTimeMs(maxTimeMs);
+    }, [reachedLiteEnd, isPlaying, setIsPlaying, currentTimeMs, maxTimeMs, setCurrentTimeMs]);
     const [isFullMatchOfferDismissed, setIsFullMatchOfferDismissed] = useState(false);
     const offerFullMatch = reachedLiteEnd && !isPlaying && !isFullMatchOfferDismissed;
     const warmedFullMatchRef = useRef<string | null>(null);
@@ -290,7 +338,9 @@ const MapShell = memo(({
     const continueFullMatch = () => {
       const query = new URLSearchParams(searchParams?.toString() || "");
       query.set("mode", "full");
-      query.set("t", String(Math.floor(Math.min(currentTimeMs, replayEndMs) / 1000)));
+      setReplayMoment(query, Math.min(playheadRef.current.timeMs, maxTimeMs), playbackSpeed, followPlayer, {
+        center: centerReader.current?.(), hidden: hiddenPlayers, zone: showZone, loop: loopRange,
+      });
       router.replace(`/maps/${activeMapId.toLowerCase()}?${query.toString()}`, { scroll: false });
     };
     const engagedOpponents = useMemo(() => recentOpponents(teamEngagements, currentTimeMs), [teamEngagements, currentTimeMs]);
@@ -298,7 +348,10 @@ const MapShell = memo(({
     const matchPlayerNames = useMemo(() => collectMatchPlayerNames(safeTelemetryEvents), [safeTelemetryEvents]);
     const matchStates = useMemo(() => Object.fromEntries(Object.entries(safeCurrentStates)
       .filter(([, p]: [string, any]) => matchPlayerNames.has(String(p.name || "").trim().toLowerCase()))), [safeCurrentStates, matchPlayerNames]);
-    const alivePlayers = Object.values(matchStates).filter((p: any) => !p.isDead);
+    const observed = Object.values(matchStates);
+    const alivePlayers = observed.filter((p: any) => !p.isDead);
+    // 아직 첫 위치가 없는 참가자도 명단에는 포함한다. 팀 수는 관측이 끝난 뒤 표시한다.
+    const aliveCount = matchPlayerNames.size - (observed.length - alivePlayers.length);
     const aliveTeams = new Set(alivePlayers.map((p: any) => p.teamId)).size;
     const [isInstructionDismissed, setIsInstructionDismissed] = useState(false);
 
@@ -317,10 +370,17 @@ const MapShell = memo(({
       setIsInstructionDismissed(false);
     }, [activeMode]);
 
-    // 다른 경기나 선수로 바뀌면 따라가기를 해제한다.
+    // follow=는 사용자가 직접 추적을 끈 상태다. 생략한 일반 전적 링크만 검색 선수를 따라간다.
+    const requestedFollow = (searchParams?.get("follow") ?? (rankerLesson ? null : playbackNickname))?.trim().toLowerCase();
+    const requestedSpeed = Number(searchParams?.get("speed"));
     useEffect(() => {
-      setFollowPlayer(null);
-    }, [playbackId, playbackNickname]);
+      if (REPLAY_SPEEDS.includes(requestedSpeed)) setPlaybackSpeed(requestedSpeed);
+    }, [requestedSpeed, setPlaybackSpeed]);
+    useEffect(() => {
+      const found = requestedFollow && safeTelemetryEvents.find(e =>
+        e.type === "position" && e.name?.toLowerCase() === requestedFollow);
+      setFollowPlayer(found ? found.name ?? null : null);
+    }, [playbackId, playbackNickname, requestedFollow, safeTelemetryEvents]);
 
     const mapScale = metersPerUnit(activeMapId) * 8192 / imageWidth;
     const pxPerMeter = 1 / mapScale;
@@ -390,7 +450,7 @@ const MapShell = memo(({
 
         <div className="flex-1 flex overflow-hidden relative bg-[#0a0a0a]">
           {/* Left: Map Area */}
-          <div className="flex-1 flex flex-col relative min-w-0">
+          <div inert={!!playbackId && isMobile && isMenuOpen} className="flex-1 flex flex-col relative min-w-0">
             <HomeNotice />
 
             {/* 구형 상태바 제거됨 */}
@@ -678,11 +738,11 @@ const MapShell = memo(({
                   <div className="bg-black/80 backdrop-blur-md px-3 py-1 rounded-full border border-white/10 shadow-2xl flex items-center gap-2.5 text-[11px] font-bold whitespace-nowrap">
                     <span className="font-mono text-white">{formatTime(currentTimeMs)}</span>
                     <span className="w-px h-3 bg-white/15" />
-                    <span className="text-[#F2A900]">생존 {alivePlayers.length}<span className="text-gray-400 font-medium"> · {aliveTeams}팀</span></span>
+                    <span className="text-[#F2A900]">생존 {aliveCount}{observed.length === matchPlayerNames.size && <span className="text-gray-400 font-medium"> · {aliveTeams}팀</span>}</span>
                     {safeZoneEvents.length > 0 && (
                       <>
                         <span className="w-px h-3 bg-white/15" />
-                        <ZoneStatus currentTimeMs={currentTimeMs} zoneEvents={safeZoneEvents} />
+                        <ZoneStatus zones={sampledZones} currentTimeMs={currentTimeMs} zoneEvents={safeZoneEvents} />
                       </>
                     )}
                   </div>
@@ -707,6 +767,7 @@ const MapShell = memo(({
                 {isMobile && (
                   <button 
                     onClick={() => setIsMenuOpen(!isMenuOpen)}
+                    ref={teamToggle}
                     aria-label={rankerLesson ? "전술 해설 열기" : "팀 목록 열기"}
                     aria-expanded={isMenuOpen}
                     className="absolute top-4 right-4 z-[2000] pointer-events-auto flex items-center justify-center gap-1 min-w-11 h-11 px-2 bg-black/80 backdrop-blur-md border border-white/10 rounded-xl text-[#F2A900]"
@@ -737,21 +798,37 @@ const MapShell = memo(({
                 )}
 
                 {/* 하단 플레이어 컨트롤러 */}
-                <div className={`absolute ${isMobile ? 'bottom-20' : 'bottom-6'} left-1/2 -translate-x-1/2 z-[1000] w-full max-w-2xl px-4`}>
+                <div className={`peer absolute ${isMobile ? 'bottom-20 [@media(max-height:480px)]:bottom-14' : 'bottom-6 [@media(max-height:480px)]:bottom-0'} left-1/2 -translate-x-1/2 z-[1000] w-full max-w-2xl px-4`}>
                   <TelemetryPlayer
+                    onRetry={playbackIdentityError ? undefined : retryTelemetry}
+                    getMomentMs={() => Math.min(playheadRef.current.timeMs, maxTimeMs)}
                     events={safeTelemetryEvents} teamNames={safeTeamNames} isPlaying={isPlaying} setIsPlaying={setIsPlaying} playbackSpeed={playbackSpeed}
                     setPlaybackSpeed={setPlaybackSpeed} currentTimeMs={currentTimeMs} setCurrentTimeMs={setCurrentTimeMs}
-                    maxTimeMs={replayEndMs} loading={telemetryLoading} error={playbackIdentityError || telemetryError} showZone={showZone}
+                    maxTimeMs={maxTimeMs} loading={telemetryLoading} error={playbackIdentityError || telemetryError} showZone={showZone}
                     onToggleZone={() => setShowZone(!showZone)} showCombatDots={showCombatDots}
                     onToggleCombatDots={() => setShowCombatDots(!showCombatDots)} showShotDots={showShotDots}
                     onToggleShotDots={() => setShowShotDots(!showShotDots)} hiddenPlayers={hiddenPlayers}
-                    onTogglePlayer={(n) => setHiddenPlayers(prev => prev.includes(n) ? prev.filter(x => x !== n) : [...prev, n])}
+                    onTogglePlayer={(n) => {
+                      if (followPlayer?.toLowerCase() === n.toLowerCase()) cancelFollow();
+                      setHiddenPlayers(prev => {
+                        const rest = visibleFollow(prev, n);
+                        return rest.length === prev.length ? [...prev, n] : rest;
+                      });
+                    }}
+                    onShowAll={() => setHiddenPlayers([])}
                     showPlayerNames={showPlayerNames} onTogglePlayerNames={() => setShowPlayerNames(!showPlayerNames)}
                     showFlightPath={showFlightPath} onToggleFlightPath={() => setShowFlightPath(!showFlightPath)}
                     showVision={showVision} onToggleVision={() => setShowVision(!showVision)}
                     autoZoom={autoZoom} onToggleAutoZoom={() => setAutoZoom(!autoZoom)}
                     followPlayer={followPlayer} onFollowPlayerChange={changeFollowPlayer}
-                    nextFightMs={nextFightMs} onNextFight={() => { if (nextFightMs !== null) setCurrentTimeMs(nextFightMs); }}
+                    loopRange={loopRange} setLoopRange={setLoopRange}
+                    deathMs={deathMs} fightStarts={fightStarts}
+                    getCenter={() => centerReader.current?.()}
+                    on3D={playbackPlatform && playbackNickname && !rankerLesson && resolve3DMapCapability(activeMapId)
+                      ? () => router.push(replayViewUrl(null, playbackId, playbackNickname, playbackPlatform,
+                        Math.min(playheadRef.current.timeMs, maxTimeMs), playbackSpeed, followPlayer, {
+                          center: centerReader.current?.(), hidden: hiddenPlayers, zone: showZone, loop: loopRange,
+                        })) : undefined}
                     onClose={() => {
                       if (rankerLesson) { router.push("/learn"); return; }
                       const p = new URLSearchParams(searchParams?.toString() || "");
@@ -762,14 +839,15 @@ const MapShell = memo(({
                       p.delete("lesson");
                       p.delete("scene");
                       p.delete("t");
+                      p.delete("speed");
+                      p.delete("follow");
+                      for (const key of ["center", "loop", "hide", "zone"]) p.delete(key);
                       router.push(`/maps/${(activeMapId || "Erangel").toLowerCase()}?${p.toString()}`);
                     }}
                   />
                 </div>
                 {safeTelemetryEvents.length > 0 && (
-                  <div className={isMobile ? "translate-y-[-60px]" : ""}>
-                    <KillFeed events={safeTelemetryEvents} currentTimeMs={currentTimeMs} teamNames={safeTeamNames} playbackSpeed={playbackSpeed} />
-                  </div>
+                  <KillFeed events={safeTelemetryEvents} currentTimeMs={currentTimeMs} teamNames={safeTeamNames} playbackSpeed={isPlaying ? playbackSpeed : 1} />
                 )}
               </>
             )}
@@ -777,7 +855,9 @@ const MapShell = memo(({
 
           {/* Right Sidebar (모바일에서는 오버레이 형태로 전환) */}
           {playbackId && (
-            <div className={`
+            <div ref={teamPanel} role={isMobile ? "dialog" : undefined}
+              aria-modal={isMobile && isMenuOpen || undefined}
+              aria-label={rankerLesson ? "전술 해설" : "팀 목록"} inert={!!isMobile && !isMenuOpen} className={`
               ${isMobile 
                 ? `absolute inset-y-0 right-0 z-[3000] transition-transform duration-300 ${isMenuOpen ? 'translate-x-0' : 'translate-x-full'}` 
                 : 'relative'
@@ -796,7 +876,7 @@ const MapShell = memo(({
                   onSelect={selectLessonScene} onClose={() => setIsMenuOpen(false)}
                   onRetry={() => window.location.reload()}
                 />
-              ) : <TelemetrySidebar currentStates={matchStates} engagedOpponents={engagedOpponents} followPlayer={followPlayer} />}
+              ) : <TelemetrySidebar onClose={isMobile ? () => setIsMenuOpen(false) : undefined} currentStates={matchStates} engagedOpponents={engagedOpponents} followPlayer={followPlayer} />}
             </div>
           )}
         </div>
@@ -867,29 +947,16 @@ const MapShell = memo(({
 
 MapShell.displayName = "MapShell";
 
-const ZoneStatus = ({ currentTimeMs, zoneEvents }: { currentTimeMs: number, zoneEvents: any[] }) => {
+const ZoneStatus = ({ currentTimeMs, zoneEvents, zones }: { currentTimeMs: number, zoneEvents: any[], zones: ReturnType<typeof normalizeReplayZoneEvents> }) => {
   if (!zoneEvents || zoneEvents.length === 0) return null;
 
-  let currentZone = zoneEvents[0];
-  let isMoving = false;
+  const index = zones.findLastIndex(z => z.t <= currentTimeMs);
+  if (index < 0) return null;
+  const currentZone = zoneEvents.findLast(z => z.relativeTimeMs <= currentTimeMs);
+  const isMoving = zoneShrinking(zones[index], zones[index + 1]);
+  if (!currentZone || currentZone.phase === 0) return <span>첫 안전구역 발표 전</span>;
 
-  for (let i = 0; i < zoneEvents.length; i++) {
-    if (zoneEvents[i].relativeTimeMs <= currentTimeMs) {
-      currentZone = zoneEvents[i];
-      if (i > 0) {
-        const prev = zoneEvents[i - 1];
-        if (currentZone.blueRadius < prev.blueRadius - 1) {
-          isMoving = true;
-        } else {
-          isMoving = false;
-        }
-      }
-    } else {
-      break;
-    }
-  }
-
-  let phaseEndTime = currentZone.relativeTimeMs;
+  let phaseEndTime = zones[index].t;
   // [V58.0] 현재 시간까지의 데이터 중 가장 높은 페이즈를 선택 (명시적 필드 + 폴백)
   let phase = zoneEvents.length > 0 ? 1 : 0;
   let lastWhite = zoneEvents[0]?.whiteRadius || 0;
@@ -914,20 +981,10 @@ const ZoneStatus = ({ currentTimeMs, zoneEvents }: { currentTimeMs: number, zone
     }
   }
   
-  for (let i = 0; i < zoneEvents.length; i++) {
-    const z = zoneEvents[i];
-    if (z.relativeTimeMs > currentTimeMs) {
-      if (!isMoving) {
-        if (z.blueRadius < currentZone.blueRadius - 1) {
-          phaseEndTime = z.relativeTimeMs;
-          break;
-        }
-      } else {
-        if (z.blueRadius - z.whiteRadius < 1 || (i > 0 && z.blueRadius >= zoneEvents[i - 1].blueRadius)) {
-          phaseEndTime = z.relativeTimeMs;
-          break;
-        }
-      }
+  for (let i = index + 1; i < zones.length; i++) {
+    if (zoneShrinking(zones[i], zones[i + 1]) !== isMoving) {
+      phaseEndTime = zones[i].t;
+      break;
     }
   }
 

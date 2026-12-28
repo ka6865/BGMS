@@ -1,5 +1,10 @@
 "use client";
 
+import { hitWindowMs, lastReplayEvent } from "@/lib/replay/orderedEvents";
+import { advanceReplayTime, type ReplayLoop } from "@/lib/replay/replayShortcuts";
+import { toCalibratedCoords } from "@/utils/coordinate";
+import { REPLAY_SPEEDS } from "@/hooks/useReplayKeys";
+import { visibleFollow, readReplayView, replayViewUrl } from "@/lib/pubg-analysis/replay3dRequest";
 import React, { useCallback, useEffect, useMemo, useRef, useState, Suspense } from "react";
 import { useSearchParams, useRouter } from "next/navigation";
 import * as THREE from "three";
@@ -15,46 +20,51 @@ import {
   useLatestTelemetryRequest,
   type TelemetryRequestToken,
 } from "@/hooks/useLatestTelemetryRequest";
-import { fetchTelemetryPayload } from "@/lib/pubg-analysis/fetchTelemetryPayload";
+import { fetchTelemetryPayload, TelemetryFetchError } from "@/lib/pubg-analysis/fetchTelemetryPayload";
 import {
   resolveReplay3DRequest,
   parseReplayStartMs,
   resolveReplaySeekMs,
   type Replay3DRequest,
 } from "@/lib/pubg-analysis/replay3dRequest";
-import { shouldUseSingleTileFallback } from "@/lib/replay/tile-load";
+import { loadReplayTile, shouldUseSingleTileFallback } from "@/lib/replay/tile-load";
 import {
   get3DReplayUnsupportedMessage,
   resolve3DMapCapability,
   type Supported3DMapId,
 } from "@/lib/replay/mapCapabilities";
 import {
+  awaitingReplayPosition,
+  nextRenderDeadline,
   getActiveDeathTime,
   createBuildingIndex,
   findWaypointSegment,
   getHeadingAt,
-  getReplayMaxTime,
+  getReplayMaxTime, isTransportPlane, isAirplane, flightElevation,
   interpolateSmooth,
   isGroggyAt,
   joinVehicleCluster,
-  lowerBoundByTime,
   matchCarePackageLandings,
   normalizeReplayZoneEvents,
+  sampleReplayZone,
   sampleTerrainHeight,
   shouldMarkPlayerDeadFromHealth,
   type ReplayZoneEvent,
   type TerrainGrid,
   type VehicleCluster,
 } from "@/lib/replay/replay3dHelpers";
-import { heightmapElevationMeters, heightmapUrl, threeToHeightmapPixel } from "@/lib/heightmapCoords";
+import { packHeightRows, readHeight, heightmapUrl, threeToHeightmapPixel } from "@/lib/heightmapCoords";
+import { collectTeamEngagements, findFightStarts, replayFeedWindowMs } from "@/lib/replay/replayEngagements";
+import { buildVehicleTracks, vehicleAt, approachDeath, buildReplayTracks, sampleCombatSegment, samplePosition } from "@/lib/replay/replayInterpolation";
 import { MAX_POSITION_INTERPOLATION_GAP_MS } from "@/lib/pubg-analysis/telemetryContract";
-import { isCombatDamageCause } from "@/lib/pubg-analysis/replayEventKinds";
+import { distinctDamagePlayers, isCombatDamage } from "@/lib/pubg-analysis/replayEventKinds";
 import { SQUAD_COLORS, enemyTeamColor } from "@/lib/replay/squadColors";
 import { metersPerUnit } from "@/lib/replay/replayCamera";
 
 // PUBG 맵 크기 상수 (cm)
 const THREE_MAP_SIZE = 100; // Three.js 공간 상의 가로세로 크기
 const MOBILE_QUERY = "(max-width: 767px)";
+const COMPACT_QUERY = `${MOBILE_QUERY}, (max-height: 480px)`;
 const MOBILE_TERRAIN_SEGMENTS = 128;
 const DESKTOP_TERRAIN_SEGMENTS = 256;
 const MOBILE_RENDER_FPS = 30;
@@ -68,9 +78,6 @@ const CARE_PACKAGE_MARKER_SIZE = 0.02;
 // 따라가는 선수 주변의 적만 이름을 띄워 화면이 이름표로 덮이지 않게 한다.
 const ENEMY_LABEL_RANGE_M = 300;
 const TRACER_POOL_SIZE = 48;
-const TRACER_DURATION_MS = 400;
-// 배속이 높아도 명중선이 화면에 이만큼(실제 시간)은 남도록 경기 시간 기준 유지 시간을 늘린다.
-const TRACER_SCREEN_MS = 500;
 // 이보다 빠른 위치 변화(약 200m/s, 8km 맵 기준)는 순간이동으로 보고 곡선 보간에 쓰지 않는다.
 const SMOOTHING_MAX_UNITS_PER_MS = 0.2;
 // 카메라가 따라가는 대상과 이 거리(Three 단위) 넘게 떨어지면 부드럽게 옮기지 않고 바로 맞춘다.
@@ -113,14 +120,6 @@ const getRenderProfile = (): RenderProfile => {
     textureAnisotropy: isMobile ? 2 : 8,
     targetFps: isMobile ? MOBILE_RENDER_FPS : DESKTOP_RENDER_FPS
   };
-};
-
-const convertTo3D = (x: number, y: number, z: number = 0, altitudeScale: number = 0.02) => {
-  const threeX = (x / 8192) * THREE_MAP_SIZE - THREE_MAP_SIZE / 2;
-  const threeZ = (y / 8192) * THREE_MAP_SIZE - THREE_MAP_SIZE / 2;
-  // 고도(z) 미터 단위를 altitudeScale 비율로 축소 적용하여 붕 떠 있는 괴리감 해결
-  const threeY = z * altitudeScale;
-  return new THREE.Vector3(threeX, threeY, threeZ);
 };
 
 type MarkerShape = "foot" | "vehicle" | "plane" | "groggy" | "dead" | "carePackage";
@@ -260,14 +259,10 @@ async function buildHighResTileTexture(mapName: string): Promise<HTMLCanvasEleme
       const destY = row * TILE_PX;
 
       promises.push(
-        new Promise<boolean>((resolve) => {
-          const img = new Image();
-          img.onload = () => {
-            ctx.drawImage(img, destX, destY, TILE_PX, TILE_PX);
-            resolve(true);
-          };
-          img.onerror = () => resolve(false);
-          img.src = url;
+        loadReplayTile(url).then(img => {
+          if (!img) return false;
+          ctx.drawImage(img, destX, destY, TILE_PX, TILE_PX);
+          return true;
         })
       );
     }
@@ -318,13 +313,6 @@ const createPlaneModel = (): THREE.Group => {
   return model;
 };
 
-// 비상호출 수송 비행기 판정 헬퍼 함수
-const isAirplane = (vehicleId: string | null | undefined): boolean => {
-  if (!vehicleId) return false;
-  const lower = vehicleId.toLowerCase();
-  return lower.includes("emergency") || lower.includes("plane") || lower.includes("flight") || lower.includes("air");
-};
-
 const disposeObject = (object: THREE.Object3D) => {
   object.traverse((child) => {
     if (child instanceof THREE.Sprite) {
@@ -351,6 +339,8 @@ function Replay3DContent() {
   const qMatchId = searchParams.get("matchId");
   const qPlatform = searchParams.get("platform");
   // Overwolf Companion 세션 타임라인에서 특정 교전 시점으로 진입할 때 넘어오는 초 단위 값.
+  const requestedFollow = searchParams.get("follow");
+  const requestedSpeed = Number(searchParams.get("speed"));
   const qStartSeconds = searchParams.get("t");
   const demoRequest = qNickname === null && qMatchId === null && qPlatform === null
     ? resolveReplay3DRequest({ matchId: null, nickname: null, platform: null })
@@ -362,6 +352,8 @@ function Replay3DContent() {
   const [platform, setPlatform] = useState(qPlatform ?? demoRequest?.platform ?? "");
   
   const [isLoading, setIsLoading] = useState(false);
+  const [canRetry, setCanRetry] = useState(false);
+  const [webglFailed, setWebglFailed] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   // 쿼리 없이 진입한 데모 매치인지 여부.
   // 데모 매치 텔레메트리는 PUBG 보존 기간이 지나면 조회할 수 없어 안내 문구를 구분한다.
@@ -371,18 +363,30 @@ function Replay3DContent() {
   const [players, setPlayers] = useState<PlayerTrajectory[]>([]);
   const [zones, setZones] = useState<ZoneState[]>([]);
   const [maxTimeMs, setMaxTimeMs] = useState(300000); // 5분 기본값
+  const viewQuery = searchParams.toString();
+  const view = useMemo(() => readReplayView(viewQuery, maxTimeMs), [viewQuery, maxTimeMs]);
   const [selectedMap, setSelectedMap] = useState<Supported3DMapId | null>(null);
+  const convertTo3D = useMemo(() => {
+    const [lat, dx] = toCalibratedCoords(0, 0, selectedMap ?? "unknown");
+    const unit = THREE_MAP_SIZE / 8192;
+    return (x: number, y: number, z = 0, scale = 0.02) =>
+      new THREE.Vector3((x + dx - 4096) * unit, z * scale, (y + 4096 - lat) * unit);
+  }, [selectedMap]);
   
   // 프리미엄 기능 관련 상태
+  const [fightStarts, setFightStarts] = useState<number[]>([]);
   const [damageEvents, setDamageEvents] = useState<any[]>([]);
   const [carePackages, setCarePackages] = useState<any[]>([]);
 
   // 플레이백 상태
   const [isPlaying, setIsPlaying] = useState(false);
   const [currentTimeMs, setCurrentTimeMs] = useState(0);
-  const [playbackSpeed, setPlaybackSpeed] = useState(2);
+  const [loopRange, setLoopRange] = useState<ReplayLoop | null>(null);
+  const [playbackSpeed, setPlaybackSpeed] = useState(1);
   const [showBluezone, setShowBluezone] = useState(true);
   const [showTrajectories, setShowTrajectories] = useState(true);
+  const [tileFailed, setTileFailed] = useState(false);
+  const retryTiles = useRef<(() => void) | null>(null);
   const [isMapLoading, setIsMapLoading] = useState(false);
   const [altitudeScale, setAltitudeScale] = useState(0.015);
   // 플레이어별 개별 표시 토글 (이름 Set)
@@ -390,6 +394,7 @@ function Replay3DContent() {
   // 현재 카메라가 고정 추적 중인 플레이어 닉네임
   const [trackingPlayer, setTrackingPlayer] = useState<string | null>(null);
   // 사이드바 접기/펼치기 (모바일 대응)
+  const [isNarrow, setIsNarrow] = useState(false);
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
   const [showNames, setShowNames] = useState(true);
 
@@ -401,10 +406,12 @@ function Replay3DContent() {
   const animationFrameIdRef = useRef<number | null>(null);
   const controlsRef = useRef<OrbitControls | null>(null);
   const heightmapDataRef = useRef<{
-    pixels: Uint8ClampedArray;
+    pixels: Uint8Array; valid: Uint8Array;
     width: number;
     height: number;
   } | null>(null);
+  // 지형·건물은 미터 높이로 한 번만 만들고 월드 Y축만 확대한다.
+  const terrainGroupRef = useRef<THREE.Group | null>(null);
   const terrainGridRef = useRef<TerrainGrid | null>(null);
   // 맵 좌표가 건물 안인지 묻는 함수. 옥상 선수를 지면에 붙이지 않는 데 쓴다.
   const buildingIndexRef = useRef<((x: number, y: number) => boolean) | null>(null);
@@ -439,14 +446,18 @@ function Replay3DContent() {
   } = useLatestTelemetryRequest();
 
   const resetReplayState = useCallback(() => {
+    setCanRetry(false);
+    setWebglFailed(false);
     setSelectedMap(null);
     setPlayers([]);
     setZones([]);
+    setFightStarts([]);
     setDamageEvents([]);
     setCarePackages([]);
     setMaxTimeMs(0);
     setIsPlaying(false);
     setIsMapLoading(false);
+    setLoopRange(null);
     setCurrentTimeMs(0);
     setHiddenPlayers(new Set());
     setTrackingPlayer(null);
@@ -457,22 +468,45 @@ function Replay3DContent() {
 
 
   useEffect(() => {
-    const applyViewportMode = () => {
-      const isMobile = window.matchMedia(MOBILE_QUERY).matches;
-      setIsSidebarOpen((prev) => (isMobile ? false : prev));
-    };
-
+    const mobile = window.matchMedia(COMPACT_QUERY);
+    const narrow = window.matchMedia(MOBILE_QUERY);
+    const syncWidth = () => setIsNarrow(narrow.matches);
+    syncWidth();
+    narrow.addEventListener("change", syncWidth);
+    const applyViewportMode = () => setIsSidebarOpen(!mobile.matches);
     applyViewportMode();
-    window.addEventListener("resize", applyViewportMode);
-    return () => window.removeEventListener("resize", applyViewportMode);
+    mobile.addEventListener("change", applyViewportMode);
+    return () => {
+      mobile.removeEventListener("change", applyViewportMode);
+      narrow.removeEventListener("change", syncWidth);
+    };
   }, []);
 
   useEffect(() => {
+    if (!isSidebarOpen || !isNarrow) return;
+    const trigger = containerRef.current?.querySelector<HTMLButtonElement>('[title="패널 닫기"], [title="패널 열기"]');
+    document.querySelector<HTMLButtonElement>("[data-sidebar-close]")?.focus({ preventScroll: true });
+    const close = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        setIsSidebarOpen(false);
+      }
+    };
+    window.addEventListener("keydown", close);
+    return () => {
+      window.removeEventListener("keydown", close);
+      trigger?.focus({ preventScroll: true });
+    };
+  }, [isNarrow, isSidebarOpen]);
+
+  useEffect(() => {
     isPlayingRef.current = isPlaying;
+    renderStateVersionRef.current += 1;
   }, [isPlaying]);
 
   useEffect(() => {
     playbackSpeedRef.current = playbackSpeed;
+    renderStateVersionRef.current += 1;
   }, [playbackSpeed]);
 
   useEffect(() => {
@@ -497,12 +531,22 @@ function Replay3DContent() {
 
     if (target === null) return;
 
+    setLoopRange(view.loop);
+    setShowBluezone(view.zone);
+
     setCurrentTimeMs(target);
     currentTimeRef.current = target;
-  }, [qStartSeconds, maxTimeMs, players.length]);
+  }, [qStartSeconds, maxTimeMs, players.length, view]);
 
   useEffect(() => {
-    currentTimeRef.current = currentTimeMs;
+    const hidden = new Set(view.hidden.map(name => name.trim().toLowerCase()));
+    setHiddenPlayers(new Set(players.filter(p => hidden.has(p.name.toLowerCase())).map(p => p.name)));
+  }, [players, view]);
+  useEffect(() => {
+    if (trackingPlayer) setHiddenPlayers(prev => new Set(visibleFollow([...prev], trackingPlayer)));
+  }, [players, view, trackingPlayer]);
+
+  useEffect(() => {
     renderStateVersionRef.current += 1;
   }, [currentTimeMs, players, zones, showBluezone, showTrajectories, altitudeScale, damageEvents, carePackages, trackingPlayer, hiddenPlayers, showNames]);
 
@@ -539,6 +583,8 @@ function Replay3DContent() {
       const teamNames = data.teamNames || [targetNickname];
 
       // 1) 전체 플레이어 이름 추출 및 적군/아군 동선 구분
+      const tracks = buildReplayTracks(events);
+      const vehicles = buildVehicleTracks(events);
       const parsedPlayers: PlayerTrajectory[] = [];
       const lowerTeamNames = new Set((teamNames || []).map((n: string) => n.trim().toLowerCase()));
 
@@ -566,25 +612,21 @@ function Replay3DContent() {
         }
       });
 
-      const allPlayerNames = new Set<string>();
+      const positionsByName = new Map<string, any[]>();
       events.forEach((ev: any) => {
         const type = ev._T || ev.type || "";
         const pName = ev.name || ev.character?.name;
         if ((type === "position" || type === "LogPlayerPosition") && pName) {
-          allPlayerNames.add(pName.trim());
+          const key = pName.trim().toLowerCase();
+          const positions = positionsByName.get(key) ?? [];
+          positions.push(ev);
+          positionsByName.set(key, positions);
         }
       });
 
-      allPlayerNames.forEach((name) => {
-        const lowerName = name.toLowerCase();
+      positionsByName.forEach((posEvs, lowerName) => {
+        const name = (posEvs[0].name || posEvs[0].character.name).trim();
         const isTeam = lowerTeamNames.has(lowerName);
-
-        const posEvs = events.filter((ev: any) => {
-          const type = ev._T || ev.type || "";
-          const pName = (ev.name || ev.character?.name || "").trim().toLowerCase();
-          return (type === "position" || type === "LogPlayerPosition") && pName === lowerName;
-        });
-
         if (posEvs.length > 0) {
           const waypoints = posEvs.map((ev: any) => {
             const loc = ev.location || ev;
@@ -592,7 +634,7 @@ function Replay3DContent() {
               t: ev.relativeTimeMs || 0,
               x: loc.x ?? 0,
               y: loc.y ?? 0,
-              z: loc.z ?? 0,
+              z: Number.isFinite(loc.z) ? loc.z : undefined,
               vehicleId: ev.vehicleId || null,
               vehicleUniqueId: ev.vehicleUniqueId || null,
               health: ev.health ?? ev.character?.health ?? 100
@@ -620,6 +662,8 @@ function Replay3DContent() {
               name,
               color,
               waypoints,
+              vehicles: vehicles.get(lowerName),
+              track: tracks.get(lowerName)?.length ? tracks.get(lowerName) : waypoints,
               isTeam,
               teamId,
               deathTimeMs: dTimes.length > 0 ? dTimes[dTimes.length - 1] : null,
@@ -637,9 +681,9 @@ function Replay3DContent() {
       // 3) 전체 재생 시간 산출
       // 3) 총탄 트레이서용 데미지 공격/피해 및 전투 이벤트 필터링
       const parsedDamageEvs = events.filter((ev: any) => 
-        // 트레이서는 실제 총격 등 교전 피해만 그린다. 자기 피해·출혈·자기장, 폭발·화염(탄도가 아님)은 제외한다.
-        (ev.type === "damage" && ev.attackerX != null && ev.attackerName !== ev.victimName
-          && isCombatDamageCause(ev.cause) && !["grenade", "explosion", "fire"].includes(ev.cause)) ||
+        // 교전 카메라는 양수 피해를, 아래 트레이서는 그중 총격만 사용한다.
+        (ev.type === "damage" && distinctDamagePlayers(ev.attackerName, ev.victimName)
+          && isCombatDamage(ev.damage, ev.cause)) ||
         ev.type === "kill" ||
         ev.type === "groggy" ||
         ev.type === "revive"
@@ -667,25 +711,29 @@ function Replay3DContent() {
       });
 
       // 5) 전체 재생 시간 산출 (입력 이벤트 순서에 의존하지 않음)
-      const finalMaxTime = getReplayMaxTime(events);
+      const finalMaxTime = Math.max(data.matchEndMs ?? 0, getReplayMaxTime(events, 0), getReplayMaxTime(data.zoneEvents as any[], 0));
 
       if (!isCurrent(request)) return;
       setSelectedMap(mapCapability.id);
       setPlayers(parsedPlayers);
       setZones(parsedZones);
+      setFightStarts(findFightStarts(collectTeamEngagements(events, teamNames)));
       setDamageEvents(parsedDamageEvs);
       setCarePackages(parsedCarePackages);
       setMaxTimeMs(finalMaxTime);
       // 검색한 선수를 기본으로 따라간다.
       const lowerNickname = targetNickname.trim().toLowerCase();
-      setTrackingPlayer(
-        parsedPlayers.find((p) => p.name.toLowerCase() === lowerNickname)?.name
+      if (REPLAY_SPEEDS.includes(requestedSpeed)) setPlaybackSpeed(requestedSpeed);
+      setTrackingPlayer(requestedFollow !== null
+        ? parsedPlayers.find(p => p.name.toLowerCase() === requestedFollow.toLowerCase())?.name ?? null
+        : parsedPlayers.find((p) => p.name.toLowerCase() === lowerNickname)?.name
           ?? parsedPlayers.find((p) => p.isTeam)?.name
           ?? null,
       );
 
     } catch (error: unknown) {
       if (!isCurrent(request)) return;
+      setCanRetry(error instanceof TelemetryFetchError && error.retryable);
       setErrorMsg(error instanceof Error ? error.message : "텔레메트리 요청에 실패했습니다.");
     } finally {
       if (isCurrent(request)) {
@@ -693,7 +741,7 @@ function Replay3DContent() {
         completeRequest(request);
       }
     }
-  }, [completeRequest, isCurrent]);
+  }, [completeRequest, isCurrent, requestedSpeed, requestedFollow]);
 
   const startTelemetryRequest = useCallback((target: Replay3DRequest) => {
     const request = beginRequest();
@@ -735,13 +783,13 @@ function Replay3DContent() {
     const data = heightmapDataRef.current;
     if (!data) return null;
     const pixel = threeToHeightmapPixel(threeX, threeZ, THREE_MAP_SIZE, data.width, data.height);
-    return heightmapElevationMeters(data.pixels[(pixel.y * data.width + pixel.x) * 4]);
+    return readHeight(data, pixel.y * data.width + pixel.x);
   }, []);
 
   const getTerrainHeight = useCallback((threeX: number, threeZ: number): number => {
     // 1) 3D 지형 메쉬와 동일한 격자 기준의 이중 선형 보간 캐시가 있는 경우 우선 사용
     if (terrainGridRef.current) {
-      return sampleTerrainHeight(terrainGridRef.current, threeX, threeZ, THREE_MAP_SIZE);
+      return sampleTerrainHeight(terrainGridRef.current, threeX, threeZ, THREE_MAP_SIZE) * altitudeScale;
     }
     // 2) 폴백: 캐시가 아직 로드되지 않은 경우 하이트맵 픽셀을 직접 쿼리
     const ground = getGroundMeters(threeX, threeZ);
@@ -750,6 +798,7 @@ function Replay3DContent() {
 
   // 2. 플레이어 위치 및 차량 탑승 상태 보간 계산 함수
   type InterpolatedPlayerState = {
+    elevation?: number;
     position: THREE.Vector3;
     vehicleId: string | null;
     // 탑승자 묶기에 쓰는 키. 차량 인스턴스 ID가 없으면 차종 이름을 쓴다.
@@ -773,7 +822,7 @@ function Replay3DContent() {
     }
     if (time <= pts[0].t) {
       return { 
-        position: convertTo3D(pts[0].x, pts[0].y, pts[0].z, altitudeScale),
+        elevation: pts[0].z, position: convertTo3D(pts[0].x, pts[0].y, pts[0].z, altitudeScale),
         vehicleId: pts[0].vehicleId || null,
         vehicleKey: pts[0].vehicleUniqueId || pts[0].vehicleId || null,
         vehicleUniqueId: pts[0].vehicleUniqueId || null,
@@ -783,8 +832,9 @@ function Replay3DContent() {
     }
     if (time >= pts[pts.length - 1].t) {
       const last = pts[pts.length - 1];
+      const z = flightElevation(pts, pts.length - 1, MAX_POSITION_INTERPOLATION_GAP_MS);
       return {
-        position: convertTo3D(last.x, last.y, last.z, altitudeScale),
+        elevation: z, position: convertTo3D(last.x, last.y, z, altitudeScale),
         vehicleId: last.vehicleId || null,
         vehicleKey: last.vehicleUniqueId || last.vehicleId || null,
         vehicleUniqueId: last.vehicleUniqueId || null,
@@ -799,17 +849,21 @@ function Replay3DContent() {
     if (p2) {
       // 재배치 같은 긴 공백은 2D 리플레이와 같은 기준으로 잇지 않고 이전 위치에 머문다.
       // 수송기 탑승도 순간이동이라 대기 장소에서 수송기까지 잇지 않는다.
-      const isBoarding = !isAirplane(p1.vehicleId) && isAirplane(p2.vehicleId);
+      const isBoarding = !isTransportPlane(p1.vehicleId) && isTransportPlane(p2.vehicleId);
       const ratio = (p2.t - p1.t > MAX_POSITION_INTERPOLATION_GAP_MS || isBoarding) && time < p2.t ? 0 : (time - p1.t) / (p2.t - p1.t);
-      const { x, y, z } = ratio === 0
+      const smooth = ratio === 0
         ? p1
         : interpolateSmooth(pts, i, time, MAX_POSITION_INTERPOLATION_GAP_MS, SMOOTHING_MAX_UNITS_PER_MS);
+      const { x, y } = isBoarding ? smooth : sampleCombatSegment(player.track, p1.t, p2.t, time) ?? smooth;
+      const current = time >= p2.t ? i + 1 : i;
+      const z = smooth.z ?? (isAirplane(pts[current].vehicleId)
+        ? flightElevation(pts, current, MAX_POSITION_INTERPOLATION_GAP_MS) : undefined);
       // Health is an observation, not a continuously interpolated value.
       // Use the most recent sample at or before the current frame so a
       // pre-redeploy zero cannot bleed into the next life.
       const healthSample = time >= p2.t ? p2 : p1;
       return {
-        position: convertTo3D(x, y, z, altitudeScale),
+        elevation: z, position: convertTo3D(x, y, z, altitudeScale),
         vehicleId: (ratio >= 0.5 ? p2.vehicleId : p1.vehicleId) || null,
         vehicleKey: (ratio >= 0.5 ? (p2.vehicleUniqueId || p2.vehicleId) : (p1.vehicleUniqueId || p1.vehicleId)) || null,
         vehicleUniqueId: (ratio >= 0.5 ? p2.vehicleUniqueId : p1.vehicleUniqueId) || null,
@@ -818,41 +872,16 @@ function Replay3DContent() {
       };
     }
     return {
-      position: convertTo3D(pts[0].x, pts[0].y, pts[0].z, altitudeScale),
+      elevation: pts[0].z, position: convertTo3D(pts[0].x, pts[0].y, pts[0].z, altitudeScale),
       vehicleId: pts[0].vehicleId || null,
       vehicleKey: pts[0].vehicleUniqueId || pts[0].vehicleId || null,
       vehicleUniqueId: pts[0].vehicleUniqueId || null,
       health: pts[0].health ?? 100,
       healthSampleTimeMs: pts[0].t,
     };
-  }, []);
+  }, [convertTo3D]);
 
-  // 3. 자기장 속성 선형 보간 계산 함수
-  const getInterpolatedZone = useCallback((time: number) => {
-    if (zones.length === 0) {
-      return { t: time, whiteX: 4096, whiteY: 4096, whiteRadius: 0, blueX: 4096, blueY: 4096, blueRadius: 0 };
-    }
-    if (time <= zones[0].t) return zones[0];
-    if (time >= zones[zones.length - 1].t) return zones[zones.length - 1];
-
-    for (let i = 0; i < zones.length - 1; i++) {
-      const z1 = zones[i];
-      const z2 = zones[i + 1];
-      if (time >= z1.t && time <= z2.t) {
-        const ratio = (time - z1.t) / (z2.t - z1.t);
-        return {
-          t: time,
-          whiteX: z1.whiteX + (z2.whiteX - z1.whiteX) * ratio,
-          whiteY: z1.whiteY + (z2.whiteY - z1.whiteY) * ratio,
-          whiteRadius: z1.whiteRadius + (z2.whiteRadius - z1.whiteRadius) * ratio,
-          blueX: z1.blueX + (z2.blueX - z1.blueX) * ratio,
-          blueY: z1.blueY + (z2.blueY - z1.blueY) * ratio,
-          blueRadius: z1.blueRadius + (z2.blueRadius - z1.blueRadius) * ratio
-        };
-      }
-    }
-    return zones[0];
-  }, [zones]);
+  const getInterpolatedZone = useCallback((time: number) => sampleReplayZone(zones, time), [zones]);
 
   // 4. Three.js Engine 마운트 및 렌더 룹 설정
   useEffect(() => {
@@ -882,14 +911,33 @@ function Replay3DContent() {
     camera.position.set(0, 12, 16);
 
     // [C] WebGLRenderer 설정
-    const renderer = new THREE.WebGLRenderer({
-      canvas: canvasRef.current,
-      antialias: renderProfile.antialias,
-      alpha: false
-    });
+    let renderer: THREE.WebGLRenderer;
+    try {
+      renderer = new THREE.WebGLRenderer({
+        canvas: canvasRef.current,
+        antialias: renderProfile.antialias,
+        alpha: false
+      });
+    } catch {
+      sceneRef.current = null;
+      setWebglFailed(true);
+      return;
+    }
     renderer.setSize(width, height);
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, renderProfile.maxPixelRatio));
     rendererRef.current = renderer;
+    const onLost = (event: Event) => {
+      event.preventDefault();
+      setCurrentTimeMs(currentTimeRef.current);
+      setIsPlaying(false);
+      setWebglFailed(true);
+    };
+    const onRestored = () => {
+      renderStateVersionRef.current += 1;
+      setWebglFailed(false);
+    };
+    renderer.domElement.addEventListener("webglcontextlost", onLost);
+    renderer.domElement.addEventListener("webglcontextrestored", onRestored);
 
     // [D] OrbitControls 연동
     const controls = new OrbitControls(camera, renderer.domElement);
@@ -899,6 +947,12 @@ function Replay3DContent() {
     controls.minDistance = 2;
     controls.maxDistance = 160;
     controls.screenSpacePanning = false;
+    if (view.center) {
+      const unit = THREE_MAP_SIZE / 8192;
+      controls.target.set((view.center.lng - 4096) * unit, 0, (4096 - view.center.lat) * unit);
+      camera.position.add(controls.target);
+      controls.update();
+    }
     controlsRef.current = controls;
 
     // [E] 조명 배치. 위성 지도 색이 그대로 보이도록 밝은 환경광 위주로 둔다.
@@ -911,53 +965,29 @@ function Replay3DContent() {
     const segments = renderProfile.terrainSegments;
     const planeGeo = new THREE.PlaneGeometry(THREE_MAP_SIZE, THREE_MAP_SIZE, segments - 1, segments - 1);
 
-    setIsMapLoading(true);
-
     // zoom 2 타일 16장을 canvas에 합성해 1024x1024 고화질 텍스처 생성
     const texture = new THREE.Texture();
     texture.colorSpace = THREE.SRGBColorSpace;
     mapTextureRef.current = texture;
-    let fallbackTexture: THREE.Texture | null = null;
-    let mapMesh: THREE.Mesh | null = null;
-
-    buildHighResTileTexture(selectedMap)
-      .then((canvas) => {
-        if (!isSceneCurrent()) return;
-        texture.image = canvas;
-        // GPU가 지원하는 최대 이방성 필터링 적용 (경사 뷰에서 텍스처 선명도 유지)
-        texture.anisotropy = Math.min(renderer.capabilities.getMaxAnisotropy(), renderProfile.textureAnisotropy);
-        texture.needsUpdate = true;
-        renderStateVersionRef.current += 1;
-        setIsMapLoading(false);
-      })
-      .catch(() => {
-        if (!isSceneCurrent()) return;
-        // 합성 실패 시 zoom 0 단일 이미지로 폴백
-        const fallbackLoader = new THREE.TextureLoader();
-        fallbackLoader.load(
-          `/tiles/${selectedMap}/0/0/-1.jpg`,
-          (txt) => {
-            if (!isSceneCurrent()) {
-              txt.dispose();
-              return;
-            }
-            txt.colorSpace = THREE.SRGBColorSpace;
-            fallbackTexture = txt;
-            if (!mapMesh) {
-              txt.dispose();
-              return;
-            }
-            (mapMesh.material as THREE.MeshStandardMaterial).map = txt;
-            (mapMesh.material as THREE.MeshStandardMaterial).needsUpdate = true;
-            renderStateVersionRef.current += 1;
-            setIsMapLoading(false);
-          },
-          undefined,
-          () => {
-            if (isSceneCurrent()) setIsMapLoading(false);
-          }
-        );
-      });
+    const loadTiles = async () => {
+      setTileFailed(false);
+      setIsMapLoading(true);
+      const image = await buildHighResTileTexture(selectedMap).catch(() =>
+        isSceneCurrent() ? loadReplayTile(`/tiles/${selectedMap}/0/0/-1.jpg`) : null);
+      if (!isSceneCurrent()) return;
+      setIsMapLoading(false);
+      if (!image) {
+        setIsPlaying(false);
+        setTileFailed(true);
+        return;
+      }
+      texture.image = image;
+      texture.anisotropy = Math.min(renderer.capabilities.getMaxAnisotropy(), renderProfile.textureAnisotropy);
+      texture.needsUpdate = true;
+      renderStateVersionRef.current += 1;
+    };
+    retryTiles.current = loadTiles;
+    void loadTiles();
 
     // 금속성을 빼고 무광으로 두어 지도가 어둡게 반사되지 않게 한다.
     const planeMat = new THREE.MeshStandardMaterial({
@@ -968,10 +998,13 @@ function Replay3DContent() {
     });
 
     const terrainMesh = new THREE.Mesh(planeGeo, planeMat);
-    mapMesh = terrainMesh;
+
     terrainMesh.rotation.x = -Math.PI / 2;
     terrainMesh.position.y = 0;
-    scene.add(terrainMesh);
+    const terrainGroup = new THREE.Group();
+    terrainGroupRef.current = terrainGroup;
+    terrainGroup.add(terrainMesh);
+    scene.add(terrainGroup);
     mapMeshRef.current = terrainMesh;
 
     // Load map elevation details asynchronously for supported maps
@@ -982,25 +1015,25 @@ function Replay3DContent() {
       heightmapImage = heightmapImg;
       heightmapImg.crossOrigin = "anonymous";
       heightmapImg.src = heightmapUrl(selectedMap);
-      heightmapImg.onload = () => {
+      heightmapImg.onload = async () => {
         if (!isSceneCurrent()) return;
         const tempCanvas = document.createElement("canvas");
-        tempCanvas.width = heightmapImg.width;
-        tempCanvas.height = heightmapImg.height;
-        const tempCtx = tempCanvas.getContext("2d");
+        const { width, height } = heightmapImg;
+        tempCanvas.width = width;
+        tempCanvas.height = Math.min(height, 256);
+        const tempCtx = tempCanvas.getContext("2d", { willReadFrequently: true });
         if (tempCtx) {
-          tempCtx.drawImage(heightmapImg, 0, 0);
           try {
-            const imgData = tempCtx.getImageData(0, 0, heightmapImg.width, heightmapImg.height);
-            const pixels = imgData.data;
-
-            // 3D 지형 실시간 역산용 레퍼런스 업데이트
-            heightmapDataRef.current = {
-              pixels,
-              width: heightmapImg.width,
-              height: heightmapImg.height
-            };
-
+            const data = { width, height, pixels: new Uint8Array(width * height), valid: new Uint8Array(Math.ceil(width * height / 8)) };
+            for (let y = 0; y < height; y += tempCanvas.height) {
+              if (!isSceneCurrent()) return;
+              const rows = Math.min(tempCanvas.height, height - y);
+              tempCtx.clearRect(0, 0, width, rows);
+              tempCtx.drawImage(heightmapImg, 0, y, width, rows, 0, 0, width, rows);
+              packHeightRows(tempCtx.getImageData(0, 0, width, rows).data, data.pixels, data.valid, y * width);
+              if (y + rows < height) await new Promise(resolve => setTimeout(resolve, 0));
+            }
+            heightmapDataRef.current = data;
             const posAttr = planeGeo.attributes.position;
             const count = posAttr.count;
             const grid: number[][] = Array.from({ length: segments }, () => new Array(segments).fill(0));
@@ -1011,12 +1044,8 @@ function Replay3DContent() {
 
               // rotation.x = -PI/2 이후 로컬 +Y는 월드 -Z(북쪽)가 된다.
               const pixel = threeToHeightmapPixel(x, -y, THREE_MAP_SIZE, heightmapImg.width, heightmapImg.height);
-              const pixelIdx = (pixel.y * heightmapImg.width + pixel.x) * 4;
-              let finalElevation = 0;
-              if (pixels[pixelIdx + 3] !== 0) { // Skip transparent pixels if any
-                finalElevation = heightmapElevationMeters(pixels[pixelIdx]) * altitudeScale;
-                posAttr.setZ(i, finalElevation);
-              }
+              const finalElevation = readHeight(data, pixel.y * width + pixel.x) ?? 0;
+              posAttr.setZ(i, finalElevation);
 
               const ix = i % segments;
               const iy = Math.floor(i / segments);
@@ -1028,12 +1057,13 @@ function Replay3DContent() {
             placeBuildings();
             renderStateVersionRef.current += 1;
           } catch {
-            if (isSceneCurrent()) setIsMapLoading(false);
+            // 지형을 읽지 못해도 기본 평면 지도를 유지한다.
+          } finally {
+            tempCanvas.width = 0;
+            heightmapImg.onload = null;
+            heightmapImg.removeAttribute("src");
           }
         }
-      };
-      heightmapImg.onerror = () => {
-        if (isSceneCurrent()) setIsMapLoading(false);
       };
     }
 
@@ -1049,7 +1079,7 @@ function Replay3DContent() {
       buildingsPlaced = true;
       const unit = THREE_MAP_SIZE / 8192;
       // 경사면에서 바닥이 뜨지 않도록 지면 아래로 조금 묻는다.
-      const sink = 3 * altitudeScale;
+      const sink = 3;
       const mesh = new THREE.InstancedMesh(buildingGeo, buildingMat, buildingData.length);
       const matrix = new THREE.Matrix4();
       const rotation = new THREE.Quaternion();
@@ -1060,14 +1090,14 @@ function Replay3DContent() {
         const centerX = x * unit - THREE_MAP_SIZE / 2;
         const centerZ = y * unit - THREE_MAP_SIZE / 2;
         const base = sampleTerrainHeight(terrain, centerX, centerZ, THREE_MAP_SIZE);
-        const height = heightM * altitudeScale;
+        const height = heightM;
         position.set(centerX, base + (height - sink) / 2, centerZ);
         // 이미지 좌표(y 아래)의 시계 방향 각도라 Three.js Y축 회전은 부호가 반대다.
         rotation.setFromAxisAngle(up, (-angleDeg * Math.PI) / 180);
         size.set(width * unit, height + sink, length * unit);
         mesh.setMatrixAt(index, matrix.compose(position, rotation, size));
       });
-      scene.add(mesh);
+      terrainGroup.add(mesh);
       renderStateVersionRef.current += 1;
     }
     fetch(`/assets/map/${selectedMap}_Buildings.json`)
@@ -1103,7 +1133,7 @@ function Replay3DContent() {
     // [I-Tracer] 명중선 풀. 공격자 위치에서 피해자 위치까지 짧게 그렸다가 사라진다.
     const tracerPool: THREE.Line[] = [];
     for (let i = 0; i < TRACER_POOL_SIZE; i++) {
-      const tracerGeo = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3()]);
+      const tracerGeo = new THREE.BufferGeometry().setFromPoints(Array.from({ length: 5 }, () => new THREE.Vector3()));
       const tracer = new THREE.Line(tracerGeo, new THREE.LineBasicMaterial({
         transparent: true,
         opacity: 0,
@@ -1166,7 +1196,7 @@ function Replay3DContent() {
       playerDropLinesRef.current[player.name] = dropLine;
 
       // 마지막 꼭짓점 하나를 현재 위치로 덮어 경로 끝이 마커에 붙도록 원본 좌표를 따로 둔다.
-      const points = player.waypoints.map(wp => convertTo3D(wp.x, wp.y, wp.z, altitudeScale));
+      const points = (player.track ?? player.waypoints).map(wp => convertTo3D(wp.x, wp.y, wp.z ?? samplePosition(player.waypoints, wp.t)?.z ?? 0, 1));
       const lineGeo = new THREE.BufferGeometry().setFromPoints(points);
       lineGeo.setDrawRange(0, 0);
       const line = new THREE.Line(lineGeo, new THREE.LineBasicMaterial({
@@ -1204,9 +1234,11 @@ function Replay3DContent() {
       camera.updateProjectionMatrix();
       renderer.setSize(w, h);
     };
-    window.addEventListener("resize", handleResize);
+    const resizeObserver = new ResizeObserver(handleResize);
+    resizeObserver.observe(containerRef.current);
 
     // [K] 렌더 프레임 루프 기동
+    let renderDue = 0;
     let lastRenderTime = 0;
     const frameInterval = 1000 / renderProfile.targetFps;
     const followStep = new THREE.Vector3();
@@ -1240,10 +1272,10 @@ function Replay3DContent() {
 
     const animate = (now: number) => {
       animationFrameIdRef.current = requestAnimationFrame(animate);
+      const next = nextRenderDeadline(now, renderDue, frameInterval);
+      if (next === null) return;
+      renderDue = next;
       const elapsed = now - lastRenderTime;
-      if (elapsed < frameInterval) {
-        return;
-      }
       lastRenderTime = now;
 
       if (isPlayingRef.current || renderStateVersionRef.current > 0) {
@@ -1301,7 +1333,8 @@ function Replay3DContent() {
     // [L] 메모리 누수 방지 리소스 수소 폐기
     return () => {
       isSceneActive = false;
-      window.removeEventListener("resize", handleResize);
+      terrainGroupRef.current = null;
+      resizeObserver.disconnect();
       if (animationFrameIdRef.current) {
         cancelAnimationFrame(animationFrameIdRef.current);
       }
@@ -1317,11 +1350,13 @@ function Replay3DContent() {
         buildingIndexRef.current = null;
       }
 
+      renderer.domElement.removeEventListener("webglcontextlost", onLost);
+      renderer.domElement.removeEventListener("webglcontextrestored", onRestored);
       controls.dispose();
       renderer.dispose();
 
       texture.dispose();
-      if (fallbackTexture) fallbackTexture.dispose();
+      retryTiles.current = null;
       cylinderGeo.dispose();
       buildingGeo.dispose();
       buildingMat.dispose();
@@ -1339,12 +1374,12 @@ function Replay3DContent() {
       whitezoneMeshRef.current = null;
       if (markerTexturesRef.current === markerTextures) markerTexturesRef.current = null;
       if (mapTextureRef.current === texture) mapTextureRef.current = null;
-      if (mapMeshRef.current === mapMesh) mapMeshRef.current = null;
+      if (mapMeshRef.current === terrainMesh) mapMeshRef.current = null;
       if (rendererRef.current === renderer) rendererRef.current = null;
       if (sceneRef.current === scene) sceneRef.current = null;
       if (controlsRef.current === controls) controlsRef.current = null;
     };
-  }, [players, selectedMap, altitudeScale, carePackages]);
+  }, [convertTo3D, players, selectedMap, carePackages, view.center]);
 
   // 5. 재생 시간 경과 틱 관리
   useEffect(() => {
@@ -1357,7 +1392,7 @@ function Replay3DContent() {
       const delta = now - lastTime;
       lastTime = now;
 
-      const next = Math.min(currentTimeRef.current + delta * playbackSpeedRef.current, maxTimeRef.current);
+      const next = advanceReplayTime(currentTimeRef.current + delta * playbackSpeedRef.current, maxTimeRef.current, loopRange);
       currentTimeRef.current = next;
 
       if (next >= maxTimeRef.current) {
@@ -1376,7 +1411,7 @@ function Replay3DContent() {
 
     animationId = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(animationId);
-  }, [isPlaying]);
+  }, [isPlaying, loopRange]);
 
   // 선수별 기절 시각과 기절을 끝내는 시각(부활·사망·재배치)을 한 번만 모아 둔다.
   const knockTimeline = useMemo(() => {
@@ -1399,6 +1434,9 @@ function Replay3DContent() {
   // 6. 시간에 따른 실시간 마커 및 자기장 위치 갱신 동기화
   const updateReplayScene = useCallback((frameTimeMs: number) => {
     const currentTimeMs = frameTimeMs;
+    // 평면에서도 법선 변환 행렬이 역행렬을 갖도록 한다.
+    const verticalScale = Math.max(altitudeScale, 1e-9);
+    if (terrainGroupRef.current) terrainGroupRef.current.scale.y = verticalScale;
     const markerTextures = markerTexturesRef.current;
     const followedPlayer = trackingPlayer ? players.find((p) => p.name === trackingPlayer) : undefined;
     let followedPos: THREE.Vector3 | null = null;
@@ -1419,27 +1457,40 @@ function Replay3DContent() {
 
       // 다중 사망 및 블루칩 부활 기록을 종합한 실시간 사망 판정
       const deathTimeMs = getActiveDeathTime(player.deathTimes, player.redeployTimes, currentTimeMs);
+      const knock = knockTimeline[player.name];
       const isDead = deathTimeMs !== null || shouldMarkPlayerDeadFromHealth(
         player.deathTimes,
         player.redeployTimes,
         currentTimeMs,
         state.health,
         state.healthSampleTimeMs,
+        knock,
       );
-      const isInVehicle = !isDead && !!state.vehicleId;
-      const isFlying = isInVehicle && isAirplane(state.vehicleId);
-      const knock = knockTimeline[player.name];
+      const vehicle = vehicleAt(player.vehicles, currentTimeMs);
+      const vehicleId = player.vehicles ? vehicle?.id : state.vehicleId;
+      const isInVehicle = !isDead && !!vehicleId;
+      const isFlying = isInVehicle && isAirplane(vehicleId);
       const isGroggy = !isDead && !!knock && isGroggyAt(knock.groggy, knock.ends, currentTimeMs);
 
       // 사망한 선수는 사망 시점 위치에 고정한다.
-      const position = isDead && deathTimeMs !== null
-        ? getInterpolatedState(player, deathTimeMs, altitudeScale).position
-        : state.position.clone();
+      const path = player.track ?? player.waypoints;
+      if (awaitingReplayPosition(player, currentTimeMs)) {
+        group.visible = false;
+        const line = playerLinesRef.current[player.name];
+        if (line) line.visible = false;
+        const drop = playerDropLinesRef.current[player.name];
+        if (drop) drop.visible = false;
+        return;
+      }
+      const death = deathTimeMs === null ? approachDeath(path, currentTimeMs) : samplePosition(path, deathTimeMs);
+      const position = death ? convertTo3D(death.x, death.y, death.z ?? 0, altitudeScale) : state.position.clone();
 
       // 지상 선수 높이: 고해상도 하이트맵 기준 지면 위 높이를 구해 화면의 지형 메쉬 위에 그만큼 올린다.
       // 건물 안에서 지면보다 높으면 옥상·위층이므로 그대로 두고, 그 밖의 작은 차이(도보 8m, 차량 25m)는 지면에 붙인다.
       const groundM = isFlying ? null : getGroundMeters(position.x, position.z);
-      if (groundM !== null) {
+      if ((death ? death.z : state.elevation) == null) {
+        position.y = getTerrainHeight(position.x, position.z);
+      } else if (groundM !== null && altitudeScale > 0) {
         const aboveGroundM = position.y / altitudeScale - groundM;
         const mapX = ((position.x + THREE_MAP_SIZE / 2) / THREE_MAP_SIZE) * 8192;
         const mapY = ((position.z + THREE_MAP_SIZE / 2) / THREE_MAP_SIZE) * 8192;
@@ -1450,20 +1501,15 @@ function Replay3DContent() {
       const isHidden = hiddenPlayers.has(player.name);
       group.visible = !isHidden;
 
-      // 위치 표본이 드물어 뛰어내린 뒤에도 다음 표본까지 수송기 상태가 남으므로,
-      // 구간 양 끝이 모두 수송기일 때만 탑승 중으로 본다.
-      const segmentIndex = findWaypointSegment(player.waypoints, currentTimeMs);
-      const nextWaypoint = player.waypoints[segmentIndex + 1];
-      const isAboard = isFlying && isAirplane(player.waypoints[segmentIndex]?.vehicleId)
-        && (!nextWaypoint || isAirplane(nextWaypoint.vehicleId));
-      const isRiding = isAboard || (isInVehicle && !isFlying);
+      const isAboard = isFlying;
+      const isRiding = isInVehicle;
       let seat = 0;
       // 숨긴 선수는 그룹째 안 보이므로 묶음에서 빼서, 보이는 동승자가 차량 모형을 갖게 한다.
       if (isRiding && !isHidden) {
         const joined = joinVehicleCluster(vehicleClusters, {
           name: player.name,
-          vehicleId: state.vehicleId ?? "",
-          uniqueId: state.vehicleUniqueId,
+          vehicleId: vehicleId ?? "",
+          uniqueId: vehicle ? vehicle.unique : state.vehicleUniqueId,
           x: position.x,
           z: position.z,
           previousAnchor: vehicleAnchorsRef.current.get(player.name),
@@ -1487,7 +1533,7 @@ function Replay3DContent() {
       if (vehicleModel) vehicleModel.visible = showsModel && !isFlying;
       if (planeModel) planeModel.visible = showsModel && isAboard;
       if (showsModel) {
-        const heading = getHeadingAt(player.waypoints, currentTimeMs);
+        const heading = getHeadingAt(player.track ?? player.waypoints, currentTimeMs);
         if (heading !== null) {
           if (vehicleModel) vehicleModel.rotation.y = heading;
           if (planeModel) planeModel.rotation.y = heading;
@@ -1516,6 +1562,7 @@ function Replay3DContent() {
           && Math.hypot(position.x - followedPos.x, position.z - followedPos.z) <= enemyLabelRange;
         // 실제 표시는 렌더 루프가 화면에서 겹치는지 보고 정한다.
         nameSprite.userData.wanted = !isHidden && showNames && !isDead
+          && (vehicleId !== "DummyTransportAircraft_C" || seat === 0)
           && (player.isTeam || player.name === trackingPlayer || isNearFollowed);
         nameSprite.userData.seat = labelLift;
         nameSprite.userData.priority = player.name === trackingPlayer ? 0 : player.isTeam ? 1 : 2;
@@ -1536,23 +1583,25 @@ function Replay3DContent() {
       // 지나온 경로만 그리고, 마지막 꼭짓점을 현재 위치로 옮겨 경로 끝을 마커에 붙인다.
       const line = playerLinesRef.current[player.name];
       if (line) {
+        line.scale.y = verticalScale;
         line.visible = showTrajectories && !isHidden;
         const original = line.userData.original as Float32Array;
         const lineAttr = line.geometry.attributes.position;
         const array = lineAttr.array as Float32Array;
         const previousHead = line.userData.headIndex as number;
         if (previousHead >= 0) array.set(original.subarray(previousHead * 3, previousHead * 3 + 3), previousHead * 3);
-        const segment = findWaypointSegment(player.waypoints, isDead && deathTimeMs !== null ? deathTimeMs : currentTimeMs);
-        const headIndex = Math.min(segment + 1, player.waypoints.length - 1);
-        if (currentTimeMs < player.waypoints[0].t) {
+        const segment = findWaypointSegment(path, isDead && deathTimeMs !== null ? deathTimeMs : currentTimeMs);
+        const headIndex = Math.min(segment + 1, path.length - 1);
+        if (currentTimeMs < path[0].t) {
           line.geometry.setDrawRange(0, 0);
           line.userData.headIndex = -1;
         } else {
           array[headIndex * 3] = position.x;
-          array[headIndex * 3 + 1] = position.y;
+          array[headIndex * 3 + 1] = position.y / verticalScale;
           array[headIndex * 3 + 2] = position.z;
           line.userData.headIndex = headIndex;
-          line.geometry.setDrawRange(0, headIndex + 1);
+          const start = path.findLastIndex(p => "lifeStart" in p && p.t <= currentTimeMs);
+          line.geometry.setDrawRange(Math.max(0, start), headIndex + 1 - Math.max(0, start));
         }
         lineAttr.needsUpdate = true;
       }
@@ -1563,27 +1612,41 @@ function Replay3DContent() {
 
     // 2) 명중선: 최근 피해 이벤트를 공격자에서 피해자까지 잠깐 그린다.
     const tracerPool = tracerPoolRef.current;
-    const tracerDurationMs = Math.max(TRACER_DURATION_MS, TRACER_SCREEN_MS * playbackSpeedRef.current);
+    const tracerDurationMs = hitWindowMs(isPlayingRef.current, playbackSpeedRef.current);
     let tracerIndex = 0;
     for (
-      let index = lowerBoundByTime(damageEvents, currentTimeMs - tracerDurationMs, (ev) => ev.relativeTimeMs);
-      index < damageEvents.length && tracerIndex < tracerPool.length;
-      index++
+      let index = lastReplayEvent(damageEvents, currentTimeMs);
+      index >= 0 && tracerIndex < tracerPool.length;
+      index--
     ) {
       const ev = damageEvents[index];
       const elapsed = currentTimeMs - ev.relativeTimeMs;
-      if (elapsed < 0) break;
-      if (ev.type !== "damage") continue;
+      if (elapsed >= tracerDurationMs) break;
+      if (ev.type !== "damage" || !Number.isFinite(ev.x) || !Number.isFinite(ev.y)) continue;
+      const impactOnly = ev.cause === undefined;
+      if (impactOnly ? hiddenPlayers.has(ev.victimName) :
+        ev.cause !== "gun" || !Number.isFinite(ev.attackerX) || !Number.isFinite(ev.attackerY)) continue;
       if (hiddenPlayers.has(ev.attackerName) && hiddenPlayers.has(ev.victimName)) continue;
       const tracer = tracerPool[tracerIndex++];
       const tracerAttr = tracer.geometry.attributes.position;
-      const from = convertTo3D(ev.attackerX, ev.attackerY, ev.attackerZ || 0, altitudeScale);
       const to = convertTo3D(ev.x, ev.y, ev.z || 0, altitudeScale);
-      tracerAttr.setXYZ(0, from.x, from.y + 0.15, from.z);
-      tracerAttr.setXYZ(1, to.x, to.y + 0.15, to.z);
+      if (!Number.isFinite(ev.z)) to.y = getTerrainHeight(to.x, to.z);
+      tracer.geometry.setDrawRange(0, impactOnly ? 5 : 2);
+      if (impactOnly) {
+        // 원인 없는 구형 피해는 피해 지점의 마름모만 표시한다.
+        for (let j = 0; j < 5; j++) {
+          const angle = j * Math.PI / 2;
+          tracerAttr.setXYZ(j, to.x + 0.13 * Math.cos(angle), to.y + 0.15, to.z + 0.13 * Math.sin(angle));
+        }
+      } else {
+        const from = convertTo3D(ev.attackerX, ev.attackerY, ev.attackerZ ?? 0, altitudeScale);
+        if (!Number.isFinite(ev.attackerZ)) from.y = getTerrainHeight(from.x, from.z);
+        tracerAttr.setXYZ(0, from.x, from.y + 0.15, from.z);
+        tracerAttr.setXYZ(1, to.x, to.y + 0.15, to.z);
+      }
       tracerAttr.needsUpdate = true;
       const material = tracer.material as THREE.LineBasicMaterial;
-      material.color.setHex(players.find((p) => p.name === ev.attackerName)?.isTeam ? 0x3ee6c8 : 0xffb020);
+      material.color.setHex(impactOnly ? 0xffc14d : players.find((p) => p.name === ev.attackerName)?.isTeam ? 0x3ee6c8 : 0xffb020);
       material.opacity = 1 - elapsed / tracerDurationMs;
       tracer.visible = true;
     }
@@ -1625,7 +1688,7 @@ function Replay3DContent() {
     if (bluezoneMeshRef.current) {
       (bluezoneMeshRef.current.material as THREE.MeshBasicMaterial).opacity = isShrinking ? 0.38 : 0.25;
     }
-  }, [players, selectedMap, showBluezone, showTrajectories, altitudeScale, damageEvents, carePackages, trackingPlayer, hiddenPlayers, showNames, knockTimeline, getInterpolatedZone, getTerrainHeight, getGroundMeters, getInterpolatedState]);
+  }, [convertTo3D, players, selectedMap, showBluezone, showTrajectories, altitudeScale, damageEvents, carePackages, trackingPlayer, hiddenPlayers, showNames, knockTimeline, getInterpolatedZone, getTerrainHeight, getGroundMeters, getInterpolatedState]);
 
   useEffect(() => {
     updateReplaySceneRef.current = updateReplayScene;
@@ -1644,7 +1707,7 @@ function Replay3DContent() {
   }, [trackingPlayer, selectedMap]);
 
   useEffect(() => {
-    updateReplayScene(currentTimeMs);
+    renderStateVersionRef.current += 1;
   }, [currentTimeMs, updateReplayScene]);
 
   // 재생 시간 포맷터 (분:초)
@@ -1673,6 +1736,7 @@ function Replay3DContent() {
 
   // 플레이어 개별 토글 핸들러
   const togglePlayer = (name: string) => {
+    if (trackingPlayer === name && !hiddenPlayers.has(name)) setTrackingPlayer(null);
     setHiddenPlayers(prev => {
       const next = new Set(prev);
       if (next.has(name)) next.delete(name);
@@ -1684,28 +1748,21 @@ function Replay3DContent() {
   // 플레이어 단일 클릭 시 해당 플레이어 위치로 초점 이동
   const handlePlayerFocus = (name: string) => {
     const player = players.find(p => p.name === name);
-    if (!player) return;
-    
-    // 만약 숨겨진 플레이어라면 자동으로 표시 처리
-    if (hiddenPlayers.has(name)) {
-      setHiddenPlayers(prev => {
-        const next = new Set(prev);
-        next.delete(name);
-        return next;
-      });
-    }
+    const marker = playerMeshesRef.current[name];
+    if (!player || !marker || awaitingReplayPosition(player, currentTimeRef.current)) return;
+    if (hiddenPlayers.has(name)) togglePlayer(name);
 
-    const state = getInterpolatedState(player, currentTimeMs, altitudeScale);
     const controls = controlsRef.current;
     if (controls) {
       // 시점 거리·각도를 유지한 채 초점만 옮긴다.
-      const delta = state.position.clone().sub(controls.target);
+      const delta = marker.position.clone().sub(controls.target);
       controls.target.add(delta);
       controls.object.position.add(delta);
       controls.update();
       // 정지 중에는 바뀐 것이 있어야 다시 그리므로 직접 알린다.
       renderStateVersionRef.current += 1;
     }
+    if (window.matchMedia(COMPACT_QUERY).matches) setIsSidebarOpen(false);
     setTrackingPlayer(null); // 단일 클릭 시 트래킹은 해제
   };
 
@@ -1714,15 +1771,8 @@ function Replay3DContent() {
     const player = players.find(p => p.name === name);
     if (!player) return;
     
-    // 만약 숨겨진 플레이어라면 자동으로 표시 처리
-    if (hiddenPlayers.has(name)) {
-      setHiddenPlayers(prev => {
-        const next = new Set(prev);
-        next.delete(name);
-        return next;
-      });
-    }
-
+    if (hiddenPlayers.has(name)) togglePlayer(name);
+    if (window.matchMedia(COMPACT_QUERY).matches) setIsSidebarOpen(false);
     setTrackingPlayer(prev => (prev === name ? null : name));
   };
 
@@ -1731,27 +1781,97 @@ function Replay3DContent() {
     ?? players.find((p) => p.isTeam)?.name
     ?? null;
 
+  const byName = useMemo(() => new Map(players.map(p => [p.name, p])), [players]);
+  const combatPlayer = trackingPlayer ?? defaultFollowName;
+  const hasPosition = (name: string, time = currentTimeMs) => {
+    const player = byName.get(name);
+    return !!player && !awaitingReplayPosition(player, time);
+  };
+  const recentHitAt = (time: number) => damageEvents.findLast(ev => ev.type === "damage" &&
+    ev.relativeTimeMs <= time && time - ev.relativeTimeMs <= 15_000 &&
+    (ev.attackerName === combatPlayer || ev.victimName === combatPlayer) &&
+    !hiddenPlayers.has(ev.attackerName) && !hiddenPlayers.has(ev.victimName) &&
+    hasPosition(ev.attackerName, time) && hasPosition(ev.victimName, time));
+
+  const frameScene = (combat: boolean) => {
+    const controls = controlsRef.current;
+    if (!controls) return;
+    const camera = controls.object;
+    if (combat) {
+      const time = currentTimeRef.current;
+      const recentHit = recentHitAt(time);
+      if (!recentHit || !(camera instanceof THREE.PerspectiveCamera)) return;
+      updateReplaySceneRef.current(time);
+      const a = playerMeshesRef.current[recentHit.attackerName]?.position;
+      const b = playerMeshesRef.current[recentHit.victimName]?.position;
+      if (!a || !b) return;
+      controls.target.lerpVectors(a, b, 0.5);
+      const distance = Math.max(3, a.distanceTo(b) * 2.5 / Math.min(1, camera.aspect));
+      camera.position.copy(controls.target);
+      camera.position.y += distance;
+      camera.position.z += 0.01;
+      setCurrentTimeMs(time);
+      setIsPlaying(false);
+    } else {
+      const home = defaultFollowName && hasPosition(defaultFollowName) && playerMeshesRef.current[defaultFollowName];
+      if (home) {
+        controls.target.copy(home.position);
+        if (defaultFollowName && hiddenPlayers.has(defaultFollowName)) togglePlayer(defaultFollowName);
+      } else if (!defaultFollowName) {
+        controls.target.set(0, 0, 0);
+      }
+      camera.position.set(0, 12, 16).add(controls.target);
+    }
+    followTargetRef.current = null;
+    followEntryRef.current = null;
+    setTrackingPlayer(combat ? null : defaultFollowName);
+    controls.update();
+    renderStateVersionRef.current += 1;
+  };
+
+  const sceneUrl = (map: string | null) => {
+    const target = controlsRef.current?.target;
+    const unit = 8192 / THREE_MAP_SIZE;
+    return replayViewUrl(map, matchId, nickname, platform,
+      currentTimeRef.current, playbackSpeed, trackingPlayer, {
+        center: target ? { lat: 4096 - target.z * unit, lng: 4096 + target.x * unit } : view.center,
+        hidden: [...hiddenPlayers], zone: showBluezone, loop: loopRange,
+      });
+  };
+  const openMap = () => { if (selectedMap) router.push(sceneUrl(selectedMap)); };
+  const [shareStatus, setShareStatus] = useState<{ label: string } | null>(null);
+  useEffect(() => {
+    if (!shareStatus) return;
+    const timer = setTimeout(() => setShareStatus(null), 2500);
+    return () => clearTimeout(timer);
+  }, [shareStatus]);
+  const shareScene = async () => {
+    try {
+      await navigator.clipboard.writeText(new URL(sceneUrl(null), window.location.href).href);
+      setShareStatus({ label: "복사됨" });
+    } catch {
+      setShareStatus({ label: "실패" });
+    }
+  };
+
   // 생존자 수 계산 (사망 시간 기준)
   const aliveCount = players.filter(p =>
     getActiveDeathTime(p.deathTimes, p.redeployTimes, currentTimeMs) === null
   ).length;
 
   // 타임라인 이벤트 마커 (킬/기절) 중 아군 관련 이벤트만 필터링
-  const timelineMarkers = damageEvents.filter(ev => {
-    if (ev.type !== "kill" && ev.type !== "groggy") return false;
-    const attackerName = ev.attackerName || ev.attacker;
-    const victimName = ev.victim;
-    const isAttackerTeam = players.find(p => p.name === attackerName)?.isTeam;
-    const isVictimTeam = players.find(p => p.name === victimName)?.isTeam;
-    return isAttackerTeam || isVictimTeam;
-  });
+  const killEvents = useMemo(() => damageEvents
+    .filter(ev => ev.type === "kill" || ev.type === "groggy")
+    .map((ev, eventIndex) => ({ ...ev, eventIndex })), [damageEvents]);
+  const timelineMarkers = useMemo(() => killEvents.filter(ev =>
+    byName.get(ev.attackerName || ev.attacker)?.isTeam || byName.get(ev.victim)?.isTeam
+  ), [killEvents, byName]);
 
-  // 실시간 킬로그 피드용 최근 이벤트 필터링 (최근 7초 이내)
-  const activeKillLogs = damageEvents
+  const feedWindowMs = replayFeedWindowMs(isPlaying ? playbackSpeed : 1);
+  const activeKillLogs = killEvents
     .filter(ev => {
-      if (ev.type !== "kill" && ev.type !== "groggy") return false;
       const age = currentTimeMs - ev.relativeTimeMs;
-      return age >= 0 && age <= 7000;
+      return age >= 0 && age <= feedWindowMs;
     })
     .sort((a, b) => b.relativeTimeMs - a.relativeTimeMs)
     .slice(0, 5);
@@ -1770,6 +1890,7 @@ function Replay3DContent() {
       {/* 1. 사이드바 (플레이어 목록 & 텔레메트리 검색 폼) */}
       <ReplaySidebar
         isOpen={isSidebarOpen}
+        onClose={() => setIsSidebarOpen(false)}
         players={players}
         hiddenPlayers={hiddenPlayers}
         trackingPlayer={trackingPlayer}
@@ -1792,16 +1913,26 @@ function Replay3DContent() {
 
       {/* 사이드바 토글 탭 (PC 전용) */}
       <button
+        aria-expanded={isSidebarOpen} aria-label="선수 패널"
         onClick={() => setIsSidebarOpen(o => !o)}
-        className="hidden md:flex fixed md:absolute top-1/2 -translate-y-1/2 z-50 w-5 h-14 items-center justify-center bg-[#21262d] border border-[#30363d] rounded-r-lg text-[#8b949e] hover:text-[#ff9f0a] hover:bg-[#30363d] transition-all cursor-pointer"
-        style={{ left: isSidebarOpen ? "288px" : "0px", transition: "left 0.3s" }}
+        className="hidden md:flex fixed md:absolute top-1/2 -translate-y-1/2 z-50 w-11 h-14 items-center justify-center bg-[#21262d] border border-[#30363d] rounded-r-lg text-[#8b949e] hover:text-[#ff9f0a] hover:bg-[#30363d] transition-all cursor-pointer"
+        style={{ left: isSidebarOpen ? "288px" : "0px" }}
       >
         {isSidebarOpen ? <ChevronLeft className="w-3.5 h-3.5" /> : <ChevronRight className="w-3.5 h-3.5" />}
       </button>
 
       {/* ── 뷰포트 ── */}
-      <div ref={containerRef} className="flex-1 relative bg-[#0d1117] min-w-0">
+      <div ref={containerRef} inert={isNarrow && isSidebarOpen} className="flex-1 relative bg-[#0d1117] min-w-0">
         <canvas ref={canvasRef} className="w-full h-full block cursor-grab active:cursor-grabbing" />
+
+        {(webglFailed || tileFailed) && selectedMap && (
+          <div role="alert" className="absolute inset-0 z-30 flex flex-col items-center justify-center gap-4 bg-[#0d1117] p-5 text-center">
+            <p>{webglFailed ? "3D 지도를 표시할 수 없습니다. 그래픽 연결을 확인하거나 2D로 이어 보세요." : "지도 이미지를 불러오지 못했습니다."}</p>
+            {!webglFailed && <button type="button" className="min-h-11 px-4 underline" onClick={() => retryTiles.current?.()}>지도 다시 시도</button>}
+            <button type="button" className="min-h-11 rounded-lg bg-[#ff9f0a] px-4 font-bold text-black"
+              onClick={openMap}>2D로 보기</button>
+          </div>
+        )}
 
         {/* 2. 좌상단 HUD 오버레이 */}
         {!isLoading && players.length > 0 && (
@@ -1810,6 +1941,8 @@ function Replay3DContent() {
             maxTimeMs={maxTimeMs}
             aliveCount={aliveCount}
             zones={zones}
+            onShare={shareScene} shareStatus={shareStatus?.label}
+            onMap={selectedMap ? openMap : undefined}
             onBack={() => {
               if (window.history.length > 1) {
                 router.back();
@@ -1820,8 +1953,10 @@ function Replay3DContent() {
             formatTime={formatTime}
             isSidebarOpen={isSidebarOpen}
             onToggleSidebar={() => setIsSidebarOpen(o => !o)}
+            canFrameCombat={!!recentHitAt(currentTimeMs)}
+            onFrameScene={frameScene}
             followName={trackingPlayer}
-            onToggleFollow={() => setTrackingPlayer(trackingPlayer ? null : defaultFollowName)}
+            onToggleFollow={() => { if (trackingPlayer) setTrackingPlayer(null); else if (defaultFollowName) handlePlayerTrack(defaultFollowName); }}
           />
         )}
 
@@ -1856,7 +1991,7 @@ function Replay3DContent() {
                 <p className="text-sm font-bold text-[#ff9f0a]">
                   {isLoading ? "텔레메트리 분석 중..." : "지형 텍스처 로딩 중..."}
                 </p>
-                <p className="text-[10px] text-[#8b949e] mt-1">PUBG API 데이터 처리</p>
+                {!isLoading && selectedMap && <button type="button" className="min-h-11 px-4 text-white underline" onClick={openMap}>2D로 보기</button>}
               </div>
             </div>
           </div>
@@ -1869,14 +2004,14 @@ function Replay3DContent() {
               <div className="min-w-0 flex-1">
                 <p className="text-xs font-bold text-[#ff9f0a]">리플레이 데이터를 불러오지 못했습니다.</p>
                 <p className="mt-1 text-[11px] leading-relaxed text-[#8b949e]">
-                  {isDemoTarget
+                  {isDemoTarget && !canRetry
                     ? "예시 매치의 텔레메트리 보관 기간이 지났습니다. AI 전적 검색에서 최근 매치를 선택해 3D 리플레이를 실행해 주세요."
                     : errorMsg}
                 </p>
               </div>
             </div>
             <div className="mt-3 flex gap-2">
-              {isDemoTarget ? (
+              {!canRetry ? (
                 <button
                   type="button"
                   onClick={() => router.push("/stats")}
@@ -1907,15 +2042,26 @@ function Replay3DContent() {
         )}
 
         {/* 4. 하단 타임라인 조작 바 */}
-        {!errorMsg && players.length > 0 && (
+        {!webglFailed && !tileFailed && !errorMsg && players.length > 0 && (
           <ReplayTimeline
+            getMomentMs={() => currentTimeRef.current}
             currentTimeMs={currentTimeMs}
-            setCurrentTimeMs={setCurrentTimeMs}
+            loopRange={loopRange} setLoopRange={setLoopRange}
+            setCurrentTimeMs={time => {
+              setLoopRange(null);
+              currentTimeRef.current = time;
+              setCurrentTimeMs(time);
+            }}
             maxTimeMs={maxTimeMs}
             isPlaying={isPlaying}
-            setIsPlaying={setIsPlaying}
+            setIsPlaying={playing => {
+              if (!playing) setCurrentTimeMs(currentTimeRef.current);
+              setIsPlaying(playing);
+            }}
             playbackSpeed={playbackSpeed}
             setPlaybackSpeed={setPlaybackSpeed}
+            deathMs={players.find(p => p.name.toLowerCase() === lowerNickname)?.deathTimeMs ?? undefined}
+            fightStarts={fightStarts}
             timelineMarkers={timelineMarkers}
             players={players}
             formatTime={formatTime}

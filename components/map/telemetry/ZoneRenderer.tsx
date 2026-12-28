@@ -1,3 +1,4 @@
+import { sampleReplayZone } from "@/lib/replay/replay3dHelpers";
 import React from "react";
 import { toCalibratedCoords } from "@/utils/coordinate";
 import { Circle } from "react-leaflet";
@@ -7,15 +8,8 @@ import { Circle } from "react-leaflet";
  */
 export const ZoneRenderer = ({ telemetryData, showZones = true }: { telemetryData: any, showZones?: boolean }) => {
   if (!showZones || telemetryData?.isActive === false) return null;
-  const zones: any[] = telemetryData.zoneEvents ?? [];
-  if (zones.length === 0) return null;
-
-  let latestZone: any = null;
-  for (const z of zones) {
-    if (z.relativeTimeMs <= telemetryData.currentTimeMs) latestZone = z;
-    else break;
-  }
-  if (!latestZone) return null;
+  const latestZone = sampleReplayZone(telemetryData.sampledZones ?? [], telemetryData.currentTimeMs);
+  if (!latestZone.whiteRadius) return null;
 
   return (
     <>

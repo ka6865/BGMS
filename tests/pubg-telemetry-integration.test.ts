@@ -119,7 +119,7 @@ describe("route and handler telemetry boundary", () => {
     ]));
   });
 
-  it("recalledPlayers wrapper/direct actor를 recall timeline과 map create로 소비한다", () => {
+  it("recalledPlayers wrapper/direct actor를 recall timeline과 map recall_pending로 소비한다", () => {
     const result = runFixture([
       {
         _T: "LogPlayerKillV2",
@@ -152,7 +152,7 @@ describe("route and handler telemetry boundary", () => {
       expect.objectContaining({ type: "RECALL", victim: "Player" }),
     ]));
     expect(result.mapData?.events).toEqual(expect.arrayContaining([
-      expect.objectContaining({ type: "create", name: "Player", x: 0.03, y: 0.04 }),
+      expect.objectContaining({ type: "recall_pending", name: "Player", x: 0.03, y: 0.04 }),
     ]));
   });
 

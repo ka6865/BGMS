@@ -3,6 +3,7 @@ import { filterTelemetryEvents } from '@/lib/pubg-analysis/telemetryContract';
 import { createTelemetryAnalyzeCacheEnvelope, parseTelemetryAnalyzeCacheEnvelope } from '@/lib/pubg-analysis/telemetryCacheKey';
 import { AnalysisEngine } from '@/lib/pubg-analysis/AnalysisEngine';
 import { UtilityHandler } from '@/lib/pubg-analysis/handlers/UtilityHandler';
+import { projectTelemetryEvent } from "@/lib/pubg-analysis/telemetryContract";
 import { MapReplayHandler } from '@/lib/pubg-analysis/handlers/MapReplayHandler';
 import { extractSquadCauseScenes } from '@/lib/pubg-analysis/squadCauseScenes';
 import { PositionHandler } from '@/lib/pubg-analysis/handlers/PositionHandler';
@@ -305,10 +306,10 @@ describe('analysis cache projection contract',()=>{
 
 
 describe('replay health and recovery scene evidence', () => {
-  it.each(['recalledPlayer','recallingPlayer'])('emits returned player life for singular %s and excludes the initiator',field=>{
+  it.each(['recalledPlayer','recallingPlayer'])('records pending recall for singular %s and excludes the initiator',field=>{
     const {state}=positionSetup();
     new MapReplayHandler(state).handleEvent({_T:'LogPlayerRecall',[field]:{name:'enemy',accountId:'account.enemy',location:{x:100,y:100,z:0}},recaller:{name:'me'}},1000,1000);
-    expect(state.mapEvents.at(-1)).toMatchObject({type:'create',name:'enemy',isTeam:false,relativeTimeMs:1000});
+    expect(state.mapEvents.at(-1)).toMatchObject({type:'recall_pending',name:'enemy',isTeam:false,relativeTimeMs:1000});
   });
   it('preserves measured zero health in replay positions', () => {
     const {state}=positionSetup();
@@ -324,4 +325,98 @@ describe('replay health and recovery scene evidence', () => {
     const scenes=extractSquadCauseScenes([{matchId:'audit',mapName:'Baltic_Main',fullResult:{timeline:timeline as TimelineEvent[]}}]);
     expect(scenes.some(scene=>scene.type==='revive_save')).toBe(false);
   });
+});
+
+it('리플레이 기절 별칭과 재배치·착지·좌석 근거를 구분한다', () => {
+  const {state}=positionSetup();
+  const handler=new MapReplayHandler(state);
+  const victim={name:'enemy',location:{x:100,y:200,z:300}};
+  for (const event of [
+    {_T:'LogPlayerMakeDBNO',victim,dBNOId:1},
+    {_T:'LogPlayerRevive',victim,reviveType:'br'},
+    {_T:'LogParachuteLanding',character:victim},
+    {_T:'LogVehicleRide',character:victim,vehicle:{seatIndex:0}},
+  ]) handler.handleEvent(event,1000,1000);
+  expect(state.mapEvents).toMatchObject([
+    {type:'groggy',victimZ:3,dBNOId:1}, {type:'create',name:'enemy'},
+    {type:'landing',z:3}, {type:'ride',seatIndex:0}
+  ]);
+});
+
+it('기록된 어시스트만 이름을 연결한다', () => {
+  const {state}=positionSetup();
+  state.actorNamesById = new Map([['account.a','helper']]);
+  new MapReplayHandler(state).handleEvent({_T:'LogPlayerKillV2',victim:{name:'enemy'},assists_AccountId:['account.a','account.b']},1000,1000);
+  expect(state.mapEvents.at(-1).assistants.map((a: any) => a.name)).toEqual(['helper',undefined]);
+});
+
+it("피해 기록의 좌표 누락과 실제 0을 저장 후에도 구분한다", () => {
+  const {state} = positionSetup();
+  const handler = new MapReplayHandler(state);
+  for (const location of [undefined, { x: 0, y: 0, z: 0 }]) {
+    handler.handleEvent({ _T: "LogPlayerTakeDamage", damage: 25, damageTypeCategory: "Damage_Gun",
+      attacker: { name: "me", location }, victim: { name: "enemy" } }, 1000, 1000);
+  }
+  const [missing, origin] = JSON.parse(JSON.stringify(state.mapEvents));
+  expect(missing).toMatchObject({ type: "damage", damage: 25, cause: "gun" });
+  for (const key of ["x", "y", "z", "attackerX", "attackerY", "attackerZ"]) expect(missing).not.toHaveProperty(key);
+  expect(origin).toMatchObject({ attackerX: 0, attackerY: 0, attackerZ: 0 });
+});
+
+it.each([undefined, 0, -250])('공유 원본에서 위치 및 사망 높이 %s를 구별한다', z => {
+  const { state } = positionSetup();
+  const handler = new MapReplayHandler(state);
+  const actor = { name: 'me', location: { x: 100, y: 100, z } };
+  handler.handleEvent(projectTelemetryEvent({ _T: 'LogPlayerPosition', character: actor }), 1000, 1000);
+  handler.handleEvent(projectTelemetryEvent({ _T: 'LogPlayerKillV2', victim: actor }), 2000, 2000);
+  const meters = z == null ? undefined : z / 100;
+  expect(state.mapEvents[0].z).toBe(meters);
+  expect(state.mapEvents[1].victimZ).toBe(meters);
+});
+
+it('빈 차량 객체와 좌석 0, 블루칩 요청·재투입·소생을 구분한다', () => {
+  const { state } = positionSetup();
+  const handler = new MapReplayHandler(state);
+  const actor = { name: 'me', accountId: 'a', vehicle: { vehicleId: 'car', vehicleUniqueId: 33, seatIndex: 0 } };
+  const events = [
+    { _T: 'LogPlayerPosition', character: actor, vehicle: {} },
+    { _T: 'LogVehicleRide', character: actor, vehicle: {} },
+    { _T: 'LogPlayerRecall', recalledPlayers: [{ character: actor }] },
+    { _T: 'LogPlayerRevive', victim: actor, reviveType: 'bluechip' },
+    { _T: 'LogPlayerRevive', victim: actor },
+  ];
+  events.forEach((e, i) => handler.handleEvent(projectTelemetryEvent(e), i, i));
+  expect(state.mapEvents).toMatchObject([
+    { type: 'position', vehicleId: 'car', vehicleUniqueId: '33' },
+    { type: 'ride', vehicle: 'car', seatIndex: 0, vehicleUniqueId: '33' },
+    { type: 'recall_pending', name: 'me' }, { type: 'create', name: 'me' }, { type: 'revive' },
+  ]);
+});
+
+it('동일한 처치자일 때만 마무리 무기를 대신 쓴다', () => {
+  const { state } = positionSetup();
+  const handler = new MapReplayHandler(state);
+  for (const accountId of ['a', 'b']) handler.handleEvent({ _T: 'LogPlayerKillV2', victim: { name: 'v' },
+    killer: { accountId: 'a' }, finisher: { accountId }, finishDamageInfo: { damageCauserName: 'gun' } }, 0, 0);
+  expect(state.mapEvents.map((e: any) => e.weapon)).toEqual(['gun', '']);
+});
+
+it('lite 리플레이는 본인 선사망 후에도 팀 전멸 뒤 30초까지 수집한다', () => {
+  const actor = (name: string) => ({ name, accountId: 'account.' + name, location: { x:100, y:200, z:0 } });
+  const enemy = actor('enemy');
+  const event = (ms:number, _T:string, fields = {}) => ({ _T, _D:new Date(1700000000000 + ms).toISOString(), ...fields });
+  const events = [event(0,'LogMatchStart'), event(10000,'LogPlayerKill',{victim:actor('me'), killer:enemy}),
+    event(50000,'LogPlayerKill',{victim:actor('mate'), killer:enemy}),
+    ...[55000,80000,80001].map(t => event(t,'LogPlayerPosition',{character:enemy}))];
+  const engine = new AnalysisEngine('me','account.me',new Set(['me','mate']),new Set(['account.me','account.mate']),new Set(),new Set(),'ours','lite');
+  const data = engine.run(events,{mapName:'Baltic_Main',gameMode:'duo'},[],[],{name:'me',kills:0,damageDealt:0,winPlace:2},[],{avg_damage:200}).mapData!;
+  expect(data.events.filter(e => e.type === 'position').map(e => e.relativeTimeMs)).toEqual([55000,80000]);
+});
+
+it.each(["full", "lite"])("엔진의 %s 종료 시각은 full에서만 내보낸다", mode => {
+  const engine = new AnalysisEngine('me','account.me',new Set(['me']),new Set(['account.me']),new Set(),new Set(),'ours',mode);
+  const data = engine.run([{ _T:'LogMatchStart', _D:'2026-01-01T00:00:00Z' },
+    { _T:'LogMatchEnd', _D:'2026-01-01T00:01:02Z' }], {mapName:'Baltic_Main',gameMode:'solo'},[],[],
+    {name:'me',kills:0,damageDealt:0,winPlace:2},[],{avg_damage:200}).mapData!;
+  expect(data.matchEndMs).toBe(mode === "full" ? 62000 : undefined);
 });

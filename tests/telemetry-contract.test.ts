@@ -62,7 +62,7 @@ describe("telemetry contract", () => {
       assistantAccountIds: ["account.a", "account.b"],
       teamKillers_AccountId: ["account.t"],
       teamKillerAccountIds: ["account.t"],
-      attacker: { location: { x: 1, y: 2, z: 0 } },
+      attacker: { location: { x: 1, y: 2 } },
       itemPackage: { location: { x: 3, y: 4, z: 5 } },
       location: { x: 3, y: 4, z: 5 },
       weapon: { itemId: "Item_Throwable" },
@@ -144,7 +144,7 @@ describe("telemetry contract", () => {
         character: {
           name: "Wrapped",
           accountId: "account.wrapped",
-          location: { x: 1, y: 2, z: 0 },
+          location: { x: 1, y: 2 },
         },
         reason: "bluezone",
       },
@@ -160,7 +160,7 @@ describe("telemetry contract", () => {
       characters: [{ characterName: "Ended", loc: { x: 6, y: 7 } }],
     });
     expect(matchEnd?.characters).toEqual([
-      { characterName: "Ended", location: { x: 6, y: 7, z: 0 } },
+      { characterName: "Ended", location: { x: 6, y: 7 } },
     ]);
 
     const matchStart = projectTelemetryEvent({
@@ -181,7 +181,7 @@ describe("telemetry contract", () => {
     });
     expect(recall?.recalledPlayers).toEqual([
       {
-        character: { name: "RecallWrapped", location: { x: 10, y: 11, z: 0 } },
+        character: { name: "RecallWrapped", location: { x: 10, y: 11 } },
         reason: "bluechip",
       },
       { name: "RecallDirect", location: { x: 12, y: 13, z: 14 } },
@@ -203,7 +203,7 @@ describe("telemetry contract", () => {
     });
 
     expect(projected).toMatchObject({
-      attacker: { location: { x: 1, y: 2, z: 0 } },
+      attacker: { location: { x: 1, y: 2 } },
       victim: {},
     });
     expect(projected?.victim).not.toHaveProperty("location");
@@ -298,7 +298,7 @@ describe("telemetry contract", () => {
     expect(names(first)).toEqual([
       "account.team",
       "  TeAm MaTe  ",
-      { x: 0, y: 0, z: 0 },
+      { x: 0, y: 0 },
       "enemy-1",
       "enemy-0",
     ]);
@@ -421,4 +421,16 @@ describe("telemetry contract", () => {
       is_event_mode: "true",
     });
   });
+});
+
+it("공유 원본의 이전 0은 미확정, 신규 관측 0은 실측으로 읽는다", () => {
+  const event = { _T: "LogPlayerPosition", character: { location: { x: 1, y: 2, z: 0 } } };
+  const context = { mode: "full" as const, teamNames: new Set<string>(), teamAccountIds: new Set<string>() };
+  const [upstream] = filterTelemetryEvents([event], { ...context, altitudeSource: "upstream" });
+  const [stored] = filterTelemetryEvents([upstream], context);
+  const [legacy, fresh] = filterTelemetryEvents([event, stored], {
+    ...context, altitudeSource: "shared",
+  });
+  expect(legacy.character).toEqual({ location: { x: 1, y: 2 } });
+  expect(fresh.character).toMatchObject({ location: { z: 0, zeroObserved: true } });
 });

@@ -2,7 +2,7 @@ export interface Waypoint {
   t: number;
   x: number;
   y: number;
-  z: number;
+  z?: number;
   vehicleId?: string | null;
   // 같은 차종 여러 대를 구분하는 차량 인스턴스 ID.
   vehicleUniqueId?: string | null;
@@ -12,6 +12,8 @@ export interface Waypoint {
 export interface PlayerTrajectory {
   name: string;
   color: string;
+  vehicles?: import("@/lib/replay/replayInterpolation").VehicleSample[];
+  track?: import("@/lib/replay/replayInterpolation").PositionSample[];
   waypoints: Waypoint[];
   isTeam?: boolean;
   teamId?: number;

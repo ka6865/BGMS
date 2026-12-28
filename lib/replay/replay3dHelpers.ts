@@ -1,4 +1,4 @@
-import type { ZoneState } from "@/types/replay3d";
+import type { PlayerTrajectory, ZoneState } from "@/types/replay3d";
 
 export type TerrainGrid = {
   grid: readonly (readonly number[])[];
@@ -60,9 +60,10 @@ export function sampleTerrainHeight(
   const h21 = at(iy1, ix2);
   const h12 = at(iy2, ix1);
   const h22 = at(iy2, ix2);
-  const h1 = h11 * (1 - fx) + h21 * fx;
-  const h2 = h12 * (1 - fx) + h22 * fx;
-  return h1 * (1 - fy) + h2 * fy;
+  // PlaneGeometry는 좌하단과 우상단을 잇는다. 선수·차량과 건물 바닥도 같은 삼각형 위에 둔다.
+  return fx + fy <= 1
+    ? h11 * (1 - fx - fy) + h21 * fx + h12 * fy
+    : h22 * (fx + fy - 1) + h12 * (1 - fx) + h21 * (1 - fy);
 }
 
 /** Returns the greatest non-negative finite replay timestamp, or the default when absent. */
@@ -114,15 +115,18 @@ export function shouldMarkPlayerDeadFromHealth(
   currentTimeMs: number,
   health: unknown,
   healthSampleTimeMs?: number | null,
+  knock?: { groggy: number[]; ends: number[] },
 ): boolean {
   if (!isFiniteNumber(health) || health > 0 || !isFiniteNumber(currentTimeMs)) return false;
 
+  if (knock && isGroggyAt(knock.groggy, knock.ends, currentTimeMs)) return false;
   const latestDeath = latestPastTime(deathTimes, currentTimeMs);
   const latestRedeploy = latestPastTime(redeployTimes, currentTimeMs);
   if (!isFiniteNumber(healthSampleTimeMs)) {
     return latestDeath === null || latestRedeploy === null || latestDeath > latestRedeploy;
   }
   if (healthSampleTimeMs > currentTimeMs) return false;
+  if (knock?.ends.some(end => end >= healthSampleTimeMs && end <= currentTimeMs)) return false;
 
   // A position sample from before the latest create/redeploy belongs to the
   // previous life. Ignore its zero health, but treat any observation after
@@ -195,12 +199,6 @@ export function normalizeReplayZoneEvents(events: readonly ReplayZoneEvent[]): Z
       else if (previous !== null) event[field] = previous;
     });
 
-    let next: number | null = null;
-    for (let index = sorted.length - 1; index >= 0; index -= 1) {
-      const event = sorted[index];
-      if (event[field] !== null) next = event[field];
-      else if (next !== null) event[field] = next;
-    }
   });
 
   return sorted.map((event) => {
@@ -325,6 +323,8 @@ export function joinVehicleCluster(
   const sameType = (cluster: VehicleCluster) => cluster.vehicleId === rider.vehicleId
     && !(cluster.uniqueId && uniqueId && cluster.uniqueId !== uniqueId);
   let cluster = (uniqueId ? clusters.find((c) => c.uniqueId === uniqueId) : undefined)
+    // 시작 수송기는 한 대지만, 첫 위치가 기록된 시각이 달라 탑승자가 수백 m씩 벌어진다.
+    ?? clusters.find((c) => !uniqueId && !c.uniqueId && rider.vehicleId === "DummyTransportAircraft_C" && sameType(c))
     ?? clusters.find((c) => c.anchor === rider.previousAnchor && sameType(c) && distance(c) <= VEHICLE_KEEP_DISTANCE)
     ?? clusters.find((c) => sameType(c) && distance(c) <= VEHICLE_JOIN_DISTANCE);
   if (!cluster) {
@@ -348,7 +348,7 @@ export function lowerBoundByTime<T>(items: readonly T[], time: number, getTime: 
   return low;
 }
 
-type TimedPoint = { t: number; x: number; y: number; z: number };
+type TimedPoint = { t: number; x: number; y: number; z?: number };
 type Axis = "x" | "y" | "z";
 
 /**
@@ -363,7 +363,7 @@ export function interpolateSmooth(
   time: number,
   maxGapMs: number,
   maxUnitsPerMs: number,
-): { x: number; y: number; z: number } {
+): { x: number; y: number; z?: number } {
   const p1 = points[index];
   const p2 = points[index + 1];
   const h = p2.t - p1.t;
@@ -375,7 +375,8 @@ export function interpolateSmooth(
     return Math.hypot(points[b].x - points[a].x, points[b].y - points[a].y) / dt <= maxUnitsPerMs;
   };
   const slope = (a: number, b: number, axis: Axis) =>
-    (points[b][axis] - points[a][axis]) / (points[b].t - points[a].t);
+    points[b][axis] == null || points[a][axis] == null ? null :
+      (points[b][axis]! - points[a][axis]!) / (points[b].t - points[a].t);
   const tangent = (k: number, axis: Axis) => {
     const left = isLinked(k - 1, k) ? slope(k - 1, k, axis) : null;
     const right = isLinked(k, k + 1) ? slope(k, k + 1, axis) : null;
@@ -388,8 +389,9 @@ export function interpolateSmooth(
   const h01 = -2 * s ** 3 + 3 * s ** 2;
   const h11 = s ** 3 - s ** 2;
   const value = (axis: Axis) =>
-    h00 * p1[axis] + h10 * h * tangent(index, axis) + h01 * p2[axis] + h11 * h * tangent(index + 1, axis);
-  return { x: value("x"), y: value("y"), z: value("z") };
+    h00 * p1[axis]! + h10 * h * tangent(index, axis) + h01 * p2[axis]! + h11 * h * tangent(index + 1, axis);
+  const z = s === 0 ? p1.z : s === 1 ? p2.z : p1.z == null || p2.z == null ? undefined : value("z");
+  return { x: value("x"), y: value("y"), z };
 }
 
 /** 건물 사각형 [중심 x, 중심 y, 폭, 길이, 회전각(도), 높이 m] (맵 8192 좌표, 이미지처럼 y가 아래). */
@@ -426,4 +428,69 @@ export function createBuildingIndex(buildings: readonly BuildingRect[]): (x: num
       return Math.abs(along) <= width / 2 && Math.abs(across) <= length / 2;
     });
   };
+}
+
+type Rider = { vehicleId?: string; vehicleUniqueId?: string };
+export function sameReplayVehicle(a: Rider, b: Rider, p: { x: number; y: number }, q: { x: number; y: number }) {
+  if (a.vehicleUniqueId || b.vehicleUniqueId) return a.vehicleUniqueId === b.vehicleUniqueId;
+  return !!a.vehicleId && a.vehicleId === b.vehicleId &&
+    (isTransportPlane(a.vehicleId) || Math.hypot(p.x - q.x, p.y - q.y) <= VEHICLE_JOIN_DISTANCE * 8192 / 100);
+}
+
+/** rAF 시각의 반올림을 허용하고, 탭 복귀 등 긴 공백은 한 프레임부터 다시 시작한다. */
+export function nextRenderDeadline(now: number, due: number, interval: number): number | null {
+  if (now + 0.5 < due) return null;
+  return (now - due >= interval ? now : due) + interval;
+}
+
+export function awaitingReplayPosition(player: PlayerTrajectory, time: number) {
+  if (player.waypoints[0] && time < player.waypoints[0].t) return true;
+  const death = latestPastTime(player.deathTimes, time);
+  const returned = latestPastTime(player.redeployTimes, time);
+  if (death === null || returned === null || returned < death) return false;
+  return !player.track?.some(p => p.lifeStart !== undefined && p.t > death && p.t <= time);
+}
+
+/** 흰 원은 발표된 위치에 고정하고 이동하는 파란 원만 보간한다. */
+export function sampleReplayZone(zones: readonly ZoneState[], time: number): ZoneState {
+  if (!zones.length || time < zones[0].t) {
+    return { t: time, whiteX: 4096, whiteY: 4096, whiteRadius: 0, blueX: 4096, blueY: 4096, blueRadius: 0 };
+  }
+  let index = findWaypointSegment(zones, time);
+  while (zones[index + 1]?.t <= time) index++;
+  const current = zones[index];
+  const next = zones[index + 1];
+  if (!next || !current.blueRadius) return current;
+  const ratio = (time - current.t) / (next.t - current.t);
+  return {
+    ...current, t: time,
+    blueX: current.blueX + (next.blueX - current.blueX) * ratio,
+    blueY: current.blueY + (next.blueY - current.blueY) * ratio,
+    blueRadius: current.blueRadius + (next.blueRadius - current.blueRadius) * ratio,
+  };
+}
+
+export function zoneShrinking(current?: { blueRadius?: number }, next?: { blueRadius?: number }) {
+  return current?.blueRadius != null && next?.blueRadius != null && next.blueRadius < current.blueRadius;
+}
+
+// 수송기 탑승만 대기 위치에서 기체로 순간 이동한다. 비상 호출은 탑승 지점부터 이동한다.
+export function isTransportPlane(vehicleId: string | null | undefined): boolean {
+  return /aircraft|c130/i.test(vehicleId ?? "");
+}
+
+export function isAirplane(vehicleId: string | null | undefined): boolean {
+  return isTransportPlane(vehicleId) || /emergency|plane|flight/i.test(vehicleId ?? "");
+}
+
+export function flightElevation(points: PlayerTrajectory["waypoints"], index: number, maxGap: number) {
+  const current = points[index];
+  if (current.z != null || !isAirplane(current.vehicleId)) return current.z;
+  for (let i = index - 1; i >= 0; i--) {
+    const p = points[i];
+    if (p.vehicleId !== current.vehicleId || p.vehicleUniqueId !== current.vehicleUniqueId ||
+      points[i+1].t - p.t > maxGap) break;
+    if (p.z != null) return p.z;
+  }
+  return undefined;
 }
