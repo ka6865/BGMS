@@ -5,7 +5,7 @@ import { buildTelemetryCacheKey, buildTelemetryPlayerKey } from "../lib/pubg-ana
 import { resolveHistoricalAccountId, selectHistoricalMapCacheCandidates } from "../lib/pubg-analysis/historicalTelemetryMap";
 
 const mocks = vi.hoisted(() => ({
-  from: vi.fn(), guard: vi.fn(), readMap: vi.fn(), downloadR2: vi.fn(), claimMap: vi.fn(), writeMap: vi.fn(),
+  from: vi.fn(), guard: vi.fn(), readMap: vi.fn(), downloadR2: vi.fn(), sign: vi.fn(), claimMap: vi.fn(), writeMap: vi.fn(),
   readShared: vi.fn(), writeShared: vi.fn(), engineRun: vi.fn(),
 }));
 
@@ -14,7 +14,7 @@ vi.mock("@supabase/supabase-js", () => ({ createClient: () => ({ from: mocks.fro
 vi.mock("@/lib/pubg/privatePlayerGuard", () => ({ blockPrivatePlayer: mocks.guard }));
 vi.mock("@/lib/pubg/apiHelper", () => ({ reportPubgApiError: vi.fn() }));
 vi.mock("@/lib/pubg-analysis/r2Service", () => ({
-  downloadFromR2: mocks.downloadR2, getPresignedUrlFromR2: vi.fn(), isR2Configured: () => true, uploadToR2: vi.fn(),
+  downloadFromR2: mocks.downloadR2, getPresignedUrlFromR2: mocks.sign, isR2Configured: () => true, uploadToR2: vi.fn(),
 }));
 vi.mock("@/lib/pubg-analysis/telemetryMapCache", () => ({
   claimOrWaitForTelemetryMapCache: mocks.claimMap, readTelemetryMapCache: mocks.readMap,
@@ -109,6 +109,30 @@ describe("historical telemetry route", () => {
     }));
     expect(mocks.readMap).not.toHaveBeenCalled();
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it.each([999, 0, -1])("refuses to sign after download with %i ms left", async (remaining) => {
+    mocks.from.mockImplementation((table: string) => table === "telemetry_map_cache_entries" ? query([mapRow()])
+      : table === "pubg_player_matches" ? query(playerMatchRow()) : query([]));
+    mocks.readMap.mockImplementationOnce(async (_, deps) => {
+      vi.mocked(Date.now).mockReturnValue(Date.parse("2026-09-15T10:00:00Z") - remaining);
+      return deps.sign(mapRow().storage_path, 1800);
+    });
+    expect((await GET(request())).status).toBe(410);
+    expect(mocks.sign).not.toHaveBeenCalled();
+    expect(mocks.claimMap).not.toHaveBeenCalled();
+  });
+
+  it("discards a signed cache hit if the match expired before return", async () => {
+    mocks.from.mockImplementation((table: string) => table === "telemetry_map_cache_entries" ? query([mapRow()])
+      : table === "pubg_player_matches" ? query(playerMatchRow()) : query([]));
+    mocks.readMap.mockImplementationOnce(async () => {
+      vi.mocked(Date.now).mockReturnValue(Date.parse("2026-09-15T10:00:00Z"));
+      return { storagePath: mapRow().storage_path, downloadUrl: "signed", payload: { identity } };
+    });
+    const response = await GET(request());
+    expect(response.status).toBe(410);
+    expect(await response.json()).not.toHaveProperty("downloadUrl");
   });
 
   it("returns retryable 503 when the scoped match date lookup fails", async () => {
