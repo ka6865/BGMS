@@ -29,9 +29,8 @@ export function solveMortar(mapDistance: number, deltaH: number): MortarSolution
   const discriminant = MAX_RANGE_M ** 2 - 2 * MAX_RANGE_M * deltaH - distance ** 2;
   if (distance <= 0 || discriminant < 0) return { ...result, setting: null };
 
-  const slope = deltaH / distance;
-  const setting = Math.round(
-    (distance + slope * (MAX_RANGE_M - Math.sqrt(discriminant))) / (1 + slope ** 2),
-  );
-  return { ...result, setting: setting >= MIN_RANGE_M && setting <= MAX_RANGE_M ? setting : null };
+  const tangent = (MAX_RANGE_M + Math.sqrt(discriminant)) / distance;
+  const setting = Math.round((2 * MAX_RANGE_M * tangent) / (1 + tangent ** 2));
+  // 발사각은 45도 이상만 가능하다. 최대 사거리 쪽은 이 조건이 함께 막는다.
+  return { ...result, setting: tangent >= 1 && setting >= MIN_RANGE_M ? setting : null };
 }

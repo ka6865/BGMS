@@ -38,4 +38,11 @@ describe("박격포 조준 거리", () => {
     expect(solveMortar(onMap(650), 60).setting).toBeNull();
     expect(solveMortar(0, 0).setting).toBeNull();
   });
+
+  it("발사각이 45도보다 낮아야 닿는 내리막 목표는 도달 불가로 본다", () => {
+    // 고저차 -52m에서 45도로 쏜 최대 도달 거리는 약 748.6m다.
+    expect(solveMortar(onMap(748), -52).setting).toBe(700);
+    expect(solveMortar(onMap(749), -52).setting).toBeNull();
+    expect(solveMortar(onMap(750), -52).setting).toBeNull();
+  });
 });
