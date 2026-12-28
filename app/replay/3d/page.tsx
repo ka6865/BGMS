@@ -847,7 +847,9 @@ function Replay3DContent() {
         ? p1
         : interpolateSmooth(pts, i, time, MAX_POSITION_INTERPOLATION_GAP_MS, SMOOTHING_MAX_UNITS_PER_MS);
       const { x, y } = isBoarding ? smooth : sampleCombatSegment(player.track, p1.t, p2.t, time) ?? smooth;
-      const z = smooth.z ?? flightElevation(pts, time >= p2.t ? i + 1 : i, MAX_POSITION_INTERPOLATION_GAP_MS);
+      const current = time >= p2.t ? i + 1 : i;
+      const z = smooth.z ?? (isAirplane(pts[current].vehicleId)
+        ? flightElevation(pts, current, MAX_POSITION_INTERPOLATION_GAP_MS) : undefined);
       // Health is an observation, not a continuously interpolated value.
       // Use the most recent sample at or before the current frame so a
       // pre-redeploy zero cannot bleed into the next life.

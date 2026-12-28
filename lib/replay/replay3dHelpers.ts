@@ -390,7 +390,7 @@ export function interpolateSmooth(
   const h11 = s ** 3 - s ** 2;
   const value = (axis: Axis) =>
     h00 * p1[axis]! + h10 * h * tangent(index, axis) + h01 * p2[axis]! + h11 * h * tangent(index + 1, axis);
-  const z = s === 1 ? p2.z : p1.z == null || p2.z == null ? p1.z : value("z");
+  const z = s === 0 ? p1.z : s === 1 ? p2.z : p1.z == null || p2.z == null ? undefined : value("z");
   return { x: value("x"), y: value("y"), z };
 }
 
