@@ -1,4 +1,6 @@
 // BGMS Refreshed V2
+import { resolveMapIdFromSlug } from "@/lib/map-ids";
+import { resolve2DReplayMapId } from "@/lib/replay/mapCapabilities";
 import { advanceReplayTime, type ReplayLoop } from "@/lib/replay/replayShortcuts";
 import { useState, useEffect, useRef, useCallback, type SetStateAction } from "react";
 import { fetchTelemetryPayload, TelemetryFetchError } from "../lib/pubg-analysis/fetchTelemetryPayload";
@@ -108,6 +110,7 @@ export function useTelemetry(
   const routeParams = typeof window === "undefined" ? null : new URLSearchParams(window.location.search);
   const routePlayedAt = routeParams?.get("playback") === matchId ? routeParams.get("playedAt") : null;
   const activePlayedAt = playedAt ?? routePlayedAt;
+  const [correction, setCorrectMap] = useState<{ match: string; map: string } | null>(null);
   const [events, setEvents] = useState<TelemetryEvent[]>([]);
   const [teammates, setTeammates] = useState<string[]>([]);
   const [teamNames, setTeamNames] = useState<string[]>([]); 
@@ -156,6 +159,7 @@ export function useTelemetry(
     if (timerRef.current !== null) cancelAnimationFrame(timerRef.current);
     timerRef.current = null;
     setLoopRange(null);
+    setCorrectMap(null);
     setEvents([]);
     setTeammates([]);
     setTeamNames([]);
@@ -197,6 +201,12 @@ export function useTelemetry(
       }, { signal: controller.signal });
       if (controller.signal.aborted) return;
 
+      const actual = resolveMapIdFromSlug(data.mapName) ?? resolve2DReplayMapId(data.mapName);
+      if (!actual) throw new Error("이 경기의 지도는 2D 리플레이를 지원하지 않습니다.");
+      if (actual !== resolveMapIdFromSlug(mapName)) {
+        setCorrectMap({ match: matchId, map: actual });
+        return;
+      }
       const evs = data.events as TelemetryEvent[];
       setEvents(evs);
       setTeammates(data.teammates || []);
@@ -452,7 +462,7 @@ export function useTelemetry(
   }, [advancePlayhead, commitPlayhead]);
 
   return {
-    events,
+    correctMap: correction?.match === matchId ? correction?.map : null, events,
     teammates,
     teamNames,
     zoneEvents,

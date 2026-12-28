@@ -145,11 +145,16 @@ const MapShell = memo(({
           : null;
     
     const {
-      events: telemetryEvents, loading: telemetryLoading, error: telemetryError, retry: retryTelemetry,
+      correctMap, events: telemetryEvents, loading: telemetryLoading, error: telemetryError, retry: retryTelemetry,
       isPlaying, setIsPlaying, playbackSpeed, setPlaybackSpeed, loopRange, setLoopRange,
       currentTimeMs, setCurrentTimeMs, maxTimeMs, currentStates, playheadRef, teamNames, zoneEvents,
       isFullMode
     } = useTelemetry(playbackId, playbackNickname, playbackPlatform, playbackMode, activeMapId, requestedStartMs, lessonId);
+    useEffect(() => {
+      if (correctMap && playbackId && correctMap.toLowerCase() !== activeMapId.toLowerCase()) {
+        router.replace(`/maps/${correctMap.toLowerCase()}?${searchParams?.toString() ?? ""}`, { scroll: false });
+      }
+    }, [activeMapId, correctMap, playbackId, router, searchParams]);
     const safeTelemetryEvents = playbackIdentityError ? NO_ITEMS : telemetryEvents;
     const safeCurrentStates = playbackIdentityError ? NO_STATES : currentStates;
     const safeTeamNames = playbackIdentityError ? NO_ITEMS : teamNames;
