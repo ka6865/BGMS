@@ -189,3 +189,18 @@ it("같은 초의 사건을 구분해 정확한 밀리초로 이동하고 멈춘
   expect(seek).toHaveBeenCalledWith(12999);
   expect(pause).toHaveBeenCalledWith(false);
 });
+
+it("선수 패널의 방향키는 뒤의 시계를 움직이지 않고 Space 자동 반복도 무시한다", async () => {
+  const { default: Timeline } = await import("@/components/replay/ReplayTimeline");
+  const seek = vi.fn(), play = vi.fn();
+  render(React.createElement(Timeline, { ...playerProps, setCurrentTimeMs: seek, setIsPlaying: play,
+    players: [], timelineMarkers: [], formatTime: String }));
+  render(React.createElement("div", { role: "dialog", "aria-modal": true },
+    React.createElement("button", null, "패널 닫기")));
+  fireEvent.keyDown(screen.getByText("패널 닫기"), { key: "ArrowRight" });
+  expect(seek).not.toHaveBeenCalled();
+  const time = screen.getByLabelText("재생 위치");
+  fireEvent.keyDown(time, { key: " " });
+  fireEvent.keyDown(time, { key: " ", repeat: true });
+  expect(play).toHaveBeenCalledTimes(1);
+});

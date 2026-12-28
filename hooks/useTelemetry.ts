@@ -290,9 +290,9 @@ export function useTelemetry(
       if (timerRef.current) cancelAnimationFrame(timerRef.current);
       return;
     }
-    const clock = startReplayClock(Date.now);
+    const clock = startReplayClock(() => performance.now());
     const loop = () => {
-      const now = Date.now();
+      const now = performance.now();
       const deltaMs = clock.elapsed(now);
       const nextTime = advanceReplayTime(playheadRef.current.timeMs + deltaMs * playbackSpeed, maxTimeMs, loopRange);
       const reachedEnd = nextTime >= maxTimeMs;

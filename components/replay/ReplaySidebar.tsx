@@ -5,6 +5,7 @@ import { awaitingReplayPosition, getActiveDeathTime } from "@/lib/replay/replay3
 
 interface ReplaySidebarProps {
   isOpen: boolean;
+  modal: boolean;
   onClose: () => void;
   players: PlayerTrajectory[];
   hiddenPlayers: Set<string>;
@@ -29,7 +30,7 @@ interface ReplaySidebarProps {
 }
 
 export default function ReplaySidebar({
-  isOpen, onClose,
+  isOpen, modal, onClose,
   players,
   hiddenPlayers,
   trackingPlayer,
@@ -112,6 +113,17 @@ export default function ReplaySidebar({
 
   return (
     <div
+      role={modal ? "dialog" : undefined}
+      aria-modal={modal || undefined}
+      aria-label={modal ? "선수 패널" : undefined}
+      onKeyDown={event => {
+        if (!modal || event.key !== "Tab") return;
+        const controls = event.currentTarget.querySelectorAll<HTMLElement>("button:enabled, input:enabled");
+        const first = controls[0], last = controls[controls.length - 1];
+        if (event.target !== (event.shiftKey ? first : last)) return;
+        event.preventDefault();
+        (event.shiftKey ? last : first)?.focus();
+      }}
       className={`fixed md:relative top-0 bottom-0 left-0 z-40 w-[min(18rem,86vw)] bg-[#161b22]/98 backdrop-blur border-r border-[#30363d] flex-col p-4 gap-4 overflow-y-auto no-scrollbar shrink-0 select-none transition-transform duration-300 md:w-72 md:transform-none ${
         isOpen ? "flex translate-x-0" : "hidden"
       }`}

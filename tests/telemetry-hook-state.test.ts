@@ -380,7 +380,7 @@ describe("useTelemetry 재생 루프", () => {
     fetchTelemetryPayloadMock.mockReset();
     frames = [];
     now = 1_000_000;
-    vi.spyOn(Date, "now").mockImplementation(() => now);
+    vi.spyOn(performance, "now").mockImplementation(() => now);
     vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => {
       frames.push(callback);
       return frames.length;

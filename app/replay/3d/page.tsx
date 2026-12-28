@@ -1892,6 +1892,7 @@ function Replay3DContent() {
       {/* 1. 사이드바 (플레이어 목록 & 텔레메트리 검색 폼) */}
       <ReplaySidebar
         isOpen={isSidebarOpen}
+        modal={isNarrow && isSidebarOpen}
         onClose={() => setIsSidebarOpen(false)}
         players={players}
         hiddenPlayers={hiddenPlayers}
