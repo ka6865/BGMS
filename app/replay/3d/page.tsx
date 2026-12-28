@@ -1,7 +1,7 @@
 "use client";
 
 import { hitWindowMs, lastReplayEvent } from "@/lib/replay/orderedEvents";
-import { advanceReplayTime, type ReplayLoop } from "@/lib/replay/replayShortcuts";
+import { advanceReplayTime, startReplayClock, type ReplayLoop } from "@/lib/replay/replayShortcuts";
 import { toCalibratedCoords } from "@/utils/coordinate";
 import { REPLAY_SPEEDS } from "@/hooks/useReplayKeys";
 import { visibleFollow, readReplayView, replayViewUrl } from "@/lib/pubg-analysis/replay3dRequest";
@@ -1385,12 +1385,11 @@ function Replay3DContent() {
   useEffect(() => {
     if (!isPlaying) return;
 
-    let lastTime = performance.now();
+    const clock = startReplayClock(() => performance.now());
     let animationId: number;
 
     const tick = (now: number) => {
-      const delta = now - lastTime;
-      lastTime = now;
+      const delta = clock.elapsed(now);
 
       const next = advanceReplayTime(currentTimeRef.current + delta * playbackSpeedRef.current, maxTimeRef.current, loopRange);
       currentTimeRef.current = next;
@@ -1410,7 +1409,10 @@ function Replay3DContent() {
     };
 
     animationId = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(animationId);
+    return () => {
+      clock.stop();
+      cancelAnimationFrame(animationId);
+    };
   }, [isPlaying, loopRange]);
 
   // 선수별 기절 시각과 기절을 끝내는 시각(부활·사망·재배치)을 한 번만 모아 둔다.

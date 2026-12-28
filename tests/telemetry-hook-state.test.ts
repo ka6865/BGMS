@@ -400,6 +400,28 @@ describe("useTelemetry 재생 루프", () => {
     act(() => pending.forEach((callback) => callback(now)));
   }
 
+  it("60배속에서도 숨긴 탭의 시간을 건너뛰지 않고 복귀 후 이어 간다", async () => {
+    fetchTelemetryPayloadMock.mockResolvedValue({ ...telemetryPayload("match-1", "Me"), matchEndMs: 600_000 });
+    const { result, unmount } = renderHook(() => useTelemetry("match-1", "Me", "steam", "full", "erangel"));
+    await waitFor(() => expect(result.current.maxTimeMs).toBe(600_000));
+    act(() => {
+      result.current.setPlaybackSpeed(60);
+      result.current.setIsPlaying(true);
+    });
+    runFrame(100);
+    const hidden = vi.spyOn(document, "hidden", "get").mockReturnValue(true);
+    document.dispatchEvent(new Event("visibilitychange"));
+    runFrame(500);
+    expect(result.current.playheadRef.current.timeMs).toBe(6000);
+    now += 4000;
+    hidden.mockReturnValue(false);
+    document.dispatchEvent(new Event("visibilitychange"));
+    runFrame(100);
+    expect(result.current.playheadRef.current.timeMs).toBe(12000);
+    expect(result.current.isPlaying).toBe(true);
+    unmount();
+  });
+
   it("매 프레임 playheadRef만 진행하고 React 시간은 250ms 간격과 정지 시점에만 반영한다", async () => {
     fetchTelemetryPayloadMock.mockResolvedValue({
       ...telemetryPayload("match-1", "Me"),

@@ -3,7 +3,7 @@ import { resolveMapIdFromSlug } from "@/lib/map-ids";
 import { resolve2DReplayMapId } from "@/lib/replay/mapCapabilities";
 import { getReplayMaxTime } from "@/lib/replay/replay3dHelpers";
 import { findSquadWipeMs, liteReplayEndMs } from "@/lib/replay/replayContinuation";
-import { advanceReplayTime, type ReplayLoop } from "@/lib/replay/replayShortcuts";
+import { advanceReplayTime, startReplayClock, type ReplayLoop } from "@/lib/replay/replayShortcuts";
 import { useState, useEffect, useRef, useCallback, useMemo, type SetStateAction } from "react";
 import { fetchTelemetryPayload, TelemetryFetchError } from "../lib/pubg-analysis/fetchTelemetryPayload";
 import type { TelemetryMode, TelemetryPlatform } from "../lib/pubg-analysis/telemetryIdentity";
@@ -136,7 +136,6 @@ export function useTelemetry(
   );
   const maxTimeMs = liteReplayEndMs(playbackMode, squadWipeMs, dataEndMs);
   const [isFullMode, setIsFullMode] = useState(false);
-  const lastUpdateRef = useRef<number>(0);
   const timerRef = useRef<number | null>(null);
   const statesRef = useRef<Record<string, PlayerState>>({});
   const lastProcessedTimeRef = useRef<number>(-1);
@@ -286,21 +285,15 @@ export function useTelemetry(
     return () => window.clearTimeout(timer);
   }, [activePlayedAt, resetTelemetryState]);
 
-  // 🎯 React 19 대응: 마운트 시점에 안전하게 초기값 할당 (Purity 보장)
-  useEffect(() => {
-    lastUpdateRef.current = Date.now();
-  }, []);
-
   useEffect(() => {
     if (!isPlaying) {
       if (timerRef.current) cancelAnimationFrame(timerRef.current);
       return;
     }
-    lastUpdateRef.current = Date.now();
+    const clock = startReplayClock(Date.now);
     const loop = () => {
       const now = Date.now();
-      const deltaMs = now - lastUpdateRef.current;
-      lastUpdateRef.current = now;
+      const deltaMs = clock.elapsed(now);
       const nextTime = advanceReplayTime(playheadRef.current.timeMs + deltaMs * playbackSpeed, maxTimeMs, loopRange);
       const reachedEnd = nextTime >= maxTimeMs;
       playheadRef.current = { timeMs: nextTime, states: advanceRef.current(nextTime) };
@@ -317,6 +310,7 @@ export function useTelemetry(
     };
     timerRef.current = requestAnimationFrame(loop);
     return () => {
+      clock.stop();
       if (timerRef.current) cancelAnimationFrame(timerRef.current);
       // 멈추거나 배속이 바뀔 때 마지막 재생 시각을 UI에 그대로 반영한다.
       setUiTimeMs(playheadRef.current.timeMs);

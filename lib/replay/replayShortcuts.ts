@@ -52,3 +52,18 @@ export function advanceReplayTime(next: number, max: number, loop: ReplayLoop | 
   }
   return Math.min(next, max);
 }
+
+/** 탭이 가려진 동안의 시간은 배속이나 반복 구간에 더하지 않는다. */
+export function startReplayClock(now: () => number) {
+  let last = now();
+  const reset = () => { last = now(); };
+  document.addEventListener("visibilitychange", reset);
+  return {
+    elapsed(time: number) {
+      const delta = document.hidden ? 0 : Math.max(0, time - last);
+      last = Math.max(last, time);
+      return delta;
+    },
+    stop: () => document.removeEventListener("visibilitychange", reset),
+  };
+}
