@@ -3,7 +3,7 @@ import { AI_SUMMARY_COMPARISON_POLICY, AI_SUMMARY_HIGHER_IS_BETTER, PER_MATCH_AV
 import { hasUnsupportedSummaryInference, sanitizeSummaryInferenceText, hasUnsupportedSummaryAdvice, sanitizeSummaryAdviceText, summaryAdviceRuleId, summaryInferenceRuleId } from "./aiSummaryJudgment";
 import { COACHING_JUDGMENT_WITHHELD, findDisallowedLatinWords, requiresRescueOpportunityEvidence } from "./aiCoachingQuality";
 import { COMBAT_ATTRIBUTION_CALCULATION_VERSION, ISOLATION_NEAREST_CALCULATION_VERSION, POSITION_FRESHNESS_CALCULATION_VERSION } from "./constants";
-import type { SummaryCardScene } from "./aiSummaryScenes";
+import type { duelCase, SummaryCardScene } from "./aiSummaryScenes";
 
 /**
  * Server-owned card composition for the v2 AI summary contract.
@@ -1189,12 +1189,12 @@ function observationOpinions(card: SummaryCard, comparison: string): { kind: str
  * 이전에는 차이와 상관없이 "… 지표는 이번 관측에서 비교 평균에 못 미쳤습니다."가 운영 화력 카드 39장에 똑같이 나왔다(2026-12-06).
  */
 const PRESSURE_OPENING = "먼저 맞힌 뒤의 성과가 아쉬워도, 상대에게 준 압박까지 깎아내릴 이유는 없죠.";
-const DUEL_OPENING = "몇 판에서 크게 밀렸는지, 고르게 밀렸는지는 이 승률만으론 몰라요. 어떤 교전에서 차이가 났는지 나눠 볼까요?";
+const DUEL_OPENING = "승률만 보고 왜 졌는지 알 수는 없어요. 처음 피해를 주고받을 때 어디에 있었는지 볼까요?";
 const SURVIVAL_OPENING = "그래도 언제 쓰러졌는지와 왜 쓰러졌는지는 따로 봐야 해요.";
 // 모델이 자주 넘는 선을 카드 근거 옆에 적는다. 대사 필터(exceedsDebateEvidence)와 같은 기준이다.
 const SPICY_GUIDES: Partial<Record<SummaryTopicId, string>> = {
   initiative: "이미 내가 먼저 맞힌 교전만 셉니다. 먼저 맞힌 뒤 성과와 압박의 차이만 비꼬세요. 압박에 준 점수를 마무리 성적에도 줄 수 있는지 다정 코치에게 되물어 보세요.",
-  duel: "맞대결 성적표를 놓고 말을 돌리는 다정 코치를 비꼬세요. 다정 코치가 기록을 나누자고 해도 성적표가 달라지는지 짧게 되물으세요. 패인·승률 추세·선수 행동은 언급하지 마세요.",
+  duel: "다정 코치에게 맞대결 결과를 두고 짧고 쉬운 말로 반문하세요. 성적표나 시험에 빗대지 마세요. 패인·승률 추세·선수 행동은 언급하지 마세요.",
   survival: "빠른 퇴장은 서버가 이미 설명합니다. 다정 코치에게 짧은 가정형 농담 하나로만 답하세요. 예를 들어 로비에 오래 있으면 무슨 황당한 일이 생길지 상상하세요. 로비에 간 횟수와 실제 상황은 쓰지 말고 가정형으로만 쓰세요.",
 };
 
@@ -1690,7 +1690,7 @@ export function normalizeSummaryCardFinal(input: unknown, cards: readonly Summar
   hasUnsupportedMode: (value: unknown) => boolean;
   onSchemaError?: (reason: string) => void;
   recentPattern?: RecentPattern;
-  duelCase?: () => string | undefined;
+  duelCase?: () => ReturnType<typeof duelCase>;
   matchCaseFor?: (focus: NonNullable<ReturnType<typeof initiativeFocus>>) => string | undefined;
   /** 판정이 난 카드에 붙일 경기 장면. 경기 기록을 가진 호출부가 넘긴다. */
   sceneFor?: (topicId: SummaryTopicId, winner: SummaryCard["winner"]) => SummaryCardScene | null;
@@ -1889,9 +1889,14 @@ export function normalizeSummaryCardFinal(input: unknown, cards: readonly Summar
       hasUnfavorable ? intensity.roast : intensity.praise,
     );
     const winner = serverCard.dataStatus === "comparable" ? serverWinner(serverCard) : null;
+    let duel: ReturnType<typeof duelCase>;
+    if (winner && serverCard.topicId === "duel" && serverCard.debateQuestion && DEBATE_QUESTIONS.duel_win_rate.includes(serverCard.debateQuestion)) {
+      try { duel = options.duelCase?.(); } catch { /* 경기 사례가 없어도 지표 판정은 유지한다. */ }
+    }
+    const exchange = winner === "spicy" ? duel?.dialogue : undefined;
     // 반박 칸: 판정이 있는 카드에서만 모델 대사를 쓴다. 모두 유리하면 인정하는 대사만 받는다.
     let rebuttal: string | null = null;
-    if (winner !== null) {
+    if (winner !== null && !exchange) {
       dialogueAdoption.rebuttal.total += 1;
       const cell = pickDialogueCell(sanitizedTexts[1], {
         card: serverCard, roast: intensity.roast, mustConcede: !hasUnfavorable, sanitized: sanitized[1].changed,
@@ -1926,21 +1931,19 @@ export function normalizeSummaryCardFinal(input: unknown, cards: readonly Summar
     }
     const reason = buildSummaryCardFactText(serverCard);
     const evaluation = cardEvaluation(serverCard);
-    let matchCase: string | undefined;
+    let matchCase = duel?.text;
     let scene: SummaryCardScene | null = null;
     try {
       const focus = initiativeFocus(serverCard.debateQuestion);
       if (winner && focus) matchCase = options.matchCaseFor?.(focus);
-      if (winner && serverCard.topicId === "duel" && serverCard.debateQuestion && DEBATE_QUESTIONS.duel_win_rate.includes(serverCard.debateQuestion)) {
-        matchCase = options.duelCase?.();
-      }
       scene = winner !== null && serverCard.topicId !== "initiative" && options.sceneFor ? options.sceneFor(serverCard.topicId, winner) : null;
     } catch {
       // 장면은 보조 근거다. 고르지 못해도 지표 판정은 그대로 쓴다.
       scene = null;
     }
     // 재반박 칸: 승자와 주제를 따라 서버 문장을 쓴다. 다시 정규화해도 같은 문장이 나오게 카드 식별자로 고른다.
-    const counterOpinion = serverCard.topicId === "duel" && matchCase
+    const counterOpinion = exchange ? exchange.counter
+      : serverCard.topicId === "duel" && matchCase
       ? "교전 수가 달라도 한 판의 비중은 같아요. 맞붙기 직전 엄폐 위치도 함께 볼까요?"
       : serverCard.debateQuestion === COUNTER_DEBATE
       ? "먼저 맞힌 교전과 기습을 받은 상황은 나눠 보죠. 첫 피해를 받은 뒤 바로 엄폐할 곳이 있었나요?"
@@ -1960,8 +1963,8 @@ export function normalizeSummaryCardFinal(input: unknown, cards: readonly Summar
     const readyCard: SummaryCard = {
       ...serverCard,
       analysisStatus: "ready",
-      kindOpinion: sanitizedTexts[0],
-      spicyOpinion: sanitizedTexts[1],
+      kindOpinion: exchange?.kind ?? sanitizedTexts[0],
+      spicyOpinion: exchange?.spicy ?? sanitizedTexts[1],
       ...(counterOpinion ? { counterOpinion } : {}),
       ...(scene ? { scene } : {}),
       ...(matchCase ? { matchCase } : {}),

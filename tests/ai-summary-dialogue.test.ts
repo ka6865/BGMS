@@ -159,7 +159,7 @@ describe("최근 요약 토론 장면 근거", () => {
   it("맞대결이 없던 판을 제외하고 합산 승률과 경기별 사례를 구분한다", () => {
     const rows = [[2, 0], [0, 1], [2, 1], [0, 1], [1, 1], [0, 0]].map(([wins, losses], i) =>
       ({ matchId: String(i), duelStats: { wins, losses } }));
-    const result = duelCase(rows, new Map(rows.map((m, i) => [m.matchId, i + 1])));
+    const result = duelCase(rows, new Map(rows.map((m, i) => [m.matchId, i + 1])))?.text;
     expect(result).toContain("5경기");
     expect(result).toContain("9전 5승(55.6%)");
     expect(result).toContain("최근 1번째 판 2승 0패");
@@ -416,6 +416,27 @@ describe("선제 성과와 반격, 교전 승률과 사망 순서를 구분하�
   })) };
   const withCases = { ...options, matchCaseFor: () => "최근 두 경기의 선제 타격 기록",
     sceneFor: (id: string) => id === "survival" ? { matchId: "a", clock: "6:49", text: "6:49에 사망했습니다." } : null };
+
+  it("서버가 고른 두 경기로만 1:1 공방을 구성하고 다시 읽어도 유지한다", () => {
+    const games = [
+      { matchId: "a", mapName: "Desert_Main", duelStats: { wins: 2, losses: 0 } },
+      { matchId: "b", mapName: "에란겔", duelStats: { wins: 0, losses: 1 } },
+    ];
+    const order = new Map([["a", 4], ["b", 8]]);
+    const settings = { ...options, duelCase: () => duelCase(games, order) };
+    const { final } = normalizeSummaryCardFinal(provider, cards, settings)!;
+    const duel = final.cards[1];
+    expect(duel.kindOpinion).toContain("미라마에서는 1:1로 2번 싸워서 전부 이겼어요");
+    expect(duel.spicyOpinion).toBe("미라마 얘기만 하면 에란겔에서 진 건 없던 일이 돼?");
+    expect(duel.counterOpinion).toContain("에란겔에서는 미라마");
+    expect(parseSummaryCards(final)?.[1].matchCase).toContain("3전 2승");
+    expect(normalizeSummaryCardFinal(final, cards, settings)?.final.cards[1]).toEqual(duel);
+    games[0].mapName = "Baltic_Main";
+    expect(duelCase(games, order)?.dialogue?.spicy).toContain("최근 8번째 판");
+    expect(duelCase(games, new Map())?.dialogue).toBeUndefined();
+    games[1].duelStats = { wins: 1, losses: 1 };
+    expect(duelCase(games, order)?.dialogue).toBeUndefined();
+  });
 
   it("spOpinion만 온 경우에도 정식 대사와 같은 검증을 거치고 명시된 빈 값은 덮지 않는다", () => {
     const { spicyOpinion, ...issue } = provider.debateIssues[1];
