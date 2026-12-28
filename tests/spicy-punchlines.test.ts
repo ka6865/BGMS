@@ -157,7 +157,7 @@ describe("spicy punchlines", () => {
     }
     // 기절 후 대응은 사실만 보이므로 놀림 문장이 없다.
     expect(summaryCardSpicyJab(["knock_response"], false, "ctx")).toBe(summaryCardSpicyJab(["unknown"], false, "ctx"));
-    expect(summaryCardSpicyJab([], true, "ctx")).toMatch(/인정|머쓱/);
+    expect(summaryCardSpicyJab([], true, "ctx")).toMatch(/인정|물러날게|한 표/);
     expect(summaryCardSpicyJab([], false, "ctx")).toBeNull();
   });
 

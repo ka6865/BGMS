@@ -36,6 +36,52 @@ function matchLabel(match: SceneMatch, recentOrder?: ReadonlyMap<string, number>
   return map ? `${map} 경기${rank ? `(${rank})` : ""}` : "한 경기";
 }
 
+/** 비교 집단은 경기별 승률의 평균을 쓴다. 합산 승률은 비교에 쓰지 않는다. */
+export function duelCase(
+  matches: readonly (SceneMatch & { duelStats?: { wins?: unknown; losses?: unknown } })[],
+  recentOrder: ReadonlyMap<string, number>,
+) {
+  const rows = matches.flatMap(match => {
+    const { wins, losses } = match.duelStats ?? {};
+    if (!finite(wins) || !finite(losses) || !Number.isInteger(wins) || !Number.isInteger(losses)
+      || wins < 0 || losses < 0 || wins + losses === 0) return [];
+    return [{ match, wins, losses, rate: wins / (wins + losses) }];
+  });
+  if (rows.length < 2) return;
+  rows.sort((a, b) => b.rate - a.rate);
+  const best = rows[0], worst = rows[rows.length - 1];
+  const wins = rows.reduce((sum, row) => sum + row.wins, 0);
+  const total = rows.reduce((sum, row) => sum + row.wins + row.losses, 0);
+  const scope = `비교에는 1:1 교전이 있었던 ${rows.length}경기의 승률을 같은 비중으로 반영해요. 교전을 합치면 ${total}전 ${wins}승(${(100 * wins / total).toFixed(1)}%)이에요.`;
+  if (best.rate === worst.rate) return { text: scope };
+  const label = (row: typeof best) => `${matchLabel(row.match, recentOrder)} ${row.wins}승 ${row.losses}패`;
+  const text = `${scope} ${label(best)}, ${label(worst)}.`;
+  if (best.rate <= 0.5 || worst.rate >= 0.5) return { text };
+
+  // 같은 맵을 두 번 했거나 맵을 모르면 경기 순서로 구분한다.
+  const map = (row: typeof best) => {
+    const name = row.match.mapName;
+    return typeof name === "string" ? MAP_NAMES[name] ?? (Object.values(MAP_NAMES).includes(name) ? name : "") : "";
+  };
+  const bestMap = map(best), worstMap = map(worst);
+  const differentMaps = bestMap && worstMap && bestMap !== worstMap;
+  const place = (row: typeof best) => {
+    if (differentMaps) return row === best ? bestMap : worstMap;
+    const order = typeof row.match.matchId === "string" && recentOrder.get(row.match.matchId);
+    return order ? `최근 ${order}번째 판` : "";
+  };
+  const good = place(best), bad = place(worst);
+  if (!good || !bad || good === bad) return { text };
+  const record = best.losses === 0
+    ? best.wins === 1 ? "한 번 싸워서 이겼어요." : `${best.wins}번 싸워서 전부 이겼어요.`
+    : `${best.wins}승 ${best.losses}패를 기록했어요.`;
+  return { text, dialogue: {
+    kind: `그래도 ${good}에서는 1:1로 ${record}`,
+    spicy: `${good} 얘기만 하면 ${bad}에서 진 건 없던 일이 돼?`,
+    counter: `${bad}에서는 ${good}에서 싸울 때와 뭐가 달랐을까요? 첫발을 주고받을 때 숨을 곳이 있었는지 두 판을 비교해 보세요.`,
+  } };
+}
+
 type Attempt = { order: number; label: string; attempts: number; successes: number };
 
 export function initiativeCase(
