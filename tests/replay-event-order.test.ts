@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { hitWindowMs, lastReplayEvent, finiteReplayPoint, orderedReplayEvents, replayPlayerStatus } from '@/lib/replay/orderedEvents';
+import { replayLifeEvents, hitWindowMs, lastReplayEvent, finiteReplayPoint, orderedReplayEvents, replayPlayerStatus } from '@/lib/replay/orderedEvents';
 
 describe('replay temporal evidence',()=>{
   it('orders timestamps without changing cached source and rejects invalid time',()=>{
@@ -24,4 +24,14 @@ it("정지와 고배속에서 명중선 범위를 구분하고 같은 시각의 
   expect([199, 200, 300, 399, 400].map(t => lastReplayEvent(events, t))).toEqual([-1, 0, 2, 2, 3]);
   expect(hitWindowMs(false, 60)).toBe(600);
   expect(hitWindowMs(true, 60)).toBe(30000);
+});
+
+it("일반 소생과 사망 후 복귀를 구별하고 원본을 보존한다", () => {
+  const revive = { type:"revive", victim:"Me", relativeTimeMs:30 };
+  const events = replayLifeEvents([revive, {type:"kill", victim:"me", relativeTimeMs:10},
+    {type:"recall_pending", name:"Me", relativeTimeMs:20}, {...revive,relativeTimeMs:5}]);
+  expect(events.map(e => e.type)).toEqual(["revive","kill","recall_pending","create"]);
+  expect(events[3].name).toBe("Me");
+  expect(revive.type).toBe("revive");
+  expect(replayLifeEvents(events)).toEqual(events);
 });

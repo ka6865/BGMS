@@ -1,5 +1,5 @@
 import { SquadLinks } from "./squadLinks";
-import { orderedReplayEvents } from "../replay/orderedEvents";
+import { orderedReplayEvents, replayLifeEvents } from "../replay/orderedEvents";
 /**
  * @fileoverview PUBG Telemetry Analysis Engine (V11.9.2 Modularized)
  * 
@@ -695,7 +695,7 @@ export class AnalysisEngine {
       mapData: {
         ...(this.state.mode === "full" && this.state.matchEndRelativeTime != null
           ? { matchEndMs: this.state.matchEndRelativeTime } : {}),
-        events: orderedReplayEvents(this.state.mapEvents),
+        events: replayLifeEvents(this.state.mapEvents),
         zoneEvents: orderedReplayEvents(this.state.mapZoneEvents),
         teammates: Array.from(this.state.teamAccountIds),
         teamNames: Array.from(this.state.teamNames),

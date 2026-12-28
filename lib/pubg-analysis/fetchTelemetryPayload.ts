@@ -1,4 +1,4 @@
-import { orderedReplayEvents } from "../replay/orderedEvents";
+import { orderedReplayEvents, replayLifeEvents } from "../replay/orderedEvents";
 import getApiUrl from "../api-config";
 import { getRankerLesson, lessonMatchesReplay } from "../learn/lessons";
 import { normalizeName } from "./utils";
@@ -158,7 +158,7 @@ export async function fetchTelemetryPayload(
     if (payload.mapName !== lesson.replayMapName || !payload.teamNames.some(name => normalizeName(name) === normalizeName(lesson.nickname))) {
       throw new Error(VALIDATION_ERROR);
     }
-    return { ...payload, events: orderedReplayEvents(payload.events), zoneEvents: orderedReplayEvents(payload.zoneEvents) };
+    return { ...payload, events: replayLifeEvents(payload.events), zoneEvents: orderedReplayEvents(payload.zoneEvents) };
   }
   const envelopeValue = await requestJson(
     fetchFn,
@@ -185,7 +185,7 @@ export async function fetchTelemetryPayload(
   );
   try {
     const payload = parseTelemetryPayload(payloadValue, envelope.identity);
-    return { ...payload, events: orderedReplayEvents(payload.events), zoneEvents: orderedReplayEvents(payload.zoneEvents) };
+    return { ...payload, events: replayLifeEvents(payload.events), zoneEvents: orderedReplayEvents(payload.zoneEvents) };
   } catch {
     throw new Error(VALIDATION_ERROR);
   }

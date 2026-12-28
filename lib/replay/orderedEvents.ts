@@ -39,3 +39,20 @@ export function replayPlayerStatus(events: readonly any[], playerName: string, t
 
 export const finiteReplayPoint = (x: unknown,y: unknown): boolean =>
   typeof x==='number' && Number.isFinite(x) && typeof y==='number' && Number.isFinite(y);
+
+/** 사망 뒤 처음 온 소생은 복귀로 처리한다. 요청만으로는 생존을 바꾸지 않는다. */
+export function replayLifeEvents(events: readonly unknown[]) {
+  const dead = new Set<string>();
+  return orderedReplayEvents(events).map((event: any) => {
+    const name = event.type === "create" ? event.name : event.victim;
+    if (typeof name !== "string" || !name.trim()) return event;
+    const key = name.trim().toLowerCase();
+    if (event.type === "kill") dead.add(key);
+    if (event.type === "create") dead.delete(key);
+    if (event.type === "revive" && dead.delete(key)) {
+      return { ...event, type: "create", name, teamId: event.victimTeamId ?? event.teamId,
+        isTeam: event.isTeamVictim, accountId: event.victimAccountId };
+    }
+    return event;
+  });
+}
