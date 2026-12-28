@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { packHeightRows, readHeight, heightmapElevationMeters, heightmapUrl, leafletToHeightmapPixel, threeToHeightmapPixel } from "@/lib/heightmapCoords";
+import { mapImageScale, packHeightRows, readHeight, heightmapElevationMeters, heightmapUrl, leafletToHeightmapPixel, threeToHeightmapPixel } from "@/lib/heightmapCoords";
 
 describe("heightmap coordinates", () => {
   it("maps Leaflet north (lat 8192) to the top image row", () => {
@@ -25,6 +25,14 @@ describe("heightmap coordinates", () => {
     expect(threeToHeightmapPixel(threeX, threeZ, 100, 8192, 8192)).toEqual(
       leafletToHeightmapPixel(lat, gameX, 8192, 8192),
     );
+  });
+
+  it("에란겔은 이미지가 작게 그려진 만큼 하이트맵 위치를 넓혀 읽는다", () => {
+    const erangel = mapImageScale("Erangel");
+    expect(leafletToHeightmapPixel(8192, 0, 8192, 8192, erangel)).toEqual({ x: 0, y: 0 });
+    expect(leafletToHeightmapPixel(8192 - 4080, 4080, 8192, 8192, erangel)).toEqual({ x: 4096, y: 4096 });
+    expect(leafletToHeightmapPixel(8192 - 2040, 6120, 8192, 8192, erangel)).toEqual({ x: 6144, y: 2048 });
+    expect(leafletToHeightmapPixel(4096, 4096, 8192, 8192, mapImageScale("Miramar"))).toEqual({ x: 4096, y: 4096 });
   });
 
   it("clamps points outside the map to the image edge", () => {
