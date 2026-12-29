@@ -5,7 +5,7 @@ import { toHoldSpotReplayUnits, type HoldSpotFilter, type HoldSpotResponse } fro
 import { toCalibratedCoords } from "@/utils/coordinate";
 import styles from "./HoldSpotsLayer.module.css";
 
-// API가 지킨 횟수 내림차순으로 준다. 색은 순위 구간만 뜻한다.
+// 색은 순위 구간만 뜻한다.
 const LEVELS = [
   { label: "1~5위", top: 5, color: "#f97316", fill: 0.55 },
   { label: "6위 이하", top: Infinity, color: "#fdba74", fill: 0.22 },
@@ -66,7 +66,10 @@ export function HoldSpotsLegend({ data, status, filter, onFilter }: {
             </ul>
           ) : <p className="mt-1 text-xs text-slate-200">아직 표시할 만큼 기록이 쌓인 칸이 없습니다.</p>}
           <div className={`${showDetail ? "block" : "hidden"} mt-1.5 space-y-1 text-[11px] leading-4 text-slate-300 sm:block`}>
-            <p>3페이즈 이후 {holders(data.teamSize)} 256m 칸에서 70초 넘게 버틴 횟수 순위입니다.</p>
+            <p>3페이즈 이후 {holders(data.teamSize)} 256m 칸에서 70초 이상 버틴 기록입니다.</p>
+            {snapshot.spots[0]?.details ? (
+              <p>지난 60일을 30일씩 나눠 경기당 누적 점유 시간이 더 짧은 기간을 기준으로 순위를 매깁니다. 한 번에 최대 160초까지 셉니다.</p>
+            ) : <p>점유 횟수가 많은 순서입니다.</p>}
             <p>많은 팀이 자리를 잡는 곳이라는 뜻이고, 들어가면 이긴다는 보장은 아닙니다. 자기장 위치에 따라 달라집니다.</p>
             <p className="tabular-nums">{snapshot.from} ~ {snapshot.to} · 칸별 최소 {snapshot.minMatches}경기</p>
           </div>
@@ -102,10 +105,22 @@ const HoldSpotsLayer = memo(function HoldSpotsLayer({ map, data }: { map: Suppor
             <p className="!my-1 tabular-nums">
               {spot.matches.toLocaleString()}경기에서 {spot.holds.toLocaleString()}팀이 이 칸을 지켰습니다 · 10경기당 {perTen}팀
             </p>
-            <p className="!my-1">
-              3페이즈 이후 {holders(teamSize)} 70초 넘게 머문 기록입니다. 같은 경기에서 여러 팀이 지켰으면 각각 셉니다.
-            </p>
-            <p className="!my-1 text-slate-500">자주 버티는 자리일 뿐, 이긴다는 보장은 아닙니다.</p>
+            {spot.details ? (
+              <>
+                <p className="!my-1 tabular-nums">
+                  이전 30일 {spot.holds - spot.details.recentHolds}회 · 최근 30일 {spot.details.recentHolds}회<br />
+                  평균 점유 {spot.details.averageSeconds}초 (최대 160초 반영)
+                </p>
+                <p className="!my-1 border-t border-slate-200 pt-1 tabular-nums">
+                  적 기절 {Math.round(100 * spot.details.attacks / spot.holds)}% · 아군 기절·사망 {Math.round(100 * spot.details.losses / spot.holds)}%
+                </p>
+                <p className="!my-1 text-slate-500">70초를 채운 뒤 최대 90초 동안 이 칸에서 해당 사건이 발생한 점유 비율입니다. 순위에는 반영하지 않습니다.</p>
+              </>
+            ) : (
+              <p className="!my-1">
+                3페이즈 이후 {holders(teamSize)} 70초 이상 머문 기록입니다. 같은 경기에서 여러 팀이 지켰으면 각각 셉니다.
+              </p>
+            )}
           </div>
         </Popup>
       </Rectangle>

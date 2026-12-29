@@ -1,5 +1,5 @@
 import { resolveMapIdFromSlug } from "@/lib/map-ids";
-import { PUBLIC_HOLD_SPOTS_KEY, parsePublicHoldSpots, selectHoldSpots, type HoldSpotFilter, type PublicHoldSpots } from "@/lib/hold-spots/snapshot";
+import { publicHoldObjectKey, parsePublicHoldSpots, selectHoldSpots, type HoldSpotFilter, type PublicHoldSpots } from "@/lib/hold-spots/snapshot";
 import { downloadFromR2 } from "@/lib/pubg-analysis/r2Service";
 
 export const runtime = "nodejs";
@@ -9,8 +9,10 @@ let cached: { at: number; file: PublicHoldSpots | null } | undefined;
 
 async function loadPublicFile() {
   if (cached && Date.now() - cached.at < 10 * 60_000) return cached.file;
-  const stored = await downloadFromR2(PUBLIC_HOLD_SPOTS_KEY);
-  const file = stored === null ? null : parsePublicHoldSpots(JSON.parse(stored));
+  // 비공개 집계나 공개 파일의 존재만으로 서비스 버전을 바꾸지 않는다.
+  const version = process.env.PUBG_HOLD_SPOTS_PUBLIC_VERSION === "3" ? 3 : 2;
+  const raw = await downloadFromR2(publicHoldObjectKey(version));
+  const file = raw === null ? null : parsePublicHoldSpots(JSON.parse(raw), version);
   cached = { at: Date.now(), file };
   return file;
 }

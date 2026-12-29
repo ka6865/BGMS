@@ -1,9 +1,9 @@
 import type { SupportedMapId } from "@/lib/map-ids";
-import { CELL_METERS, HOLD_MATCH_TYPES, TEAM_SIZES, type HoldMatchType, type TeamSize } from "./compute";
+import { HOLD_SECONDS, MAX_COUNTED_SECONDS, CELL_METERS, HOLD_MATCH_TYPES, TEAM_SIZES, type HoldMatchType, type TeamSize } from "./compute";
 import type { DailyHoldFile } from "./daily";
 import maps from "./maps.json";
 
-// 칸별 좋음/나쁨(상위권 비율·안전도)은 날짜를 나눠 보면 재현되지 않았다(r<0.3). 재현되는 점유 횟수(r 0.75~0.96)만 공개한다.
+// 공격·손실은 관측 기록으로만 표시한다.
 export const PUBLIC_DAYS = 60;
 export const MIN_SPOT_MATCHES = 10;
 export const MIN_SPOT_HOLDS = 15;
@@ -12,47 +12,79 @@ const SPOT_SHARE = 0.02;
 const MIN_SPOTS = 8;
 export const MAX_SPOTS = 20;
 const spotLimit = (map: SupportedMapId) => Math.max(MIN_SPOTS, Math.round((maps[map].sizeCm / (CELL_METERS * 100)) ** 2 * SPOT_SHARE));
-export const PUBLIC_HOLD_SPOTS_KEY = "hold-spots/v2/public.json";
+export const publicHoldObjectKey = (version: 2 | 3) => `hold-spots/v${version}/public.json`;
 
-export type HoldSpot = { x: number; y: number; holds: number; matches: number };
+type SpotDetails = { averageSeconds: number; attacks: number; losses: number; recentHolds: number };
+export type HoldSpot = { details?: SpotDetails; x: number; y: number; holds: number; matches: number };
 export type HoldSpotSnapshot = { matches: number; from: string; to: string; cellMeters: number; minMatches: number; spots: HoldSpot[] };
 export type HoldSpotResponse = { mode: HoldMatchType; teamSize: TeamSize; snapshot: HoldSpotSnapshot } | null;
 export type HoldSpotFilter = { size: TeamSize; mode: "auto" | HoldMatchType };
-export type PublicHoldSpots = { version: 2; generatedAt: string; cohorts: Record<string, HoldSpotSnapshot> };
+export type PublicHoldSpots = { version: 2 | 3; generatedAt: string; cohorts: Record<string, HoldSpotSnapshot> };
 
 export const publicCohortKey = (map: SupportedMapId, matchType: HoldMatchType, teamSize: TeamSize) => `${map}|${matchType}|${teamSize}`;
 
 /** 최근 일별 파일을 맵·경기 종류·팀 규모별로 합쳐 많이 지켜진 칸 순위를 만든다. TPP/FPP는 합친다. */
 export function buildPublicHoldSpots(files: DailyHoldFile[], generatedAt: string): PublicHoldSpots {
-  const groups = new Map<string, { matches: number; from: string; to: string; holds: Map<string, number>; cellMatches: Map<string, number> }>();
+  const version = files[0]?.version ?? 3;
+  const recentFrom = new Date(Date.parse(generatedAt) - (PUBLIC_DAYS / 2 - 1) * 86400000).toISOString().slice(0, 10);
+  type Cell = { holds: number; matches: number; observations: number; seconds: number[]; recentHolds: number; attacks: number; losses: number };
+  type Group = { matches: number; periods: number[]; from: string; to: string; cells: Map<string, Cell> };
+  const groups = new Map<string, Group>();
   for (const file of files) {
+    if (file.version !== version) throw new Error("Mixed hold-spot versions");
     for (const [key, cohort] of Object.entries(file.cohorts)) {
       const group = key.split("|").slice(0, 3).join("|");
-      const target = groups.get(group) ?? { matches: 0, from: file.date, to: file.date, holds: new Map(), cellMatches: new Map() };
+      const target: Group = groups.get(group) ?? { matches: 0, periods: [0, 0], from: file.date, to: file.date, cells: new Map() };
+      const period = Number(file.date >= recentFrom);
       target.matches += cohort.matches;
+      target.periods[period] += cohort.matches;
       if (file.date < target.from) target.from = file.date;
       if (file.date > target.to) target.to = file.date;
       for (const [row, [holds]] of Object.entries(cohort.cells)) {
         const cell = row.split(":").slice(0, 2).join(":");
-        target.holds.set(cell, (target.holds.get(cell) ?? 0) + holds);
+        const c = target.cells.get(cell) ?? { holds: 0, matches: 0, observations: 0, seconds: [0, 0], recentHolds: 0, attacks: 0, losses: 0 };
+        c.holds += holds;
+        if (period) c.recentHolds += holds;
+        target.cells.set(cell, c);
       }
-      for (const [cell, matches] of Object.entries(cohort.cellMatches)) target.cellMatches.set(cell, (target.cellMatches.get(cell) ?? 0) + matches);
+      for (const [cell, matches] of Object.entries(cohort.cellMatches)) {
+        const c = target.cells.get(cell);
+        if (!c) continue;
+        c.matches += matches;
+        const metrics = cohort.metrics?.[cell];
+        if (metrics) {
+          c.observations += metrics[0];
+          c.seconds[period] += metrics[1];
+          c.attacks += metrics[2];
+          c.losses += metrics[3];
+        }
+      }
       groups.set(group, target);
     }
   }
   const cohorts: Record<string, HoldSpotSnapshot> = {};
   for (const [group, g] of groups) {
-    const spots = [...g.holds]
-      .map(([cell, holds]) => {
+    const eligible = [...g.cells].filter(([, c]) => c.matches >= MIN_SPOT_MATCHES && c.holds >= MIN_SPOT_HOLDS);
+    // 이전 형식과 혼합됐거나 한 기간밖에 없으면 전체 그룹에 기존 횟수 순위를 적용한다.
+    const measured = version === 3 && g.periods.every(n => n >= MIN_SPOT_MATCHES) && eligible.every(([, c]) => c.observations === c.holds);
+    const repeated = measured ? eligible.filter(([, c]) => c.seconds.every(s => s > 0)) : [];
+    const score = (c: Cell) => repeated.length ? Math.min(c.seconds[0] / g.periods[0], c.seconds[1] / g.periods[1]) : c.holds;
+    const spots = (repeated.length ? repeated : eligible)
+      .map(([cell, c]) => {
         const [x, y] = cell.split(":").map(Number);
-        return { x, y, holds, matches: g.cellMatches.get(cell) ?? 0 };
+        const spot: HoldSpot = { x, y, holds: c.holds, matches: c.matches };
+        if (repeated.length) spot.details = {
+          averageSeconds: Math.round((c.seconds[0] + c.seconds[1]) / c.holds),
+          recentHolds: c.recentHolds, attacks: c.attacks, losses: c.losses,
+        };
+        return { spot, score: score(c) };
       })
-      .filter((spot) => spot.matches >= MIN_SPOT_MATCHES && spot.holds >= MIN_SPOT_HOLDS)
-      .sort((a, b) => b.holds - a.holds || a.y - b.y || a.x - b.x)
-      .slice(0, spotLimit(group.split("|")[0] as SupportedMapId));
+      .sort((a, b) => b.score - a.score || b.spot.holds - a.spot.holds || a.spot.y - b.spot.y || a.spot.x - b.spot.x)
+      .slice(0, spotLimit(group.split("|")[0] as SupportedMapId))
+      .map(({ spot }) => spot);
     cohorts[group] = { matches: g.matches, from: g.from, to: g.to, cellMeters: CELL_METERS, minMatches: MIN_SPOT_MATCHES, spots };
   }
-  return { version: 2, generatedAt, cohorts };
+  return { version, generatedAt, cohorts };
 }
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -61,8 +93,8 @@ const isDay = (v: unknown): v is string => typeof v === "string" && /^\d{4}-\d{2
 const COHORT = new RegExp(`^(${Object.keys(maps).join("|")})\\|(${HOLD_MATCH_TYPES.join("|")})\\|(${Object.values(TEAM_SIZES).join("|")})$`);
 
 /** R2에서 읽은 공개 파일을 검증한다. 지도 밖 칸이나 앞뒤가 맞지 않는 숫자는 거부한다. */
-export function parsePublicHoldSpots(value: unknown): PublicHoldSpots {
-  if (!isRecord(value) || value.version !== 2 || typeof value.generatedAt !== "string" || !isRecord(value.cohorts)) throw new Error("Invalid hold-spot file");
+export function parsePublicHoldSpots(value: unknown, version: 2 | 3 = 3): PublicHoldSpots {
+  if (!isRecord(value) || value.version !== version || typeof value.generatedAt !== "string" || !isRecord(value.cohorts)) throw new Error("Invalid hold-spot file");
   for (const [key, snapshot] of Object.entries(value.cohorts)) {
     const map = COHORT.exec(key)?.[1] as SupportedMapId | undefined;
     if (!map || !isRecord(snapshot)) throw new Error("Invalid hold-spot cohort");
@@ -70,7 +102,11 @@ export function parsePublicHoldSpots(value: unknown): PublicHoldSpots {
     const { matches, from, to, cellMeters, minMatches, spots } = snapshot;
     if (!int(matches, 1) || !isDay(from) || !isDay(to) || from > to || cellMeters !== CELL_METERS || !int(minMatches, 1)
       || !Array.isArray(spots) || spots.length > MAX_SPOTS
-      || !spots.every((s) => isRecord(s) && int(s.x, 0, lastCell) && int(s.y, 0, lastCell) && int(s.matches, minMatches, matches) && int(s.holds, s.matches as number))) {
+      || !spots.every((s) => isRecord(s) && int(s.x, 0, lastCell) && int(s.y, 0, lastCell) && int(s.matches, minMatches, matches) && int(s.holds, s.matches as number)
+        && (s.details === undefined || (version === 3 && isRecord(s.details)
+          && int(s.details.averageSeconds, HOLD_SECONDS, MAX_COUNTED_SECONDS)
+          && int(s.details.recentHolds, 1, (s.holds as number) - 1)
+          && int(s.details.attacks, 0, s.holds as number) && int(s.details.losses, 0, s.holds as number))))) {
       throw new Error("Invalid hold-spot snapshot");
     }
   }

@@ -1,17 +1,17 @@
+import { pathToFileURL } from "node:url";
 import dotenv from "dotenv";
 import maps from "../lib/hold-spots/maps.json";
-import { HOLD_MATCH_TYPES, matchHolds, parseGameMode } from "../lib/hold-spots/compute";
-import { addMatch, dailyHoldObjectKey, emptyDailyFile, parseDailyFile, type DailyHoldFile } from "../lib/hold-spots/daily";
-import { readTelemetryEvents } from "../lib/pubg/telemetryDownload";
-import { downloadFromR2, uploadToR2 } from "../lib/pubg-analysis/r2Service";
-import { parseOrdinaryTelemetryUrl, relationshipBoundTelemetryAsset } from "../lib/pubg-analysis/telemetrySource";
+import { HOLD_MATCH_TYPES, legacyMatchHolds, measuredMatchHolds, parseGameMode } from "../lib/hold-spots/compute";
+import { addMatch, dailyHoldObjectKey, emptyDailyFile, parseDailyFile, type HoldVersion } from "../lib/hold-spots/daily";
+import { existingDay } from "./holdSpotRecent";
+import { readHoldTelemetry } from "./holdSpotReplay";
+import { uploadToR2 } from "../lib/pubg-analysis/r2Service";
 
 const SHARDS = ["steam", "kakao"] as const;
 const RAW_MAP_IDS = new Set(Object.values(maps).flatMap((map) => map.rawIds));
 const WORKERS = 4;
 // samples만 분당 한도 대상이다. 같은 키를 쓰는 다른 작업과 겹쳐도 넘지 않게 간격을 둔다.
 const SAMPLE_GAP_MS = 7000;
-const TELEMETRY_LIMITS = { maxTelemetryCompressedBytes: 60 * 1024 * 1024, maxTelemetryDecompressedBytes: 200 * 1024 * 1024 };
 
 function option(name: string): string | undefined {
   return process.argv.slice(2).find((arg) => arg.startsWith(`--${name}=`))?.slice(name.length + 3);
@@ -25,13 +25,19 @@ async function pubg(apiKey: string, shard: string, path: string) {
   });
 }
 
-async function readDay(date: string): Promise<DailyHoldFile> {
-  const stored = await downloadFromR2(dailyHoldObjectKey(date));
-  return stored === null ? emptyDailyFile(date) : parseDailyFile(JSON.parse(stored), date);
+async function batch(date: string, yesterday: string, version: HoldVersion, write: boolean) {
+  const today = (write ? await existingDay(date, version) : null) ?? emptyDailyFile(date, version);
+  const previous = write ? (await existingDay(yesterday, version))?.matchIds ?? [] : [];
+  return { today, previous, known: new Set([...today.matchIds, ...previous]), added: 0 };
 }
 
-async function main() {
-  const args = process.argv.slice(2);
+async function save({ today, added }: Awaited<ReturnType<typeof batch>>) {
+  if (!added) return;
+  const { date, version } = today;
+  await uploadToR2(dailyHoldObjectKey(date, version), JSON.stringify(parseDailyFile(today, date, version)));
+}
+
+export async function collectHoldSpots(args: string[]) {
   if (args.some((arg) => arg !== "--write" && !/^--(max-matches|env-file)=/.test(arg))) {
     throw new Error("Usage: collect_hold_spots.ts [--write] [--max-matches=N] [--env-file=FILE]");
   }
@@ -46,10 +52,16 @@ async function main() {
   const now = new Date();
   const date = now.toISOString().slice(0, 10);
   const yesterday = new Date(now.getTime() - 86400000).toISOString().slice(0, 10);
-  const today = write ? await readDay(date) : emptyDailyFile(date);
-  // samples는 최근 24시간 경기라 전날 파일과 겹칠 수 있다.
-  const known = new Set([...today.matchIds, ...(write ? (await readDay(yesterday)).matchIds : [])]);
+  // 두 버전의 저장 성공 여부가 달라도 이미 처리한 경기만 각각 제외한다.
+  const current = await batch(date, yesterday, 2, write);
+  const next = await batch(date, yesterday, 3, write).catch(() => {
+    console.warn("::warning::Unable to read v3 daily data. Continuing v2 only.");
+    return null;
+  });
 
+  // 전날 v3 저장에 실패한 경기는 오늘로 옮기지 않고 원래 날짜로 복구한다.
+  for (const id of current.previous) next?.known.add(id);
+  const queued = new Set<string>();
   const candidates: { shard: string; id: string }[] = [];
   for (const [index, shard] of SHARDS.entries()) {
     if (index > 0) await new Promise((resolve) => setTimeout(resolve, SAMPLE_GAP_MS));
@@ -60,10 +72,15 @@ async function main() {
     }
     const body = await response.json();
     const ids: unknown[] = (body?.data?.relationships?.matches?.data ?? []).map((row: any) => row?.id);
-    for (const id of ids) if (typeof id === "string" && !known.has(id)) candidates.push({ shard, id });
+    for (const id of ids) {
+      if (typeof id !== "string" || queued.has(id)) continue;
+      if (current.known.has(id) && (!next || next.known.has(id))) continue;
+      queued.add(id);
+      candidates.push({ shard, id });
+    }
   }
 
-  const stats = { candidates: candidates.length, checked: 0, eligible: 0, added: 0, skipped: 0, failed: 0 };
+  const stats = { candidates: candidates.length, checked: 0, eligible: 0, skipped: 0, failed: 0, v3Failed: 0 };
   let cursor = 0;
   const worker = async () => {
     while (cursor < candidates.length && stats.eligible < maxMatches) {
@@ -81,14 +98,20 @@ async function main() {
           continue;
         }
         stats.eligible++;
-        const asset = relationshipBoundTelemetryAsset(match);
-        if (!asset) throw new Error("asset missing");
-        const url = parseOrdinaryTelemetryUrl((asset.asset.attributes as { URL?: unknown } | undefined)?.URL, asset.id);
-        const telemetry = await fetch(url, { signal: AbortSignal.timeout(60000), redirect: "error" });
-        if (!telemetry.ok) throw new Error(`telemetry ${telemetry.status}`);
-        const holds = matchHolds({ data: match, events: await readTelemetryEvents(telemetry, TELEMETRY_LIMITS) });
-        if (holds && addMatch(today, id, holds)) stats.added++;
-        else stats.skipped++;
+        const source = await readHoldTelemetry(match, id);
+        if (!current.known.has(id)) {
+          const holds = legacyMatchHolds(source);
+          if (holds && addMatch(current.today, id, holds)) current.added++;
+          else stats.skipped++;
+        }
+        if (next && !next.known.has(id)) {
+          try {
+            const measured = measuredMatchHolds(source);
+            if (measured && addMatch(next.today, id, measured)) next.added++;
+          } catch {
+            stats.v3Failed++;
+          }
+        }
       } catch {
         // 한 경기 실패는 다음 경기 수집을 막지 않는다. 건수는 요약에 남긴다.
         stats.failed++;
@@ -97,16 +120,23 @@ async function main() {
   };
   await Promise.all(Array.from({ length: WORKERS }, worker));
 
-  console.log(JSON.stringify({ date, write, ...stats }));
-  for (const [key, cohort] of Object.entries(today.cohorts).sort()) {
+  console.log(JSON.stringify({ date, write, ...stats, added: current.added, v3Added: next?.added ?? 0 }));
+  for (const [key, cohort] of Object.entries(current.today.cohorts).sort()) {
     console.log(JSON.stringify({ cohort: key, matches: cohort.matches, rows: Object.keys(cohort.cells).length }));
   }
   if (stats.candidates > 0 && stats.checked === 0) throw new Error("No match could be fetched");
   if (stats.eligible > 0 && stats.failed > stats.eligible / 2) throw new Error("More than half of eligible matches failed");
-  if (write && stats.added > 0) await uploadToR2(dailyHoldObjectKey(date), JSON.stringify(today));
+  if (!write) return;
+  await save(current);
+  if (stats.v3Failed) console.warn("::warning::Some v3 matches failed. Check v3Failed.");
+  if (next) await save(next).catch(() => {
+    console.warn("::warning::Unable to save v3. Check v3 before backfilling.");
+  });
 }
 
-main().catch((error) => {
-  console.error(error instanceof Error ? error.message : "Hold-spot collection failed");
-  process.exitCode = 1;
-});
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  collectHoldSpots(process.argv.slice(2)).catch((error) => {
+    console.error(error instanceof Error ? error.message : "Hold-spot collection failed");
+    process.exitCode = 1;
+  });
+}

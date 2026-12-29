@@ -1,11 +1,13 @@
-import { HOLD_MATCH_TYPES, TEAM_SIZES, type MatchHolds } from "./compute";
+import { HOLD_SECONDS, MAX_COUNTED_SECONDS, HOLD_MATCH_TYPES, TEAM_SIZES, type MatchHolds } from "./compute";
 import maps from "./maps.json";
 
 // 칸·페이즈·흰 원 구간별 [점유 수, 상위권 수]. 팀·계정 정보는 남기지 않는다.
-export type DailyCohort = { matches: number; cells: Record<string, [number, number]>; cellMatches: Record<string, number> };
-export type DailyHoldFile = { version: 2; date: string; matchIds: string[]; cohorts: Record<string, DailyCohort> };
+export type CellMetrics = [observations: number, seconds: number, attacks: number, losses: number];
+export type DailyCohort = { metrics?: Record<string, CellMetrics>; matches: number; cells: Record<string, [number, number]>; cellMatches: Record<string, number> };
+export type HoldVersion = 2 | 3;
+export type DailyHoldFile = { version: HoldVersion; date: string; matchIds: string[]; cohorts: Record<string, DailyCohort> };
 
-export const dailyHoldObjectKey = (date: string) => `hold-spots/v2/daily/${date}.json`;
+export const dailyHoldObjectKey = (date: string, version: HoldVersion = 3) => `hold-spots/v${version}/daily/${date}.json`;
 export const cohortKey = (m: Pick<MatchHolds, "map" | "matchType" | "teamSize" | "fpp">) =>
   `${m.map}|${m.matchType}|${m.teamSize}|${m.fpp ? "fpp" : "tpp"}`;
 
@@ -16,7 +18,7 @@ const MATCH_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
 const count = (v: unknown): v is number => Number.isSafeInteger(v) && (v as number) >= 0;
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 
-export const emptyDailyFile = (date: string): DailyHoldFile => ({ version: 2, date, matchIds: [], cohorts: {} });
+export const emptyDailyFile = (date: string, version: HoldVersion = 3): DailyHoldFile => ({ version, date, matchIds: [], cohorts: {} });
 
 /** 같은 경기는 한 번만 더한다. 더했으면 true. */
 export function addMatch(file: DailyHoldFile, matchId: string, match: MatchHolds): boolean {
@@ -28,13 +30,21 @@ export function addMatch(file: DailyHoldFile, matchId: string, match: MatchHolds
     const row = (cohort.cells[`${hold.cell}:${hold.phase}:${hold.bucket}`] ??= [0, 0]);
     row[0]++;
     row[1] += Number(hold.top);
+    if (file.version === 3 && hold.metrics) {
+      const cells = cohort.metrics ??= {};
+      const totals = cells[hold.cell] ??= [0, 0, 0, 0];
+      totals[0]++;
+      totals[1] += hold.metrics.seconds;
+      totals[2] += Number(hold.metrics.attack);
+      totals[3] += Number(hold.metrics.loss);
+    }
   }
   for (const cell of new Set(match.holds.map((hold) => hold.cell))) cohort.cellMatches[cell] = (cohort.cellMatches[cell] ?? 0) + 1;
   return true;
 }
 
-export function parseDailyFile(value: unknown, date: string): DailyHoldFile {
-  if (!isRecord(value) || value.version !== 2 || value.date !== date || !Array.isArray(value.matchIds)
+export function parseDailyFile(value: unknown, date: string, version: HoldVersion = 3): DailyHoldFile {
+  if (!isRecord(value) || value.version !== version || value.date !== date || !Array.isArray(value.matchIds)
     || !value.matchIds.every((id) => typeof id === "string" && MATCH_ID.test(id)) || !isRecord(value.cohorts)) {
     throw new Error("Invalid daily hold-spot file");
   }
@@ -43,6 +53,20 @@ export function parseDailyFile(value: unknown, date: string): DailyHoldFile {
       || !Object.entries(cohort.cells).every(([k, v]) => ROW_KEY.test(k) && Array.isArray(v) && v.length === 2 && count(v[0]) && count(v[1]) && v[1] <= v[0])
       || !Object.entries(cohort.cellMatches).every(([k, v]) => CELL_KEY.test(k) && count(v) && v <= (cohort.matches as number))) {
       throw new Error("Invalid daily hold-spot cohort");
+    }
+    if (cohort.metrics !== undefined) {
+      if (version === 2) throw new Error("Unexpected v2 hold-spot metrics");
+      const holds = new Map<string, number>();
+      for (const [row, [n]] of Object.entries(cohort.cells as DailyCohort["cells"])) {
+        const cell = row.split(":").slice(0, 2).join(":");
+        holds.set(cell, (holds.get(cell) ?? 0) + n);
+      }
+      if (!isRecord(cohort.metrics) || !Object.entries(cohort.metrics).every(([cell, v]) =>
+        CELL_KEY.test(cell) && Array.isArray(v) && v.length === 4 && v.every(count)
+        && v[0] > 0 && v[0] <= (holds.get(cell) ?? 0) && v[1] >= HOLD_SECONDS * v[0]
+        && v[1] <= MAX_COUNTED_SECONDS * v[0] && v[2] <= v[0] && v[3] <= v[0])) {
+        throw new Error("Invalid daily hold-spot metrics");
+      }
     }
   }
   return value as DailyHoldFile;
@@ -94,7 +118,7 @@ function scoreCells(cohorts: DailyCohort[], baselineFrom: DailyCohort[] = cohort
 
 export const holdLift = (cell: Pick<Cell, "holds" | "top" | "expected">) => (cell.top - cell.expected) / (cell.holds + SHRINK_HOLDS);
 
-function pearson(xs: number[], ys: number[]): number | null {
+export function pearson(xs: number[], ys: number[]): number | null {
   if (xs.length < 3) return null;
   const mean = (v: number[]) => v.reduce((a, b) => a + b, 0) / v.length;
   const mx = mean(xs);

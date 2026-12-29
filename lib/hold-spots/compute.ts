@@ -3,7 +3,9 @@ import type { SupportedMapId } from "@/lib/map-ids";
 
 export const CELL_METERS = 256;
 const FRAME_SECONDS = 10;
-const HOLD_SECONDS = 70;
+export const HOLD_SECONDS = 70;
+export const OBSERVATION_SECONDS = 90;
+export const MAX_COUNTED_SECONDS = HOLD_SECONDS + OBSERVATION_SECONDS;
 const MAX_POSITION_AGE = 15;
 const FIRST_PHASE = 3;
 // 팀 수가 다른 솔로·듀오·스쿼드를 같은 기준으로 비교하려고 상위 20% 팀을 성공으로 본다.
@@ -18,7 +20,8 @@ export type TeamSize = (typeof TEAM_SIZES)[keyof typeof TEAM_SIZES];
 
 // 흰 원 중심까지 거리 / 흰 원 반지름 기준 구간
 export type ZoneBucket = "inside" | "edge" | "outside";
-export type HoldObservation = { cell: string; phase: number; bucket: ZoneBucket; top: boolean };
+export type HoldMetrics = { seconds: number; attack: boolean; loss: boolean };
+export type HoldObservation = { metrics?: HoldMetrics; cell: string; phase: number; bucket: ZoneBucket; top: boolean };
 export type MatchHolds = {
   map: SupportedMapId;
   matchType: HoldMatchType;
@@ -27,6 +30,7 @@ export type MatchHolds = {
   holds: HoldObservation[];
 };
 
+export type HoldWindow = { team: number; cell: string; since: number; confirmed: number; until: number };
 export type Sample = { t: number; standing: boolean; cell: string };
 export type Circle = { t: number; x: number; y: number; r: number };
 export type HoldSource = { data: any; events: any[] };
@@ -35,7 +39,7 @@ const MAP_BY_RAW_ID = new Map(Object.entries(maps).flatMap(([name, config]) => c
 const CELL_CM = CELL_METERS * 100;
 
 // PUBG 시각은 소수점 7자리까지 오므로 Date.parse 정밀도(ms)로 자른다.
-const epoch = (value: string) => Date.parse(value.replace(/(\.\d{3})\d+/, "$1")) / 1000;
+export const epoch = (value: string) => Date.parse(value.replace(/(\.\d{3})\d+/, "$1")) / 1000;
 
 function latest<T extends { t: number }>(track: T[], at: number): T | undefined {
   let lo = 0;
@@ -48,14 +52,14 @@ function latest<T extends { t: number }>(track: T[], at: number): T | undefined 
   return track[lo - 1];
 }
 
-function gridCell(location: any, sizeCm: number): string | null {
+export function gridCell(location: any, sizeCm: number): string | null {
   const x = location?.x;
   const y = location?.y;
   if (![x, y].every((v) => typeof v === "number" && v >= 0 && v < sizeCm)) return null;
   return `${Math.floor(x / CELL_CM)}:${Math.floor(y / CELL_CM)}`;
 }
 
-function playerId(actor: any): string | null {
+export function playerId(actor: any): string | null {
   const value = actor?.accountId;
   return typeof value === "string" && value.startsWith("account.") ? value : null;
 }
@@ -82,11 +86,24 @@ export function collectHolds(
   places: Map<number, number>,
   topPlace: number,
   minMembers: number,
+  end: number | undefined,
+  windows?: HoldWindow[],
 ): HoldObservation[] {
   let active = new Map<string, number>();
+  const open = windows && new Map<string, HoldWindow>();
   const resolved = new Set<string>();
   const result: HoldObservation[] = [];
-  for (let tick = Math.ceil(phases[0]); tick < Math.ceil(phases[phases.length - 1]); tick += FRAME_SECONDS) {
+  // v2 공개판은 기존처럼 마지막 페이즈 시작 직전까지 10초 간격으로만 센다.
+  const ticks = new Set<number>();
+  const limit = end ?? Math.ceil(phases[phases.length - 1]);
+  for (let t = Math.ceil(phases[0]); t < limit; t += FRAME_SECONDS) ticks.add(t);
+  if (end !== undefined) {
+    ticks.add(end);
+    for (const track of tracks.values()) {
+      for (const sample of track) if (!sample.standing && sample.t >= phases[0] && sample.t <= end) ticks.add(sample.t);
+    }
+  }
+  for (const tick of [...ticks].sort((a, b) => a - b)) {
     const occupied = new Map<string, number>();
     for (const [team, members] of teams) {
       for (const account of members) {
@@ -99,6 +116,11 @@ export function collectHolds(
     }
     const next = new Map<string, number>();
     for (const [key, count] of occupied) if (count >= minMembers) next.set(key, active.get(key) ?? tick);
+    if (open) for (const [key, window] of open) {
+      if (next.has(key)) continue;
+      window.until = tick;
+      open.delete(key);
+    }
     active = next;
     for (const [key, since] of active) {
       if (tick - since < HOLD_SECONDS || resolved.has(key)) continue;
@@ -106,6 +128,11 @@ export function collectHolds(
       const [teamText, cell] = key.split("|");
       const place = places.get(Number(teamText));
       if (place === undefined) continue;
+      if (windows && open && end !== undefined) {
+        const window = { team: Number(teamText), cell, since, confirmed: tick, until: end };
+        windows.push(window);
+        open.set(key, window);
+      }
       // 기준선은 점유를 시작한 페이즈와 그때의 흰 원 위치로 나눈다.
       const phase = FIRST_PHASE + phases.filter((t) => t <= since).length - 1;
       result.push({ cell, phase, bucket: zoneBucket(cell, circles, since), top: place <= topPlace });
@@ -114,7 +141,15 @@ export function collectHolds(
   return result;
 }
 
-export function matchHolds({ data, events }: HoldSource): MatchHolds | null {
+export function matchHolds(source: HoldSource, windows?: HoldWindow[]): MatchHolds | null {
+  return computeMatch(source, false, windows);
+}
+
+export function legacyMatchHolds(source: HoldSource): MatchHolds | null {
+  return computeMatch(source, true);
+}
+
+function computeMatch({ data, events }: HoldSource, legacy: boolean, windows?: HoldWindow[]): MatchHolds | null {
   const attrs = data?.data?.attributes;
   const map = MAP_BY_RAW_ID.get(attrs?.mapName);
   const matchType = attrs?.matchType;
@@ -122,8 +157,10 @@ export function matchHolds({ data, events }: HoldSource): MatchHolds | null {
   if (!map || !mode || !HOLD_MATCH_TYPES.includes(matchType) || attrs.isCustomMatch || !Array.isArray(events)) return null;
   const sizeCm = maps[map].sizeCm;
   const start = events.find((e) => e?._T === "LogMatchStart");
-  if (!start || !events.some((e) => e?._T === "LogMatchEnd")) return null;
+  const finish = events.find((e) => e?._T === "LogMatchEnd");
+  if (!start || !finish || (!legacy && !finish._D)) return null;
   const origin = epoch(start._D);
+  const end = legacy ? undefined : epoch(finish._D) - origin;
   if (!(Math.abs(origin - epoch(attrs.createdAt)) <= 2) || MAP_BY_RAW_ID.get(start.mapName ?? attrs.mapName) !== map) return null;
 
   const tracks = new Map<string, Sample[]>();
@@ -131,6 +168,7 @@ export function matchHolds({ data, events }: HoldSource): MatchHolds | null {
   const teamOf = new Map<string, number>();
   const phaseStarts = new Map<number, number>();
   const circles: Circle[] = [];
+  const knocked = new Set<string>();
   for (const event of events) {
     const t = () => epoch(event._D) - origin;
     if (event?._T === "LogPhaseChange" && Number.isInteger(event.phase) && event.phase >= FIRST_PHASE) {
@@ -141,6 +179,12 @@ export function matchHolds({ data, events }: HoldSource): MatchHolds | null {
       if (gs?.poisonGasWarningPosition && gs.poisonGasWarningRadius > 0) {
         circles.push({ t: t(), x: gs.poisonGasWarningPosition.x, y: gs.poisonGasWarningPosition.y, r: gs.poisonGasWarningRadius });
       }
+    } else if (!legacy && event?.victim && ["LogPlayerKillV2", "LogPlayerKill", "LogPlayerMakeGroggy", "LogPlayerMakeDBNO", "LogPlayerRevive"].includes(event._T)) {
+      const account = playerId(event.victim);
+      if (!account) continue;
+      if (event._T === "LogPlayerMakeGroggy" || event._T === "LogPlayerMakeDBNO") knocked.add(account);
+      else knocked.delete(account);
+      if (event._T !== "LogPlayerRevive") tracks.get(account)?.push({ t: t(), standing: false, cell: "" });
     } else if (event?._T === "LogPlayerPosition") {
       const actor = event.character ?? {};
       const account = playerId(actor);
@@ -150,16 +194,18 @@ export function matchHolds({ data, events }: HoldSource): MatchHolds | null {
         members.add(account);
         teams.set(actor.teamId, members);
         teamOf.set(account, actor.teamId);
-        if (actor.isDBNO || (actor.health ?? 0) > 0) {
-          const track = tracks.get(account) ?? [];
-          track.push({ t: t(), standing: !actor.isDBNO, cell });
-          tracks.set(account, track);
-        }
+        if (legacy && !actor.isDBNO && !((actor.health ?? 0) > 0)) continue;
+        const track = tracks.get(account) ?? [];
+        const standing = legacy ? !actor.isDBNO : actor.health > 0 && !actor.isDBNO && !knocked.has(account);
+        track.push({ t: t(), standing, cell });
+        tracks.set(account, track);
       }
     }
   }
   const phaseNumbers = [...phaseStarts.keys()].sort((a, b) => a - b);
-  if (phaseNumbers.length < 2 || phaseNumbers.some((p, i) => p !== FIRST_PHASE + i) || teams.size < 2) return null;
+  if (phaseNumbers.length < (legacy ? 2 : 1) || phaseNumbers.some((p, i) => p !== FIRST_PHASE + i) || teams.size < 2) return null;
+  const phases = phaseNumbers.map((p) => phaseStarts.get(p)!);
+  if (end !== undefined && !phases.every((t, i) => t >= 0 && t < end && (!i || t > phases[i - 1]))) return null;
   for (const track of tracks.values()) track.sort((a, b) => a.t - b.t);
   circles.sort((a, b) => a.t - b.t);
 
@@ -181,8 +227,43 @@ export function matchHolds({ data, events }: HoldSource): MatchHolds | null {
   return {
     map, matchType, ...mode,
     holds: collectHolds(
-      tracks, teams, phaseNumbers.map((p) => phaseStarts.get(p)!), circles, places,
-      Math.ceil(teamCount * TOP_SHARE), Math.min(2, mode.teamSize),
+      tracks, teams, phases, circles, places,
+      Math.ceil(teamCount * TOP_SHARE), Math.min(2, mode.teamSize), end, windows,
     ),
   };
+}
+
+/** 수집 전용. 확정 직후 첫 90초 동안 점유 칸에서 발생한 사건을 점유당 한 번만 센다. */
+export function measuredMatchHolds(source: HoldSource): MatchHolds | null {
+  const windows: HoldWindow[] = [];
+  const match = matchHolds(source, windows);
+  if (!match || !windows.length) return match;
+  const origin = epoch(source.events.find(e => e?._T === "LogMatchStart")._D);
+  const size = maps[match.map].sizeCm;
+  const byTeamCell = new Map(windows.map((w, i) => {
+    const metrics: HoldMetrics = {
+      seconds: Math.min(MAX_COUNTED_SECONDS, Math.floor(w.until - w.since)),
+      attack: false, loss: false,
+    };
+    match.holds[i].metrics = metrics;
+    return [w.team + "|" + w.cell, { w, metrics }];
+  }));
+  function mark(actor: any, time: number, field: "attack" | "loss") {
+    if (!Number.isInteger(actor?.teamId)) return;
+    const entry = byTeamCell.get(actor.teamId + "|" + gridCell(actor.location, size));
+    if (!entry) return;
+    const { w, metrics } = entry;
+    if (time >= w.confirmed && time <= Math.min(w.until, w.confirmed + OBSERVATION_SECONDS)) metrics[field] = true;
+  }
+  for (const e of source.events) {
+    const knock = e?._T === "LogPlayerMakeGroggy" || e?._T === "LogPlayerMakeDBNO";
+    if (!knock && e?._T !== "LogPlayerKillV2" && e?._T !== "LogPlayerKill") continue;
+    if (!playerId(e.victim) || typeof e._D !== "string") continue;
+    const time = epoch(e._D) - origin;
+    mark(e.victim, time, "loss");
+    if (knock && playerId(e.attacker) && Number.isInteger(e.victim.teamId) && e.attacker.teamId !== e.victim.teamId) {
+      mark(e.attacker, time, "attack");
+    }
+  }
+  return match;
 }
