@@ -33,7 +33,7 @@ jobs:
           node-version: "22"
           cache: npm
       - run: npm ci --ignore-scripts
-      - name: Collect hold-spot observations
+      - name: Collect v2 and private v3 observations
         env:
           WRITE: ${{ github.event_name == 'schedule' || inputs.write }}
           MAX_MATCHES: ${{ inputs.max_matches || 1200 }}
@@ -46,11 +46,11 @@ jobs:
           args=("--max-matches=$MAX_MATCHES")
           if [ "$WRITE" = true ]; then args+=(--write); fi
           npx tsx scripts/collect_hold_spots.ts "${args[@]}"
-      - name: Publish map snapshot
+      - name: Publish v2 map snapshot only
         if: github.event_name == 'schedule' || inputs.write
         env:
           CLOUDFLARE_R2_ENDPOINT: ${{ secrets.CLOUDFLARE_R2_ENDPOINT }}
           CLOUDFLARE_R2_ACCESS_KEY_ID: ${{ secrets.CLOUDFLARE_R2_ACCESS_KEY_ID }}
           CLOUDFLARE_R2_SECRET_ACCESS_KEY: ${{ secrets.CLOUDFLARE_R2_SECRET_ACCESS_KEY }}
           CLOUDFLARE_R2_BUCKET_NAME: ${{ secrets.CLOUDFLARE_R2_BUCKET_NAME }}
-        run: npx tsx scripts/publish_hold_spots.ts --write
+        run: npx tsx scripts/publish_hold_spots.ts --version=2 --write
