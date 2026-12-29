@@ -1,6 +1,6 @@
 import type { Approach } from "../lib/hold-spots/approach";
 import sharp from "sharp";
-import { heightmapElevationMeters, leafletToHeightmapPixel } from "../lib/heightmapCoords";
+import { heightmapElevationMeters, leafletToHeightmapPixel, mapImageScale } from "../lib/heightmapCoords";
 import { toCalibratedCoords } from "../utils/coordinate";
 import buildings from "../public/assets/map/Erangel_Buildings.json";
 import { combatReport, holdCombat } from "../lib/hold-spots/combat";
@@ -37,7 +37,7 @@ async function main() {
   const holdout = args.includes("--holdout");
   const { data, info } = await sharp("public/assets/map/Erangel_HeightMap.png").greyscale().raw().toBuffer({ resolveWithObject: true });
   function height(x: number, y: number) {
-    const p = leafletToHeightmapPixel(8192 - y, x, info.width, info.height);
+    const p = leafletToHeightmapPixel(8192 - y, x, info.width, info.height, mapImageScale("Erangel"));
     return heightmapElevationMeters(data[info.channels * (p.y * info.width + p.x)]);
   }
   function terrain(rawX: number, rawY: number) {
