@@ -49,6 +49,10 @@ const nextConfig: NextConfig = {
       { key: 'X-Robots-Tag', value: 'noindex' },
     ] }];
   },
+  async rewrites() {
+    // 우리들의 조각 앱 소개. BGMS 화면 틀과 광고가 붙지 않도록 정적 파일로 둔다.
+    return [{ source: '/woori', destination: '/woori/index.html' }];
+  },
   async redirects() {
     return [
       // 총기 메타 시험 페이지는 무기도감 안의 대시보드로 통합했다.
