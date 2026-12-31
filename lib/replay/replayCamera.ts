@@ -1,5 +1,6 @@
 // 2D 리플레이의 인지 범위 표시와 따라가기 자동 줌 규칙.
 // 텔레메트리에는 시야·차폐 정보가 없으므로 인지 범위는 거리와 최근 교전으로 추정한다.
+import { resolveSupportedMap } from "../map-ids";
 import { MAP_SIZES } from "@/lib/pubg-analysis/constants";
 
 /** 리플레이 좌표는 맵 한 변을 8192로 나눈 단위다(MapReplayHandler.scaleX). */
@@ -18,7 +19,7 @@ const ZOOM_HYSTERESIS = 0.75;
 /** 화면 표시 맵 이름(Erangel, Taego 등)이나 원본 이름(Baltic_Main)으로 좌표 1단위가 몇 m인지 구한다. */
 export function metersPerUnit(mapName: string | null | undefined): number {
   const key = String(mapName || "").toLowerCase().split("_")[0];
-  const sizeCm = MAP_SIZES[key] ?? MAP_SIZES.erangel;
+  const sizeCm = MAP_SIZES[key] ?? MAP_SIZES[resolveSupportedMap(key)?.toLowerCase() ?? "erangel"];
   return sizeCm / 100 / REPLAY_UNITS;
 }
 

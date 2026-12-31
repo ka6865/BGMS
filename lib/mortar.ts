@@ -1,18 +1,14 @@
-import { mapImageScale } from "./heightmapCoords";
+import { telemetryImageScale } from "../utils/coordinate";
 
 /** 박격포 최대 사거리(발사각 45도)와 최소 사거리(약 85도). */
 const MAX_RANGE_M = 700;
 const MIN_RANGE_M = 121;
 
-/** 맵 한 변의 실제 길이는 공용 MAP_SIZES(8192m 계열)보다 짧은 8160m 계열이다. */
-const TRUE_MAP_SCALE = 8160 / 8192;
-
 /**
  * 공용 축척으로 잰 지도 거리를 실제 거리(m)로 바꾼다.
- * 공용 축척은 리플레이·분석·시뮬레이터가 함께 쓰므로 박격포 거리에만 보정한다.
  */
 export const trueMapDistance = (mapDistance: number, mapId: string): number =>
-  (mapDistance * TRUE_MAP_SCALE) / mapImageScale(mapId);
+  mapDistance / telemetryImageScale(mapId);
 
 export type MortarSolution = {
   horizontalDistance: number;

@@ -1,0 +1,50 @@
+.audit {
+  --edge: #303743;
+  --gold: #ffbf47;
+  color: #e6e9ee;
+  background: #0e1117;
+  min-height: 100%;
+  width: 100%;
+  max-width: 1600px;
+  margin-inline: auto;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+  padding: clamp(12px, 2vw, 32px);
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+.audit :is(input:not([type=range]),select,button) {
+  min-width: 0;
+  max-width: 100%;
+  min-height: 44px;
+  border: 1px solid var(--edge);
+  background-color: #1b202a;
+  border-radius: 8px;
+  padding: 8px 12px;
+  font-size: 13px;
+}
+.audit :is(button,select,summary) { cursor:pointer }
+.audit button:disabled { opacity:.45;cursor:default }
+.audit button:not(:disabled):hover,.audit [aria-pressed=true] { border-color:var(--gold);color:var(--gold) }
+.audit button.primary { font-weight:800;color:#15100a;background:var(--gold) }
+.audit button.primary:not(:disabled):hover { background:#ffce74;color:#15100a }
+.audit h2 { font-size:15px;font-weight:750 }
+.audit small,.audit p { font-size:12px;line-height:1.65;color:#a6b0c1 }
+.audit .panel { border:1px solid var(--edge);border-radius:12px;background:#141921;padding:16px;min-width:0 }
+.audit .metric { font-weight:700;font-size:clamp(17px,1.6vw,24px);letter-spacing:-.03em }
+.audit .point { text-align:left;display:flex;justify-content:space-between;align-items:center;gap:6px;width:100% }
+.audit .point span:last-child { font-size:12px }
+.audit .note { color:#ffc56a }
+.audit .error { color:#fda4af }
+.audit .canvas { height:clamp(320px,55vh,680px);border-radius:10px;overflow:hidden;position:relative;isolation:isolate }
+.audit .canvas :global(.leaflet-container) { background:#090d12;cursor:crosshair }
+.audit .canvas :global(.leaflet-control-zoom a) { color:#141921 }
+.audit .canvas :global(.leaflet-tooltip) { font-weight:bold;color:#111827 }
+@media(max-width:639px){.audit .panel{padding:12px}.audit .canvas{height:360px}}
+.sheet { overflow-x:auto; margin:12px 0 }
+.sheet table { width:100%; white-space:nowrap; font-size:13px }
+.sheet caption { text-align:left; font-weight:700; padding:6px 0 }
+.sheet :is(th,td) { padding:10px; text-align:right; border-bottom:1px solid var(--edge) }
+.sheet th:first-child { text-align:left; position:sticky; left:0; background:#141921 }
+.sheet thead { color:#a6b0c1 }
+.sheet tbody tr:last-child { color:#e6e9ee }

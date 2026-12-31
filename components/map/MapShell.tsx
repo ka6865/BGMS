@@ -1,3 +1,4 @@
+import { getDistanceToLineSegment } from "@/utils/coordinate";
 import React, { memo, useState, useEffect, useMemo, useCallback, useRef } from "react";
 import { useSearchParams, useRouter } from "next/navigation";
 import L from "leaflet";
@@ -11,7 +12,8 @@ import type { MapTab, MapMarker, AuthUser, PendingVehicle } from "../../types/ma
 import { useTelemetry } from "../../hooks/useTelemetry";
 import { collectTeamEngagements, findFightStarts, recentOpponents } from "../../lib/replay/replayEngagements";
 import { shouldOfferFullMatch, shouldWarmFullMatch } from "../../lib/replay/replayContinuation";
-import { metersPerUnit } from "../../lib/replay/replayCamera";
+import { imageMeters } from "@/utils/coordinate";
+import { tileFlightPath } from "@/lib/pubg-analysis/flightPath";
 import getApiUrl from "../../lib/api-config";
 import { collectMatchPlayerNames } from "../../lib/replay/replayInterpolation";
 import { REPLAY_SPEEDS } from "@/hooks/useReplayKeys";
@@ -54,18 +56,6 @@ interface MapShellProps {
   isAdmin?: boolean;
   pendingVehicles: PendingVehicle[];
 }
-
-const getDistanceToLineSegment = (px: number, py: number, x1: number, y1: number, x2: number, y2: number) => {
-  const A = px - x1; const B = py - y1; const C = x2 - x1; const D = y2 - y1;
-  const dot = A * C + B * D; const lenSq = C * C + D * D;
-  const param = lenSq !== 0 ? dot / lenSq : -1;
-  let xx, yy;
-  if (param < 0) { xx = x1; yy = y1; }
-  else if (param > 1) { xx = x2; yy = y2; }
-  else { xx = x1 + param * C; yy = y1 + param * D; }
-  const dx = px - xx; const dy = py - yy;
-  return Math.sqrt(dx * dx + dy * dy);
-};
 
 // 재생 식별 오류 시 넘기는 빈 값. 매 렌더 새 객체를 만들지 않도록 고정한다.
 const NO_ITEMS: never[] = [];
@@ -162,9 +152,13 @@ const MapShell = memo(({
 
     // 시뮬레이터 전용 상태 추가
     const [simulatorStep, setSimulatorStep] = useState(0);
+    const [simulatorSamples, setSimulatorSamples] = useState(0);
     const [simulatorPhases, setSimulatorPhases] = useState<L.LatLng[]>([]);
     const [isVehicleFilterOn, setIsVehicleFilterOn] = useState(false);
-    const [isGridOn, setIsGridOn] = useState(true);
+    const [grid, setGrid] = useState<"reference" | "meters" | "off">("reference");
+    const isGridOn = grid !== "off";
+    const gridLabel = grid === "reference" ? "참고 격자" : grid === "meters" ? "100m 격자" : "격자 꺼짐";
+    const cycleGrid = () => setGrid(grid === "reference" ? "meters" : grid === "meters" ? "off" : "reference");
     const [isHotDropOn, setIsHotDropOn] = useState(false);
     const [showHoldSpots, setShowHoldSpots] = useState(searchParams?.get("layer") === "hold_spots");
     const holdSpotMap = resolveMapIdFromSlug(activeMapId);
@@ -351,8 +345,9 @@ const MapShell = memo(({
       setFollowPlayer(found ? found.name ?? null : null);
     }, [playbackId, playbackNickname, requestedFollow, safeTelemetryEvents]);
 
-    const mapScale = metersPerUnit(activeMapId) * 8192 / imageWidth;
-    const pxPerMeter = 1 / mapScale;
+    const mapScale = imageMeters(activeMapId) * 8192 / imageWidth;
+    const flightRadiusPx = 1000 / mapScale;
+    const flightRoute = useMemo(() => tileFlightPath(activeMapId, flightPoints, mapScale), [activeMapId, flightPoints, mapScale]);
     const showMarkerAndMortarTools = activeMapId !== "Sanhok";
 
     const handleModeToggle = (mode: "mortar" | "flight" | "report" | "simulate") => {
@@ -368,51 +363,45 @@ const MapShell = memo(({
       setFlightPoints([]); 
       setIsVehicleFilterOn(false); 
       setReportLocation(null);
-      if (mode !== "simulate") {
-        setSimulatorStep(0);
-        setSimulatorPhases([]);
-      }
+      setSimulatorStep(0);
+      setSimulatorPhases([]);
     };
 
     const handleAcceptMortarDisclaimer = () => {
       localStorage.setItem("bgms_mortar_disclaimer_accepted", "true");
       setIsMortarDisclaimerOpen(false);
-      setActiveMode("mortar");
-      setMortarPoints([]); 
-      setFlightPoints([]); 
-      setIsVehicleFilterOn(false); 
-      setReportLocation(null);
+      handleModeToggle("mortar");
     };
 
     let flightPolygonCoords: [number, number][] = [];
-    if (flightPoints.length === 2) {
-      const p1 = flightPoints[0]; const p2 = flightPoints[1];
-      const radiusPx = 1000 * pxPerMeter; const dx = p2.lng - p1.lng; const dy = p2.lat - p1.lat;
+    if (flightRoute) {
+      const [p1, p2] = flightRoute.map(([lat, lng]) => ({ lat, lng }));
+      const dx = p2.lng - p1.lng; const dy = p2.lat - p1.lat;
       const len = Math.sqrt(dx * dx + dy * dy);
       if (len > 0) {
         const nx = -dy / len; const ny = dx / len;
         flightPolygonCoords = [
-          [p1.lat + ny * radiusPx, p1.lng + nx * radiusPx],
-          [p2.lat + ny * radiusPx, p2.lng + nx * radiusPx],
-          [p2.lat - ny * radiusPx, p2.lng - nx * radiusPx],
-          [p1.lat - ny * radiusPx, p1.lng - nx * radiusPx],
+          [p1.lat + ny * flightRadiusPx, p1.lng + nx * flightRadiusPx],
+          [p2.lat + ny * flightRadiusPx, p2.lng + nx * flightRadiusPx],
+          [p2.lat - ny * flightRadiusPx, p2.lng - nx * flightRadiusPx],
+          [p1.lat - ny * flightRadiusPx, p1.lng - nx * flightRadiusPx],
         ];
       }
     }
 
     let displayedVehicles = visibleVehicles;
-    if ((activeMode === "flight" || activeMode === "simulate") && flightPoints.length === 2 && isVehicleFilterOn) {
+    if ((activeMode === "flight" || activeMode === "simulate") && flightRoute && isVehicleFilterOn) {
       displayedVehicles = visibleVehicles.filter((v) => {
-        const distPx = getDistanceToLineSegment(v.x, v.y, flightPoints[0].lng, flightPoints[0].lat, flightPoints[1].lng, flightPoints[1].lat);
-        return distPx <= 1000 && !(v.type === "Key" || v.type === "SecretRoom" || v.type === "SecurityCard");
+        const distPx = getDistanceToLineSegment(v.x, v.y, flightRoute[0][1], flightRoute[0][0], flightRoute[1][1], flightRoute[1][0]);
+        return distPx <= flightRadiusPx && !(v.type === "Key" || v.type === "SecretRoom" || v.type === "SecurityCard");
       });
     }
 
     const mapView = (
       <MapView
         activeMapId={activeMapId} currentMap={currentMap} bounds={bounds} icons={icons} imageHeight={imageHeight} imageWidth={imageWidth}
-        activeMode={activeMode} mortarPoints={mortarPoints} flightPoints={flightPoints} flightPolygonCoords={flightPolygonCoords}
-        displayedVehicles={displayedVehicles} isGridOn={isGridOn} mapScale={mapScale} setMortarPoints={setMortarPoints}
+        activeMode={activeMode} mortarPoints={mortarPoints} flightPoints={flightPoints} flightRoute={flightRoute} flightPolygonCoords={flightPolygonCoords}
+        displayedVehicles={displayedVehicles} grid={grid} mapScale={mapScale} setMortarPoints={setMortarPoints}
         setFlightPoints={setFlightPoints} setIsVehicleFilterOn={setIsVehicleFilterOn} setActiveMode={setActiveMode}
         setReportLocation={setReportLocation} reportLocation={reportLocation} currentUser={currentUser} isAdmin={isAdmin}
         pendingVehicles={playbackId ? [] : pendingVehicles} filters={filters} isHotDropOn={isHotDropOn}
@@ -420,6 +409,7 @@ const MapShell = memo(({
           ? { map: holdSpotMap, data: mapHoldSpots.data } : undefined}
         telemetryData={telemetryData}
         simulatorStep={simulatorStep}
+        onSimulatorSamples={setSimulatorSamples}
         simulatorPhases={simulatorPhases}
         setSimulatorStep={setSimulatorStep}
         setSimulatorPhases={setSimulatorPhases}
@@ -575,11 +565,11 @@ const MapShell = memo(({
                         
                         {/* 그리드 */}
                         <button 
-                          onClick={() => setIsGridOn(!isGridOn)} 
+                          onClick={cycleGrid}
                           className={`flex flex-col items-center gap-1.5 flex-1 py-1 rounded-xl transition-all active:scale-90 ${isGridOn ? "text-[#F2A900] font-bold" : "text-gray-400"}`}
                         >
                           <MapIcon size={18} strokeWidth={2.5} className={isGridOn ? "text-[#F2A900]" : ""} />
-                          <span className="text-[10px] tracking-tight">그리드</span>
+                          <span className="text-[10px] tracking-tight">{gridLabel}</span>
                         </button>
                         
                         {/* 시뮬레이터 */}
@@ -679,11 +669,11 @@ const MapShell = memo(({
                               <span className="uppercase tracking-tighter">핫드랍 {isHotDropOn ? "ON" : "OFF"}</span>
                             </button>
                             <button 
-                              onClick={() => setIsGridOn(!isGridOn)} 
+                              onClick={cycleGrid}
                               className={`pointer-events-auto flex items-center gap-2.5 px-5 py-3.5 border border-white/10 rounded-xl font-black text-xs shadow-2xl transition-all active:scale-95 ${isGridOn ? "bg-[#F2A900] text-black" : "bg-[#1a1a1a] text-[#777]"}`}
                             >
                               <MapIcon size={16} strokeWidth={3} />
-                              <span className="uppercase tracking-tighter">그리드 {isGridOn ? "ON" : "OFF"}</span>
+                              <span className="tracking-tighter">{gridLabel}</span>
                             </button>
                             <button 
                               onClick={() => handleModeToggle("simulate")} 
@@ -718,6 +708,7 @@ const MapShell = memo(({
             <SimulatorPanel 
               activeMode={activeMode}
               currentStep={simulatorStep}
+              samples={simulatorSamples}
               flightPointsReady={flightPoints.length === 2}
               onNextStep={() => setSimulatorStep(s => s + 1)}
               onPrevStep={() => {

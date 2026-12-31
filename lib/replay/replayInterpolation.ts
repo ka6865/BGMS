@@ -180,8 +180,8 @@ export function approachDeath(track: readonly PositionSample[] | undefined, time
 
 export type VehicleSample = { t: number; id: string | null; unique: string | null };
 
-export function buildVehicleTracks(events: readonly any[]) {
-  const groups = inferVehicleGroups(events);
+export function buildVehicleTracks(events: readonly any[], unit: number) {
+  const groups = inferVehicleGroups(events, unit);
   const tracks = new Map<string, VehicleSample[]>();
   for (const e of events) {
     if (!["ride", "leave", "position", "kill", "create"].includes(e?.type) || !isFiniteNumber(e.relativeTimeMs)) continue;

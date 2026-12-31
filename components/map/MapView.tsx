@@ -1,4 +1,4 @@
-import React, { memo, useRef, useEffect, useState } from "react";
+import React, { memo, useRef, useEffect } from "react";
 import getApiUrl from "../../lib/api-config";
 import {
   MapContainer,
@@ -22,8 +22,8 @@ import type { SupportedMapId } from "@/lib/map-ids";
 import type { HoldSpotResponse } from "@/lib/hold-spots/snapshot";
 import { supabase } from "../../lib/supabase";
 import { MAP_DIMENSIONS } from "../../lib/map_config";
-import { heightmapElevationMeters, heightmapUrl, leafletToHeightmapPixel, mapImageScale } from "../../lib/heightmapCoords";
-import { solveMortar, trueMapDistance, type MortarSolution } from "../../lib/mortar";
+import { elevationAt, useTerrain } from "@/hooks/useTerrain";
+import { solveMortar } from "../../lib/mortar";
 import { toast } from "sonner";
 import { InlineIconLabel } from "@/components/common/InlineIconLabel";
 
@@ -31,6 +31,7 @@ import { InlineIconLabel } from "@/components/common/InlineIconLabel";
 import { ZoneRenderer } from "./telemetry/ZoneRenderer";
 import { TelemetryCanvasLayer } from "./telemetry/TelemetryCanvasLayer";
 import { SimulatorLayer } from "./SimulatorLayer";
+import type { TileFlightPath } from "@/lib/pubg-analysis/flightPath";
 
 const mortarStartIcon = L.divIcon({
   className: "custom-mortar",
@@ -48,11 +49,6 @@ const emptyIcon = L.divIcon({
   iconSize: [0, 0],
 });
 
-type MortarAnalysis = MortarSolution & {
-  p1: L.LatLng;
-  p2: L.LatLng;
-  deltaH: number;
-};
 const flightPointIcon = L.divIcon({
   className: "flight-point",
   html: `<div style="width:16px;height:16px;background:#3b82f6;border:2px solid white;border-radius:50%;"></div>`,
@@ -71,21 +67,21 @@ const reportPlacementIcon = L.divIcon({
 });
 
 interface PUBGGridProps {
+  step?: number;
   activeMapId: string;
 }
 
-const PUBGGrid = memo(({ activeMapId }: PUBGGridProps) => {
+const PUBGGrid = memo(({ activeMapId, step }: PUBGGridProps) => {
   const lines = [];
   const totalUnits = 8192;
   const kmSize = MAP_DIMENSIONS[activeMapId] || 8;
   const unitsPerKm = totalUnits / kmSize;
-  const unitsPer100m = unitsPerKm / 10;
+  const spacing = step ?? unitsPerKm / 10;
 
-  // 100m 단위로 선을 긋습니다.
-  const lineCount = kmSize * 10;
+  const lineCount = Math.floor(totalUnits / spacing);
 
   for (let i = 0; i <= lineCount; i++) {
-    const pos = i * unitsPer100m;
+    const pos = i * spacing;
     const isMajor = i % 10 === 0;
     const color = isMajor ? "#F2A900" : "#ffffff";
     const weight = isMajor ? 2 : 1;
@@ -96,8 +92,8 @@ const PUBGGrid = memo(({ activeMapId }: PUBGGridProps) => {
       <Polyline
         key={`h-${i}`}
         positions={[
-          [pos, 0],
-          [pos, totalUnits],
+          [totalUnits - pos, 0],
+          [totalUnits - pos, totalUnits],
         ]}
         color={color}
         weight={weight}
@@ -209,9 +205,10 @@ interface MapViewProps {
   activeMode: "none" | "mortar" | "flight" | "report" | "simulate";
   mortarPoints: L.LatLng[];
   flightPoints: L.LatLng[];
+  flightRoute: TileFlightPath;
   flightPolygonCoords: [number, number][];
   displayedVehicles: MapMarker[];
-  isGridOn: boolean;
+  grid: "reference" | "meters" | "off";
   mapScale: number;
   setMortarPoints: React.Dispatch<React.SetStateAction<L.LatLng[]>>;
   setFlightPoints: React.Dispatch<React.SetStateAction<L.LatLng[]>>;
@@ -229,6 +226,7 @@ interface MapViewProps {
   isHotDropOn?: boolean;
   holdSpots?: { map: SupportedMapId; data: NonNullable<HoldSpotResponse> };
   simulatorStep?: number;
+  onSimulatorSamples?: (count: number) => void;
   simulatorPhases?: L.LatLng[];
   setSimulatorStep?: React.Dispatch<React.SetStateAction<number>>;
   setSimulatorPhases?: React.Dispatch<React.SetStateAction<L.LatLng[]>>;
@@ -249,9 +247,10 @@ const MapView = memo(
     activeMode,
     mortarPoints,
     flightPoints,
+    flightRoute,
     flightPolygonCoords,
     displayedVehicles,
-    isGridOn,
+    grid,
     mapScale,
     setMortarPoints,
     setFlightPoints,
@@ -267,95 +266,23 @@ const MapView = memo(
     isHotDropOn = false,
     holdSpots,
     simulatorStep = 0,
+    onSimulatorSamples,
     simulatorPhases = [],
     setSimulatorStep,
     setSimulatorPhases,
   }: MapViewProps) => {
     const isActionRunningRef = useRef(false);
-    const [heightmapVersion, setHeightmapVersion] = useState(0);
-    const [mortarAnalysis, setMortarAnalysis] = useState<MortarAnalysis | null>(null);
-    const heightmapDataRef = useRef<{
-      canvas: HTMLCanvasElement | null;
-      width: number;
-      height: number;
-      mapId: string;
-    } | null>(null);
-
-    useEffect(() => {
-      if (typeof window === "undefined") return;
-
-      const mapId = activeMapId;
-      const imageUrl = heightmapUrl(mapId);
-      const supportedMaps = [
-        "Erangel", "Miramar", "Vikendi", "Taego", "Deston", "Rondo"
-      ];
-
-      if (!supportedMaps.includes(mapId)) {
-        heightmapDataRef.current = null;
-        return;
-      }
-
-      const img = new Image();
-      img.crossOrigin = "anonymous";
-      img.src = imageUrl;
-      img.onload = () => {
-        const canvas = document.createElement("canvas");
-        canvas.width = img.width;
-        canvas.height = img.height;
-        const ctx = canvas.getContext("2d");
-        if (ctx) {
-          ctx.drawImage(img, 0, 0);
-          heightmapDataRef.current = {
-            canvas,
-            width: img.width,
-            height: img.height,
-            mapId,
-          };
-          setHeightmapVersion((version) => version + 1);
-        }
-      };
-      img.onerror = () => {
-        console.warn(`Failed to load heightmap for ${mapId}`);
-        heightmapDataRef.current = null;
-        setHeightmapVersion((version) => version + 1);
-      };
-    }, [activeMapId]);
-
-    useEffect(() => {
-      if (activeMode !== "mortar" || mortarPoints.length !== 2) {
-        setMortarAnalysis(null);
-        return;
-      }
-
-      const readElevation = (latlng: L.LatLng): number => {
-        const heightData = heightmapDataRef.current;
-        if (!heightData || heightData.mapId !== activeMapId || !heightData.canvas) {
-          return 0;
-        }
-
-        const { canvas, width, height } = heightData;
-        const ctx = canvas.getContext("2d");
-        if (!ctx) return 0;
-
-        const pixel = leafletToHeightmapPixel(latlng.lat, latlng.lng, width, height, mapImageScale(activeMapId));
-
-        try {
-          const imgData = ctx.getImageData(pixel.x, pixel.y, 1, 1).data;
-          if (imgData[3] === 0) return 0;
-          return heightmapElevationMeters(imgData[0]);
-        } catch (e) {
-          console.error("Failed to read elevation pixel data", e);
-          return 0;
-        }
-      };
-
-      const p1 = mortarPoints[0];
-      const p2 = mortarPoints[1];
-      const distance = trueMapDistance(Math.hypot(p1.lat - p2.lat, p1.lng - p2.lng) * mapScale, activeMapId);
-      const deltaH = readElevation(p2) - readElevation(p1);
-
-      setMortarAnalysis({ p1, p2, deltaH, ...solveMortar(distance, deltaH) });
-    }, [activeMapId, activeMode, heightmapVersion, mapScale, mortarPoints]);
+    const terrain = useTerrain(activeMapId);
+    const mortarAnalysis = React.useMemo(() => {
+      if (activeMode !== "mortar" || mortarPoints.length !== 2 || !Number.isFinite(mapScale)) return null;
+      const [p1, p2] = mortarPoints;
+      const distance = Math.hypot(p1.lat - p2.lat, p1.lng - p2.lng) * mapScale;
+      const h1 = elevationAt(terrain, activeMapId, p1.lat, p1.lng);
+      const h2 = elevationAt(terrain, activeMapId, p2.lat, p2.lng);
+      if (h1 === null || h2 === null) return { p1, p2, horizontalDistance: Math.round(distance), deltaH: null };
+      const deltaH = h2 - h1;
+      return { p1, p2, deltaH, ...solveMortar(distance, deltaH) };
+    }, [activeMapId, activeMode, terrain, mapScale, mortarPoints]);
 
 
     const handleCloseReport = () => {
@@ -504,7 +431,7 @@ const MapView = memo(
           />
         )}
         <MapResizer />
-        {isGridOn && <PUBGGrid activeMapId={activeMapId} />}
+        {grid !== "off" && <PUBGGrid activeMapId={activeMapId} step={grid === "meters" ? 100 / mapScale : undefined} />}
         <MapInteraction
           activeMode={activeMode}
           setMortarPoints={setMortarPoints}
@@ -645,8 +572,11 @@ const MapView = memo(
                           <span className="text-xs text-slate-400">수평 거리</span>
                           <span className="text-sm font-semibold text-slate-200">{mortarAnalysis.horizontalDistance}m</span>
                         </div>
+                        {mortarAnalysis.deltaH === null ? (
+                          <span className="text-xs text-amber-300">{terrain === undefined ? "높이 불러오는 중" : "높이 자료 없음"}</span>
+                        ) : <>
                         <div className="flex justify-between items-center gap-4">
-                          <span className="text-xs text-slate-400">3D 실제 거리</span>
+                          <span className="text-xs text-slate-400">지형 기준 추정 거리</span>
                           <span className="text-sm font-semibold text-slate-200">{mortarAnalysis.distance3D}m</span>
                         </div>
                         <div className="flex justify-between items-center gap-4">
@@ -662,6 +592,7 @@ const MapView = memo(
                             {mortarAnalysis.setting === null ? "도달 불가" : `${mortarAnalysis.setting}m`}
                           </span>
                         </div>
+                        </>}
                       </div>
                     </Tooltip>
                   </Marker>
@@ -675,7 +606,7 @@ const MapView = memo(
             {flightPoints.map((p, i) => (
               <Marker key={i} position={p} icon={flightPointIcon} />
             ))}
-            {flightPoints.length === 2 && flightPolygonCoords.length > 0 && (
+            {flightRoute && (
               <>
                 <Polygon
                   positions={flightPolygonCoords}
@@ -686,7 +617,7 @@ const MapView = memo(
                   interactive={false}
                 />
                 <Polyline
-                  positions={flightPoints.map((p) => [p.lat, p.lng])}
+                  positions={[...flightRoute]}
                   color="#ffffff"
                   weight={4}
                   dashArray="10, 10"
@@ -725,7 +656,9 @@ const MapView = memo(
           setSimulatorPhases={setSimulatorPhases}
           setSimulatorStep={setSimulatorStep}
           flightPoints={flightPoints}
+          flightRoute={flightRoute}
           setFlightPoints={setFlightPoints}
+          onSamplesChange={onSimulatorSamples}
         />
 
       </MapContainer>

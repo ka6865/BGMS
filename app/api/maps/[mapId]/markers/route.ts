@@ -1,32 +1,11 @@
+import { resolveSupportedMap } from "@/lib/map-ids";
+import { markerSpace, tileVersions, tileValue } from "@/lib/markerCoordinates";
+import { fetchMapMarkers } from "@/lib/mapMarkers";
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
-
-const MAP_ALIASES: Record<string, string> = {
-  baltic_main: "Erangel",
-  erangel: "Erangel",
-  에란겔: "Erangel",
-  desert_main: "Miramar",
-  miramar: "Miramar",
-  미라마: "Miramar",
-  tiger_main: "Taego",
-  taego: "Taego",
-  태이고: "Taego",
-  neon_main: "Rondo",
-  rondo: "Rondo",
-  론도: "Rondo",
-  dihorotok_main: "Vikendi",
-  vikendi: "Vikendi",
-  비켄디: "Vikendi",
-  kiki_main: "Deston",
-  deston: "Deston",
-  데스턴: "Deston",
-  savage_main: "Sanhok",
-  sanhok: "Sanhok",
-  사녹: "Sanhok",
-};
 
 type RouteContext = {
   params: Promise<{ mapId: string }>;
@@ -34,7 +13,12 @@ type RouteContext = {
 
 export async function GET(request: NextRequest, context: RouteContext) {
   const { mapId: rawMapId } = await context.params;
-  const mapId = normalizeMapId(rawMapId);
+  const mode = request.nextUrl.searchParams.get("coordinates");
+  const id = resolveSupportedMap(rawMapId);
+  if (mode !== null && (mode !== markerSpace.version || !id)) {
+    return NextResponse.json({ error: "지원하지 않는 좌표 규격 또는 전장입니다." }, { status: 400 });
+  }
+  const mapId = id ?? rawMapId;
   const requestedLayers = parseLayers(request.nextUrl.searchParams.get("layers"));
 
   const supabase = createClient(
@@ -43,27 +27,24 @@ export async function GET(request: NextRequest, context: RouteContext) {
   );
 
   try {
-    let query = supabase
-      .from("map_markers")
-      .select("id,name,type,x,y,map_id")
-      .eq("map_id", mapId);
+    const data = await fetchMapMarkers(supabase, mapId, "id,name,type,x,y,map_id", requestedLayers);
+    // 기존 응답의 유형 순서를 유지한다. 같은 유형 안에서는 ID 순이다.
+    data.sort((a, b) => a.type < b.type ? -1 : a.type > b.type ? 1 : 0);
 
-    if (requestedLayers.length > 0) {
-      query = query.in("type", requestedLayers);
+    if (mode && data.some(row => !tileValue(row.x) || !tileValue(row.y))) {
+      return NextResponse.json({ error: "저장 좌표 범위를 확인하세요." }, { status: 422 });
     }
-
-    const { data, error } = await query.order("type", { ascending: true });
-    if (error) throw new Error(error.message);
-
     return NextResponse.json(
       {
         mapId,
-        markers: (data ?? []).map((marker) => ({
+        tileVersion: mode && id ? tileVersions[id] : undefined,
+        coordinates: mode ? markerSpace : undefined,
+        markers: data.map((marker) => ({
           id: String(marker.id),
           label: marker.name || marker.type || "마커",
           layer: marker.type || "default",
-          x: normalizeCoord(marker.x),
-          y: normalizeCoord(marker.y),
+          x: mode ? marker.x : normalizeCoord(marker.x),
+          y: mode ? marker.y : normalizeCoord(marker.y),
           rawX: marker.x,
           rawY: marker.y,
         })),
@@ -80,11 +61,6 @@ export async function GET(request: NextRequest, context: RouteContext) {
   }
 }
 
-function normalizeMapId(value: string) {
-  const key = decodeURIComponent(value).trim().toLowerCase();
-  return MAP_ALIASES[key] ?? value;
-}
-
 function parseLayers(value: string | null) {
   if (!value) return [];
   return value
@@ -93,6 +69,7 @@ function parseLayers(value: string | null) {
     .filter(Boolean);
 }
 
+// 기존 응답을 사용하는 외부 클라이언트의 호환용이다. 신규 소비자는 tile-v1을 지정한다.
 function normalizeCoord(value: unknown) {
   const numeric =
     typeof value === "number" ? value : Number.parseFloat(String(value ?? ""));

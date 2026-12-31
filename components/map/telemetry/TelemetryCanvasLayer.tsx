@@ -568,7 +568,7 @@ export const TelemetryCanvasLayer = ({
           if (handledVehicles.has(p.name)) return;
           const occupants = Object.values(states).filter((o: any) =>
             o.isInVehicle && !o.isDead && !o.awaitingPosition && !hidden(o.name) && !handledVehicles.has(o.name)
-            && sameReplayVehicle(p, o, pos, getInterpolatedPos(o.name, currentTimeMs) || o)) as any[];
+            && sameReplayVehicle(p, o, pos, getInterpolatedPos(o.name, currentTimeMs) || o, unitMeters)) as any[];
           occupants.forEach(o => handledVehicles.add(o.name));
 
           const isAirplane = p.vehicleId.toLowerCase().includes("aircraft") || p.vehicleId.toLowerCase().includes("c130");

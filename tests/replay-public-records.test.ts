@@ -11,7 +11,7 @@ it.each([
     `public/learn/replays/2026-09-22-${mode}.json`, "utf8"));
   // 발사 좌표는 검증에만 쓴다.
   const tracks = buildReplayTracks(events.filter(e => e.type !== "shot"));
-  const vehicles = buildVehicleTracks(events);
+  const vehicles = buildVehicleTracks(events, 1);
   const deaths = events.filter(e => e.type === "kill");
   expect(deaths).toHaveLength(kills);
   let gaps = 0, misses = 0, shots = 0;

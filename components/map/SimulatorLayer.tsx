@@ -1,6 +1,8 @@
 import React, { useState, useEffect, useRef } from "react";
 import { Marker, Polyline, Circle, useMapEvents, useMap } from "react-leaflet";
 import L from "leaflet";
+import { boundedFlightPath, tileFlightPath, type TileFlightPath } from "@/lib/pubg-analysis/flightPath";
+import { nearestFlightGuides, phasesInMeters, project, unproject } from "@/utils/coordinate";
 import { InlineIconLabel } from "@/components/common/InlineIconLabel";
 
 const flightPointIcon = L.divIcon({
@@ -22,9 +24,7 @@ const MAP_ID_TO_INTERNAL: Record<string, string[]> = {
 };
 
 function phasePoint(x: number, y: number, mapScale: number): L.LatLng {
-  const metersX = x > 8192 ? x / 100 : x;
-  const metersY = y > 8192 ? y / 100 : y;
-  return L.latLng(8192 - metersY / mapScale, metersX / mapScale);
+  return L.latLng(project({ x, y }, mapScale));
 }
 
 interface SimulatorLayerProps {
@@ -36,13 +36,15 @@ interface SimulatorLayerProps {
   setSimulatorPhases?: (fn: (prev: any[]) => any[]) => void;
   setSimulatorStep?: (fn: (s: number) => number) => void;
   flightPoints: L.LatLng[];
+  flightRoute: TileFlightPath;
+  onSamplesChange?: (count: number) => void;
   setFlightPoints: (pts: L.LatLng[]) => void;
 }
 
 export function SimulatorLayer({ 
   activeMode, mapScale, activeMapId, currentStep,
   simulatorPhases = [], setSimulatorPhases, setSimulatorStep,
-  flightPoints, setFlightPoints
+  flightPoints, flightRoute, setFlightPoints, onSamplesChange
 }: SimulatorLayerProps) {
   const map = useMap();
   const heatLayerRef = useRef<any>(null);
@@ -69,7 +71,10 @@ export function SimulatorLayer({
         })
         .then(data => {
           console.log(`[SimulatorLayer] Data loaded: ${Array.isArray(data) ? data.length : 0} matches`);
-          setBluezoneData(Array.isArray(data) ? data : []);
+          setBluezoneData(Array.isArray(data) ? data.map(match => ({
+            ...match, phases: phasesInMeters(match.phases, match.coordinateUnit),
+            flightPath: boundedFlightPath(match.mapName, match.flightPath),
+          })) : []);
         })
         .catch(err => {
           console.error("[SimulatorLayer] Bluezone data load failed:", err);
@@ -78,27 +83,26 @@ export function SimulatorLayer({
     }
   }, [activeMode, bluezoneData.length, fetchError]);
   // 2. KNN 기반 매칭 로직 (useMemo로 최적화 및 상태 독립)
-  const { matchesToRender, currentPhaseRadius, matchedFlightPaths } = React.useMemo(() => {
+  const { matchesToRender, currentPhaseRadius, radiusSamples, matchedFlightPaths } = React.useMemo(() => {
     let toRender: any[] = [];
+    let totalRadius = 0, count = 0;
     let phaseRadius = 3000;
     let flightPaths: L.LatLng[][] = [];
 
     if (!activeMapId || bluezoneData.length === 0) {
-      return { matchesToRender: toRender, currentPhaseRadius: phaseRadius, matchedFlightPaths: flightPaths };
+      return { matchesToRender: toRender, currentPhaseRadius: phaseRadius, radiusSamples: count, matchedFlightPaths: flightPaths };
     }
 
     const internalNames = MAP_ID_TO_INTERNAL[activeMapId.toLowerCase()] || [activeMapId.toLowerCase()];
     const currentMapMatches = bluezoneData.filter(
       m => internalNames.includes(m.mapName?.toLowerCase()) && m.phases.length > 1
     );
-    const flightPoint = (point: { lat?: number; lng?: number; x: number; y: number }) =>
-      L.latLng(8192 - (point.lat ?? point.y) / mapScale, (point.lng ?? point.x) / mapScale);
+    const flightPoint = (point: { x: number; y: number }) => phasePoint(point.x, point.y, mapScale);
 
     toRender = currentMapMatches;
 
-    if (flightPoints.length === 2) {
-      const uA = flightPoints[0];
-      const uB = flightPoints[1];
+    if (flightRoute) {
+      const [uA, uB] = flightRoute.map(p => L.latLng(p[0], p[1]));
 
       const scoredMatches = currentMapMatches.map(match => {
         if (!match.flightPath || match.flightPath.length !== 2) return { match, dist: Infinity };
@@ -126,55 +130,13 @@ export function SimulatorLayer({
 
       const takeCount = Math.max(5, Math.min(200, sourceMatches.length)); 
       toRender = sourceMatches.slice(0, takeCount).map(m => m.match);
-
-      // 경로 완성 시 또는 1페이즈일 때 매칭된 비행기 경로 표시
-      if (currentStep <= 1) {
-        flightPaths = toRender.map(m => {
-          const f0 = m.flightPath[0];
-          const f1 = m.flightPath[1];
-          return [
-            flightPoint(f0),
-            flightPoint(f1),
-          ];
-        });
-      }
-    } else if (currentStep === 0) {
-      if (flightPoints.length === 1) {
-        // [고도화] 첫 번째 점을 찍었을 때, 그 근처(1.5km)에서 시작/종료되는 경로들만 가이드로 표시
-        const uA = flightPoints[0];
-        flightPaths = currentMapMatches.map(m => {
-          if (!m.flightPath || m.flightPath.length !== 2) return null;
-          const fp0 = m.flightPath[0];
-          const fp1 = m.flightPath[1];
-          const mA = flightPoint(fp0);
-          const mB = flightPoint(fp1);
-
-          const dStart = Math.sqrt(Math.pow(uA.lat - mA.lat, 2) + Math.pow(uA.lng - mA.lng, 2));
-          const dEnd = Math.sqrt(Math.pow(uA.lat - mB.lat, 2) + Math.pow(uA.lng - mB.lng, 2));
-
-          if (Math.min(dStart, dEnd) * mapScale < 800) {
-            return [
-              L.latLng(mA.lat, mA.lng),
-              L.latLng(mB.lat, mB.lng)
-            ];
-          }
-          return null;
-        }).filter(Boolean) as L.LatLng[][];
-      } else if (flightPoints.length === 0) {
-        // 사용자가 경로를 그리기 전(전체 가이드라인)
-        flightPaths = currentMapMatches
-          .filter(m => m.flightPath && m.flightPath.length === 2)
-          .slice(0, 100) // 가이드라인 개수 상향
-          .map(m => {
-            const f0 = m.flightPath[0];
-            const f1 = m.flightPath[1];
-            return [
-              flightPoint(f0),
-              flightPoint(f1),
-            ];
-          });
-        console.log(`[SimulatorLayer] Rendering ${flightPaths.length} guidelines for ${activeMapId} (out of ${currentMapMatches.length} matches)`);
-      }
+    } else if (currentStep === 0 && flightPoints.length < 2) {
+      const paths = currentMapMatches.map(m => m.flightPath).filter(Boolean);
+      const first = flightPoints[0] && unproject(flightPoints[0], mapScale);
+      const guides = first
+        ? nearestFlightGuides(paths, first.x, first.y)
+        : paths.slice(0, 100);
+      flightPaths = guides.map(path => path.map(flightPoint));
     }
 
     for (let s = 1; s < currentStep; s++) {
@@ -193,7 +155,7 @@ export function SimulatorLayer({
       toRender = phasedMatches.slice(0, 100).map(m => m.match);
     }
 
-    let totalRadius = 0, count = 0;
+
     toRender.forEach(match => {
       const pCurrent = match.phases.find((p: any) => p.phase === Math.max(1, currentStep));
       if (pCurrent && pCurrent.radius) { totalRadius += pCurrent.radius; count++; }
@@ -208,8 +170,10 @@ export function SimulatorLayer({
       }
     }
 
-    return { matchesToRender: toRender, currentPhaseRadius: phaseRadius, matchedFlightPaths: flightPaths };
-  }, [activeMapId, bluezoneData, flightPoints, mapScale, simulatorPhases, currentStep]);
+    return { matchesToRender: toRender, currentPhaseRadius: phaseRadius, radiusSamples: count, matchedFlightPaths: flightPaths };
+  }, [activeMapId, bluezoneData, flightPoints, flightRoute, mapScale, simulatorPhases, currentStep]);
+
+  useEffect(() => onSamplesChange?.(radiusSamples), [onSamplesChange, radiusSamples]);
 
   // 3. 히트맵 렌더링 및 실시간 업데이트
   useEffect(() => {
@@ -301,7 +265,12 @@ export function SimulatorLayer({
       if (activeMode !== "simulate") return;
       if (currentStep === 0) {
         if (flightPoints.length < 2) {
-          setFlightPoints([...flightPoints, e.latlng]);
+          const next = [...flightPoints, e.latlng];
+          if (next.length === 2 && !tileFlightPath(activeMapId, next, mapScale)) {
+            setErrorMsg("지도를 가로지르는 서로 다른 두 점을 찍어 주세요.");
+            return;
+          }
+          setFlightPoints(next);
         }
         // 이미 2개가 찍혀있으면 무시 (고정)
       } else if (currentStep >= 1) {
@@ -315,7 +284,7 @@ export function SimulatorLayer({
               Math.pow(e.latlng.lng - prevPhase.center.lng, 2)
             );
             
-            if (dist > prevPhase.radius) {
+            if (dist > prevPhase.radius / mapScale) {
               setErrorMsg("다음 자기장은 반드시 이전 자기장 안에 위치해야 합니다.");
               return;
             }
@@ -326,7 +295,7 @@ export function SimulatorLayer({
         if (setSimulatorPhases && setSimulatorStep) {
           setSimulatorPhases((prev: any[]) => [
             ...prev,
-            { center: e.latlng, radius: currentPhaseRadius }
+            { center: e.latlng, radius: currentPhaseRadius, radiusSamples }
           ]);
           setSimulatorStep((s: number) => s + 1);
         }
@@ -373,12 +342,17 @@ export function SimulatorLayer({
           시뮬레이터 데이터 로딩 중이거나 사용 가능한 매치 데이터가 없습니다.
         </div>
       )}
+      {currentStep >= 1 && currentStep < 9 && flightPoints.length === 2 && (
+        <div className="pointer-events-none absolute left-2 top-2 z-[800] rounded bg-slate-950/90 px-3 py-2 text-xs text-white">
+          반경 {Math.round(currentPhaseRadius)}m · {radiusSamples ? `관측 ${radiusSamples}경기 평균` : "표본 없음 · 추정"}
+        </div>
+      )}
       {flightPoints.map((p, i) => (
         <Marker key={`flight-${i}`} position={p} icon={flightPointIcon} />
       ))}
-      {flightPoints.length === 2 && (
+      {flightRoute && (
         <Polyline
-          positions={flightPoints.map(p => [p.lat, p.lng])}
+          positions={[...flightRoute]}
           color="#3b82f6"
           weight={4}
           dashArray="10, 10"
@@ -392,8 +366,8 @@ export function SimulatorLayer({
           key={`matched-flight-${flightPoints.length}-${idx}`}
           positions={path}
           color="white"
-          weight={flightPoints.length === 1 ? 4 : 2}
-          opacity={flightPoints.length === 1 ? 0.8 : 0.35} // 시인성 대폭 강화
+          weight={2}
+          opacity={flightPoints.length === 1 ? 0.55 : 0.35}
           dashArray="4, 8"
           interactive={false}
         />
@@ -408,7 +382,8 @@ export function SimulatorLayer({
           pathOptions={{ 
             color: idx === currentStep - 2 ? "blue" : "white", 
             fillColor: "blue", 
-            fillOpacity: 0, 
+            fillOpacity: 0,
+            dashArray: phase.radiusSamples === 0 ? "5 5" : undefined,
             weight: idx === currentStep - 2 ? 3 : 1 
           }}
           interactive={false}

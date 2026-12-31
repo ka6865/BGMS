@@ -16,7 +16,7 @@ export const kinds = {
 
 export type Moment = { relativeTimeMs: number; kind: keyof typeof kinds; who: string; team?: number; follow?: string };
 
-export function collectMoments(events: readonly any[], markers: readonly any[], maxTimeMs: number) {
+export function collectMoments(events: readonly any[], markers: readonly any[], maxTimeMs: number, unit: number) {
   const dead = new Set<string>();
   const rows: Moment[] = [];
   const combat = new Set(markers);
@@ -38,8 +38,7 @@ export function collectMoments(events: readonly any[], markers: readonly any[], 
       if (!key || !e.isTeam || !e.vehicle || isAirplane(e.vehicle)) continue;
       const last = exits.get(key);
       exits.delete(key);
-      if (e.type === "ride" && last && isSeatChange(last.event, e) &&
-          (last.event.vehicleUniqueId == null || e.vehicleUniqueId == null || last.event.vehicleUniqueId === e.vehicleUniqueId)) {
+      if (e.type === "ride" && last && isSeatChange(last.event, e, unit)) {
         swaps.add(last.row);
         continue;
       }

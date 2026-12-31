@@ -1,6 +1,7 @@
 // BGMS Refreshed V2
 import { resolveMapIdFromSlug } from "@/lib/map-ids";
 import { resolve2DReplayMapId } from "@/lib/replay/mapCapabilities";
+import { metersPerUnit } from "@/lib/replay/replayCamera";
 import { inferVehicleGroups } from "@/lib/replay/vehicleGroups";
 import { getReplayMaxTime } from "@/lib/replay/replay3dHelpers";
 import { findSquadWipeMs, liteReplayEndMs } from "@/lib/replay/replayContinuation";
@@ -319,7 +320,7 @@ export function useTelemetry(
     };
   }, [isPlaying, playbackSpeed, maxTimeMs, loopRange]);
 
-  const vehicleGroups = useMemo(() => inferVehicleGroups(events), [events]);
+  const vehicleGroups = useMemo(() => inferVehicleGroups(events, metersPerUnit(mapName)), [events, mapName]);
   const advancePlayhead = useCallback((currentTimeMs: number): Record<string, PlayerState> => {
     if (events.length === 0) return {};
 

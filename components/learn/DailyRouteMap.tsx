@@ -4,17 +4,13 @@ import { useEffect, useState } from "react";
 import { CircleMarker, MapContainer, Polyline, TileLayer, Tooltip, useMap } from "react-leaflet";
 import { CRS } from "leaflet";
 import "leaflet/dist/leaflet.css";
-import { toCalibratedCoords } from "@/utils/coordinate";
+import { resolveSupportedMap } from "@/lib/map-ids";
+import { imageMeters, project } from "@/utils/coordinate";
 import { dailyPlaceLabel } from "@/lib/learn/dailyPlaces";
 
 export type RoutePoint = { timeSeconds: number; x: number; y: number; place: string | null; spreadMeters: number;
   players: { name: string; x: number; y: number }[] };
 
-const MAP_IDS: Record<string, string> = {
-  "에란겔": "Erangel", "미라마": "Miramar", "태이고": "Taego", "론도": "Rondo",
-  "비켄디": "Vikendi", "데스턴": "Deston", "사녹": "Sanhok", "카라킨": "Karakin",
-  "파라모": "Paramo", "헤이븐": "Haven",
-};
 const timeLabel = (seconds: number) => {
   const whole = Math.round(seconds);
   return `${Math.floor(whole / 60).toString().padStart(2, "0")}:${(whole % 60).toString().padStart(2, "0")}`;
@@ -22,25 +18,25 @@ const timeLabel = (seconds: number) => {
 
 function Focus({ point, mapName }: { point: RoutePoint; mapName: string }) {
   const map = useMap();
-  useEffect(() => { map.setView(toCalibratedCoords(point.x, point.y, mapName), Math.max(map.getZoom(), -1), { animate: true }); }, [map, point, mapName]);
+  useEffect(() => { map.setView(project(point, imageMeters(mapName)), Math.max(map.getZoom(), -1), { animate: true }); }, [map, point, mapName]);
   return null;
 }
 
 export default function DailyRouteMap({ route, mapName, nickname }: { route: RoutePoint[]; mapName: string; nickname: string }) {
   const [selectedIndex, setSelectedIndex] = useState(0);
   const point = route[selectedIndex] ?? route[0];
-  const mapId = MAP_IDS[mapName] ?? Object.values(MAP_IDS).find((id) => id.toLowerCase() === mapName.toLowerCase());
+  const mapId = resolveSupportedMap(mapName);
   if (!point || !mapId) return <p className="text-sm text-zinc-400">이 맵의 위치 지도를 표시할 수 없습니다.</p>;
-  const path = route.map((sample) => toCalibratedCoords(sample.x, sample.y, mapName));
+  const path = route.map((sample) => project(sample, imageMeters(mapName)));
   return <div className="min-w-0">
     <div className="h-[280px] overflow-hidden rounded-xl border border-zinc-700 sm:h-[380px]">
-      <MapContainer center={toCalibratedCoords(point.x, point.y, mapName)} zoom={-1} minZoom={-5} maxZoom={2}
+      <MapContainer center={project(point, imageMeters(mapName))} zoom={-1} minZoom={-5} maxZoom={2}
         crs={CRS.Simple} scrollWheelZoom={false} attributionControl={false} className="h-full w-full bg-zinc-950">
         <TileLayer url={`/tiles/${mapId}/{z}/{x}/{y}.jpg`} minZoom={-5} maxZoom={2} maxNativeZoom={0} zoomOffset={5}
           noWrap bounds={[[0, 0], [8192, 8192]]} />
         <Focus point={point} mapName={mapName} />
         <Polyline positions={path} pathOptions={{ color: "#fbbf24", weight: 2, opacity: 0.8, dashArray: "5 5" }} />
-        {point.players.map((player) => <CircleMarker key={player.name} center={toCalibratedCoords(player.x, player.y, mapName)}
+        {point.players.map((player) => <CircleMarker key={player.name} center={project(player, imageMeters(mapName))}
           radius={player.name === nickname ? 5 : 4}
           pathOptions={{ color: "#0f172a", weight: 1, fillColor: player.name === nickname ? "#34d399" : "#38bdf8", fillOpacity: 1 }}>
           <Tooltip direction="top">{player.name}</Tooltip>

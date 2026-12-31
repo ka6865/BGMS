@@ -2,6 +2,8 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Minus, Plus, RotateCcw } from "lucide-react";
+import { resolveSupportedMap } from "@/lib/map-ids";
+import { imageMeters } from "@/utils/coordinate";
 import type { DailyScene } from "@/lib/learn/dailyScenes";
 import { formatLessonTime } from "@/lib/learn/lessons";
 
@@ -15,6 +17,23 @@ function mapY(y: number) {
 }
 
 export default function BriefingMap({ snapshot, mapId }: { snapshot: Snapshot; mapId: string }) {
+  const id = resolveSupportedMap(mapId);
+  if (!id) return <p>이 전장의 지도 자료가 없습니다.</p>;
+  return <ProjectedBriefing key={id} snapshot={projectBriefing(snapshot, imageMeters(id))} mapId={id} />;
+}
+
+export function projectBriefing(snapshot: Snapshot, scale: number): Snapshot {
+  const point = <T extends { x: number; y: number }>(p: T) => ({ ...p, x: p.x / scale, y: p.y / scale });
+  const circle = <T extends { x: number; y: number; radius: number }>(p: T) => ({ ...point(p), radius: p.radius / scale });
+  return {
+    ...snapshot, viewSize: snapshot.viewSize / scale,
+    path: snapshot.path.map(point), pathSegments: snapshot.pathSegments?.map(segment => segment.map(point)),
+    observations: snapshot.observations?.map(point), kills: snapshot.kills?.map(point), marks: snapshot.marks?.map(point),
+    zone: snapshot.zone && circle(snapshot.zone), blueZone: snapshot.blueZone && circle(snapshot.blueZone),
+  };
+}
+
+function ProjectedBriefing({ snapshot, mapId }: { snapshot: Snapshot; mapId: string }) {
   const svgRef = useRef<SVGSVGElement>(null);
   const drag = useRef<{ x: number; y: number; viewX: number; viewY: number } | null>(null);
   const [tileLoadFailed, setTileLoadFailed] = useState(false);

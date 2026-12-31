@@ -534,13 +534,13 @@ it("같은 차종이 나란히 달려도 2D와 3D에서 승하차 기록으로 �
   fetchTelemetryPayloadMock.mockResolvedValue({ ...telemetryPayload("match-1", "A"), events });
   const { result } = renderHook(() => useTelemetry("match-1", "A", "steam", "full", "erangel"));
   await waitFor(() => expect(result.current.events).toHaveLength(events.length));
-  const tracks = buildVehicleTracks(events);
+  const tracks = buildVehicleTracks(events, 1);
   for (const time of [20000, 57050, 7000]) {
     act(() => result.current.setCurrentTimeMs(time));
     const { a, b, c } = result.current.currentStates;
     expect(a.vehicleUniqueId).toBeTruthy();
-    expect(sameReplayVehicle(a, b, a, b)).toBe(true);
-    expect(sameReplayVehicle(a, c, a, c)).toBe(false);
+    expect(sameReplayVehicle(a, b, a, b, 1)).toBe(true);
+    expect(sameReplayVehicle(a, c, a, c, 1)).toBe(false);
     const clusters: VehicleCluster[] = [];
     for (const rider of [a, b, c]) {
       const v = vehicleAt(tracks.get(rider.name.toLowerCase()), time)!;
@@ -549,4 +549,20 @@ it("같은 차종이 나란히 달려도 2D와 3D에서 승하차 기록으로 �
     }
     expect(clusters.map(c => c.riders)).toEqual([2, 1]);
   }
+});
+
+it("사녹 2D에서 10m 떨어져 탑승하고 함께 내린 구형 차량의 동승자를 묶는다", async () => {
+  const rides = ["A","B"].map((name,i) => ({ type:"ride", name, vehicle:"Urus", x:100 + i*20, y:100, relativeTimeMs:100 }));
+  const events = [...rides,
+    ...rides.map((r,i) => ({ ...r, type:"position", vehicleId:r.vehicle, x:200+i, relativeTimeMs:2000 })),
+    ...rides.map((r,i) => ({ ...r, type:"leave", x:300+i*8, relativeTimeMs:5000 }))];
+  fetchTelemetryPayloadMock.mockResolvedValue({ ...telemetryPayload("match-1","A"), mapName:"Savage_Main", events });
+  const { result, unmount } = renderHook(() => useTelemetry("match-1","A","steam","full","Sanhok"));
+  await waitFor(() => expect(result.current.events).toHaveLength(events.length));
+  act(() => result.current.setCurrentTimeMs(2000));
+  const { a,b } = result.current.currentStates;
+  expect(a.vehicleUniqueId).toBeTruthy();
+  expect(b.vehicleUniqueId).toBe(a.vehicleUniqueId);
+  expect(sameReplayVehicle({ vehicleId:"Urus" },{ vehicleId:"Urus" },rides[0],{x:200,y:100},0.5)).toBe(true);
+  unmount();
 });

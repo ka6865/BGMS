@@ -18,6 +18,7 @@ export const ADMIN_NAV_ITEMS: AdminNavItem[] = [
   { href: "/admin/map-settings", label: "맵 설정" },
   { href: "/admin/support", label: "고객센터" },
   { href: "/admin/ai-coaching", label: "AI 코칭 품질" },
+  { href: "/admin/coordinates", label: "좌표 검증" },
 ];
 
 const LOL_NAV_ITEM: AdminNavItem = { href: "/admin/lol", label: "LoL 개발" };
