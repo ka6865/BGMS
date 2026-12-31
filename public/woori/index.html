@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>우리들의 조각 - 커플 여행 지도</title>
+<meta name="description" content="연인과 함께 다녀온 대한민국 시·군·구를 퍼즐 조각으로 채우는 커플 여행 기록 앱, 우리들의 조각을 소개합니다.">
+<meta name="theme-color" content="#fffbf4">
+<meta name="apple-itunes-app" content="app-id=6842427698">
+<link rel="canonical" href="https://bgms.kr/woori">
+<link rel="icon" href="/woori/icon.png">
+<link rel="apple-touch-icon" href="/woori/icon.png">
+<meta property="og:type" content="website">
+<meta property="og:title" content="우리들의 조각 - 커플 여행 지도">
+<meta property="og:description" content="함께 다녀온 곳을 퍼즐 조각으로 채워요.">
+<meta property="og:url" content="https://bgms.kr/woori">
+<meta property="og:image" content="https://bgms.kr/woori/icon.png">
+<style>
+  :root { color-scheme: light; --ink: #2f3330; --soft: #5f6661; --brand: #bf4a26; --peach: #ffe5d6; --mint: #e9eeea; --paper: #fffbf4; }
+  * { box-sizing: border-box; margin: 0; }
+  body { background: var(--paper); color: var(--ink); font: 17px/1.6 -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Pretendard", "Noto Sans KR", "Malgun Gothic", sans-serif; word-break: keep-all; -webkit-text-size-adjust: 100%; }
+  img { display: block; max-width: 100%; height: auto; }
+  a { color: var(--brand); }
+  a:focus-visible { outline: 3px solid var(--brand); outline-offset: 3px; border-radius: 8px; }
+  .wrap { max-width: 1040px; margin: 0 auto; padding: 0 24px; }
+  h1, h2, h3 { line-height: 1.25; letter-spacing: -0.02em; }
+
+  .hero { background: var(--peach); overflow: hidden; }
+  .hero .wrap { display: grid; justify-items: center; text-align: center; gap: 40px; padding-top: 48px; }
+  .name { display: flex; align-items: center; justify-content: center; gap: 12px; font-weight: 700; }
+  .name img { width: 48px; border-radius: 11px; }
+  h1 { font-size: clamp(34px, 9vw, 54px); font-weight: 800; margin: 24px 0 16px; }
+  .hero p { color: #6b2a12; }
+  .store { display: inline-block; margin-top: 28px; padding: 14px 28px; border-radius: 999px; background: var(--brand); color: #fff; font-weight: 700; text-decoration: none; }
+  .store:hover { background: #a63e1e; }
+  .phone { border: 8px solid #fff; border-radius: 40px; box-shadow: 0 12px 40px rgb(122 46 20 / .16); }
+  .hero .phone { width: 270px; border-bottom: 0; border-radius: 40px 40px 0 0; aspect-ratio: 270 / 400; object-fit: cover; object-position: top; }
+
+  .features { display: grid; gap: 64px; padding-top: 72px; padding-bottom: 72px; }
+  .features article { display: grid; gap: 24px; justify-items: center; text-align: center; }
+  .features .phone { width: 250px; box-shadow: 0 8px 28px rgb(122 46 20 / .12); }
+  h2 { font-size: 26px; font-weight: 800; }
+  .features h2 { margin-bottom: 8px; }
+  .features p, .privacy p { color: var(--soft); }
+
+  .privacy { background: var(--mint); }
+  .privacy .wrap { padding-top: 56px; padding-bottom: 56px; }
+  .privacy p { margin-top: 12px; max-width: 38em; }
+
+  footer { font-size: 15px; color: var(--soft); }
+  footer .wrap { padding-top: 32px; padding-bottom: 48px; }
+  footer a { display: inline-block; padding: 10px 0; margin-right: 24px; }
+
+  @media (min-width: 760px) {
+    .hero .wrap { grid-template-columns: 1.2fr 1fr; justify-items: start; align-items: center; text-align: left; }
+    .name { justify-content: flex-start; }
+    .hero .phone { width: 330px; aspect-ratio: 330 / 500; justify-self: center; align-self: end; }
+    .features { grid-template-columns: repeat(3, 1fr); gap: 32px; }
+  }
+</style>
+</head>
+<body>
+<main>
+  <section class="hero">
+    <div class="wrap">
+      <div>
+        <div class="name"><img src="/woori/icon.png" width="256" height="256" alt="">우리들의 조각</div>
+        <h1>함께 다녀온 곳을<br>조각으로 채워요</h1>
+        <p>연인과 함께 간 대한민국 시·군·구를<br>퍼즐처럼 하나씩 채우는 커플 여행 기록 앱이에요.</p>
+        <a class="store" href="https://apps.apple.com/kr/app/id6842427698">App Store에서 받기</a>
+      </div>
+      <img class="phone" src="/woori/home.webp" width="598" height="1300" alt="함께한 날짜와 채운 조각 수, 최근 여행이 보이는 홈 화면">
+    </div>
+  </section>
+
+  <section class="wrap features" aria-label="주요 기능">
+    <article>
+      <img class="phone" src="/woori/map.webp" width="598" height="1300" loading="lazy" alt="다녀온 지역이 사진으로 채워진 전국 지도 화면">
+      <div><h2>229개 조각, 우리만의 지도</h2><p>사진첩에서 두 사람이 같은 날 같은 지역에 있던 기록을 찾아 지도에 채워요.</p></div>
+    </article>
+    <article>
+      <img class="phone" src="/woori/album.webp" width="598" height="1300" loading="lazy" alt="여행별로 사진이 모인 앨범 화면">
+      <div><h2>여행마다 모이는 사진</h2><p>다녀온 여행별로 사진을 모으고, 방명록과 댓글로 그날을 함께 남겨요.</p></div>
+    </article>
+    <article>
+      <img class="phone" src="/woori/room.webp" width="598" height="1300" loading="lazy" alt="가구와 강아지가 있는 우리 방 화면">
+      <div><h2>둘이 꾸미는 방</h2><p>기록하며 모은 별로 가구를 들이고, 강아지와 고양이를 함께 돌봐요.</p></div>
+    </article>
+  </section>
+
+  <section class="privacy">
+    <div class="wrap">
+      <h2>기록은 연결된 두 사람만 봐요</h2>
+      <p>사진의 위치 정보는 휴대폰 안에서 지역을 찾는 데만 쓰고 서버로 보내지 않아요. 올리는 사진에서는 위치와 기기 정보를 지워요.</p>
+    </div>
+  </section>
+</main>
+<footer>
+  <div class="wrap">
+    <a href="https://ka6865.github.io/woori-piece-privacy/support.html">고객 지원</a><a href="https://ka6865.github.io/woori-piece-privacy/">개인정보 처리방침</a>
+    <p>iPhone용 앱 · 개발자 HEESUNG KANG</p>
+  </div>
+</footer>
+</body>
+</html>
