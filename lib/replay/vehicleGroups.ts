@@ -6,13 +6,13 @@ type Trip = { start: RidePoint; end: RidePoint; samples: object[]; group?: strin
 const distance = (a: RidePoint, b: RidePoint) => Math.hypot(a.x - b.x, a.y - b.y);
 const valid = (p: RidePoint) => Number.isFinite(p.x) && Number.isFinite(p.y) && (p.x !== 0 || p.y !== 0);
 
-export function isSeatChange(end: RidePoint, start: RidePoint) {
+export function isSeatChange(end: RidePoint, start: RidePoint, unit: number) {
   const gap = start.relativeTimeMs - end.relativeTimeMs;
-  return end.vehicle === start.vehicle && gap >= 0 && gap <= 250 && valid(end) && valid(start) && distance(end, start) <= 5;
+  return end.vehicle === start.vehicle && gap >= 0 && gap <= 250 && valid(end) && valid(start) && distance(end, start) * unit <= 5;
 }
 
 /** 시간순 승하차 기록으로 같은 차종의 동시 이동을 구분한다. 원본 ID와 불완전한 구간은 건드리지 않는다. */
-export function inferVehicleGroups(events: readonly any[]) {
+export function inferVehicleGroups(events: readonly any[], unit: number) {
   const active = new Map<string, Trip>();
   const last = new Map<string, Trip>();
   const trips: Trip[] = [];
@@ -25,7 +25,7 @@ export function inferVehicleGroups(events: readonly any[]) {
     const previous = last.get(key);
     last.delete(key);
     // 좌석 변경 때 같은 장소에서 연달아 발생하는 하차·재탑승은 한 구간으로 본다.
-    if (previous && e.type === "ride" && isSeatChange(previous.end, e)) {
+    if (previous && e.type === "ride" && isSeatChange(previous.end, e, unit)) {
       if (e.vehicleUniqueId == null) {
         previous.samples.push(e);
         active.set(key, previous);
@@ -56,8 +56,8 @@ export function inferVehicleGroups(events: readonly any[]) {
       const gap = a.end.relativeTimeMs - b.end.relativeTimeMs;
       if (gap > 1500) break;
       if (a.start.vehicle !== b.start.vehicle || a.start.relativeTimeMs >= b.end.relativeTimeMs ||
-          Math.abs(a.start.relativeTimeMs - b.start.relativeTimeMs) > 10000 || distance(a.start, b.start) > 12) continue;
-      const apart = distance(a.end, b.end);
+          Math.abs(a.start.relativeTimeMs - b.start.relativeTimeMs) > 10000 || distance(a.start, b.start) * unit > 12) continue;
+      const apart = distance(a.end, b.end) * unit;
       // 하차 시차 동안 차량이 움직일 수 있는 거리(초속 50m)를 빼고도 멀 때만 분리한다.
       if (apart > 8 && apart <= 12 + gap * 0.05) continue;
       b.group ??= `trip:${j}`;

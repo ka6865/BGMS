@@ -17,6 +17,7 @@ import { getWeaponDisplayName } from "@/lib/pubg-analysis/constants";
 import { fetchTelemetryPayload } from "@/lib/pubg-analysis/fetchTelemetryPayload";
 import { parseTelemetryPlatform } from "@/lib/pubg-analysis/telemetryIdentity";
 import { svgIcon } from "@/lib/ui/icon-svg";
+import { metersPerUnit } from "@/lib/replay/replayCamera";
 import { buildVehicleTracks, vehicleAt, samplePosition, sampleHealth, buildReplayTracks, type PositionSample, toPositionTrack } from "@/lib/replay/replayInterpolation";
 import { SQUAD_COLORS } from "@/lib/replay/squadColors";
 
@@ -576,7 +577,7 @@ export default function Squad2DMap({ matchId, nickname, platform, mapName, focus
       firstKnock: activeKnock,
       bounds: mapBounds,
       enemies,
-      vehicles: buildVehicleTracks(events),
+      vehicles: buildVehicleTracks(events, metersPerUnit(mapName)),
       attackerTrack: trackFor(attackerPosEvs),
       knocks,
       combatEvents, startMs, endMs,

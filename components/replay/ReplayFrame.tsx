@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { ChevronLeft, Ellipsis, Link2, Maximize, Minimize, PanelRight, Users, X } from "lucide-react";
 import ReplayTimeline, { type ReplayTimelineProps } from "./ReplayTimeline";
 import { FightControls } from "./FightControls";
+import { metersPerUnit } from "@/lib/replay/replayCamera";
 import { collectMoments, kinds, type Moment, ReplayMoments } from "./ReplayMoments";
 
 type Tab = "사건" | "선수" | "설정";
@@ -35,7 +36,7 @@ export default function ReplayFrame({ children, timeline: t, events, ready = tru
   const opener = useRef<HTMLElement | null>(null);
   const tap = useRef<{x: number; y: number} | null>(null);
   const swipe = useRef<number | null>(null);
-  const moments = useMemo(() => collectMoments(events, t.timelineMarkers, t.maxTimeMs), [events, t.timelineMarkers, t.maxTimeMs]);
+  const moments = useMemo(() => collectMoments(events, t.timelineMarkers, t.maxTimeMs, metersPerUnit(mapName)), [events, t.timelineMarkers, t.maxTimeMs, mapName]);
   const extraMarkers = useMemo(() => moments.filter(row => extras.includes(row.kind)), [moments, extras]);
   const is3D = mode === "3D";
   const modal = ready && mobile && tab === "선수" && !hidden;

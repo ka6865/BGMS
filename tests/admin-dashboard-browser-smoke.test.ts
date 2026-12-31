@@ -26,7 +26,7 @@ const viewports = [
   { width: 1440, height: 900 },
 ];
 const REPORT_CARD_BUTTON = '[data-testid="admin-reports"] article button';
-const ADMIN_NAV_LABELS = ["운영 대시보드", "AI 비서", "데이터 관리", "지도 제보 심사", "맵 설정", "고객센터", "AI 코칭 품질"];
+const ADMIN_NAV_LABELS = ["운영 대시보드", "AI 비서", "데이터 관리", "지도 제보 심사", "맵 설정", "고객센터", "AI 코칭 품질", "좌표 검증"];
 const shotDir = () => join(process.cwd(), "tmp", "admin-browser-qa");
 const shot = (name: string, viewport: { width: number; height: number }) =>
   join(shotDir(), `${name}-${viewport.width}x${viewport.height}.png`);

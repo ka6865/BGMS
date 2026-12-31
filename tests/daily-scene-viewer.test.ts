@@ -555,3 +555,11 @@ describe("DailySceneViewer", () => {
     expect(buildDailyWalkthrough).not.toHaveBeenCalled();
   });
 });
+
+it("사녹 학습 지도의 경로와 자기장 반경을 실제 타일 단위로 같은 비율로 표시한다", () => {
+  const snapshot = { path:[{ x:2040, y:2040 }], viewSize:500, zone:{x:2040,y:2040,radius:255} };
+  const html = renderToStaticMarkup(React.createElement(BriefingMap,{ mapId:"Sanhok",snapshot }));
+  expect(html).toContain('cx="4096" cy="4096" r="512"');
+  expect(snapshot.zone.radius).toBe(255);
+  expect(renderToStaticMarkup(React.createElement(BriefingMap,{ mapId:"Paramo",snapshot }))).not.toContain("/tiles/");
+});

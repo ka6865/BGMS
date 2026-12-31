@@ -188,6 +188,7 @@ MIGRATIONS=(
   "20261217120000_linked_sync_candidate_limit_40"
   "20261224120000_analysis_calculation_v8"
   "20261224130000_ranker_part_accuracy_speed"
+  "20261231050000_pending_marker_image_distance"
 )
 
 cleanup() {
@@ -315,6 +316,7 @@ echo "▶ RPC 동작 시나리오 실행"
 "${PSQL[@]}" -f tests/fixtures/migration-check/telemetry-retry-sqlstate-checks.sql
 "${PSQL[@]}" -f tests/fixtures/migration-check/board-credential-privacy.sql
 "${PSQL[@]}" -f tests/fixtures/migration-check/pending-marker-security.sql
+"${PSQL[@]}" -f tests/fixtures/migration-check/pending-marker-distance.sql
 "${PSQL[@]}" -f tests/fixtures/migration-check/pending-marker-concurrency-setup.sql
 "${PSQL[@]}" -c "set role service_role; select public.vote_pending_marker('99200000-0000-4000-8000-000000000001','99200000-0000-4000-8000-000000000001','up');" &
 pending_vote_first_pid=$!

@@ -39,7 +39,7 @@ it("위치 기록 사이의 짧은 승하차와 사망을 되감아도 재현한
     { type: "leave", relativeTimeMs: 150, name: "p" },
     { type: "ride", relativeTimeMs: 200, name: "p", vehicle: "car" },
     { type: "kill", relativeTimeMs: 210, victim: "p" },
-  ]).get("p");
+  ], 1).get("p");
   expect(vehicleAt(track, 210)?.id).toBeNull();
   expect(vehicleAt(track, 150)?.id).toBeNull();
   expect(vehicleAt(track, 100)?.unique).toBe("2");
@@ -49,13 +49,13 @@ it("위치 기록 사이의 짧은 승하차와 사망을 되감아도 재현한
 it("구형 차량은 가까운 동승자와 수송기만 합친다", () => {
   const car = { vehicleId: "UAZ" }, plane = { vehicleId: "C130" };
   const p = { x: 1, y: 1 }, far = { x: 200, y: 1 };
-  expect(sameReplayVehicle(car, car, p, p)).toBe(true);
-  expect(sameReplayVehicle(car, car, p, far)).toBe(false);
+  expect(sameReplayVehicle(car, car, p, p, 1)).toBe(true);
+  expect(sameReplayVehicle(car, car, p, far, 1)).toBe(false);
   // 3D 묶음 한계 0.8은 저장 좌표 65.28칸이다. 2D도 같은 경계를 쓴다.
-  expect(sameReplayVehicle(car, car, p, { x: 1 + 65.2, y: 1 })).toBe(true);
-  expect(sameReplayVehicle(car, car, p, { x: 1 + 65.4, y: 1 })).toBe(false);
-  expect(sameReplayVehicle(plane, plane, p, far)).toBe(true);
-  expect(sameReplayVehicle({vehicleUniqueId:"1"}, {vehicleUniqueId:"2"}, p, p)).toBe(false);
+  expect(sameReplayVehicle(car, car, p, { x: 1 + 65.2, y: 1 }, 1)).toBe(true);
+  expect(sameReplayVehicle(car, car, p, { x: 1 + 65.4, y: 1 }, 1)).toBe(false);
+  expect(sameReplayVehicle(plane, plane, p, far, 1)).toBe(true);
+  expect(sameReplayVehicle({vehicleUniqueId:"1"}, {vehicleUniqueId:"2"}, p, p, 1)).toBe(false);
 });
 
 import { telemetryImageScale, toCalibratedCoords } from "@/utils/coordinate";
@@ -159,7 +159,7 @@ it("차량 ID가 있거나 하차가 누락되거나 하차 거리가 모호하�
     { ...rides[0], type: "leave", relativeTimeMs: 2000, x: 100 },
     { ...rides[3], type: "leave", relativeTimeMs: 2000, x: 200 },
     { ...rides[1], type: "leave", relativeTimeMs: 3000, x: 130 },
-  ]);
+  ], 1);
   for (const name of ["a", "b", "c"]) expect(vehicleAt(tracks.get(name), 1000)?.unique).toBeNull();
   expect(vehicleAt(tracks.get("d"), 1000)?.unique).toBe("real");
 });

@@ -551,7 +551,7 @@ function Replay3DContent() {
 
       // 1) 전체 플레이어 이름 추출 및 적군/아군 동선 구분
       const tracks = buildReplayTracks(events);
-      const vehicles = buildVehicleTracks(events);
+      const vehicles = buildVehicleTracks(events, metersPerUnit(mapCapability.id));
       const parsedPlayers: PlayerTrajectory[] = [];
       const lowerTeamNames = new Set((teamNames || []).map((n: string) => n.trim().toLowerCase()));
 

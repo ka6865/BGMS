@@ -9,6 +9,7 @@ import { CATEGORY_INFO } from "@/lib/map_config";
 import { useMapSettings } from "@/hooks/useMapSettings";
 import { useMapData } from "@/hooks/useMapData";
 import { useAuth } from "@/components/AuthProvider";
+import { resolveSupportedMap } from "@/lib/map-ids";
 import MapShell from "./MapShell";
 import type { MapFilters, MapTab } from "@/types/map";
 import { trackEvent } from "@/lib/analytics";
@@ -57,7 +58,8 @@ interface MapProps {
 
 export default function Map({ initialMapId }: MapProps) {
   const searchParams = useSearchParams();
-  const activeMapId = initialMapId || searchParams?.get("tab") || "Erangel";
+  const inputMap = initialMapId || searchParams?.get("tab") || "Erangel";
+  const activeMapId = resolveSupportedMap(inputMap) ?? inputMap;
   const { user: authUser } = useAuth();
 
   const {
@@ -148,7 +150,7 @@ export default function Map({ initialMapId }: MapProps) {
   const getCount = (type: string) =>
     dbVehicles.filter((v) => v.mapId === activeMapId && v.type === type).length;
 
-  const currentMap = MAP_LIST.find((m) => m.id === activeMapId) || MAP_LIST[0];
+  const currentMap = MAP_LIST.find((m) => m.id === activeMapId);
   const bounds: [[number, number], [number, number]] = [
     [0, 0],
     [8192, 8192],
@@ -159,6 +161,7 @@ export default function Map({ initialMapId }: MapProps) {
     [dbVehicles, filters]
   );
 
+  if (!currentMap) return <p>이 전장의 지도 자료가 없습니다.</p>;
   return (
     <div
       style={{
@@ -180,7 +183,7 @@ export default function Map({ initialMapId }: MapProps) {
           overflow: "hidden",
         }}
       >
-        <MapShell
+        <MapShell key={activeMapId}
           isMobile={isMobile}
           isSidebarOpen={isSidebarOpen}
           activeMapId={activeMapId}

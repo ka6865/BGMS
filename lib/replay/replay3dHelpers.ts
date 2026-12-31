@@ -432,10 +432,10 @@ export function createBuildingIndex(buildings: readonly BuildingRect[]): (x: num
 }
 
 type Rider = { vehicleId?: string; vehicleUniqueId?: string };
-export function sameReplayVehicle(a: Rider, b: Rider, p: { x: number; y: number }, q: { x: number; y: number }) {
+export function sameReplayVehicle(a: Rider, b: Rider, p: { x: number; y: number }, q: { x: number; y: number }, unit: number) {
   if (a.vehicleUniqueId || b.vehicleUniqueId) return a.vehicleUniqueId === b.vehicleUniqueId;
   return !!a.vehicleId && a.vehicleId === b.vehicleId &&
-    (isTransportPlane(a.vehicleId) || Math.hypot(p.x - q.x, p.y - q.y) <= VEHICLE_JOIN_DISTANCE * 8192 / 100 / TELEMETRY_TO_HEIGHTMAP);
+    (isTransportPlane(a.vehicleId) || Math.hypot(p.x - q.x, p.y - q.y) * unit <= VEHICLE_JOIN_DISTANCE * 8192 / 100 / TELEMETRY_TO_HEIGHTMAP);
 }
 
 /** rAF 시각의 반올림을 허용하고, 탭 복귀 등 긴 공백은 한 프레임부터 다시 시작한다. */

@@ -8,6 +8,7 @@
  */
 
 import { useEffect, useRef, useState } from "react";
+import { toCalibratedCoords } from "@/utils/coordinate";
 import { useMap } from "react-leaflet";
 
 interface HotDropPoint {
@@ -55,8 +56,10 @@ export default function HotDropLayer({ mapName, visible }: HotDropLayerProps) {
 
         setSeason(json.season);
 
-        // 3. leaflet.heat 형식: [[lat, lng, intensity], ...]
-        const heatData = json.points.map((p: HotDropPoint) => [p.lat, p.lng, p.intensity]);
+        // 저장된 셀 중심은 남쪽이 0이므로 북쪽 기준으로 되돌려 보정한다.
+        const heatData = json.points.map((p: HotDropPoint) => [
+          ...toCalibratedCoords(p.lng, 8192 - p.lat, mapName), p.intensity,
+        ]);
 
         // 고해상도 그리드(256)에 맞춰 반경을 축소 (20px ~ 80px)
         const currentZoom = map.getZoom();

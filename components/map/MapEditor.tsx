@@ -31,6 +31,7 @@ import { supabase } from "@/lib/supabase";
 import { toast } from "sonner";
 import { useMapSettings } from "@/hooks/useMapSettings";
 import { InlineIconLabel } from "@/components/common/InlineIconLabel";
+import { markerPreview, tileValue } from "@/lib/markerCoordinates";
 import ConfirmModal from "@/components/common/ConfirmModal";
 
 // SVG 경로와 색상을 조합해 커스텀 지도 마커 아이콘 객체 생성
@@ -61,7 +62,7 @@ const MAP_LIST = [
   { id: "Rondo", label: "론도", imageUrl: "/Rondo.jpg" },
   { id: "Vikendi", label: "비켄디", imageUrl: "/Vikendi.jpg" },
   { id: "Deston", label: "데스턴", imageUrl: "/Deston.jpg" },
-];
+] as const;
 
 const MAP_INDEX_MAP: Record<string, number> = {
   Erangel: 1,
@@ -125,9 +126,10 @@ const MapEditorComponent = () => {
   const searchParams = useSearchParams();
 
   const [isAuthorized, setIsAuthorized] = useState(false);
-  const [activeMapId, setActiveMapId] = useState("Erangel");
+  const [activeMapId, setActiveMapId] = useState<(typeof MAP_LIST)[number]["id"]>("Erangel");
   const [isSaving, setIsSaving] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const [preview, setPreview] = useState<ReturnType<typeof markerPreview> | null>(null);
   const [isImporting, setIsImporting] = useState(false);
   const [isMobile, setIsMobile] = useState(false);
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
@@ -323,6 +325,11 @@ const MapEditorComponent = () => {
   ).length;
 
   const handleSaveToDB = () => {
+    if (!isLoaded || preview || isImporting) return;
+    if (vehicles.some(v => !tileValue(v.x) || !tileValue(v.y))) {
+      toast.error("지도 범위 밖의 마커를 수정한 뒤 저장하세요.");
+      return;
+    }
     setIsSaveConfirmModalOpen(true);
   };
 
@@ -382,6 +389,7 @@ const MapEditorComponent = () => {
   };
 
   const handleMapClick = (e: L.LeafletMouseEvent) => {
+    if (preview || !isLoaded || !tileValue(e.latlng.lng) || !tileValue(e.latlng.lat)) return;
     const newVehicle = {
       id: Date.now(),
       name: categoryInfoMap[effectiveActiveType]?.label || "마커",
@@ -398,55 +406,37 @@ const MapEditorComponent = () => {
     }
   };
 
-  const handleImportJSON = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleImportJSON = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = "";
     if (!file) return;
-
     setIsImporting(true);
-    const reader = new FileReader();
-    reader.onload = (event) => {
-      try {
-        const content = event.target?.result as string;
-        const importedData = JSON.parse(content);
+    try {
+      if (file.size > 5 * 1024 * 1024) throw new Error("5MB 이하의 파일을 선택하세요.");
+      setPreview(markerPreview(JSON.parse(await file.text()), activeMapId, Object.keys(categoryInfoMap)));
+      if (isMobile) setIsSidebarOpen(false);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "파일을 읽지 못했습니다.");
+    } finally {
+      setIsImporting(false);
+    }
+  };
 
-        if (!Array.isArray(importedData)) {
-          throw new Error("올바른 JSON 배열 형식이 아닙니다.");
-        }
-
-        const mapIdx = MAP_INDEX_MAP[activeMapId] || 9;
-        const newMarkers = importedData.map((item: any, index: number) => {
-          const catCode = CATEGORY_CODE_MAP[item.type] || 99;
-          
-          const prefix = mapIdx * 100000 + catCode * 1000;
-          const sameTypeMarkers = vehicles.filter(v => 
-            v.mapId === activeMapId && 
-            Math.floor(Number(v.id) / 1000) === Math.floor(prefix / 1000)
-          );
-          
-          const maxIdx = sameTypeMarkers.length > 0 
-            ? Math.max(...sameTypeMarkers.map(v => Number(v.id) % 1000))
-            : 0;
-
-          return {
-            id: prefix + maxIdx + index + 1,
-            mapId: item.map_id || activeMapId,
-            type: item.type,
-            name: item.name || categoryInfoMap[item.type]?.label || "추출 마커",
-            x: Number(item.x),
-            y: Number(item.y),
-          };
-        });
-
-        setVehicles((prev) => [...prev, ...newMarkers]);
-        toast.success(`${newMarkers.length}개의 마커를 성공적으로 추가했습니다!`);
-      } catch (err: any) {
-        toast.error("파일 로드 실패: " + err.message);
-      } finally {
-        setIsImporting(false);
-        if (fileInputRef.current) fileInputRef.current.value = "";
-      }
-    };
-    reader.readAsText(file);
+  const applyPreview = () => {
+    if (!preview || preview.map !== activeMapId || !isLoaded) return;
+    const used = new Set(vehicles.map(v => Number(v.id)));
+    const additions: (typeof preview.markers[number] & { id: number; mapId: string })[] = [];
+    for (const marker of preview.markers) {
+      const prefix = MAP_INDEX_MAP[activeMapId] * 100000 + (CATEGORY_CODE_MAP[marker.type] ?? 99) * 1000;
+      let id = prefix + 1;
+      while (used.has(id)) id++;
+      if (id >= prefix + 1000) return toast.error("이 유형의 마커 ID 범위가 가득 찼습니다.");
+      used.add(id);
+      additions.push({ ...marker, id, mapId: activeMapId, name: marker.name || categoryInfoMap[marker.type]?.label || marker.type });
+    }
+    setVehicles([...vehicles, ...additions]);
+    setFilters(prev => ({ ...prev, ...Object.fromEntries(additions.map(v => [v.type, true])) }));
+    setPreview(null);
   };
 
   if (!isAuthorized)
@@ -529,7 +519,13 @@ const MapEditorComponent = () => {
               {MAP_LIST.map((m) => (
                 <button
                   key={m.id}
-                  onClick={() => setActiveMapId(m.id)}
+                  disabled={isImporting || isSaving}
+                  onClick={() => {
+                    if (activeMapId === m.id) return;
+                    setPreview(null);
+                    setIsLoaded(false);
+                    setActiveMapId(m.id);
+                  }}
                   className={`flex items-center justify-between px-3 py-2 rounded-xl text-xs font-bold transition-all border ${
                     activeMapId === m.id
                       ? "bg-[#F2A900] text-black border-[#F2A900] shadow-[0_0_15px_rgba(242,169,0,0.3)]"
@@ -656,7 +652,7 @@ const MapEditorComponent = () => {
           <div className="flex gap-2">
             <button
               onClick={() => fileInputRef.current?.click()}
-              disabled={isImporting}
+              disabled={isImporting || !isLoaded || isSaving || !!preview}
               className="flex-1 flex items-center justify-center gap-2 py-3 bg-white/5 hover:bg-white/10 text-gray-300 rounded-xl font-bold text-xs transition-all border border-white/5"
             >
               {isImporting ? <div className="w-4 h-4 border-2 border-white/20 border-t-white rounded-full animate-spin" /> : <FileJson size={14} />}
@@ -673,7 +669,7 @@ const MapEditorComponent = () => {
 
           <button
             onClick={handleSaveToDB}
-            disabled={isSaving}
+            disabled={isSaving || !isLoaded || isImporting || !!preview}
             className={`w-full flex items-center justify-center gap-2 py-4 rounded-2xl font-black text-sm transition-all shadow-xl ${
               isSaving
                 ? "bg-gray-800 text-gray-600 cursor-not-allowed"
@@ -699,6 +695,14 @@ const MapEditorComponent = () => {
           className="hidden"
         />
 
+        {preview && <div className="absolute top-16 left-1/2 z-[1100] w-[92%] max-w-md -translate-x-1/2 rounded-xl bg-zinc-900 p-3 text-sm text-white shadow-xl">
+          <strong>{activeMapId} · 미리보기 {preview.markers.length}개</strong>
+          <p>{preview.legacy ? "기존 배열의 전장과 단위는 직접 확인하세요. " : ""}남서 원점, 오른쪽 X·위쪽 Y, 8192칸 기준입니다.</p>
+          <div className="mt-2 flex gap-2">
+            <button className="rounded bg-amber-400 p-3 text-black" onClick={applyPreview}>좌표 확인 후 편집에 추가</button>
+            <button className="p-3" onClick={() => setPreview(null)}>취소</button>
+          </div>
+        </div>}
         {/* 모바일 전용 에디터 메뉴 플로팅 버튼 */}
         {isMobile && (
           <button
@@ -732,6 +736,9 @@ const MapEditorComponent = () => {
              noWrap={true}
           />
           <MapEvents onClick={handleMapClick} />
+          {preview?.markers.map((v,i) => <CircleMarker key={i} center={[v.y, v.x]} radius={8} pathOptions={{color:"#22d3ee",fillOpacity:0.7}}>
+            <Tooltip>{v.type} · {v.x}, {v.y}</Tooltip>
+          </CircleMarker>)}
           {visibleVehicles.map((vehicle) => (
             <Marker
               key={vehicle.id}

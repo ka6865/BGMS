@@ -1,3 +1,4 @@
+import { fitFlightPath } from "../lib/pubg-analysis/flightPath";
 import { createClient } from "@supabase/supabase-js";
 import fs from "fs";
 import path from "path";
@@ -28,7 +29,7 @@ const MAP_NAME_MAP: Record<string, string> = {
   "비켄디": "DihorOtok_Main",
   "론도": "Neon_Main",
   "데스턴": "Kiki_Main",
-  "파라모": "Range_Main",
+  "파라모": "Chimera_Main",
   "카라킨": "Summerland_Main"
 };
 
@@ -192,45 +193,18 @@ export async function extractSimulatorData(options: BluezoneOptions = {}) {
     processedCount++;
     console.log(`[${processedCount}/${PROCESS_LIMIT}] ${match.map_name} 추출 중... (${match.match_id})`);
 
-    const airplaneLocs: any[] = [];
-    const startTime = events.length > 0 ? new Date(events[0]._D || events[0].Timestamp).getTime() : 0;
+    const airplaneLocs: { x: number; y: number }[] = [];
 
     for (const e of events) {
       if ((e._T || e.Type) === "LogPlayerPosition") {
         const char = e.character || e.Character;
         const common = e.common || e.Common;
         const isGame = common?.isGame || common?.IsGame;
-        const time = new Date(e._D || e.Timestamp).getTime();
 
         // [공식 방식] isGame: 0.1 이 비행기 탑승 상태 (부동소수점 오차 고려 0~0.2 범위 체크)
-        if (char?.location && isGame > 0 && isGame < 0.2) {
-          airplaneLocs.push({ x: char.location.x, y: char.location.y, time });
+        if (isGame > 0 && isGame < 0.2 && Number.isFinite(char?.location?.x) && Number.isFinite(char?.location?.y)) {
+          airplaneLocs.push({ x: char.location.x / 100, y: char.location.y / 100 });
         }
-      }
-    }
-
-    let flightPath = null;
-    if (airplaneLocs.length > 20) {
-      airplaneLocs.sort((a, b) => a.time - b.time);
-      const pts = airplaneLocs;
-      const meanX = pts.reduce((sum, p) => sum + p.x, 0) / pts.length;
-      const meanY = pts.reduce((sum, p) => sum + p.y, 0) / pts.length;
-      let num = 0, den = 0;
-      for (const p of pts) {
-        num += (p.x - meanX) * (p.y - meanY);
-        den += (p.x - meanX) * (p.x - meanX);
-      }
-      if (den !== 0) {
-        const m = num / den;
-        const xStart = 0;
-        const yStart = meanY + m * (xStart - meanX);
-        const xEnd = 819200;
-        const yEnd = meanY + m * (xEnd - meanX);
-
-        flightPath = [
-          { y: Math.round(yStart / 100), x: Math.round(xStart / 100) },
-          { y: Math.round(yEnd / 100), x: Math.round(xEnd / 100) }
-        ];
       }
     }
 
@@ -239,7 +213,8 @@ export async function extractSimulatorData(options: BluezoneOptions = {}) {
       mapName: match.map_name,
       v: CURRENT_LOGIC_VERSION, // 버전 관리용 (v2: isGame 공식 로직 도입)
       extractedAt: new Date().toISOString(),
-      flightPath: flightPath,
+      coordinateUnit: "m",
+      flightPath: fitFlightPath(match.map_name, airplaneLocs),
       phases: []
     };
 
