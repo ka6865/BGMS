@@ -43,9 +43,13 @@ function auditHeader(input: unknown, expectedMap?: string) {
   if (starts.length !== 1 || !Number.isFinite(epoch) || !start.mapName || (expectedMap && expectedMap !== start.mapName)) {
     throw new Error("한 경기의 시작 시각과 맵을 확인해 주세요.");
   }
+  const definitions = events.filter(e => e?._T === "LogMatchDefinition") as { MatchId?: unknown; matchId?: unknown; match_id?: unknown }[];
+  if (definitions.length > 1) throw new Error("경기 정의가 여러 개입니다. 한 경기의 원본만 선택해 주세요.");
+  const id = definitions[0]?.MatchId ?? definitions[0]?.matchId ?? definitions[0]?.match_id;
   const map = auditMaps.find(m => m.toLowerCase() === MAP_IDS[start.mapName!]);
   if (!map) throw new Error("지원하지 않는 전장입니다.");
-  return { map, epoch, input, events, size: worldMeters(map) };
+  const end = Math.min(...events.filter(e => e?._T === "LogMatchEnd").map(e => Date.parse(e._D)));
+  return { map, epoch, end, id, input, events, size: worldMeters(map) };
 }
 
 export type Snapshot = Record<AuditMap | "all", DistanceSummary>;
@@ -58,13 +62,10 @@ export async function auditDistanceFiles(files: File[]) {
     try {
       if (file.size > 100 * 1024 * 1024) throw new Error("크기 초과");
       const input: unknown = JSON.parse(await file.text());
-      const { map, size, input: raw } = auditHeader(input);
-      const definitions = raw.filter(e => e?._T === "LogMatchDefinition");
-      const def = definitions[0];
-      const id = def?.MatchId ?? def?.matchId ?? def?.match_id;
-      if (definitions.length !== 1 || typeof id !== "string" || !/^match\..+\.[^.]+$/.test(id)) throw new Error("경기 ID 누락");
+      const { map, size, epoch, end, id, input: raw } = auditHeader(input);
+      if (typeof id !== "string" || !/^match\..+\.[^.]+$/.test(id)) throw new Error("경기 ID 누락");
       if (seen.has(id)) { duplicates++; continue; }
-      games.push({ map, sample: distanceSamples(raw, map, size) });
+      games.push({ map, sample: distanceSamples(raw, map, size, epoch, end) });
       seen.add(id);
     } catch {
       failed++;
@@ -78,7 +79,7 @@ export async function auditDistanceFiles(files: File[]) {
 }
 
 export function readCoordinateAudit(input: unknown, expectedMap?: string): AuditMatch {
-  const { map, epoch, events, size, input: raw } = auditHeader(input, expectedMap);
+  const { map, epoch, end, events, size, input: raw } = auditHeader(input, expectedMap);
   function point(loc?: Point) {
     if (!loc || !Number.isFinite(loc.x) || !Number.isFinite(loc.y)) return null;
     const p = { x: loc.x / 100, y: loc.y / 100 };
@@ -148,7 +149,7 @@ export function readCoordinateAudit(input: unknown, expectedMap?: string): Audit
   for (const [shot, id] of operators) {
     shot.drops = (drops.get(id) ?? []).filter(d => d.time > shot.time && d.time <= shot.time + 180000);
   }
-  return { map, distances: summarizeDistances([distanceSamples(raw, map, size)]), shots: shots.sort((a, b) => a.time - b.time), objectCount, skipped, unmatched };
+  return { map, distances: summarizeDistances([distanceSamples(raw, map, size, epoch, end)]), shots: shots.sort((a, b) => a.time - b.time), objectCount, skipped, unmatched };
 }
 
 export type Measurement = { origin?: Point; target?: Point; observed?: Point; ping?: number; setting?: number };

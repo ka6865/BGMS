@@ -1,5 +1,6 @@
 import { resolveSupportedMap } from "@/lib/map-ids";
 import { markerSpace, tileVersions, tileValue } from "@/lib/markerCoordinates";
+import { fetchMapMarkers } from "@/lib/mapMarkers";
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 
@@ -26,19 +27,11 @@ export async function GET(request: NextRequest, context: RouteContext) {
   );
 
   try {
-    let query = supabase
-      .from("map_markers")
-      .select("id,name,type,x,y,map_id")
-      .eq("map_id", mapId);
+    const data = await fetchMapMarkers(supabase, mapId, "id,name,type,x,y,map_id", requestedLayers);
+    // 기존 응답의 유형 순서를 유지한다. 같은 유형 안에서는 ID 순이다.
+    data.sort((a, b) => a.type < b.type ? -1 : a.type > b.type ? 1 : 0);
 
-    if (requestedLayers.length > 0) {
-      query = query.in("type", requestedLayers);
-    }
-
-    const { data, error } = await query.order("type", { ascending: true });
-    if (error) throw new Error(error.message);
-
-    if (mode && data?.some(row => !tileValue(row.x) || !tileValue(row.y))) {
+    if (mode && data.some(row => !tileValue(row.x) || !tileValue(row.y))) {
       return NextResponse.json({ error: "저장 좌표 범위를 확인하세요." }, { status: 422 });
     }
     return NextResponse.json(
@@ -46,7 +39,7 @@ export async function GET(request: NextRequest, context: RouteContext) {
         mapId,
         tileVersion: mode && id ? tileVersions[id] : undefined,
         coordinates: mode ? markerSpace : undefined,
-        markers: (data ?? []).map((marker) => ({
+        markers: data.map((marker) => ({
           id: String(marker.id),
           label: marker.name || marker.type || "마커",
           layer: marker.type || "default",

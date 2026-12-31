@@ -43,3 +43,24 @@ it("첫 점에 가까운 안내선 40개만 표시하고 원본 매칭 후보를
   expect(nearestFlightGuides(paths, 2040, 1200)).toEqual([]);
   expect(paths).toHaveLength(401);
 });
+
+import { tileFlightPath } from "@/lib/pubg-analysis/flightPath";
+import { imageMeters, project } from "@/utils/coordinate";
+it("찍은 구간 밖의 차량도 순서와 무관하게 매칭과 같은 경계 항로에서 거리를 잰다", () => {
+  const scale = imageMeters("Miramar");
+  const pin = (x: number, y: number) => { const [lat, lng] = project({ x, y }, scale); return { lat, lng }; };
+  const away = (points: number[][], x: number, y: number) => {
+    const [a, b] = tileFlightPath("Miramar", points.map(p => pin(p[0], p[1])), scale)!;
+    const v = pin(x, y);
+    return getDistanceToLineSegment(v.lng, v.lat, a[1], a[0], b[1], b[0]) * scale;
+  };
+  const clicks = [[1500, 2000], [2000, 2000]];
+  expect(away(clicks, 3500, 2100)).toBeCloseTo(100, 6);
+  expect(away([...clicks].reverse(), 3500, 2100)).toBeCloseTo(100, 6);
+  expect(away([[2000, 1500], [2000, 2000]], 2100, 3500)).toBeCloseTo(100, 6);
+  expect(away([[2000, 2000], [2000, 1500]], 2100, 3500)).toBeCloseTo(100, 6);
+  const route = tileFlightPath("Miramar", clicks.map(p => pin(p[0], p[1])), scale)!;
+  expect(route[0][1]).toBeCloseTo(0, 6);
+  expect(route[1][1]).toBeCloseTo(8192, 6);
+  expect(tileFlightPath("Miramar", [pin(1, 1)], scale)).toBeNull();
+});

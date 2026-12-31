@@ -13,6 +13,7 @@ import { useTelemetry } from "../../hooks/useTelemetry";
 import { collectTeamEngagements, findFightStarts, recentOpponents } from "../../lib/replay/replayEngagements";
 import { shouldOfferFullMatch, shouldWarmFullMatch } from "../../lib/replay/replayContinuation";
 import { imageMeters } from "@/utils/coordinate";
+import { tileFlightPath } from "@/lib/pubg-analysis/flightPath";
 import getApiUrl from "../../lib/api-config";
 import { collectMatchPlayerNames } from "../../lib/replay/replayInterpolation";
 import { REPLAY_SPEEDS } from "@/hooks/useReplayKeys";
@@ -151,6 +152,7 @@ const MapShell = memo(({
 
     // 시뮬레이터 전용 상태 추가
     const [simulatorStep, setSimulatorStep] = useState(0);
+    const [simulatorSamples, setSimulatorSamples] = useState(0);
     const [simulatorPhases, setSimulatorPhases] = useState<L.LatLng[]>([]);
     const [isVehicleFilterOn, setIsVehicleFilterOn] = useState(false);
     const [grid, setGrid] = useState<"reference" | "meters" | "off">("reference");
@@ -345,6 +347,7 @@ const MapShell = memo(({
 
     const mapScale = imageMeters(activeMapId) * 8192 / imageWidth;
     const flightRadiusPx = 1000 / mapScale;
+    const flightRoute = useMemo(() => tileFlightPath(activeMapId, flightPoints, mapScale), [activeMapId, flightPoints, mapScale]);
     const showMarkerAndMortarTools = activeMapId !== "Sanhok";
 
     const handleModeToggle = (mode: "mortar" | "flight" | "report" | "simulate") => {
@@ -360,25 +363,19 @@ const MapShell = memo(({
       setFlightPoints([]); 
       setIsVehicleFilterOn(false); 
       setReportLocation(null);
-      if (mode !== "simulate") {
-        setSimulatorStep(0);
-        setSimulatorPhases([]);
-      }
+      setSimulatorStep(0);
+      setSimulatorPhases([]);
     };
 
     const handleAcceptMortarDisclaimer = () => {
       localStorage.setItem("bgms_mortar_disclaimer_accepted", "true");
       setIsMortarDisclaimerOpen(false);
-      setActiveMode("mortar");
-      setMortarPoints([]); 
-      setFlightPoints([]); 
-      setIsVehicleFilterOn(false); 
-      setReportLocation(null);
+      handleModeToggle("mortar");
     };
 
     let flightPolygonCoords: [number, number][] = [];
-    if (flightPoints.length === 2) {
-      const p1 = flightPoints[0]; const p2 = flightPoints[1];
+    if (flightRoute) {
+      const [p1, p2] = flightRoute.map(([lat, lng]) => ({ lat, lng }));
       const dx = p2.lng - p1.lng; const dy = p2.lat - p1.lat;
       const len = Math.sqrt(dx * dx + dy * dy);
       if (len > 0) {
@@ -393,9 +390,9 @@ const MapShell = memo(({
     }
 
     let displayedVehicles = visibleVehicles;
-    if ((activeMode === "flight" || activeMode === "simulate") && flightPoints.length === 2 && isVehicleFilterOn) {
+    if ((activeMode === "flight" || activeMode === "simulate") && flightRoute && isVehicleFilterOn) {
       displayedVehicles = visibleVehicles.filter((v) => {
-        const distPx = getDistanceToLineSegment(v.x, v.y, flightPoints[0].lng, flightPoints[0].lat, flightPoints[1].lng, flightPoints[1].lat);
+        const distPx = getDistanceToLineSegment(v.x, v.y, flightRoute[0][1], flightRoute[0][0], flightRoute[1][1], flightRoute[1][0]);
         return distPx <= flightRadiusPx && !(v.type === "Key" || v.type === "SecretRoom" || v.type === "SecurityCard");
       });
     }
@@ -403,7 +400,7 @@ const MapShell = memo(({
     const mapView = (
       <MapView
         activeMapId={activeMapId} currentMap={currentMap} bounds={bounds} icons={icons} imageHeight={imageHeight} imageWidth={imageWidth}
-        activeMode={activeMode} mortarPoints={mortarPoints} flightPoints={flightPoints} flightPolygonCoords={flightPolygonCoords}
+        activeMode={activeMode} mortarPoints={mortarPoints} flightPoints={flightPoints} flightRoute={flightRoute} flightPolygonCoords={flightPolygonCoords}
         displayedVehicles={displayedVehicles} grid={grid} mapScale={mapScale} setMortarPoints={setMortarPoints}
         setFlightPoints={setFlightPoints} setIsVehicleFilterOn={setIsVehicleFilterOn} setActiveMode={setActiveMode}
         setReportLocation={setReportLocation} reportLocation={reportLocation} currentUser={currentUser} isAdmin={isAdmin}
@@ -412,6 +409,7 @@ const MapShell = memo(({
           ? { map: holdSpotMap, data: mapHoldSpots.data } : undefined}
         telemetryData={telemetryData}
         simulatorStep={simulatorStep}
+        onSimulatorSamples={setSimulatorSamples}
         simulatorPhases={simulatorPhases}
         setSimulatorStep={setSimulatorStep}
         setSimulatorPhases={setSimulatorPhases}
@@ -710,6 +708,7 @@ const MapShell = memo(({
             <SimulatorPanel 
               activeMode={activeMode}
               currentStep={simulatorStep}
+              samples={simulatorSamples}
               flightPointsReady={flightPoints.length === 2}
               onNextStep={() => setSimulatorStep(s => s + 1)}
               onPrevStep={() => {

@@ -4,6 +4,7 @@ import { imageMeters, phasesInMeters, project, unproject } from "@/utils/coordin
 import { auditMaps, worldMeters } from "@/lib/pubg-analysis/coordinateAudit";
 import { checkAnchors } from "@/lib/pubg-analysis/mapAnchors";
 import { inferVehicleGroups, isSeatChange } from "@/lib/replay/vehicleGroups";
+import { collectMoments } from "@/components/replay/ReplayMoments";
 import { metersPerUnit } from "@/lib/replay/replayCamera";
 import { elevationAt } from "@/hooks/useTerrain";
 
@@ -76,4 +77,82 @@ it("별도 검증점만으로 후보를 평가하고 점이 겹치거나 빠진 
   expect(changed.improves).toBe(false);
   expect(checkAnchors({ ...sample,points:points.slice(1) }).candidate).toBeNull();
   expect(() => checkAnchors({ ...sample,points:[...points,points[0]] })).toThrow();
+});
+
+it("구버전 타일의 기준점은 수치를 계산하되 현행 타일과 다르다고 표시한다", () => {
+  expect(checkAnchors(sample)).toMatchObject({ improves: true, tileMatches: false, currentTile: tileVersions.Miramar });
+  expect(checkAnchors({ ...sample, tileVersion: tileVersions.Miramar }).tileMatches).toBe(true);
+});
+
+describe("사녹 구형 차량 구분", () => {
+  const rider = (name: string, seatIndex: number | undefined, xs: number[], leave = 40000): any[] => [
+    { type: "ride", name, seatIndex, vehicle: "Uaz", relativeTimeMs: 0, x: xs[0], y: 2000 },
+    { type: "position", name, vehicleId: "Uaz", relativeTimeMs: 13000, x: xs[1], y: 2000 },
+    { type: "leave", name, seatIndex, vehicle: "Uaz", relativeTimeMs: leave, x: xs[2], y: 2000 },
+  ];
+  const groupsOf = (...riders: any[][]) => {
+    const groups = inferVehicleGroups(riders.flat().sort((a, b) => a.relativeTimeMs - b.relativeTimeMs), 0.5);
+    return riders.map(r => groups.get(r[1]));
+  };
+  it.each([
+    ["좌석과 궤적", 0, 1520], ["좌석", 0, 1200], ["궤적", undefined, 1520],
+  ] as const)("%s이 어긋난 두 운전자를 나눈다", (_, seat, x) => {
+    const [a, b] = groupsOf(rider("a", seat, [1000, 1200, 2200]), rider("b", seat, [1010, x, 2214]));
+    expect(a).toBeTruthy();
+    expect(b).toBeTruthy();
+    expect(a).not.toBe(b);
+  });
+  it("동승자는 자기 운전자와 묶고 다른 차와 섞지 않는다", () => {
+    const [a, b, c] = groupsOf(rider("a", 0, [1000, 1200, 2200]), rider("b", 0, [1010, 1520, 2214], 40100),
+      rider("c", 1, [1002, 1202, 2204], 40200));
+    expect(c).toBe(a);
+    expect(b).not.toBe(a);
+  });
+  it("위치 기록 시각이 어긋나도 입력 순서와 관계없이 두 차량으로 나눈다", () => {
+    const at = (type: string, name: string, s: number, x: number, seatIndex = name === "a" ? 0 : 1) =>
+      ({ type, name, seatIndex, vehicle: "Uaz", vehicleId: "Uaz", relativeTimeMs: s * 1000, x, y: 2000 });
+    const a = [at("ride", "a", 0, 1000), at("position", "a", 13, 1850), at("leave", "a", 40, 2100)];
+    const b = [at("ride", "b", 0, 1010), at("position", "b", 9, 1450), at("position", "b", 18, 1310), at("leave", "b", 40, 2114)];
+    for (const [p, q] of [groupsOf(a, b), groupsOf(b, a)]) {
+      expect(p).toBeTruthy();
+      expect(q).toBeTruthy();
+      expect(p).not.toBe(q);
+    }
+  });
+  it("하차 기록이 없는 동승자는 후보 차량이 하나일 때만 묶는다", () => {
+    const a = rider("a", 0, [1000, 1200, 2200]), b = rider("b", 0, [1010, 1520, 2220], 41000);
+    const c = rider("c", 1, [1002, 1202, 0]).slice(0, 2);
+    const [ga, gb, gc] = groupsOf(a, b, c);
+    expect(ga).toBeTruthy();
+    expect(gb).not.toBe(ga);
+    expect(gc).toBe(ga);
+    expect(groupsOf(c, b, a)[0]).toBe(groupsOf(c, b, a)[2]);
+    // 두 운전자의 좌석만 겹치고 궤적이 같으면 어느 차인지 정할 수 없다.
+    const [d, e, f] = groupsOf(a, rider("b", 0, [1010, 1200, 2220], 41000), c);
+    expect(d).not.toBe(e);
+    expect(f).toBeUndefined();
+    // 운전자와 같은 좌석을 차지한 탑승자는 그 차의 동승자가 아니다.
+    expect(groupsOf(a, b, rider("c", 0, [1002, 1202, 0]).slice(0, 2))[2]).toBeUndefined();
+    expect(groupsOf(a, c)).toEqual([undefined, undefined]);
+  });
+  it("자리를 맞바꾼 동승자는 같은 차량으로 유지한다", () => {
+    const swap = (name: string, from: number, to: number) => {
+      const [ride, position, leave] = rider(name, from, [1000, 1200, 2200]);
+      return [ride, position,
+        { ...leave, relativeTimeMs: 20000, x: 1500 }, { ...ride, seatIndex: to, relativeTimeMs: 20100, x: 1501 },
+        { ...leave, seatIndex: to }];
+    };
+    const [a, b] = groupsOf(swap("a", 0, 1), swap("b", 1, 0));
+    expect(a).toBeTruthy();
+    expect(b).toBe(a);
+  });
+  it("새 차량에만 고유 ID가 있으면 하차와 탑승을 모두 남긴다", () => {
+    const base = { name: "a", isTeam: true, seatIndex: 0, vehicle: "Uaz", y: 2000 };
+    const leave = { ...base, type: "leave", relativeTimeMs: 1000, x: 1000 };
+    const ride = { ...base, type: "ride", relativeTimeMs: 1200, x: 1008 };
+    const kinds = (...events: any[]) => collectMoments(events, [], 5000, 0.5).map(m => m.kind);
+    expect(kinds(leave, { ...ride, vehicleUniqueId: "7" })).toEqual(["leave", "ride"]);
+    expect(kinds({ ...leave, vehicleUniqueId: "7" }, { ...ride, vehicleUniqueId: "7" })).toEqual([]);
+    expect(kinds(leave, { ...ride, seatIndex: 1 })).toEqual([]);
+  });
 });

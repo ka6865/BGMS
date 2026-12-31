@@ -42,7 +42,8 @@ export default function AnchorPanel() {
     {report && <>
       <p>게임 {report.gameVersion} · 타일 {report.tileVersion} · 검증점 {report.results.length}개</p>
       <p>보정 / 검증　{report.coverage.map(r => r.name + " " + r.fit + "/" + r.check).join("　")}</p>
-      <p className={styles.note}>{!report.complete ? "구역별 기준점 부족" : !report.candidate ? "축 방향 확인 필요" : report.improves ? "후보 검토 가능" : "현재 계수 유지"}</p>
+      {!report.tileMatches && <p role="alert" className={styles.error}>현재 타일 {report.currentTile}과 버전이 다릅니다. 아래 수치는 입력한 타일의 참고값이며 현행 보정 근거로 쓰지 마세요.</p>}
+      <p className={styles.note}>{!report.tileMatches ? "현행 타일 미검증" : !report.complete ? "구역별 기준점 부족" : !report.candidate ? "축 방향 확인 필요" : report.improves ? "후보 검토 가능" : "현재 계수 유지"}</p>
       {report.candidate && <p>후보 {report.candidate.scale.toFixed(7)} m/칸 · X 이동 {meters(report.candidate.ox)}m · Y 이동 {meters(report.candidate.oy)}m</p>}
       {[report.current,report.next].map((s,i) => s && <p key={i}>{i ? "후보" : "현재"} · 중앙값 {meters(s.median)}m · P95 {meters(s.p95)}m · 최대 {meters(s.max)}m</p>)}
       <div className={styles.sheet}><table>

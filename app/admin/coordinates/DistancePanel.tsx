@@ -7,8 +7,8 @@ const number = (n: number) => n.toLocaleString("ko-KR");
 const meters = (n?: number) => n == null ? "—" : n < 0.000001 ? "<0.000001" : n.toFixed(n < 0.001 ? 7 : 3);
 
 type Selection = AuditMap | "all" | "live";
-export default function DistancePanel({ snapshot, match, local, selected, setSelected }: {
-  local: boolean; snapshot: Snapshot; match: AuditMatch | null;
+export default function DistancePanel({ snapshot, match, source, local, selected, setSelected }: {
+  source: string; local: boolean; snapshot: Snapshot; match: AuditMatch | null;
   selected: Selection; setSelected: (value: Selection) => void;
 }) {
   const live = selected === "live" && match;
@@ -22,7 +22,7 @@ export default function DistancePanel({ snapshot, match, local, selected, setSel
     <section className={styles.panel}>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2>자동 검증 · 총기 기절 거리</h2>
-        <small>{local ? "로컬 일괄 검증 · " + snapshot.all.games + "경기" : "저장 표본 · 2026.12.16–29 KST · R2 111경기 + 공식 원본 29경기"}</small>
+        <small>{live ? "조회 경기 1경기 · 출처 " + source : local ? "로컬 일괄 검증 · " + snapshot.all.games + "경기" : "저장 표본 · 2026.12.16–29 KST · R2 111경기 + 공식 원본 29경기"}</small>
       </div>
       <div className="my-3 flex flex-wrap gap-2">
         {match && <button aria-pressed={!!live} onClick={() => setSelected("live")}>조회 경기</button>}
@@ -63,7 +63,7 @@ export default function DistancePanel({ snapshot, match, local, selected, setSel
         <tbody>{data.ranges.map((r,i) => <tr key={r.min}><th scope="row">{r.min} 이상 {data.ranges[i+1] ? data.ranges[i+1].min + " 미만" : ""}</th>
           <td>{number(r.count)}</td>{[r.before?.p95,r.after?.p95,r.after?.mean,r.after?.median,r.after?.max].map((v,j) => <td key={j}>{meters(v)}</td>)}</tr>)}</tbody>
       </table></div>
-      <p>기절 제외 · 총기 외 또는 유형 누락 {number(data.other)}건 · 본인 피해, 식별자 누락, 잘못된 거리·좌표 {number(data.invalid)}건</p>
+      <p>기절 제외 · 총기 외 또는 유형 누락 {number(data.other)}건 · 본인 피해, 식별자 누락, 경기 시간 밖, 잘못된 거리·좌표 {number(data.invalid)}건</p>
       <p>처치 별도 비교 · 총기 {number(data.killCount)}건 · 원본 XYZ 차이 P95 {meters(data.kill?.p95)} m · 제외 {number(data.excludedKills)}건</p>
       <p>처치 좌표는 기절 당시 위치와 달라질 수 있어 기절 거리 통계에서 제외합니다.</p>
     </section>

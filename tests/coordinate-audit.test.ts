@@ -171,3 +171,26 @@ it("원본 일괄 검증은 경기 ID 중복과 잘못된 파일을 제외하고
   } });
   await expect(auditDistanceFiles([file("", "Desert_Main")])).rejects.toThrow();
 });
+
+it("단일 파일도 경기 정의가 둘 이상이면 표본을 합치지 않고 거부한다", () => {
+  const def = (id: string) => ({ _T: "LogMatchDefinition", MatchId: "match.steam." + id });
+  const off = { ...down, distance: 25000 };
+  expect(() => readCoordinateAudit([def("a"), def("b"), start, down, off])).toThrow("여러 개");
+  expect(readCoordinateAudit([def("a"), start, down]).distances).toMatchObject({ games: 1, count: 1 });
+});
+
+it("경기 시작 전과 종료 후의 전투는 단일·일괄 검증 모두 거리 통계에서 제외한다", async () => {
+  const kill = { _T: "LogPlayerKillV2", killer: shooter, victim, killerDamageInfo: { distance: 5000, damageTypeCategory: "Damage_Gun" } };
+  const off = { ...down, distance: 25000 };
+  const events = [{ _T: "LogMatchDefinition", MatchId: "match.steam.a" }, start, { ...off, _D: when(-1) },
+    { ...down, _D: when(0) }, { ...down, _D: when(30) }, { _T: "LogMatchEnd", _D: when(30) },
+    { ...off, _D: when(31) }, { ...kill, _D: when(31) }];
+  const expected = { count: 2, invalid: 2, killCount: 0, excludedKills: 1 };
+  const single = readCoordinateAudit(events).distances;
+  expect(single).toMatchObject(expected);
+  expect(single.raw!.max).toBeLessThan(1e-9);
+  const { snapshot: all } = await auditDistanceFiles([new File([JSON.stringify(events)], "a.json")]);
+  expect(all.Miramar).toMatchObject(expected);
+  // 종료 기록이 없는 원본은 시작 시각만 확인한다.
+  expect(readCoordinateAudit(events.filter(e => e._T !== "LogMatchEnd")).distances).toMatchObject({ count: 3, invalid: 1 });
+});

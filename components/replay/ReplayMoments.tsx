@@ -38,8 +38,7 @@ export function collectMoments(events: readonly any[], markers: readonly any[], 
       if (!key || !e.isTeam || !e.vehicle || isAirplane(e.vehicle)) continue;
       const last = exits.get(key);
       exits.delete(key);
-      if (e.type === "ride" && last && isSeatChange(last.event, e, unit) &&
-          (last.event.vehicleUniqueId == null || e.vehicleUniqueId == null || last.event.vehicleUniqueId === e.vehicleUniqueId)) {
+      if (e.type === "ride" && last && isSeatChange(last.event, e, unit)) {
         swaps.add(last.row);
         continue;
       }

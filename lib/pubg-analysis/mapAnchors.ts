@@ -1,4 +1,5 @@
 import { auditMaps, imageMeters, worldMeters, validPoint, type AuditMap } from "./coordinateAudit";
+import { tileVersions } from "../markerCoordinates";
 import { stats } from "./distanceAudit";
 
 type Anchor = {
@@ -69,5 +70,6 @@ export function checkAnchors(input: unknown) {
   const threshold = stats(results.map(p => p.uncertaintyM))?.max;
   const improves = !!(current && next && threshold && current.p95 - next.p95 > threshold
     && next.median <= current.median && results.every(p => p.next!.error <= p.current.error + p.uncertaintyM));
-  return { map, gameVersion, tileVersion, coverage, complete, results, current, next, candidate, improves };
+  const currentTile = tileVersions[map];
+  return { map, gameVersion, tileVersion, currentTile, tileMatches: tileVersion === currentTile, coverage, complete, results, current, next, candidate, improves };
 }

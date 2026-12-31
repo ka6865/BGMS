@@ -4,6 +4,8 @@ import { Plane, ArrowRight, Undo2, MousePointer2, Minus, Maximize2, Car, X, Rota
 interface SimulatorPanelProps {
   activeMode: string;
   currentStep: number;
+  /** 현재 페이즈의 평균 반경을 계산한 실제 관측 경기 수 */
+  samples: number;
   flightPointsReady: boolean;
   onNextStep: () => void;
   onPrevStep: () => void;
@@ -17,6 +19,7 @@ interface SimulatorPanelProps {
 export function SimulatorPanel({ 
   activeMode, 
   currentStep, 
+  samples,
   flightPointsReady,
   onNextStep, 
   onPrevStep, 
@@ -201,8 +204,8 @@ export function SimulatorPanel({
         {/* Matched Count Info */}
         {currentStep > 0 && (
           <div className="flex items-center justify-between px-2 text-[10px] font-bold">
-            <span className="text-white/40">매칭된 매치 수</span>
-            <span className="text-blue-400">{simulatorPhases.length > 0 ? "100+" : "0"} matches</span>
+            <span className="text-white/40">현재 페이즈 반경 평균</span>
+            <span className="text-blue-400">{samples ? `${samples}경기` : "표본 없음"}</span>
           </div>
         )}
 

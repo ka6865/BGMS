@@ -32,6 +32,7 @@ import { toast } from "sonner";
 import { useMapSettings } from "@/hooks/useMapSettings";
 import { InlineIconLabel } from "@/components/common/InlineIconLabel";
 import { markerPreview, tileValue } from "@/lib/markerCoordinates";
+import { confirmWrites, fetchForeignIds, fetchMapMarkers, nextMarkerId, planMarkerSave, writeMarkerPlan } from "@/lib/mapMarkers";
 import ConfirmModal from "@/components/common/ConfirmModal";
 
 // SVG 경로와 색상을 조합해 커스텀 지도 마커 아이콘 객체 생성
@@ -63,33 +64,6 @@ const MAP_LIST = [
   { id: "Vikendi", label: "비켄디", imageUrl: "/Vikendi.jpg" },
   { id: "Deston", label: "데스턴", imageUrl: "/Deston.jpg" },
 ] as const;
-
-const MAP_INDEX_MAP: Record<string, number> = {
-  Erangel: 1,
-  Miramar: 2,
-  Taego: 3,
-  Vikendi: 4,
-  Deston: 5,
-  Rondo: 6,
-};
-
-const CATEGORY_CODE_MAP: Record<string, number> = {
-  Garage: 1,
-  Esports: 2,
-  Boat: 3,
-  EsportsBoat: 4,
-  Glider: 5,
-  Key: 6,
-  Porter: 7,
-  SecretRoom: 8,
-  GoldenMirado: 9,
-  EsportsMirado: 10,
-  EsportsPickup: 11,
-  PoliceCar: 12,
-  SecurityCard: 13,
-  GasPump: 14,
-  Snowmobile: 15,
-};
 
 const MapEvents = ({
   onClick,
@@ -169,6 +143,12 @@ const MapEditorComponent = () => {
   const [isLoaded, setIsLoaded] = useState(false);
   const [vehicles, setVehicles] = useState<any[]>([]);
   const [pendingVehicles, setPendingVehicles] = useState<any[]>([]);
+  // 저장할 때 내 변경과 다른 편집자의 변경을 구분하는 기준이다.
+  const savedMarkers = useRef<any[]>([]);
+  // 직전 저장에서 보낸 행이다. 응답이 끊겨도 다음 저장에서 반영 여부를 확인한다.
+  const lastWrites = useRef<any[]>([]);
+  // 미리보기·가져오기·저장 중에는 기존 마커를 바꾸지 않는다.
+  const locked = !isLoaded || !!preview || isImporting || isSaving;
 
   // 3단계 알럿 모달화 상태
   const [isClearAllModalOpen, setIsClearAllModalOpen] = useState(false);
@@ -236,22 +216,19 @@ const MapEditorComponent = () => {
 
       setIsAuthorized(true);
 
-      const { data: dbMarkers, error: fetchError } = await supabase
-        .from("map_markers")
-        .select("*")
-        .eq("map_id", activeMapId);
-      if (cancelled) return;
-
-      if (fetchError) {
-        console.error("Error fetching map markers:", fetchError);
+      let currentMapMarkers: any[];
+      try {
+        currentMapMarkers = (await fetchMapMarkers(supabase, activeMapId)).map((v) => ({ ...v, mapId: v.map_id }));
+      } catch (error) {
+        if (cancelled) return;
+        console.error("Error fetching map markers:", error);
         toast.error("마커 데이터를 불러오는 데 실패했습니다.");
         return;
       }
+      if (cancelled) return;
 
-      const currentMapMarkers = dbMarkers
-        ? dbMarkers.map((v) => ({ ...v, mapId: v.map_id }))
-        : [];
-
+      savedMarkers.current = currentMapMarkers;
+      lastWrites.current = [];
       setVehicles(currentMapMarkers);
 
       const { data: pendingData } = await supabase
@@ -283,15 +260,19 @@ const MapEditorComponent = () => {
     );
   }, [vehicles, activeMapId, filters]);
 
-  const removeVehicle = (id: number) =>
+  const removeVehicle = (id: number) => {
+    if (locked) return;
     setVehicles((prev) => prev.filter((v) => v.id !== id));
+  };
 
   const clearAllVehicles = () => {
+    if (locked) return;
     setIsClearAllModalOpen(true);
   };
 
   const executeClearAllVehicles = () => {
     setIsClearAllModalOpen(false);
+    if (locked) return;
     setVehicles((prev) =>
       prev.filter(
         (v) =>
@@ -305,6 +286,7 @@ const MapEditorComponent = () => {
   };
 
   const updateVehiclePos = (id: number, newY: number, newX: number) => {
+    if (locked) return;
     setVehicles((prev) =>
       prev.map((v) => (v.id === id ? { ...v, y: newY, x: newX } : v))
     );
@@ -325,7 +307,7 @@ const MapEditorComponent = () => {
   ).length;
 
   const handleSaveToDB = () => {
-    if (!isLoaded || preview || isImporting) return;
+    if (locked) return;
     if (vehicles.some(v => !tileValue(v.x) || !tileValue(v.y))) {
       toast.error("지도 범위 밖의 마커를 수정한 뒤 저장하세요.");
       return;
@@ -335,50 +317,28 @@ const MapEditorComponent = () => {
 
   const executeSaveToDB = async () => {
     setIsSaveConfirmModalOpen(false);
+    if (locked) return;
     setIsSaving(true);
 
     try {
-      const { data: dbMarkers } = await supabase
-        .from("map_markers")
-        .select("id")
-        .eq("map_id", activeMapId);
-      const dbIds = dbMarkers?.map((m) => m.id) || [];
-      const currentMapVehicles = vehicles.filter(
-        (v) =>
-          v.mapId === activeMapId || (!v.mapId && activeMapId === "Erangel")
-      );
-      const currentIds = currentMapVehicles.map((v) => v.id);
-
-      const idsToDelete = dbIds.filter((id) => !currentIds.includes(id));
-      if (idsToDelete.length > 0) {
-        const { error: deleteError } = await supabase
-          .from("map_markers")
-          .delete()
-          .in("id", idsToDelete);
-        if (deleteError) throw deleteError;
+      const taken = await fetchForeignIds(supabase, activeMapId);
+      const remote = (await fetchMapMarkers(supabase, activeMapId)).map((v) => ({ ...v, mapId: v.map_id }));
+      const base = confirmWrites(savedMarkers.current, lastWrites.current, remote);
+      const plan = planMarkerSave(activeMapId, base, vehicles, remote, taken);
+      if (plan.conflicts) {
+        throw new Error(`다른 편집자가 바꾼 마커 ${plan.conflicts}개와 겹쳐 저장하지 않았습니다. 맵을 다시 불러온 뒤 수정하세요.`);
       }
-
-      const insertData = currentMapVehicles.map((v) => ({
-        id: Number(v.id),
-        map_id: String(v.mapId || activeMapId),
-        name: String(v.name || ""),
-        type: String(v.type),
-        x: Math.round(v.x),
-        y: Math.round(v.y),
-      }));
-
-      if (insertData.length > 0) {
-        const chunkSize = 500;
-        for (let i = 0; i < insertData.length; i += chunkSize) {
-          const chunk = insertData.slice(i, i + chunkSize);
-          const { error: insertError } = await supabase
-            .from("map_markers")
-            .upsert(chunk);
-          if (insertError) throw insertError;
-        }
+      setVehicles(plan.rows);
+      lastWrites.current = [...plan.insert, ...plan.update.map((u) => u.to)];
+      const saved = new Map(remote.map((v) => [v.id, v]));
+      try {
+        await writeMarkerPlan(supabase, activeMapId, plan, saved);
+      } finally {
+        // 일부만 저장된 뒤에도 다음 저장은 실제로 저장된 상태를 기준으로 비교한다.
+        savedMarkers.current = [...saved.values()];
       }
       toast.success(
-        `'${currentMap?.label}' 맵의 마커 ${insertData.length}개가 저장되었습니다!`
+        `'${currentMap?.label}' 맵의 마커 ${plan.rows.length}개가 저장되었습니다!`
       );
     } catch (error: any) {
       console.error("서버 저장 에러:", error);
@@ -389,7 +349,7 @@ const MapEditorComponent = () => {
   };
 
   const handleMapClick = (e: L.LeafletMouseEvent) => {
-    if (preview || !isLoaded || !tileValue(e.latlng.lng) || !tileValue(e.latlng.lat)) return;
+    if (locked || !tileValue(e.latlng.lng) || !tileValue(e.latlng.lat)) return;
     const newVehicle = {
       id: Date.now(),
       name: categoryInfoMap[effectiveActiveType]?.label || "마커",
@@ -424,15 +384,16 @@ const MapEditorComponent = () => {
 
   const applyPreview = () => {
     if (!preview || preview.map !== activeMapId || !isLoaded) return;
-    const used = new Set(vehicles.map(v => Number(v.id)));
+    // 편집 중 지운 행의 ID도 저장 전까지는 DB에 남아 있으므로 새 마커에 쓰지 않는다.
+    const used = new Set([...vehicles, ...savedMarkers.current].map(v => Number(v.id)));
     const additions: (typeof preview.markers[number] & { id: number; mapId: string })[] = [];
-    for (const marker of preview.markers) {
-      const prefix = MAP_INDEX_MAP[activeMapId] * 100000 + (CATEGORY_CODE_MAP[marker.type] ?? 99) * 1000;
-      let id = prefix + 1;
-      while (used.has(id)) id++;
-      if (id >= prefix + 1000) return toast.error("이 유형의 마커 ID 범위가 가득 찼습니다.");
-      used.add(id);
-      additions.push({ ...marker, id, mapId: activeMapId, name: marker.name || categoryInfoMap[marker.type]?.label || marker.type });
+    try {
+      for (const marker of preview.markers) {
+        additions.push({ ...marker, id: nextMarkerId(activeMapId, marker.type, used), mapId: activeMapId, name: marker.name || categoryInfoMap[marker.type]?.label || marker.type });
+      }
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "마커를 추가하지 못했습니다.");
+      return;
     }
     setVehicles([...vehicles, ...additions]);
     setFilters(prev => ({ ...prev, ...Object.fromEntries(additions.map(v => [v.type, true])) }));
@@ -652,7 +613,7 @@ const MapEditorComponent = () => {
           <div className="flex gap-2">
             <button
               onClick={() => fileInputRef.current?.click()}
-              disabled={isImporting || !isLoaded || isSaving || !!preview}
+              disabled={locked}
               className="flex-1 flex items-center justify-center gap-2 py-3 bg-white/5 hover:bg-white/10 text-gray-300 rounded-xl font-bold text-xs transition-all border border-white/5"
             >
               {isImporting ? <div className="w-4 h-4 border-2 border-white/20 border-t-white rounded-full animate-spin" /> : <FileJson size={14} />}
@@ -660,7 +621,8 @@ const MapEditorComponent = () => {
             </button>
             <button
               onClick={clearAllVehicles}
-              className="px-4 flex items-center justify-center text-gray-500 hover:text-red-500 hover:bg-red-500/10 rounded-xl transition-all border border-transparent hover:border-red-500/20"
+              disabled={locked}
+              className="px-4 disabled:opacity-30 disabled:pointer-events-none flex items-center justify-center text-gray-500 hover:text-red-500 hover:bg-red-500/10 rounded-xl transition-all border border-transparent hover:border-red-500/20"
               title="현재 맵 마커 전체 삭제"
             >
               <Trash2 size={16} />
@@ -669,7 +631,7 @@ const MapEditorComponent = () => {
 
           <button
             onClick={handleSaveToDB}
-            disabled={isSaving || !isLoaded || isImporting || !!preview}
+            disabled={locked}
             className={`w-full flex items-center justify-center gap-2 py-4 rounded-2xl font-black text-sm transition-all shadow-xl ${
               isSaving
                 ? "bg-gray-800 text-gray-600 cursor-not-allowed"
@@ -743,7 +705,7 @@ const MapEditorComponent = () => {
             <Marker
               key={vehicle.id}
               position={[vehicle.y, vehicle.x]}
-              draggable={true}
+              draggable={!locked}
               icon={icons[vehicle.type] || icons["Esports"]}
               eventHandlers={{
                 dragend: (e) => {

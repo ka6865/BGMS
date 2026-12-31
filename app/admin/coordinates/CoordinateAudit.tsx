@@ -183,7 +183,7 @@ export default function CoordinateAudit({ snapshot }: { snapshot: Snapshot }) {
       </div>}
     </section>
 
-    <div hidden={!auto}><DistancePanel selected={selected} setSelected={setSelected} snapshot={group?.snapshot ?? snapshot} local={!!group} match={match} /></div>
+    <div hidden={!auto}><DistancePanel selected={selected} setSelected={setSelected} snapshot={group?.snapshot ?? snapshot} local={!!group} match={match} source={source} /></div>
     {!auto && <>
     <div className="mt-4 grid min-w-0 items-start gap-4 lg:grid-cols-[minmax(0,1fr)_360px]">
       <section className={styles.panel}>

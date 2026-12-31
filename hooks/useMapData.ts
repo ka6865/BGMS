@@ -1,5 +1,7 @@
 import { useEffect, useState } from "react";
+import { toast } from "sonner";
 import { supabase } from "../lib/supabase";
+import { fetchMapMarkers } from "../lib/mapMarkers";
 import type { MapMarker, UserProfile, AuthUser, PendingVehicle } from "../types/map";
 
 /**
@@ -47,23 +49,24 @@ export function useMapData(activeMapId: string, injectedUser: AuthUser | null) {
 
   // 맵 마커 동기화
   useEffect(() => {
+    let cancelled = false;
     const fetchMarkers = async () => {
       if (activeMapId === "Board" || activeMapId === "Stats") return;
 
       setIsDataLoading(true);
       try {
         // 1. 공인된 마커 데이터 (map_markers)
-        const { data: approved, error: approvedError } = await supabase
-          .from("map_markers")
-          .select("*")
-          .eq("map_id", activeMapId);
-
-        if (!approvedError && approved) {
-          const mapMarkers = approved.map((v: any) => ({
+        try {
+          const approved = await fetchMapMarkers(supabase, activeMapId);
+          if (cancelled) return;
+          setDbVehicles(approved.map((v: any) => ({
             ...v,
             mapId: v.map_id // 내부에서는 camelCase 사용을 위해 매핑
-          }));
-          setDbVehicles(mapMarkers as MapMarker[]);
+          })) as MapMarker[]);
+        } catch (err) {
+          if (cancelled) return;
+          console.error("[useMapData] 마커를 불러오지 못했습니다:", err);
+          toast.error("지도 마커를 불러오지 못했습니다. 잠시 후 새로고침해 주세요.");
         }
 
         // 2. 대기 중인 사용자 제보 (pending_markers)
@@ -74,6 +77,7 @@ export function useMapData(activeMapId: string, injectedUser: AuthUser | null) {
             .select("*")
             .eq("map_name", activeMapId);
 
+          if (cancelled) return;
           if (!pendingError && pending) {
             const mappedPending = pending.map((v: any) => ({
               ...v,
@@ -88,11 +92,14 @@ export function useMapData(activeMapId: string, injectedUser: AuthUser | null) {
       } catch (err) {
         console.error("[useMapData] 데이터 로드 중 치명적 에러:", err);
       } finally {
-        setIsDataLoading(false);
+        if (!cancelled) setIsDataLoading(false);
       }
     };
 
     fetchMarkers();
+    return () => {
+      cancelled = true;
+    };
   }, [activeMapId]);
 
   return {

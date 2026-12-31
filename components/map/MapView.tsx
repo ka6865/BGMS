@@ -31,6 +31,7 @@ import { InlineIconLabel } from "@/components/common/InlineIconLabel";
 import { ZoneRenderer } from "./telemetry/ZoneRenderer";
 import { TelemetryCanvasLayer } from "./telemetry/TelemetryCanvasLayer";
 import { SimulatorLayer } from "./SimulatorLayer";
+import type { TileFlightPath } from "@/lib/pubg-analysis/flightPath";
 
 const mortarStartIcon = L.divIcon({
   className: "custom-mortar",
@@ -204,6 +205,7 @@ interface MapViewProps {
   activeMode: "none" | "mortar" | "flight" | "report" | "simulate";
   mortarPoints: L.LatLng[];
   flightPoints: L.LatLng[];
+  flightRoute: TileFlightPath;
   flightPolygonCoords: [number, number][];
   displayedVehicles: MapMarker[];
   grid: "reference" | "meters" | "off";
@@ -224,6 +226,7 @@ interface MapViewProps {
   isHotDropOn?: boolean;
   holdSpots?: { map: SupportedMapId; data: NonNullable<HoldSpotResponse> };
   simulatorStep?: number;
+  onSimulatorSamples?: (count: number) => void;
   simulatorPhases?: L.LatLng[];
   setSimulatorStep?: React.Dispatch<React.SetStateAction<number>>;
   setSimulatorPhases?: React.Dispatch<React.SetStateAction<L.LatLng[]>>;
@@ -244,6 +247,7 @@ const MapView = memo(
     activeMode,
     mortarPoints,
     flightPoints,
+    flightRoute,
     flightPolygonCoords,
     displayedVehicles,
     grid,
@@ -262,6 +266,7 @@ const MapView = memo(
     isHotDropOn = false,
     holdSpots,
     simulatorStep = 0,
+    onSimulatorSamples,
     simulatorPhases = [],
     setSimulatorStep,
     setSimulatorPhases,
@@ -601,7 +606,7 @@ const MapView = memo(
             {flightPoints.map((p, i) => (
               <Marker key={i} position={p} icon={flightPointIcon} />
             ))}
-            {flightPoints.length === 2 && flightPolygonCoords.length > 0 && (
+            {flightRoute && (
               <>
                 <Polygon
                   positions={flightPolygonCoords}
@@ -612,7 +617,7 @@ const MapView = memo(
                   interactive={false}
                 />
                 <Polyline
-                  positions={flightPoints.map((p) => [p.lat, p.lng])}
+                  positions={[...flightRoute]}
                   color="#ffffff"
                   weight={4}
                   dashArray="10, 10"
@@ -651,7 +656,9 @@ const MapView = memo(
           setSimulatorPhases={setSimulatorPhases}
           setSimulatorStep={setSimulatorStep}
           flightPoints={flightPoints}
+          flightRoute={flightRoute}
           setFlightPoints={setFlightPoints}
+          onSamplesChange={onSimulatorSamples}
         />
 
       </MapContainer>

@@ -7,10 +7,11 @@ type Location = { x: number; y: number; z: number };
 type Actor = { accountId?: string; location?: Location };
 type Damage = { distance?: number; damageTypeCategory?: string };
 type Combat = Damage & {
-  _T: string; attacker?: Actor; killer?: Actor; victim?: Actor; killerDamageInfo?: Damage;
+  _T: string; _D?: string; attacker?: Actor; killer?: Actor; victim?: Actor; killerDamageInfo?: Damage;
 };
 
-export function distanceSamples(events: Combat[], map: AuditMap, size: number) {
+/** from~to(ms) 밖에 기록된 전투는 다른 경기 기록이 섞인 것으로 보고 무효로 센다. */
+export function distanceSamples(events: Combat[], map: AuditMap, size: number, from = -Infinity, to = Infinity) {
   const unit = metersPerUnit(map);
   const valid = (p?: Location): p is Location => !!p && [p.x, p.y, p.z].every(Number.isFinite)
     && p.x >= 0 && p.y >= 0 && p.x <= size * 100 && p.y <= size * 100;
@@ -27,7 +28,8 @@ export function distanceSamples(events: Combat[], map: AuditMap, size: number) {
       if (kill) excludedKills++; else other++;
       continue;
     }
-    if (!actor?.accountId || !e.victim?.accountId || actor.accountId === e.victim.accountId ||
+    const time = Date.parse(e._D ?? "");
+    if (time < from || time > to || !actor?.accountId || !e.victim?.accountId || actor.accountId === e.victim.accountId ||
         !valid(a) || !valid(b) || typeof cm !== "number" || !Number.isFinite(cm) || cm <= 0) {
       if (kill) excludedKills++; else invalid++;
       continue;

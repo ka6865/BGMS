@@ -1,5 +1,6 @@
 import { TELEMETRY_TO_HEIGHTMAP } from "../heightmapCoords";
 import { MAP_SIZES } from "./constants";
+import { project, unproject } from "@/utils/coordinate";
 
 type Point = { x: number; y: number };
 type StoredPoint = Point | { lng: number; lat: number };
@@ -28,6 +29,13 @@ export function boundedFlightPath(mapName: string, points?: StoredPoint[] | null
   const at = (t: number) => ({ x: clamp(a.x + t * (b.x - a.x)), y: clamp(a.y + t * (b.y - a.y)) });
   return [at(start), at(end)];
 }
+
+/** 지도에 찍은 두 점을 매칭·표시·차량 필터가 함께 쓰는 경계까지의 [lat, lng] 경로로 바꾼다. */
+export function tileFlightPath(mapName: string, clicks: { lat: number; lng: number }[], scale: number) {
+  const route = boundedFlightPath(mapName, clicks.map(p => unproject(p, scale)));
+  return route && [project(route[0], scale), project(route[1], scale)] as const;
+}
+export type TileFlightPath = ReturnType<typeof tileFlightPath>;
 
 /** 이동 폭이 큰 축을 기준으로 회귀해 수직 비행도 처리한다. 입력과 출력 모두 m 단위다. */
 export function fitFlightPath(mapName: string, points: Point[]) {

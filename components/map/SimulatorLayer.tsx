@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef } from "react";
 import { Marker, Polyline, Circle, useMapEvents, useMap } from "react-leaflet";
 import L from "leaflet";
-import { boundedFlightPath } from "@/lib/pubg-analysis/flightPath";
+import { boundedFlightPath, tileFlightPath, type TileFlightPath } from "@/lib/pubg-analysis/flightPath";
 import { nearestFlightGuides, phasesInMeters, project, unproject } from "@/utils/coordinate";
 import { InlineIconLabel } from "@/components/common/InlineIconLabel";
 
@@ -27,10 +27,6 @@ function phasePoint(x: number, y: number, mapScale: number): L.LatLng {
   return L.latLng(project({ x, y }, mapScale));
 }
 
-function userFlightPath(map: string, points: L.LatLng[], scale: number) {
-  return boundedFlightPath(map, points.map(p => unproject(p, scale)));
-}
-
 interface SimulatorLayerProps {
   activeMode: string;
   mapScale: number;
@@ -40,13 +36,15 @@ interface SimulatorLayerProps {
   setSimulatorPhases?: (fn: (prev: any[]) => any[]) => void;
   setSimulatorStep?: (fn: (s: number) => number) => void;
   flightPoints: L.LatLng[];
+  flightRoute: TileFlightPath;
+  onSamplesChange?: (count: number) => void;
   setFlightPoints: (pts: L.LatLng[]) => void;
 }
 
 export function SimulatorLayer({ 
   activeMode, mapScale, activeMapId, currentStep,
   simulatorPhases = [], setSimulatorPhases, setSimulatorStep,
-  flightPoints, setFlightPoints
+  flightPoints, flightRoute, setFlightPoints, onSamplesChange
 }: SimulatorLayerProps) {
   const map = useMap();
   const heatLayerRef = useRef<any>(null);
@@ -103,9 +101,8 @@ export function SimulatorLayer({
 
     toRender = currentMapMatches;
 
-    const route = userFlightPath(activeMapId, flightPoints, mapScale);
-    if (route) {
-      const [uA, uB] = route.map(flightPoint);
+    if (flightRoute) {
+      const [uA, uB] = flightRoute.map(p => L.latLng(p[0], p[1]));
 
       const scoredMatches = currentMapMatches.map(match => {
         if (!match.flightPath || match.flightPath.length !== 2) return { match, dist: Infinity };
@@ -174,7 +171,9 @@ export function SimulatorLayer({
     }
 
     return { matchesToRender: toRender, currentPhaseRadius: phaseRadius, radiusSamples: count, matchedFlightPaths: flightPaths };
-  }, [activeMapId, bluezoneData, flightPoints, mapScale, simulatorPhases, currentStep]);
+  }, [activeMapId, bluezoneData, flightPoints, flightRoute, mapScale, simulatorPhases, currentStep]);
+
+  useEffect(() => onSamplesChange?.(radiusSamples), [onSamplesChange, radiusSamples]);
 
   // 3. 히트맵 렌더링 및 실시간 업데이트
   useEffect(() => {
@@ -267,7 +266,7 @@ export function SimulatorLayer({
       if (currentStep === 0) {
         if (flightPoints.length < 2) {
           const next = [...flightPoints, e.latlng];
-          if (next.length === 2 && !userFlightPath(activeMapId, next, mapScale)) {
+          if (next.length === 2 && !tileFlightPath(activeMapId, next, mapScale)) {
             setErrorMsg("지도를 가로지르는 서로 다른 두 점을 찍어 주세요.");
             return;
           }
@@ -351,9 +350,9 @@ export function SimulatorLayer({
       {flightPoints.map((p, i) => (
         <Marker key={`flight-${i}`} position={p} icon={flightPointIcon} />
       ))}
-      {flightPoints.length === 2 && (
+      {flightRoute && (
         <Polyline
-          positions={flightPoints.map(p => [p.lat, p.lng])}
+          positions={[...flightRoute]}
           color="#3b82f6"
           weight={4}
           dashArray="10, 10"
