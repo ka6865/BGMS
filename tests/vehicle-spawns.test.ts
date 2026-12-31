@@ -1,0 +1,61 @@
+import { expect, it } from "vitest";
+import { compareMarkers, firstRides, spawnPoints, vehicleKind, type SpawnMatch } from "@/lib/vehicle-spawns/compute";
+import { imageMeters, project } from "@/utils/coordinate";
+
+const at = (s: number) => new Date(Date.UTC(2026, 0, 1, 0, 0, s)).toISOString();
+const start = { _T: "LogMatchStart", _D: at(0) };
+const event = (type: string, s: number, x: number, extra = {}) => ({ _T: type, _D: at(s), character: { accountId: "secret", name: "secret" },
+  vehicle: { vehicleType: "WheeledVehicle", vehicleId: "Uaz_B_01_C", velocity: 0, isEngineOn: false, healthPercent: 100, location: { x: x * 100, y: 200000 }, ...extra } });
+const xs = (events: any[]) => firstRides([...events, start]).map(r => r.x);
+
+it("처음 탄 위치만 남기고 다시 탄 차와 움직였거나 손상된 차를 뺀다", () => {
+  const events = [
+    event("LogVehicleRide", 60, 1525), event("LogVehicleLeave", 50, 1520),
+    event("LogVehicleRide", 10, 1000), event("LogVehicleRide", 11, 1001),
+    event("LogVehicleRide", 20, 3000, { velocity: 5 }), event("LogVehicleRide", 21, 3200, { isEngineOn: true }),
+    event("LogVehicleRide", 22, 3400, { healthPercent: 80 }), event("LogVehicleRide", 23, 3600, { vehicleType: "TransportAircraft" }),
+    event("LogVehicleRide", -5, 3800), event("LogVehicleDamage", 24, 4000), event("LogVehicleRide", 25, 4000),
+    event("LogVehicleRide", 26, 1001, { vehicleId: "Dacia_A_01_v2_C" }), event("LogVehicleRide", 27, NaN),
+  ];
+  expect(xs(events)).toEqual([1000, 4000, 1001]);
+  expect(JSON.stringify(firstRides([...events, start]))).not.toContain("secret");
+  expect(() => firstRides(events)).toThrow("match start");
+  const boat = { vehicleType: "FloatingVehicle", vehicleId: "Boat_PG117_C" };
+  expect(xs([event("LogVehicleRide", 1, 100, { ...boat, velocity: 20 }), event("LogVehicleRide", 2, 900, { ...boat, velocity: 200 })])).toEqual([100]);
+});
+
+it("차종 코드를 마커 유형으로 나눈다", () => {
+  expect(["Uaz_B_01_esports_C", "BP_Mirado_A_03_Esports_C", "BP_PickupTruck_A_esports_C", "BP_Mirado_Open_05_C", "BP_Mirado_A_03_C",
+    "BP_Motorglider_Green_C", "Boat_PG117_C", "BP_Porter_C", "BP_Snowmobile_02_C"].map(vehicleKind))
+    .toEqual(["Esports", "EsportsMirado", "EsportsPickup", "GoldenMirado", "Land", "Glider", "Boat", "Porter", "Snowmobile"]);
+});
+
+const game = (id: number, rides: [string, number, number][]): SpawnMatch =>
+  ({ id: String(id), map: "Miramar", type: "official", createdAt: at(0), rides: rides.map(([vehicle, x, y]) => ({ vehicle, x, y, seconds: 1 })) });
+
+it("서로 다른 경기에서 반복된 위치만 지점으로 만들고 입력 순서에 영향받지 않는다", () => {
+  const e = "Uaz_B_01_esports_C";
+  const games = [game(1, [[e, 1000, 1000], [e, 1002, 1000], [e, 5000, 5000]]), game(2, [[e, 1001, 1000], [e, 5001, 5000]]),
+    game(3, [[e, 1000, 1001], ["Uaz_B_01_C", 5000, 5000]])];
+  for (const list of [games, [...games].reverse()]) {
+    const points = spawnPoints(list, 3);
+    expect(points).toMatchObject([{ kind: "Esports", matches: 3, vehicles: { [e]: 4 } }]);
+    expect(Math.hypot(points[0].x - 1000, points[0].y - 1000)).toBeLessThan(1.5);
+  }
+});
+
+it("월드 m를 타일 칸으로 바꿔 마커와 비교하고 관측 없음과 빠진 후보를 구분한다", () => {
+  const unit = imageMeters("Miramar");
+  const marker = (id: number, type: string, x: number, y: number) => {
+    const [lat, lng] = project({ x, y }, unit);
+    return { id, type, name: type, x: lng, y: lat };
+  };
+  const point = (kind: string, x: number) => ({ kind, x, y: 3000, matches: 5, spreadM: 0, vehicles: {} });
+  const result = compareMarkers("Miramar",
+    [marker(1, "Esports", 7020, 3000), marker(2, "Esports", 4000, 3000), marker(3, "Glider", 7000, 3000), marker(4, "Key", 7000, 3000)],
+    [point("Esports", 7000), point("Esports", 1000), point("Land", 2000)]);
+  expect(result.markers.map(m => [m.id, m.seen])).toEqual([[1, true], [2, false], [3, false]]);
+  expect(result.markers[0].nearestM).toBeCloseTo(20, 6);
+  expect(result.markers[2].nearestM).toBeNull();
+  expect(result.missing.map(p => p.x)).toEqual([1000]);
+});
