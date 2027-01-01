@@ -17,7 +17,7 @@ export default function SidebarFooterWrapper({ children }: { children: React.Rea
   // 3D 리플레이 경로인 경우 (헤더/하단바가 없으므로 전체화면 레이아웃)
   const isReplayPage = pathname.startsWith('/replay/');
   // 어드민 도구는 앱 화면처럼 동작하므로 공용 푸터를 붙이지 않는다.
-  const isAdminToolPage = pathname.startsWith('/admin/');
+  const isAdminToolPage = pathname.startsWith('/admin/') || pathname === '/map-editor';
   const isSupportPage = pathname === '/support' || pathname.startsWith('/support/');
   const isAdminSupportPage = pathname === '/admin/support' || pathname.startsWith('/admin/support/');
   const isLolPage = pathname === "/lol" || pathname.startsWith("/lol/");

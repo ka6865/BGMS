@@ -33,7 +33,7 @@ jobs:
           node-version: "22"
           cache: npm
       - run: npm ci --ignore-scripts
-      - name: Collect v2 and private v3 observations
+      - name: Collect v2, private v3 and vehicle spawn observations
         env:
           WRITE: ${{ github.event_name == 'schedule' || inputs.write }}
           MAX_MATCHES: ${{ inputs.max_matches || 1200 }}
@@ -54,3 +54,11 @@ jobs:
           CLOUDFLARE_R2_SECRET_ACCESS_KEY: ${{ secrets.CLOUDFLARE_R2_SECRET_ACCESS_KEY }}
           CLOUDFLARE_R2_BUCKET_NAME: ${{ secrets.CLOUDFLARE_R2_BUCKET_NAME }}
         run: npx tsx scripts/publish_hold_spots.ts --version=2 --write
+      - name: Publish vehicle spawn candidates for admin review
+        if: github.event_name == 'schedule' || inputs.write
+        env:
+          CLOUDFLARE_R2_ENDPOINT: ${{ secrets.CLOUDFLARE_R2_ENDPOINT }}
+          CLOUDFLARE_R2_ACCESS_KEY_ID: ${{ secrets.CLOUDFLARE_R2_ACCESS_KEY_ID }}
+          CLOUDFLARE_R2_SECRET_ACCESS_KEY: ${{ secrets.CLOUDFLARE_R2_SECRET_ACCESS_KEY }}
+          CLOUDFLARE_R2_BUCKET_NAME: ${{ secrets.CLOUDFLARE_R2_BUCKET_NAME }}
+        run: npx tsx scripts/publish_vehicle_spawns.ts --write

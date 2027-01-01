@@ -5,7 +5,10 @@ import { HOLD_MATCH_TYPES, legacyMatchHolds, measuredMatchHolds, parseGameMode }
 import { addMatch, dailyHoldObjectKey, emptyDailyFile, parseDailyFile, type HoldVersion } from "../lib/hold-spots/daily";
 import { existingDay } from "./holdSpotRecent";
 import { readHoldTelemetry } from "./holdSpotReplay";
-import { uploadToR2 } from "../lib/pubg-analysis/r2Service";
+import { downloadFromR2, uploadToR2 } from "../lib/pubg-analysis/r2Service";
+import { resolveSupportedMap } from "../lib/map-ids";
+import { firstRides, vehicleKind } from "../lib/vehicle-spawns/compute";
+import { emptySpawnDay, parseSpawnDay, spawnDayKey } from "../lib/vehicle-spawns/daily";
 
 const SHARDS = ["steam", "kakao"] as const;
 const RAW_MAP_IDS = new Set(Object.values(maps).flatMap((map) => map.rawIds));
@@ -29,6 +32,21 @@ async function batch(date: string, yesterday: string, version: HoldVersion, writ
   const today = (write ? await existingDay(date, version) : null) ?? emptyDailyFile(date, version);
   const previous = write ? (await existingDay(yesterday, version))?.matchIds ?? [] : [];
   return { today, previous, known: new Set([...today.matchIds, ...previous]), added: 0 };
+}
+
+async function spawnDay(date: string) {
+  const raw = await downloadFromR2(spawnDayKey(date));
+  return raw === null ? null : parseSpawnDay(JSON.parse(raw), date);
+}
+
+async function spawnBatch(date: string, yesterday: string, write: boolean) {
+  const today = (write ? await spawnDay(date) : null) ?? emptySpawnDay(date);
+  const previous = (write ? await spawnDay(yesterday) : null)?.matches ?? [];
+  return { today, known: new Set([...today.matches, ...previous].map((m) => m.id)), added: 0 };
+}
+
+async function saveSpawns({ today, added }: Awaited<ReturnType<typeof spawnBatch>>) {
+  if (added) await uploadToR2(spawnDayKey(today.date), JSON.stringify(parseSpawnDay(today, today.date)));
 }
 
 async function save({ today, added }: Awaited<ReturnType<typeof batch>>) {
@@ -60,7 +78,14 @@ export async function collectHoldSpots(args: string[]) {
   });
 
   // 전날 v3 저장에 실패한 경기는 오늘로 옮기지 않고 원래 날짜로 복구한다.
-  for (const id of current.previous) next?.known.add(id);
+  const spawns = await spawnBatch(date, yesterday, write).catch(() => {
+    console.warn("::warning::Unable to read vehicle spawn daily data. Continuing hold spots only.");
+    return null;
+  });
+  for (const id of current.previous) {
+    next?.known.add(id);
+    spawns?.known.add(id);
+  }
   const queued = new Set<string>();
   const candidates: { shard: string; id: string }[] = [];
   for (const [index, shard] of SHARDS.entries()) {
@@ -74,13 +99,13 @@ export async function collectHoldSpots(args: string[]) {
     const ids: unknown[] = (body?.data?.relationships?.matches?.data ?? []).map((row: any) => row?.id);
     for (const id of ids) {
       if (typeof id !== "string" || queued.has(id)) continue;
-      if (current.known.has(id) && (!next || next.known.has(id))) continue;
+      if (current.known.has(id) && (!next || next.known.has(id)) && (!spawns || spawns.known.has(id))) continue;
       queued.add(id);
       candidates.push({ shard, id });
     }
   }
 
-  const stats = { candidates: candidates.length, checked: 0, eligible: 0, skipped: 0, failed: 0, v3Failed: 0 };
+  const stats = { candidates: candidates.length, checked: 0, eligible: 0, skipped: 0, failed: 0, v3Failed: 0, spawnFailed: 0 };
   let cursor = 0;
   const worker = async () => {
     while (cursor < candidates.length && stats.eligible < maxMatches) {
@@ -112,6 +137,16 @@ export async function collectHoldSpots(args: string[]) {
             stats.v3Failed++;
           }
         }
+        if (spawns && !spawns.known.has(id)) {
+          try {
+            // 일반 차량은 마커를 두지 않으므로 저장하지 않는다.
+            const rides = firstRides(source.events as any[]).filter((r) => vehicleKind(r.vehicle) !== "Land");
+            spawns.today.matches.push({ id, map: resolveSupportedMap(attrs.mapName)!, type: attrs.matchType, createdAt: attrs.createdAt, rides });
+            spawns.added++;
+          } catch {
+            stats.spawnFailed++;
+          }
+        }
       } catch {
         // 한 경기 실패는 다음 경기 수집을 막지 않는다. 건수는 요약에 남긴다.
         stats.failed++;
@@ -120,7 +155,7 @@ export async function collectHoldSpots(args: string[]) {
   };
   await Promise.all(Array.from({ length: WORKERS }, worker));
 
-  console.log(JSON.stringify({ date, write, ...stats, added: current.added, v3Added: next?.added ?? 0 }));
+  console.log(JSON.stringify({ date, write, ...stats, added: current.added, v3Added: next?.added ?? 0, spawnAdded: spawns?.added ?? 0 }));
   for (const [key, cohort] of Object.entries(current.today.cohorts).sort()) {
     console.log(JSON.stringify({ cohort: key, matches: cohort.matches, rows: Object.keys(cohort.cells).length }));
   }
@@ -131,6 +166,10 @@ export async function collectHoldSpots(args: string[]) {
   if (stats.v3Failed) console.warn("::warning::Some v3 matches failed. Check v3Failed.");
   if (next) await save(next).catch(() => {
     console.warn("::warning::Unable to save v3. Check v3 before backfilling.");
+  });
+  if (stats.spawnFailed) console.warn("::warning::Some vehicle spawn matches failed. Check spawnFailed.");
+  if (spawns) await saveSpawns(spawns).catch(() => {
+    console.warn("::warning::Unable to save vehicle spawns.");
   });
 }
 

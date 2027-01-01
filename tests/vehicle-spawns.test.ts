@@ -1,5 +1,6 @@
 import { expect, it } from "vitest";
-import { compareMarkers, firstRides, spawnPoints, vehicleKind, type SpawnMatch } from "@/lib/vehicle-spawns/compute";
+import { compareMarkers, firstRides, reviewSpawns, spawnPoints, vehicleKind, type SpawnMatch } from "@/lib/vehicle-spawns/compute";
+import { buildCandidates, parseCandidates, parseSpawnDay } from "@/lib/vehicle-spawns/daily";
 import { imageMeters, project } from "@/utils/coordinate";
 
 const at = (s: number) => new Date(Date.UTC(2026, 0, 1, 0, 0, s)).toISOString();
@@ -26,8 +27,8 @@ it("처음 탄 위치만 남기고 다시 탄 차와 움직였거나 손상된 �
 
 it("차종 코드를 마커 유형으로 나눈다", () => {
   expect(["Uaz_B_01_esports_C", "BP_Mirado_A_03_Esports_C", "BP_PickupTruck_A_esports_C", "BP_Mirado_Open_05_C", "BP_Mirado_A_03_C",
-    "BP_Motorglider_Green_C", "Boat_PG117_C", "BP_Porter_C", "BP_Snowmobile_02_C"].map(vehicleKind))
-    .toEqual(["Esports", "EsportsMirado", "EsportsPickup", "GoldenMirado", "Land", "Glider", "Boat", "Porter", "Snowmobile"]);
+    "BP_Motorglider_C", "BP_Motorglider_Green_C", "Boat_PG117_C", "BP_Porter_C", "BP_Snowmobile_02_C"].map(vehicleKind))
+    .toEqual(["Esports", "EsportsMirado", "EsportsPickup", "GoldenMirado", "Land", "Glider", "EsportsGlider", "Boat", "Porter", "Snowmobile"]);
 });
 
 const game = (id: number, rides: [string, number, number][]): SpawnMatch =>
@@ -58,4 +59,35 @@ it("월드 m를 타일 칸으로 바꿔 마커와 비교하고 관측 없음과 
   expect(result.markers[0].nearestM).toBeCloseTo(20, 6);
   expect(result.markers[2].nearestM).toBeNull();
   expect(result.missing.map(p => p.x)).toEqual([1000]);
+});
+
+it("지점 하나는 마커 하나와만 짝짓고 옮긴 뒤에는 검토 목록에서 사라진다", () => {
+  const unit = imageMeters("Rondo");
+  const tile = (x: number) => { const [y, lng] = project({ x, y: 3000 }, unit); return { x: lng, y }; };
+  const point = (kind: string, x: number, matches = 5) => ({ kind, x, y: 3000, matches, spreadM: 0, vehicles: {} });
+  const marker = (id: number, type: string, x: number) => ({ id, type, name: type, ...tile(x) });
+  const points = [point("Esports", 1000), point("Esports", 1030), point("EsportsGlider", 5000), point("Boat", 7000), point("Boat", 7008, 4), point("Land", 100)];
+  const markers = [marker(1, "Esports", 1010), marker(2, "EsportsGlider", 5160), marker(3, "Boat", 7001), marker(4, "Glider", 5000), marker(5, "Garage", 100)];
+  const review = reviewSpawns("Rondo", markers, points);
+  // 30m 옆의 다른 지점은 빠진 위치로 남고, 8m 옆으로 나뉜 보트는 세지 않는다.
+  expect(review.map(r => [r.group, r.type, r.markerId, r.meters && Math.round(r.meters)])).toEqual([
+    ["missing", "Esports", undefined, undefined], ["moved", "Esports", 1, 10], ["moved", "EsportsGlider", 2, 160], ["unseen", "Glider", 4, undefined]]);
+  expect(review[0].x).toBeCloseTo(tile(1030).x);
+  const applied = [...markers.map(m => ({ ...m, ...(review.find(r => r.group === "moved" && r.markerId === m.id) ?? {}), id: m.id })),
+    { id: 9, type: "Esports", name: "", x: Math.round(review[0].x), y: Math.round(review[0].y) }];
+  expect(reviewSpawns("Rondo", applied, points).map(r => r.group)).toEqual(["unseen"]);
+});
+
+it("여러 날을 합칠 때 같은 경기는 한 번만 세고 경기 수에 맞춰 기준을 올린다", () => {
+  const e = "Uaz_B_01_esports_C";
+  const day = (date: string, from: number, n: number) => ({ version: 1 as const, date,
+    matches: Array.from({ length: n }, (_, i) => game(from + i, from + i < 4 ? [[e, 1000, 1000], [e, 3000, 3000]] : [[e, 1000, 1000]])) });
+  const few = buildCandidates([day("2026-12-30", 2, 3), day("2026-12-29", 0, 3)], "now");
+  expect(few).toMatchObject({ from: "2026-12-29", to: "2026-12-30", maps: { Miramar: { matches: 5, minMatches: 3 } } });
+  expect(few.maps.Miramar.points.map(p => p.matches)).toEqual([5, 4]);
+  const many = buildCandidates([day("2026-12-30", 0, 500)], "now").maps.Miramar;
+  expect([many.minMatches, many.points.length]).toEqual([5, 1]);
+  expect(parseCandidates(JSON.parse(JSON.stringify(few)))).toEqual(few);
+  expect(() => parseCandidates({ ...few, maps: { Nowhere: few.maps.Miramar } })).toThrow();
+  expect(() => parseSpawnDay(day("2026-12-30", 0, 1), "2026-12-29")).toThrow();
 });
