@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { compareMarkers, firstRides, reviewSpawns, spawnPoints, vehicleKind, type SpawnMatch } from "@/lib/vehicle-spawns/compute";
+import { compareMarkers, firstRides, isSureSpawn, reviewSpawns, spawnPoints, vehicleKind, type SpawnMatch } from "@/lib/vehicle-spawns/compute";
 import { buildCandidates, parseCandidates, parseSpawnDay } from "@/lib/vehicle-spawns/daily";
 import { imageMeters, project } from "@/utils/coordinate";
 
@@ -90,4 +90,11 @@ it("여러 날을 합칠 때 같은 경기는 한 번만 세고 경기 수에 �
   expect(parseCandidates(JSON.parse(JSON.stringify(few)))).toEqual(few);
   expect(() => parseCandidates({ ...few, maps: { Nowhere: few.maps.Miramar } })).toThrow();
   expect(() => parseSpawnDay(day("2026-12-30", 0, 1), "2026-12-29")).toThrow();
+});
+
+it("충분히 반복되고 가까운 위치만 한 번에 적용하고 보트와 먼 이동은 사람이 확인하게 남긴다", () => {
+  const item = { key: "", group: "moved" as const, type: "Esports", x: 0, y: 0, matches: 20, meters: 50 };
+  expect(isSureSpawn(item, 10)).toBe(true);
+  for (const change of [{ matches: 19 }, { meters: 51 }, { type: "EsportsBoat" }, { group: "unseen" as const }]) expect(isSureSpawn({ ...item, ...change }, 10)).toBe(false);
+  expect(isSureSpawn({ ...item, matches: 9 }, 3)).toBe(false);
 });

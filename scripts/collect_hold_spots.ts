@@ -6,9 +6,7 @@ import { addMatch, dailyHoldObjectKey, emptyDailyFile, parseDailyFile, type Hold
 import { existingDay } from "./holdSpotRecent";
 import { readHoldTelemetry } from "./holdSpotReplay";
 import { downloadFromR2, uploadToR2 } from "../lib/pubg-analysis/r2Service";
-import { resolveSupportedMap } from "../lib/map-ids";
-import { firstRides, vehicleKind } from "../lib/vehicle-spawns/compute";
-import { emptySpawnDay, parseSpawnDay, spawnDayKey } from "../lib/vehicle-spawns/daily";
+import { emptySpawnDay, parseSpawnDay, readSpawnMatch, spawnDayKey } from "../lib/vehicle-spawns/daily";
 
 const SHARDS = ["steam", "kakao"] as const;
 const RAW_MAP_IDS = new Set(Object.values(maps).flatMap((map) => map.rawIds));
@@ -139,9 +137,7 @@ export async function collectHoldSpots(args: string[]) {
         }
         if (spawns && !spawns.known.has(id)) {
           try {
-            // 일반 차량은 마커를 두지 않으므로 저장하지 않는다.
-            const rides = firstRides(source.events as any[]).filter((r) => vehicleKind(r.vehicle) !== "Land");
-            spawns.today.matches.push({ id, map: resolveSupportedMap(attrs.mapName)!, type: attrs.matchType, createdAt: attrs.createdAt, rides });
+            spawns.today.matches.push(readSpawnMatch(id, attrs, source.events as any[]));
             spawns.added++;
           } catch {
             stats.spawnFailed++;

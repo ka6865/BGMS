@@ -30,7 +30,7 @@ import { useMapSettings } from "@/hooks/useMapSettings";
 import { InlineIconLabel } from "@/components/common/InlineIconLabel";
 import { markerPreview, tileValue } from "@/lib/markerCoordinates";
 import { confirmWrites, fetchForeignIds, fetchMapMarkers, nextMarkerId, planMarkerSave, writeMarkerPlan } from "@/lib/mapMarkers";
-import { reviewSpawns, type SpawnReview } from "@/lib/vehicle-spawns/compute";
+import { isSureSpawn, reviewSpawns, type SpawnReview } from "@/lib/vehicle-spawns/compute";
 import { REVIEW_GROUPS, SpawnReviewPanel, reviewDetail, type SpawnSnapshot } from "@/components/map/SpawnReviewPanel";
 import ConfirmModal from "@/components/common/ConfirmModal";
 
@@ -298,6 +298,8 @@ const MapEditorComponent = () => {
     () => (isLoaded && snapshot ? reviewSpawns(activeMapId, vehicles, snapshot.points) : []),
     [isLoaded, snapshot, activeMapId, vehicles],
   );
+  // 이용자 지도 메뉴에 없는 종류는 추가해도 보이지 않으므로 한 번에 적용하지 않는다.
+  const sureReviews = snapshot ? reviews.filter((i) => isSureSpawn(i, snapshot.minMatches) && allowedCategories.includes(i.type)) : [];
   const groupReviews = tab === "review" ? reviews.filter((i) => i.group === reviewGroup) : [];
   const focusIndex = groupReviews.findIndex((i) => i.key === focusKey);
   const focus = groupReviews[focusIndex] ?? null;
@@ -316,6 +318,15 @@ const MapEditorComponent = () => {
     if (focus.group === "moved") updateVehiclePos(focus.markerId!, focus.y, focus.x);
     // 다음 항목으로 바로 넘어가 연달아 확인할 수 있게 한다.
     focusReview(groupReviews[focusIndex + 1] ?? groupReviews[focusIndex - 1]);
+  };
+
+  const applySure = () => {
+    if (locked) return;
+    const target = new Map(sureReviews.filter((i) => i.group === "moved").map((i) => [i.markerId, i]));
+    const moved = vehicles.map((v) => { const to = target.get(v.id); return to ? { ...v, x: to.x, y: to.y } : v; });
+    if (!addMarkers(sureReviews.filter((i) => i.group === "missing"), moved)) return;
+    setFocusKey(null);
+    toast.success(`${sureReviews.length}곳을 적용했습니다. 지도를 확인한 뒤 저장하세요.`);
   };
 
   const openMap = (id: (typeof MAP_LIST)[number]["id"]) => {
@@ -464,14 +475,14 @@ const MapEditorComponent = () => {
     }
   };
 
-  const addMarkers = (markers: { type: string; x: number; y: number; name?: string }[]) => {
+  const addMarkers = (markers: { type: string; x: number; y: number; name?: string }[], current = vehicles) => {
     // 편집 중 지운 행의 ID도 저장 전까지는 DB에 남아 있으므로 새 마커에 쓰지 않는다.
     const used = new Set([...vehicles, ...savedMarkers].map(v => Number(v.id)));
     try {
       const additions = markers.map(({ type, x, y, name }) => ({
         id: nextMarkerId(activeMapId, type, used), type, x, y, mapId: activeMapId, name: name || categoryInfoMap[type]?.label || type,
       }));
-      setVehicles([...vehicles, ...additions]);
+      setVehicles([...current, ...additions]);
       setFilters(prev => ({ ...prev, ...Object.fromEntries(additions.map(v => [v.type, true])) }));
       return true;
     } catch (error) {
@@ -585,7 +596,8 @@ const MapEditorComponent = () => {
             locked={locked}
             onGroup={(group) => { setReviewGroup(group); setFocusKey(null); }}
             onFocus={focusReview}
-            onAddAll={() => { if (!locked && addMarkers(groupReviews)) setFocusKey(null); }}
+            sure={sureReviews}
+            onApplySure={applySure}
             onRetry={() => { setSpawns(null); setSpawnRetry((n) => n + 1); }}
           />
         )}

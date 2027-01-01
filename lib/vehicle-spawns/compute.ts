@@ -150,3 +150,10 @@ export function reviewSpawns(map: string, markers: readonly SpawnMarker[], point
     }).sort((a, b) => (b.matches ?? 0) - (a.matches ?? 0)),
   ];
 }
+
+/**
+ * 지도를 하나씩 보지 않고 적용해도 되는 항목.
+ * 보트는 물결에 떠밀리고 대회용과 일반을 구분하지 못하며, 멀리 떨어진 마커는 짝이 틀렸을 수 있어 사람이 확인한다.
+ */
+export const isSureSpawn = (item: SpawnReview, minMatches: number) =>
+  item.group !== "unseen" && !item.type.includes("Boat") && (item.meters ?? 0) <= MARKER_METERS && (item.matches ?? 0) >= Math.max(10, minMatches * 2);

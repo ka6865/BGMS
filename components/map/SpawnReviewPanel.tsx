@@ -17,7 +17,7 @@ export const reviewDetail = (item: SpawnReview) => [
 ].filter(Boolean).join(" · ") || "탑승 기록 없음";
 
 /** 자동 수집한 위치를 묶음별로 보여 준다. 승인은 지도 위 카드에서 한다. */
-export function SpawnReviewPanel({ status, snapshot, items, group, focusKey, categories, locked, onGroup, onFocus, onAddAll, onRetry }: {
+export function SpawnReviewPanel({ status, snapshot, items, group, focusKey, categories, locked, sure, onGroup, onFocus, onApplySure, onRetry }: {
   status: "loading" | "error" | "ready";
   snapshot: SpawnSnapshot | null;
   items: SpawnReview[];
@@ -25,9 +25,10 @@ export function SpawnReviewPanel({ status, snapshot, items, group, focusKey, cat
   focusKey: string | null;
   categories: CategoryInfoMap;
   locked: boolean;
+  sure: SpawnReview[];
   onGroup: (group: Group) => void;
   onFocus: (item: SpawnReview) => void;
-  onAddAll: () => void;
+  onApplySure: () => void;
   onRetry: () => void;
 }) {
   if (status === "loading") return <p role="status" className="p-5 text-sm text-gray-400">자동 수집 결과를 불러오는 중입니다.</p>;
@@ -46,6 +47,16 @@ export function SpawnReviewPanel({ status, snapshot, items, group, focusKey, cat
         <p className="text-xs leading-relaxed text-gray-400">
           {snapshot.from} ~ {snapshot.to} · {snapshot.matches.toLocaleString()}경기 중 {snapshot.minMatches}경기 이상에서 나온 위치입니다.
         </p>
+        {sure.length > 0 && (
+          <div>
+            <button onClick={onApplySure} disabled={locked} className="min-h-11 w-full rounded-lg bg-[#F2A900] text-sm font-bold text-black disabled:opacity-40">
+              확실한 {sure.length}곳 한 번에 적용
+            </button>
+            <p className="mt-1.5 text-xs leading-relaxed text-gray-400">
+              {Math.max(10, snapshot.minMatches * 2)}경기 이상에서 확인된 곳입니다. 추가 {sure.filter(i => i.group === "missing").length} · 이동 {sure.filter(i => i.group === "moved").length}. 저장 전에는 되돌릴 수 있습니다.
+            </p>
+          </div>
+        )}
         <div className="grid grid-cols-3 gap-1">
           {(Object.keys(REVIEW_GROUPS) as Group[]).map(id => (
             <button key={id} aria-pressed={group === id} onClick={() => onGroup(id)}
@@ -55,11 +66,6 @@ export function SpawnReviewPanel({ status, snapshot, items, group, focusKey, cat
           ))}
         </div>
         <p className="text-xs leading-relaxed text-gray-300">{REVIEW_GROUPS[group].help}</p>
-        {group === "missing" && shown.length > 1 && (
-          <button onClick={onAddAll} disabled={locked} className="min-h-11 w-full rounded-lg bg-white/10 text-xs font-bold text-white hover:bg-white/20 disabled:opacity-40">
-            {shown.length}곳 모두 추가
-          </button>
-        )}
       </div>
       <ul className="custom-scrollbar min-h-0 flex-1 overflow-y-auto border-t border-white/5 px-2 py-2">
         {shown.length === 0 && <li className="p-3 text-sm text-gray-400">확인할 항목이 없습니다.</li>}
