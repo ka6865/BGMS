@@ -1,0 +1,36 @@
+name: 상자 공식 확률표 점검
+# 새 상자, 바뀐 확률, 곧 끝나는 상자가 생기면 Discord로 한 번만 알린다.
+on:
+  schedule:
+    # 한국 시간 12:23. 판매 시작과 종료가 보통 오전 9시라 그 뒤에 확인한다.
+    - cron: '23 3 * * *'
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: 로그로만 확인하고 알림과 기록을 남기지 않음
+        type: boolean
+        default: true
+permissions:
+  contents: read
+concurrency:
+  group: crate-official-check
+  cancel-in-progress: false
+jobs:
+  check:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - run: npx tsx scripts/check_official_crates.ts ${{ inputs.dry_run && '--dry-run' || '' }}
+        env:
+          NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}

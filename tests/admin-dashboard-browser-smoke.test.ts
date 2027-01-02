@@ -481,6 +481,9 @@ describe.skipIf(!enabled)("관리자 대시보드 격리 브라우저 검증", (
       browser, baseUrl: server.baseUrl, supabaseUrl, viewport, unexpected,
       handler: ({ path, method, search, body }) => {
         if (path === "/api/admin/dashboard") return { body: {} };
+        if (path === "/api/admin/crates/official") return { body: method === "GET"
+          ? { added: [{ name: "새로운 - 밀수품 상자", itemCount: 62 }], changed: [{ name: "큐티 파이 - 밀수품 상자", differences: ["도면 0.9% → 1%"] }], missing: ["THE SQUAD 화물"], hiddenButListed: ["아이브 화물"], endingSoon: [] }
+          : { template: { ...crate("new", String(body.name), false, ""), image_url: "" }, items: [{ name: "새로운 - Mk12", rarity: "LEGENDARY", probability: 1 }], prime_parcel_items: [], bonus_items: [], warnings: ["이미지를 직접 올릴 구성품 1개: 새로운 - Mk12"] } };
         if (path !== "/api/admin/crates/data") return undefined;
         if (method === "PATCH") return body.active
           ? { status: 400, body: { error: "기본 구성품 확률 합계가 96.5000%입니다. 상점에 노출하려면 100%여야 합니다." } }
@@ -490,7 +493,7 @@ describe.skipIf(!enabled)("관리자 대시보드 격리 브라우저 검증", (
         return { body: crates };
       },
     });
-    const sections = () => page.$$eval("aside section", (nodes) => Object.fromEntries(nodes.map((node) => [node.getAttribute("aria-label"), Array.from(node.querySelectorAll("li")).map((row) => row.querySelector("span")?.textContent)])));
+    const sections = () => page.$$eval("aside section:has(ul > li > button)", (nodes) => Object.fromEntries(nodes.map((node) => [node.getAttribute("aria-label"), Array.from(node.querySelectorAll("li")).map((row) => row.querySelector("span")?.textContent)])));
     try {
       await page.goto(`${server.baseUrl}/admin/game-data`, { waitUntil: "domcontentloaded" });
       await waitText(page, "M416");
@@ -526,6 +529,20 @@ describe.skipIf(!enabled)("관리자 대시보드 격리 브라우저 검증", (
       await page.screenshot({ path: shot("crate-editor", viewport) });
       await page.$eval("main input[step='0.000001']", (input) => input.scrollIntoView({ block: "center" }));
       await page.screenshot({ path: shot("crate-items", viewport) });
+
+      if (viewport.width < 768) await clickText(page, "← 리스트로 돌아가기");
+      await clickText(page, "공식 확률표와 비교");
+      await waitText(page, "새로운 - 밀수품 상자 · 62종");
+      expect(await hasNoHorizontalOverflow(page)).toBe(true);
+      await page.screenshot({ path: shot("crate-compare", viewport) });
+      await page.click('button[aria-label="새로운 - 밀수품 상자 불러오기"]');
+      await waitText(page, "아직 저장되지 않았습니다.");
+      await waitText(page, "이미지를 직접 올릴 구성품 1개");
+      expect(await page.$eval("#crate-draft-notes", (note) => { const rect = note.getBoundingClientRect(); return rect.top >= 0 && rect.bottom <= innerHeight; })).toBe(true);
+      expect(await page.$eval("#crate-end-date", (input) => (input as HTMLInputElement).value)).toBe("");
+      expect(requests.filter((request) => request.path === "/api/admin/crates/data" && request.method === "POST")).toHaveLength(0);
+      expect(await hasNoHorizontalOverflow(page)).toBe(true);
+      await page.screenshot({ path: shot("crate-draft", viewport) });
       expect(errors).toEqual([]);
       expect(unexpected).toEqual([]);
     } finally {

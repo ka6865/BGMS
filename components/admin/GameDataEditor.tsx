@@ -10,6 +10,7 @@ import { ItemCategory, GameItem, Vehicle, Weapon } from "@/types/game-data";
 import ConfirmModal from "@/components/common/ConfirmModal";
 import { resolveCrateAssetFields } from "@/lib/crates/assetMapping";
 import { fromKstInputValue, getProbabilityTotal, isCrateSaleEnded, isProbabilityComplete, toKstInputValue } from "@/lib/crates/saleStatus";
+import CrateOfficialSync from "@/components/admin/CrateOfficialSync";
 import CrateSaleList, { type CrateListItem } from "@/components/admin/CrateSaleList";
 import WeaponPatchReview from "@/components/admin/WeaponPatchReview";
 import { AdminUserCommandCenter } from "@/components/admin/AdminUserCommandCenter";
@@ -248,6 +249,11 @@ export default function GameDataEditor() {
   } | null>(null);
   const [crateEditorTab, setCrateEditorTab] = useState<"items" | "prime" | "bonus">("items");
 
+  const [crateDraftNotes, setCrateDraftNotes] = useState<{ id: string; warnings: string[] } | null>(null);
+  // 아래로 내려 둔 편집기에 초안이 들어와도 저장 전 안내가 먼저 보이게 한다.
+  useEffect(() => {
+    if (crateDraftNotes) document.getElementById("crate-draft-notes")?.scrollIntoView({ block: "center" });
+  }, [crateDraftNotes]);
   const [pendingCrateId, setPendingCrateId] = useState<string | null>(null);
   const crateProbabilityTotal = getProbabilityTotal(selectedCrateDetail?.items ?? []);
 
@@ -574,6 +580,7 @@ export default function GameDataEditor() {
         const result = await response.json();
         if (!response.ok) throw new Error(result.error || "저장 실패");
 
+        setCrateDraftNotes(null);
         toast.success("은신처 상자 정보가 저장되었습니다!");
         fetchItems();
         return;
@@ -904,16 +911,27 @@ export default function GameDataEditor() {
           </div>
           <div className="flex-1 overflow-y-auto">
             {activeCategory === "crates" ? (
+              <>
+              <CrateOfficialSync
+                onDraft={({ warnings, ...draft }) => {
+                  setCrateEditorTab("items");
+                  setSelectedCrateDetail(draft);
+                  setSelectedItem({ id: draft.template.id, name: draft.template.name });
+                  setCrateDraftNotes({ id: draft.template.id, warnings });
+                }}
+              />
               <CrateSaleList
                 crates={filteredItems}
                 selectedId={selectedItem?.id}
                 pendingId={pendingCrateId}
                 onSelect={async (crate) => {
+                  setCrateDraftNotes(null);
                   setSelectedItem(crate);
                   await fetchCrateDetail(crate.id);
                 }}
                 onToggle={handleToggleCrate}
               />
+              </>
             ) : filteredItems.map(item => (
               <div
                 key={item.id}
@@ -1407,6 +1425,14 @@ export default function GameDataEditor() {
                     상자 삭제
                   </button>
                 </div>
+
+                {crateDraftNotes && crateDraftNotes.id === selectedCrateDetail.template.id && (
+                  <div id="crate-draft-notes" role="status" className="mb-6 p-4 rounded-lg border border-amber-700 bg-amber-950/40 text-sm text-amber-100 space-y-2">
+                    <p className="font-bold">공식 확률표에서 불러왔습니다. 아직 저장되지 않았습니다.</p>
+                    <p>가격과 판매 종료일은 확률표에 없습니다. 확인한 뒤 저장해 주세요.</p>
+                    {crateDraftNotes.warnings.length > 0 && <ul className="list-disc pl-5">{crateDraftNotes.warnings.map(text => <li key={text}>{text}</li>)}</ul>}
+                  </div>
+                )}
 
                 <form onSubmit={handleSave} className="space-y-8">
                   <div className="bg-[#1a1a1a] p-6 rounded-2xl border border-[#333] space-y-4">
