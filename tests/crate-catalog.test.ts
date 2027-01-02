@@ -3,6 +3,7 @@ import catalog431 from "../data/crates/pubg-43-1.json";
 import catalog432 from "../data/crates/pubg-43-2.json";
 import catalog441 from "../data/crates/pubg-44-1.json";
 import catalog442 from "../data/crates/pubg-44-2.json";
+import catalogCurtainCall from "../data/crates/pubg-2027-curtain-call.json";
 import { shouldShowcaseCard } from "../app/crates/CrateCards";
 import { buildCatalogSql, buildCraftingSql, itemKey, validateCatalog, verifyOfficialHtml, type CrateCatalog } from "../scripts/sync_crates";
 import { drawSingleItem } from "../lib/crateUtils";
@@ -32,6 +33,34 @@ it("THE SQUAD 화물은 멤버 세트 도안 6종에 축하 화면을 띄운다"
     "THE SQUAD 리즈 세트 도안",
     "THE SQUAD 이서 세트 도안",
   ]);
+});
+
+describe("2027 커튼콜 옵스큐라 카탈로그", () => {
+  const next = catalogCurtainCall as CrateCatalog;
+  const obscura = next.crates[0];
+
+  it("공식 62종과 판매 종료일을 담고 아이브 화물을 내린다", () => {
+    expect(() => validateCatalog(next)).not.toThrow();
+    expect(obscura).toMatchObject({ name: "옵스큐라 - 밀수품 상자", imageId: "14100083", type: "contraband", bonusCurrencyCode: "contraband_scrap", bonusQuantity: 10, endDate: "2027-02-03T09:00:00+09:00" });
+    expect(obscura.items).toHaveLength(62);
+    expect(obscura.items.find(item => item.name === "옵스큐라 - Mk12")).toMatchObject({ rarity: "LEGENDARY", probability: 0.006 });
+    const ive = catalog441.crates[0];
+    const sql = buildCatalogSql(next, "data/crates/pubg-2027-curtain-call.json");
+    expect(sql).toContain(`UPDATE public.crate_templates SET active=false\nWHERE id IN ('${ive.id}'::uuid);`);
+  });
+
+  it("레전더리와 얼티밋 9종에 축하 화면을 띄운다", () => {
+    const top = obscura.items.filter(item => ["LEGENDARY", "ULTIMATE"].includes(item.rarity));
+    expect(top).toHaveLength(9);
+    expect(obscura.items.filter(shouldShowcaseCard)).toEqual(top);
+  });
+
+  it("확률표에 남은 종료 상자는 공지 근거가 있을 때만 허용한다", () => {
+    const html = "<h2>아이브 화물</h2><table></table>";
+    const retired = next.retiredCrates![0];
+    expect(() => verifyOfficialHtml({ ...next, crates: [] }, html)).not.toThrow();
+    expect(() => verifyOfficialHtml({ ...next, crates: [], retiredCrates: [{ id: retired.id, name: retired.name }] }, html)).toThrow("still on the official page");
+  });
 });
 
 describe("PUBG #43.1 crate catalog", () => {

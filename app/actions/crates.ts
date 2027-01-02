@@ -161,7 +161,7 @@ export const getActiveCrates = unstable_cache(
 
     return result;
   },
-  ["active-crates-data", "pubg-44-2"],
+  ["active-crates-data", "pubg-2027-curtain-call"],
   {
     revalidate: 604800, // 7 days
     tags: ["crate-data"],
@@ -211,7 +211,7 @@ const loadCraftableItems = unstable_cache(
       };
     });
   },
-  ["craftable-items-data", "pubg-44-2"],
+  ["craftable-items-data", "pubg-2027-curtain-call"],
   {
     revalidate: 604800, // 7 days
     tags: ["crate-data"],

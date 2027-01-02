@@ -31,8 +31,9 @@ export interface CrateCatalog {
     endDate?: string;
     items: CatalogItem[];
   }[];
-  // 공식 확률표에서 빠져 판매가 끝난 상자. 구성품은 보존하고 노출만 끈다.
-  retiredCrates?: { id: string; name: string }[];
+  // 판매가 끝난 상자. 구성품은 보존하고 노출만 끈다.
+  // 공식 확률표에 아직 남아 있으면 판매 종료를 확인한 공지를 saleEndedSourceUrl에 적는다.
+  retiredCrates?: { id: string; name: string; saleEndedSourceUrl?: string }[];
   // 이벤트 토큰 특수 제작 목록. 시뮬레이터는 상자의 bonus_currency_code로 시즌을 찾는다.
   crafting?: {
     seasonKey: string;
@@ -143,7 +144,7 @@ export function verifyOfficialHtml(catalog: CrateCatalog, html: string) {
     });
   }
   for (const retired of catalog.retiredCrates ?? []) {
-    if (tables.has(retired.name)) throw new Error(`Retired crate is still on the official page: ${retired.name}`);
+    if (tables.has(retired.name) && !retired.saleEndedSourceUrl) throw new Error(`Retired crate is still on the official page: ${retired.name}`);
   }
 }
 
