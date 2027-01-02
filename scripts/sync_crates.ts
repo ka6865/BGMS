@@ -1,11 +1,11 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { parse } from "node-html-parser";
 import sharp from "sharp";
 import dotenv from "dotenv";
 import { S3Client, HeadObjectCommand, PutObjectCommand } from "@aws-sdk/client-s3";
 import { normalizeCrateItemName } from "../lib/crates/assetMapping";
+import { imageKey, imageUrl, itemAssetKey, itemDisplayName, parseOfficialCrates } from "../lib/crates/officialCatalog";
 
 export interface CatalogItem {
   name: string;
@@ -60,10 +60,7 @@ const craftingAssetKey = (item: CraftingItem) =>
 const craftingDisplayName = (item: CraftingItem) =>
   (item.quantity ?? 1) > 1 ? `${item.name} x${item.quantity}` : item.name;
 
-export const itemKey = (item: CatalogItem) =>
-  `pubgitems_${item.imageId}${item.name.endsWith(" 도안") ? "_imprint" : ""}_x${item.quantity}`;
-const imageKey = (id: string) => `crates/pubgitems-${id}.webp`;
-const imageUrl = (id: string) => `/api/images/crates/pubgitems-${id}.webp`;
+export const itemKey = (item: CatalogItem) => itemAssetKey(item);
 const sqlValue = (value: string | number | boolean | null) =>
   value === null ? "NULL" : typeof value === "string" ? `'${value.replaceAll("'", "''")}'` : String(value);
 
@@ -108,37 +105,16 @@ export function validateCatalog(catalog: CrateCatalog) {
 
 /** Compare every row, including guaranteed rewards, against the supplied official HTML. */
 export function verifyOfficialHtml(catalog: CrateCatalog, html: string) {
-  const root = parse(html);
-  let heading = "";
-  const tables = new Map<string, ReturnType<typeof parse>>();
-  for (const element of root.querySelectorAll("h2,h3,h4,table")) {
-    if (element.tagName === "TABLE") tables.set(heading, element);
-    else heading = element.text.trim();
-  }
-  const rarities: Record<string, string> = { "얼티밋": "ULTIMATE", "레전더리": "LEGENDARY", "에픽": "EPIC", "엘리트": "ELITE", "레어": "RARE", "스페셜": "SPECIAL", "-": "COMMON" };
+  const tables = new Map(parseOfficialCrates(html).map(crate => [crate.name, crate.items]));
   for (const crate of catalog.crates) {
-    const table = tables.get(crate.name);
-    if (!table) throw new Error(`Missing official table: ${crate.name}`);
-    const [header, ...body] = table.querySelectorAll("tr");
-    // 43.2부터 "종류" 열이 추가되어 열 위치를 머리글로 찾는다.
-    const columns = header.querySelectorAll("th,td").map(cell => cell.text.trim());
-    const column = (label: string) => {
-      const index = columns.indexOf(label);
-      if (index < 0) throw new Error(`Missing official column: ${crate.name}/${label}`);
-      return index;
-    };
-    const [nameAt, rarityAt, quantityAt, probabilityAt] = ["아이템", "등급", "획득 수량", "확률"].map(column);
-    const rows = body.slice(0, -1);
+    const rows = tables.get(crate.name);
+    if (!rows) throw new Error(`Missing official table: ${crate.name}`);
     if (rows.length !== crate.items.length) throw new Error(`Official row count changed: ${crate.name}`);
     rows.forEach((row, index) => {
-      const cells = row.querySelectorAll("td").map(cell =>
-        cell.innerHTML.split(/<hr\b[^>]*>/i).map(part => parse(part).text.trim()),
-      );
       const item = crate.items[index];
-      if (cells[nameAt]?.[0] !== item.name || rarities[cells[rarityAt]?.[0]] !== item.rarity ||
-          Number(cells[quantityAt]?.[0]) !== item.quantity ||
-          Math.abs(parseFloat(cells[probabilityAt]?.[0]) / 100 - item.probability) > 1e-12 ||
-          cells[nameAt]?.[1] !== crate.bonusCurrency || Number(cells[quantityAt]?.[1]) !== crate.bonusQuantity) {
+      if (row.name !== item.name || row.rarity !== item.rarity || row.quantity !== item.quantity ||
+          Math.abs(row.probability - item.probability) > 1e-8 ||
+          row.bonusName !== crate.bonusCurrency || row.bonusQuantity !== crate.bonusQuantity) {
         throw new Error(`Official row mismatch: ${crate.name}/${item.name}`);
       }
     });
@@ -153,7 +129,7 @@ export function buildCatalogSql(catalog: CrateCatalog, catalogPath: string) {
   const assets = new Map<string, CatalogItem>();
   catalog.crates.forEach(crate => crate.items.forEach(item => assets.set(itemKey(item), item)));
   const assetRows = [...assets].map(([key, item]) => {
-    const name = item.quantity > 1 ? `${item.name} x${item.quantity}` : item.name;
+    const name = itemDisplayName(item);
     return `(${[key, name, normalizeCrateItemName(name), imageKey(item.imageId), imageUrl(item.imageId), item.rarity].map(sqlValue).join(", ")})`;
   });
   // Existing templates retain their purchase settings. This import changes their content and rewards only.

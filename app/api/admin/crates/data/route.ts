@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { requireAdmin } from "@/lib/server/adminGuard";
 import { revalidateTag } from "next/cache";
 import { resolveCrateAssetFields } from "@/lib/crates/assetMapping";
+import { loadCrateDetail } from "@/lib/crates/adminCrateDetail";
 import { getProbabilityTotal, isCrateSaleEnded, isProbabilityComplete } from "@/lib/crates/saleStatus";
 
 const DROP_TYPES = ["base", "prime", "bonus"] as const;
@@ -117,43 +118,7 @@ export async function GET(request: Request) {
   try {
     // 특정 상자의 상세 구성품 목록 로드
     if (id) {
-      const { data: template, error: tErr } = await adminContext.supabaseAdmin
-        .from("crate_templates")
-        .select("*")
-        .eq("id", id)
-        .single();
-      
-      if (tErr || !template) {
-        throw new Error(tErr?.message || "상자 템플릿을 찾을 수 없습니다.");
-      }
-
-      // 사이트(app/actions/crates.ts)와 같은 관계 테이블을 읽는다.
-      const { data: relations, error: relationsError } = await adminContext.supabaseAdmin
-        .from("crate_item_relations")
-        .select("id, drop_type, probability, token_count, is_prime_parcel, is_extra_crate, crate_item_assets (id, asset_key, display_name, normalized_name, r2_key, image_url, rarity)")
-        .eq("crate_template_id", id)
-        .order("probability", { ascending: false });
-      if (relationsError) throw new Error(relationsError.message);
-
-      const pool = (dropType: DropType) => (relations || [])
-        .filter((relation: any) => relation.drop_type === dropType)
-        .map(({ crate_item_assets: asset, ...relation }: any) => ({
-          ...relation,
-          name: asset?.display_name || "",
-          rarity: asset?.rarity || null,
-          asset_id: asset?.id || null,
-          asset_key: asset?.asset_key || "",
-          normalized_name: asset?.normalized_name || "",
-          r2_key: asset?.r2_key || "",
-          image_url: asset?.image_url || "",
-        }));
-
-      return NextResponse.json({
-        template,
-        items: pool("base"),
-        prime_parcel_items: pool("prime"),
-        bonus_items: pool("bonus"),
-      });
+      return NextResponse.json(await loadCrateDetail(adminContext.supabaseAdmin, id));
     }
 
     // 전체 상자 템플릿 목록 로드
