@@ -2,6 +2,10 @@ import { NextResponse } from "next/server";
 import { requireAdmin } from "@/lib/server/adminGuard";
 import { revalidateTag } from "next/cache";
 import { resolveCrateAssetFields } from "@/lib/crates/assetMapping";
+import { getProbabilityTotal, isCrateSaleEnded, isProbabilityComplete } from "@/lib/crates/saleStatus";
+
+const DROP_TYPES = ["base", "prime", "bonus"] as const;
+type DropType = (typeof DROP_TYPES)[number];
 
 function buildAssetPayload(row: any) {
   const assetFields = resolveCrateAssetFields(row);
@@ -9,7 +13,7 @@ function buildAssetPayload(row: any) {
     ...assetFields,
     display_name: row.name,
     image_url: row.image_url || "",
-    aliases: [row.name].filter(Boolean),
+    ...(row.rarity ? { rarity: row.rarity } : {}),
   };
 }
 
@@ -38,64 +42,59 @@ function buildTemplatePayload(template: any, assetIdByKey = new Map<string, stri
   };
 }
 
-function buildCrateItemPayload(templateId: string, item: any, assetIdByKey = new Map<string, string>()) {
-  const assetFields = resolveCrateAssetFields(item);
+function buildRelationPayload(templateId: string, dropType: DropType, item: any, assetIdByKey: Map<string, string>) {
   return {
-    ...assetFields,
-    asset_id: assetIdByKey.get(assetFields.asset_key) || item.asset_id || null,
     crate_template_id: templateId,
-    name: item.name,
-    rarity: item.rarity,
-    probability: Number(item.probability),
-    image_url: item.image_url || "",
-    is_prime_parcel: item.is_prime_parcel === true || item.is_prime_parcel === "true",
-    token_count: Number(item.token_count || 0)
-  };
-}
-
-function buildPrimeItemPayload(templateId: string, item: any, assetIdByKey = new Map<string, string>()) {
-  const assetFields = resolveCrateAssetFields(item);
-  return {
-    ...assetFields,
-    asset_id: assetIdByKey.get(assetFields.asset_key) || item.asset_id || null,
-    crate_template_id: templateId,
-    name: item.name,
-    rarity: item.rarity,
-    probability: Number(item.probability),
-    image_url: item.image_url || ""
-  };
-}
-
-function buildBonusItemPayload(templateId: string, item: any, assetIdByKey = new Map<string, string>()) {
-  const assetFields = resolveCrateAssetFields(item);
-  return {
-    ...assetFields,
-    asset_id: assetIdByKey.get(assetFields.asset_key) || item.asset_id || null,
-    crate_template_id: templateId,
-    name: item.name,
+    asset_id: assetIdByKey.get(resolveCrateAssetFields(item).asset_key),
+    drop_type: dropType,
     probability: Number(item.probability),
     token_count: Number(item.token_count || 0),
     is_prime_parcel: item.is_prime_parcel === true || item.is_prime_parcel === "true",
     is_extra_crate: item.is_extra_crate === true || item.is_extra_crate === "true",
-    image_url: item.image_url || ""
   };
+}
+
+/** 저장 전에 걸러야 할 입력 오류를 관리자에게 보여줄 문장으로 돌려준다. */
+function findCrateInputError(template: any, pools: Record<DropType, any[]>) {
+  if (template.type !== "contraband" && template.type !== "loot_crate") return "상자 종류가 올바르지 않습니다.";
+  if (template.end_date && Number.isNaN(Date.parse(template.end_date))) return "판매 종료일이 올바르지 않습니다.";
+  for (const dropType of DROP_TYPES) {
+    const keys = new Set<string>();
+    for (const item of pools[dropType]) {
+      if (!item?.name) return "이름이 없는 구성품이 있습니다.";
+      const probability = Number(item.probability);
+      if (!(probability > 0 && probability <= 1)) return `${item.name}의 확률은 0보다 크고 1 이하여야 합니다.`;
+      const key = resolveCrateAssetFields(item).asset_key;
+      if (!key) return `${item.name}의 이미지 키를 만들 수 없습니다.`;
+      if (keys.has(key)) return `${item.name}와 같은 구성품이 이미 있습니다.`;
+      keys.add(key);
+    }
+  }
+  const active = template.active === true || template.active === "true";
+  return active ? findProbabilityError(pools.base) : null;
+}
+
+function findProbabilityError(items: { probability: number | string }[]) {
+  const total = getProbabilityTotal(items);
+  return isProbabilityComplete(total) ? null : `기본 구성품 확률 합계가 ${(total * 100).toFixed(4)}%입니다. 상점에 노출하려면 100%여야 합니다.`;
 }
 
 async function upsertCrateAssets(supabaseAdmin: any, rows: any[]) {
   const assetsByKey = new Map<string, ReturnType<typeof buildAssetPayload>>();
   rows.forEach((row) => {
     const asset = buildAssetPayload(row);
-    if (asset.asset_key) assetsByKey.set(asset.asset_key, asset);
+    if (asset.asset_key) assetsByKey.set(asset.asset_key, { ...assetsByKey.get(asset.asset_key), ...asset });
   });
 
   const assets = Array.from(assetsByKey.values());
   if (assets.length === 0) return new Map<string, string>();
 
-  const { error } = await supabaseAdmin
-    .from("crate_item_assets")
-    .upsert(assets, { onConflict: "asset_key" });
-
-  if (error) throw new Error(`아이템 이미지 매핑 저장 실패: ${error.message}`);
+  // 등급이 없는 행과 섞어 보내면 다른 상자와 함께 쓰는 아이템의 등급이 null로 덮인다.
+  for (const group of [assets.filter((asset) => "rarity" in asset), assets.filter((asset) => !("rarity" in asset))]) {
+    if (group.length === 0) continue;
+    const { error } = await supabaseAdmin.from("crate_item_assets").upsert(group, { onConflict: "asset_key" });
+    if (error) throw new Error(`아이템 이미지 매핑 저장 실패: ${error.message}`);
+  }
 
   const { data, error: selectError } = await supabaseAdmin
     .from("crate_item_assets")
@@ -128,32 +127,32 @@ export async function GET(request: Request) {
         throw new Error(tErr?.message || "상자 템플릿을 찾을 수 없습니다.");
       }
 
-      // 1차 구성품 조회
-      const { data: items } = await adminContext.supabaseAdmin
-        .from("crate_items")
-        .select("*")
+      // 사이트(app/actions/crates.ts)와 같은 관계 테이블을 읽는다.
+      const { data: relations, error: relationsError } = await adminContext.supabaseAdmin
+        .from("crate_item_relations")
+        .select("id, drop_type, probability, token_count, is_prime_parcel, is_extra_crate, crate_item_assets (id, asset_key, display_name, normalized_name, r2_key, image_url, rarity)")
         .eq("crate_template_id", id)
         .order("probability", { ascending: false });
+      if (relationsError) throw new Error(relationsError.message);
 
-      // 2차 최고급 꾸러미 구성품 조회
-      const { data: primeItems } = await adminContext.supabaseAdmin
-        .from("prime_parcel_items")
-        .select("*")
-        .eq("crate_template_id", id)
-        .order("probability", { ascending: false });
-
-      // 보너스 아이템 조회
-      const { data: bonusItems } = await adminContext.supabaseAdmin
-        .from("bonus_items")
-        .select("*")
-        .eq("crate_template_id", id)
-        .order("probability", { ascending: false });
+      const pool = (dropType: DropType) => (relations || [])
+        .filter((relation: any) => relation.drop_type === dropType)
+        .map(({ crate_item_assets: asset, ...relation }: any) => ({
+          ...relation,
+          name: asset?.display_name || "",
+          rarity: asset?.rarity || null,
+          asset_id: asset?.id || null,
+          asset_key: asset?.asset_key || "",
+          normalized_name: asset?.normalized_name || "",
+          r2_key: asset?.r2_key || "",
+          image_url: asset?.image_url || "",
+        }));
 
       return NextResponse.json({
         template,
-        items: items || [],
-        prime_parcel_items: primeItems || [],
-        bonus_items: bonusItems || []
+        items: pool("base"),
+        prime_parcel_items: pool("prime"),
+        bonus_items: pool("bonus"),
       });
     }
 
@@ -187,13 +186,18 @@ export async function POST(request: Request) {
     }
 
     const templateId = template.id;
+    const pools: Record<DropType, any[]> = {
+      base: items || [],
+      prime: template.type === "loot_crate" ? prime_parcel_items || [] : [],
+      bonus: bonus_items || [],
+    };
+    const inputError = findCrateInputError(template, pools);
+    if (inputError) return NextResponse.json({ error: inputError }, { status: 400 });
 
     // A. 상자 템플릿 정보 저장
     const assetIdByKey = await upsertCrateAssets(adminContext.supabaseAdmin, [
       template,
-      ...(items || []),
-      ...(prime_parcel_items || []),
-      ...(bonus_items || []),
+      ...DROP_TYPES.flatMap((dropType) => pools[dropType]),
     ]);
     const templatePayload = buildTemplatePayload(template, assetIdByKey);
 
@@ -203,55 +207,27 @@ export async function POST(request: Request) {
 
     if (tErr) throw new Error(`상자 정보 저장 실패: ${tErr.message}`);
 
-    // B. 1차 구성품 (crate_items) 동기화 (기존 데이터 일괄 삭제 후 새 데이터 Insert)
-    await adminContext.supabaseAdmin
-      .from("crate_items")
-      .delete()
-      .eq("crate_template_id", templateId);
+    // B. 구성품 저장. 중간에 실패해도 기존 구성이 사라지지 않도록 먼저 저장하고, 빠진 항목만 나중에 지운다.
+    for (const dropType of DROP_TYPES) {
+      const relations = pools[dropType].map((item) => buildRelationPayload(templateId, dropType, item, assetIdByKey));
+      if (relations.length > 0) {
+        const { error } = await adminContext.supabaseAdmin
+          .from("crate_item_relations")
+          .upsert(relations, { onConflict: "crate_template_id,asset_id,drop_type" });
+        if (error) throw new Error(`구성품 저장 실패(${dropType}): ${error.message}`);
+      }
 
-    if (items && items.length > 0) {
-      const itemsToInsert = items.map((item: any) => buildCrateItemPayload(templateId, item, assetIdByKey));
-
-      const { error: itemsErr } = await adminContext.supabaseAdmin
-        .from("crate_items")
-        .insert(itemsToInsert);
-      
-      if (itemsErr) throw new Error(`1차 구성품 저장 실패: ${itemsErr.message}`);
+      let obsolete = adminContext.supabaseAdmin
+        .from("crate_item_relations")
+        .delete()
+        .eq("crate_template_id", templateId)
+        .eq("drop_type", dropType);
+      if (relations.length > 0) obsolete = obsolete.not("asset_id", "in", `(${relations.map((relation) => relation.asset_id).join(",")})`);
+      const { error: deleteError } = await obsolete;
+      if (deleteError) throw new Error(`빠진 구성품 정리 실패(${dropType}): ${deleteError.message}`);
     }
 
-    // C. 2차 최고급 꾸러미 (prime_parcel_items) 동기화 (전리품 상자일 때만 수행)
-    await adminContext.supabaseAdmin
-      .from("prime_parcel_items")
-      .delete()
-      .eq("crate_template_id", templateId);
-
-    if (template.type === "loot_crate" && prime_parcel_items && prime_parcel_items.length > 0) {
-      const primeToInsert = prime_parcel_items.map((pItem: any) => buildPrimeItemPayload(templateId, pItem, assetIdByKey));
-
-      const { error: primeErr } = await adminContext.supabaseAdmin
-        .from("prime_parcel_items")
-        .insert(primeToInsert);
-
-      if (primeErr) throw new Error(`최고급 꾸러미 구성품 저장 실패: ${primeErr.message}`);
-    }
-
-    // D. 보너스 구성품 (bonus_items) 동기화
-    await adminContext.supabaseAdmin
-      .from("bonus_items")
-      .delete()
-      .eq("crate_template_id", templateId);
-
-    if (bonus_items && bonus_items.length > 0) {
-      const bonusToInsert = bonus_items.map((bItem: any) => buildBonusItemPayload(templateId, bItem, assetIdByKey));
-
-      const { error: bonusErr } = await adminContext.supabaseAdmin
-        .from("bonus_items")
-        .insert(bonusToInsert);
-
-      if (bonusErr) throw new Error(`보너스 구성품 저장 실패: ${bonusErr.message}`);
-    }
-
-    // E. Next.js ISR 캐시 강제 만료 처리
+    // C. Next.js ISR 캐시 강제 만료 처리
     revalidateTag("crate-data", "max");
 
     return NextResponse.json({ success: true, id: templateId });
@@ -262,7 +238,43 @@ export async function POST(request: Request) {
   }
 }
 
-// 3. DELETE: 은신처 상자 삭제 (ON DELETE CASCADE로 하위 데이터는 자동 제거됨)
+// 3. PATCH: 구성품을 건드리지 않고 노출만 켜고 끈다.
+export async function PATCH(request: Request) {
+  const adminContext = await requireAdmin();
+  if (!adminContext.ok) return adminContext.error;
+
+  try {
+    const { id, active } = await request.json().catch(() => ({}));
+    if (typeof id !== "string" || !id || typeof active !== "boolean") {
+      return NextResponse.json({ error: "상자 ID와 노출 여부가 필요합니다." }, { status: 400 });
+    }
+
+    if (active) {
+      const { data: crate, error } = await adminContext.supabaseAdmin
+        .from("crate_templates")
+        .select("end_date, crate_item_relations (drop_type, probability)")
+        .eq("id", id)
+        .single();
+      if (error || !crate) throw new Error(error?.message || "상자를 찾을 수 없습니다.");
+      if (isCrateSaleEnded(crate.end_date)) {
+        return NextResponse.json({ error: "판매 종료일이 지났습니다. 종료일을 먼저 바꿔 주세요." }, { status: 400 });
+      }
+      const probabilityError = findProbabilityError(crate.crate_item_relations.filter((relation: any) => relation.drop_type === "base"));
+      if (probabilityError) return NextResponse.json({ error: probabilityError }, { status: 400 });
+    }
+
+    const { error } = await adminContext.supabaseAdmin.from("crate_templates").update({ active }).eq("id", id);
+    if (error) throw new Error(error.message);
+
+    revalidateTag("crate-data", "max");
+    return NextResponse.json({ success: true });
+  } catch (error: any) {
+    console.error("Crates visibility error:", error?.message || error);
+    return NextResponse.json({ error: "노출 상태를 바꾸지 못했습니다." }, { status: 500 });
+  }
+}
+
+// 4. DELETE: 은신처 상자 삭제 (ON DELETE CASCADE로 하위 데이터는 자동 제거됨)
 export async function DELETE(request: Request) {
   const adminContext = await requireAdmin();
   if (!adminContext.ok) return adminContext.error;

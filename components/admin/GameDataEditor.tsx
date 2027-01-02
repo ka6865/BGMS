@@ -9,6 +9,8 @@ import { toast } from "sonner";
 import { ItemCategory, GameItem, Vehicle, Weapon } from "@/types/game-data";
 import ConfirmModal from "@/components/common/ConfirmModal";
 import { resolveCrateAssetFields } from "@/lib/crates/assetMapping";
+import { fromKstInputValue, getProbabilityTotal, isCrateSaleEnded, isProbabilityComplete, toKstInputValue } from "@/lib/crates/saleStatus";
+import CrateSaleList, { type CrateListItem } from "@/components/admin/CrateSaleList";
 import WeaponPatchReview from "@/components/admin/WeaponPatchReview";
 import { AdminUserCommandCenter } from "@/components/admin/AdminUserCommandCenter";
 
@@ -245,6 +247,38 @@ export default function GameDataEditor() {
     bonus_items: any[];
   } | null>(null);
   const [crateEditorTab, setCrateEditorTab] = useState<"items" | "prime" | "bonus">("items");
+
+  const [pendingCrateId, setPendingCrateId] = useState<string | null>(null);
+  const crateProbabilityTotal = getProbabilityTotal(selectedCrateDetail?.items ?? []);
+
+  const handleToggleCrate = async (crate: CrateListItem) => {
+    const active = !crate.active;
+    setPendingCrateId(crate.id);
+    try {
+      const { data: { session } } = await supabase.auth.getSession();
+      const response = await fetch("/api/admin/crates/data", {
+        method: "PATCH",
+        headers: {
+          "Content-Type": "application/json",
+          "Authorization": `Bearer ${session?.access_token}`
+        },
+        body: JSON.stringify({ id: crate.id, active })
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || "노출 상태를 바꾸지 못했습니다.");
+
+      // 편집 중인 다른 값은 그대로 두고 노출 상태만 맞춘다.
+      setItems(current => current.map(item => item.id === crate.id ? { ...item, active } : item));
+      setSelectedCrateDetail(current => current?.template.id === crate.id
+        ? { ...current, template: { ...current.template, active } }
+        : current);
+      toast.success(`${crate.name}: ${active ? "상점에 올렸습니다." : "상점에서 내렸습니다."}`);
+    } catch (err: any) {
+      toast.error(err.message);
+    } finally {
+      setPendingCrateId(null);
+    }
+  };
 
   const getCrateUploadSource = (
     target: "template" | "items" | "prime" | "bonus",
@@ -701,7 +735,7 @@ export default function GameDataEditor() {
           bonus_amount_bundle: 10,
           image_url: "",
           description: "",
-          active: true,
+          active: false,
           end_date: ""
         },
         items: [],
@@ -869,15 +903,21 @@ export default function GameDataEditor() {
             </button>
           </div>
           <div className="flex-1 overflow-y-auto">
-            {filteredItems.map(item => (
+            {activeCategory === "crates" ? (
+              <CrateSaleList
+                crates={filteredItems}
+                selectedId={selectedItem?.id}
+                pendingId={pendingCrateId}
+                onSelect={async (crate) => {
+                  setSelectedItem(crate);
+                  await fetchCrateDetail(crate.id);
+                }}
+                onToggle={handleToggleCrate}
+              />
+            ) : filteredItems.map(item => (
               <div
                 key={item.id}
-                onClick={async () => {
-                  setSelectedItem(item);
-                  if (activeCategory === "crates") {
-                    await fetchCrateDetail(item.id);
-                  }
-                }}
+                onClick={() => setSelectedItem(item)}
                 className={`p-4 border-b border-[#222] cursor-pointer transition-colors hover:bg-[#1a1a1a] ${
                   selectedItem?.id === item.id 
                     ? "bg-[#1a1a1a] border-l-4 border-l-[#F2A900]" 
@@ -1462,6 +1502,9 @@ export default function GameDataEditor() {
                           <option value="">없음 (비활성화)</option>
                           <option value="blackmarket_ticket">2026 블랙 마켓 티켓 (blackmarket_ticket)</option>
                           <option value="contraband_coupon">밀수품 쿠폰 (contraband_coupon)</option>
+                          {selectedCrateDetail.template.ticket_currency_code && !["blackmarket_ticket", "contraband_coupon"].includes(selectedCrateDetail.template.ticket_currency_code) && (
+                            <option value={selectedCrateDetail.template.ticket_currency_code}>{selectedCrateDetail.template.ticket_currency_code}</option>
+                          )}
                         </select>
                       </div>
                       <div>
@@ -1501,6 +1544,9 @@ export default function GameDataEditor() {
                           <option value="">없음 (비활성화)</option>
                           <option value="blackmarket_token">2026 블랙 마켓 토큰 (blackmarket_token)</option>
                           <option value="contraband_scrap">밀수품 스크랩 (contraband_scrap)</option>
+                          {selectedCrateDetail.template.bonus_currency_code && !["blackmarket_token", "contraband_scrap"].includes(selectedCrateDetail.template.bonus_currency_code) && (
+                            <option value={selectedCrateDetail.template.bonus_currency_code}>{selectedCrateDetail.template.bonus_currency_code}</option>
+                          )}
                         </select>
                       </div>
                       <div>
@@ -1527,20 +1573,26 @@ export default function GameDataEditor() {
                           className="w-full bg-[#111] border border-[#333] rounded px-4 py-2.5 text-sm focus:outline-none focus:border-[#F2A900]"
                         />
                       </div>
-                      <div className="col-span-2">
-                        <label className="block text-xs font-bold text-gray-500 mb-2">판매 종료일 (타임스탬프: YYYY-MM-DD HH:MM:SS+09)</label>
+                      <div className="md:col-span-2">
+                        <label htmlFor="crate-end-date" className="block text-xs font-bold text-gray-400 mb-2">판매 종료일 (한국 시간)</label>
                         <input
-                          type="text"
-                          placeholder="예: 2026-06-17 09:00:00+09"
-                          value={selectedCrateDetail.template.end_date || ""}
+                          id="crate-end-date"
+                          type="datetime-local"
+                          aria-describedby="crate-end-date-help"
+                          value={toKstInputValue(selectedCrateDetail.template.end_date)}
                           onChange={(e) => setSelectedCrateDetail({
                             ...selectedCrateDetail,
-                            template: { ...selectedCrateDetail.template, end_date: e.target.value }
+                            template: { ...selectedCrateDetail.template, end_date: fromKstInputValue(e.target.value) }
                           })}
-                          className="w-full bg-[#111] border border-[#333] rounded px-4 py-2.5 text-sm focus:outline-none focus:border-[#F2A900]"
+                          className="[color-scheme:dark] w-full bg-[#111] border border-[#333] rounded px-4 py-2.5 text-sm focus:outline-none focus:border-[#F2A900]"
                         />
+                        <p id="crate-end-date-help" className="mt-2 text-xs text-gray-400">
+                          {isCrateSaleEnded(selectedCrateDetail.template.end_date)
+                            ? "종료일이 지나 사이트에서 숨겨집니다."
+                            : "이 시각이 지나면 10분 안에 사이트에서 자동으로 숨겨집니다. 비워 두면 직접 내릴 때까지 보입니다."}
+                        </p>
                       </div>
-                      <div className="col-span-2">
+                      <div className="md:col-span-2">
                         <label className="block text-xs font-bold text-gray-500 mb-2">상자 설명</label>
                         <textarea
                           rows={2}
@@ -1552,7 +1604,7 @@ export default function GameDataEditor() {
                           className="w-full bg-[#111] border border-[#333] rounded px-4 py-2.5 text-sm focus:outline-none focus:border-[#F2A900] resize-none"
                         />
                       </div>
-                      <div className="col-span-2">
+                      <div className="md:col-span-2">
                         <label className="block text-xs font-bold text-gray-500 mb-2">상자 이미지 및 R2 업로드</label>
                         <div className="flex gap-2">
                           <input
@@ -1580,7 +1632,7 @@ export default function GameDataEditor() {
                           </div>
                         </div>
                       </div>
-                      <div className="col-span-2 pt-2">
+                      <div className="md:col-span-2 pt-2">
                         <label className="flex items-center gap-2 cursor-pointer">
                           <input
                             type="checkbox"
@@ -1650,6 +1702,12 @@ export default function GameDataEditor() {
                       </button>
                     </div>
 
+                    <p className={`text-xs font-bold ${isProbabilityComplete(crateProbabilityTotal) ? "text-emerald-300" : "text-red-300"}`}>
+                      1차 구성품 확률 합계 {(crateProbabilityTotal * 100).toFixed(4)}%
+                      {!isProbabilityComplete(crateProbabilityTotal) && " · 상점에 노출하려면 100%여야 합니다."}
+                    </p>
+                    <p className="text-xs text-gray-400">아이템 이름, 등급, 이미지는 같은 아이템을 쓰는 다른 상자에도 함께 반영됩니다.</p>
+
                     <div className="space-y-4 max-h-[400px] overflow-y-auto pr-1">
                       {crateEditorTab === "items" && (
                         <div className="space-y-3">
@@ -1690,7 +1748,7 @@ export default function GameDataEditor() {
                                     }}
                                     className="w-full bg-[#1c1c1c] border border-[#333] rounded px-3 py-1.5 text-xs text-slate-200"
                                   >
-                                    {["ULTIMATE", "LEGENDARY", "EPIC", "RARE"].map(r => (
+                                    {["ULTIMATE", "LEGENDARY", "EPIC", "ELITE", "RARE", "SPECIAL", "COMMON"].map(r => (
                                       <option key={r} value={r}>{r}</option>
                                     ))}
                                   </select>
@@ -1812,7 +1870,7 @@ export default function GameDataEditor() {
                                     }}
                                     className="w-full bg-[#1c1c1c] border border-[#333] rounded px-3 py-1.5 text-xs text-slate-200"
                                   >
-                                    {["ULTIMATE", "LEGENDARY", "EPIC", "RARE"].map(r => (
+                                    {["ULTIMATE", "LEGENDARY", "EPIC", "ELITE", "RARE", "SPECIAL", "COMMON"].map(r => (
                                       <option key={r} value={r}>{r}</option>
                                     ))}
                                   </select>
