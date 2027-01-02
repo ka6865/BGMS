@@ -3,6 +3,7 @@ import { createElement } from "react";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { crowdedErangel, markerDb } from "./helpers/markerDb";
+import { imageMeters, project } from "@/utils/coordinate";
 
 const h = vi.hoisted(() => ({ db: null as any, markers: new Map<string, any>(), click: null as any, toast: { error: vi.fn(), success: vi.fn(), warning: vi.fn() } }));
 vi.mock("react-leaflet", () => {
@@ -27,6 +28,8 @@ vi.mock("@/lib/supabase", () => ({ supabase: {
 import MapEditor from "@/components/map/MapEditor";
 
 vi.stubGlobal("scrollTo", vi.fn());
+const api = vi.fn(async (_url: string): Promise<Response> => Response.json(null));
+vi.stubGlobal("fetch", api);
 afterEach(() => { cleanup(); h.markers.clear(); vi.clearAllMocks(); });
 const shown = () => [...document.querySelectorAll("[data-marker]")].map(e => e.getAttribute("data-marker"));
 const state = () => JSON.parse(localStorage.getItem("pubg-vehicles")!).map((v: any) => [v.id, v.x, v.y]);
@@ -43,7 +46,7 @@ async function importGarage() {
   await screen.findByText("취소");
 }
 async function save() {
-  fireEvent.click(screen.getByText("서버에 최종 저장"));
+  fireEvent.click(screen.getByText("지도에 저장하기"));
   fireEvent.click(await screen.findByText("저장"));
 }
 
@@ -112,4 +115,61 @@ it("이동 저장이 실패한 뒤 새 마커를 지우고 다시 저장하면 �
   await save();
   await waitFor(() => expect(h.toast.success).toHaveBeenCalled());
   expect(h.db.rows.map((r: any) => [r.id, r.x])).toEqual([[101001, 4696]]);
+});
+
+const spawnPoint = (x: number, y: number, matches: number) => ({ kind: "Esports", x, y, matches, spreadM: 0, vehicles: {} });
+const tile = (x: number, y: number) => project({ x, y }, imageMeters("Erangel"));
+async function openReview() {
+  api.mockResolvedValueOnce(Response.json({ matches: 80, minMatches: 3, from: "2026-12-29", to: "2026-12-30",
+    points: [spawnPoint(1000, 1000, 19), spawnPoint(3000, 3000, 7), spawnPoint(5000, 5000, 14)] }));
+  const [y, x] = tile(5020, 5000);
+  await open([{ id: 102001, type: "Esports", name: "E", x: Math.round(x), y: Math.round(y) }]);
+  fireEvent.click(await screen.findByRole("button", { name: /자동 수집 검토 ?3/ }));
+}
+
+it("자동 수집 위치를 차례로 승인해 저장하고 검토 중 지도 누르기로 마커가 생기지 않는다", async () => {
+  await openReview();
+  fireEvent.click(screen.getByText("19경기에서 확인"));
+  act(() => h.click({ latlng: { lat: 5, lng: 5 } }));
+  fireEvent.click(screen.getByText("여기에 추가"));
+  // 승인하면 다음 항목 카드로 넘어간다.
+  expect(screen.getByLabelText("자동 수집 항목").textContent).toContain("7경기에서 확인");
+  fireEvent.click(screen.getByText("여기에 추가"));
+  expect(screen.queryByLabelText("자동 수집 항목")).toBeNull();
+  fireEvent.click(screen.getByText("위치 차이 1"));
+  fireEvent.click(screen.getByText("14경기에서 확인 · 20m 차이"));
+  fireEvent.click(screen.getByText("이 위치로 옮기기"));
+  expect(screen.getByText("저장 전 변경: 추가 2 · 이동 1")).toBeTruthy();
+  expect(h.db.writes).toEqual([]);
+  await save();
+  await waitFor(() => expect(h.toast.success).toHaveBeenCalled());
+  const round = (x: number, y: number) => tile(x, y).map(Math.round);
+  expect(h.db.rows.map((r: any) => [r.id, r.y, r.x])).toEqual([[102001, ...round(5000, 5000)], [102002, ...round(1000, 1000)], [102003, ...round(3000, 3000)]]);
+  await screen.findByText("마커 3개 · 바뀐 내용 없음");
+});
+
+it("확실한 위치를 한 번에 적용한 뒤 되돌리거나 맵을 바꿀 때 확인하고 버린다", async () => {
+  await openReview();
+  // 7경기만 확인된 곳은 남겨 두고 추가와 이동을 함께 적용한다.
+  fireEvent.click(screen.getByText("확실한 2곳 한 번에 적용"));
+  expect(screen.getByText("저장 전 변경: 추가 1 · 이동 1")).toBeTruthy();
+  expect(shown()).toEqual([tile(5000, 5000).join(), tile(1000, 1000).join()]);
+  expect(screen.getByText("빠진 위치 1")).toBeTruthy();
+  fireEvent.click(screen.getByText("미라마"));
+  fireEvent.click(screen.getByText("계속 편집"));
+  expect(shown()).toHaveLength(2);
+  fireEvent.click(screen.getByText("되돌리기"));
+  fireEvent.click(screen.getByText("변경 버리기"));
+  expect(shown()).toHaveLength(1);
+  expect(screen.getByText("빠진 위치 2")).toBeTruthy();
+  expect(h.db.writes).toEqual([]);
+});
+
+it("수집 결과가 없거나 조회에 실패해도 편집을 막지 않고 구분해 알린다", async () => {
+  api.mockResolvedValueOnce(Response.json({}, { status: 503 }));
+  await open([{ id: 102001, type: "Esports", name: "E", x: 1, y: 1 }]);
+  fireEvent.click(screen.getByText("자동 수집 검토"));
+  expect(await screen.findByRole("alert")).toBeTruthy();
+  fireEvent.click(screen.getByText("다시 불러오기"));
+  expect(await screen.findByText(/아직 모인 경기 기록이 없습니다/)).toBeTruthy();
 });

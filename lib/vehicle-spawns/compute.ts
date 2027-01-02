@@ -16,6 +16,8 @@ const DRIFT_SPEED = 50;
 export const CLUSTER_METERS = 5;
 /** 마커와 같은 곳으로 보는 거리 */
 export const MARKER_METERS = 50;
+// 고정 글라이더는 맵마다 두 곳뿐이라 마커가 멀리 어긋나 있어도 같은 것으로 짝짓는다.
+const FIXED_GLIDER_METERS = 200;
 
 /**
  * 원본에 차량 고유 ID가 없어, 같은 차종이 30m 안에서 먼저 쓰인 적이 없는 탑승만 첫 탑승으로 본다.
@@ -46,7 +48,8 @@ export function firstRides(events: readonly any[]): FirstRide[] {
 /** 차종 코드를 지도 마커 유형으로 나눈다. 전용 마커가 없는 일반 차량은 Land로 둔다. */
 export function vehicleKind(id: string): string {
   const key = id.toLowerCase();
-  if (key.includes("glider")) return "Glider";
+  // 초록 글라이더는 모든 맵에서 정해진 자리에만 나왔다.
+  if (key.includes("glider")) return key.includes("green") ? "EsportsGlider" : "Glider";
   if (/pg117|aquarail|boat/.test(key)) return "Boat";
   if (key.includes("snowmobile")) return "Snowmobile";
   if (key.includes("porter")) return "Porter";
@@ -65,10 +68,13 @@ export function spawnPoints(matches: readonly SpawnMatch[], minMatches: number):
   const byKind = new Map<string, (FirstRide & { match: number })[]>();
   matches.forEach(({ rides }, match) => rides.forEach(r => {
     const kind = vehicleKind(r.vehicle);
-    byKind.set(kind, [...(byKind.get(kind) ?? []), { ...r, match }]);
+    const rows = byKind.get(kind) ?? [];
+    rows.push({ ...r, match });
+    byKind.set(kind, rows);
   }));
   const points: SpawnPoint[] = [];
   for (const [kind, all] of byKind) {
+    // shortcut: 모든 쌍을 비교해 2주치(약 1.3만 경기)에 30초쯤 걸린다. 기간을 늘리면 격자로 나눈다.
     const near = (p: { x: number; y: number }, from: typeof all) => from.filter(r => Math.hypot(r.x - p.x, r.y - p.y) <= CLUSTER_METERS);
     const count = (from: typeof all) => new Set(from.map(r => r.match)).size;
     const free = new Set(all);
@@ -88,31 +94,66 @@ export function spawnPoints(matches: readonly SpawnMatch[], minMatches: number):
 
 // 경찰차는 전용 차종 코드가 확인되지 않아 비교하지 않는다. 대회용 보트는 원본 차종으로 일반 보트와 구분되지 않는다. 차고는 건물이라 일반 차량 위치로 간접 비교한다.
 const MARKER_KINDS: Record<string, string[]> = {
-  Garage: ["Land"], Esports: ["Esports"], Boat: ["Boat"], EsportsBoat: ["Boat"], Glider: ["Glider"], Porter: ["Porter"],
+  Garage: ["Land"], Esports: ["Esports"], Boat: ["Boat"], EsportsBoat: ["Boat"], Glider: ["Glider"], EsportsGlider: ["EsportsGlider"], Porter: ["Porter"],
   GoldenMirado: ["GoldenMirado"], EsportsMirado: ["EsportsMirado"], EsportsPickup: ["EsportsPickup"],
   Snowmobile: ["Snowmobile"],
 };
 
-/** 관측이 없다는 결과는 아무도 타지 않았다는 뜻일 수 있어 마커 오류의 증거로 쓰지 않는다. */
+/**
+ * 관측 지점 하나는 가장 가까운 마커 하나와만 짝짓고, 짝지은 지점의 위치만 돌려준다.
+ * 관측이 없다는 결과는 아무도 타지 않았다는 뜻일 수 있어 마커 오류의 증거로 쓰지 않는다.
+ */
 export function compareMarkers(map: string, markers: readonly SpawnMarker[], points: readonly SpawnPoint[]) {
   const unit = imageMeters(map);
   const placed = points.map(point => {
     const [lat, lng] = project(point, unit);
     return { ...point, tileX: lng, tileY: lat };
   });
-  const matched = new Set<SpawnPoint>();
-  const rows = markers.filter(m => MARKER_KINDS[m.type]).map(m => {
-    let best: typeof placed[number] | undefined, meters = Infinity;
-    for (const p of placed) {
-      if (!MARKER_KINDS[m.type].includes(p.kind)) continue;
-      const d = Math.hypot(p.tileX - m.x, p.tileY - m.y) * unit;
-      if (d <= MARKER_METERS) matched.add(p);
-      if (d < meters) { best = p; meters = d; }
-    }
-    const seen = best && meters <= MARKER_METERS;
-    return { id: m.id, type: m.type, name: m.name, x: m.x, y: m.y, seen: !!seen, nearestM: best ? meters : null,
-      ...(seen && { matches: best!.matches, tileX: best!.tileX, tileY: best!.tileY }) };
+  const compared = markers.filter(m => MARKER_KINDS[m.type]);
+  const pairs = compared.flatMap(m => placed.filter(p => MARKER_KINDS[m.type].includes(p.kind))
+    .map(p => ({ m, p, meters: Math.hypot(p.tileX - m.x, p.tileY - m.y) * unit }))).sort((a, b) => a.meters - b.meters);
+  const nearest = new Map<number, number>(), match = new Map<number, typeof placed[number]>();
+  const covered = new Set<SpawnPoint>();
+  for (const { m, p, meters } of pairs) {
+    if (!nearest.has(m.id)) nearest.set(m.id, meters);
+    // 물결에 떠밀려 둘로 나뉜 보트 지점을 새 위치로 세지 않는다.
+    if (meters <= CLUSTER_METERS * 2 && match.has(m.id)) covered.add(p);
+    if (meters > reach(m.type) || match.has(m.id) || covered.has(p)) continue;
+    match.set(m.id, p);
+    covered.add(p);
+  }
+  const rows = compared.map(m => {
+    const p = match.get(m.id), nearestM = nearest.get(m.id) ?? null;
+    return { id: m.id, type: m.type, name: m.name, x: m.x, y: m.y, seen: nearestM !== null && nearestM <= reach(m.type), nearestM,
+      ...(p && { matches: p.matches, tileX: p.tileX, tileY: p.tileY }) };
   });
   // 일반 차량은 지점마다 마커를 두지 않으므로 빠진 마커 후보에서 제외한다.
-  return { markers: rows, missing: placed.filter(p => p.kind !== "Land" && !matched.has(p)) };
+  return { markers: rows, missing: placed.filter(p => p.kind !== "Land" && !covered.has(p)) };
 }
+
+const reach = (type: string) => type === "EsportsGlider" ? FIXED_GLIDER_METERS : MARKER_METERS;
+
+/** x, y는 타일 칸이다. moved는 마커를 옮길 위치, unseen은 현재 마커 위치를 담는다. */
+export type SpawnReview = { key: string; group: "missing" | "moved" | "unseen"; type: string; x: number; y: number; matches?: number; meters?: number; markerId?: number };
+
+/** 관리자가 하나씩 확인할 목록. 차고는 건물이라 차량 위치로 판단하지 않는다. */
+export function reviewSpawns(map: string, markers: readonly SpawnMarker[], points: readonly SpawnPoint[]): SpawnReview[] {
+  const compared = compareMarkers(map, markers.filter(m => m.type !== "Garage"), points);
+  return [
+    ...compared.missing.map(p => ({ key: `${p.kind}:${p.x}:${p.y}`, group: "missing" as const, type: p.kind, x: p.tileX, y: p.tileY, matches: p.matches })),
+    ...compared.markers.flatMap((m): SpawnReview[] => {
+      const row = { key: `marker:${m.id}`, type: m.type, markerId: m.id };
+      if (!m.seen) return [{ ...row, group: "unseen", x: m.x, y: m.y }];
+      if (m.tileX === undefined || m.tileY === undefined) return [];
+      const meters = Math.hypot(m.tileX - m.x, m.tileY - m.y) * imageMeters(map);
+      return meters > CLUSTER_METERS ? [{ ...row, group: "moved", x: m.tileX, y: m.tileY, matches: m.matches, meters }] : [];
+    }).sort((a, b) => (b.matches ?? 0) - (a.matches ?? 0)),
+  ];
+}
+
+/**
+ * 지도를 하나씩 보지 않고 적용해도 되는 항목.
+ * 보트는 물결에 떠밀리고 대회용과 일반을 구분하지 못하며, 멀리 떨어진 마커는 짝이 틀렸을 수 있어 사람이 확인한다.
+ */
+export const isSureSpawn = (item: SpawnReview, minMatches: number) =>
+  item.group !== "unseen" && !item.type.includes("Boat") && (item.meters ?? 0) <= MARKER_METERS && (item.matches ?? 0) >= Math.max(10, minMatches * 2);

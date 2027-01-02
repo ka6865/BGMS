@@ -10,6 +10,7 @@ const id = "ea3e32bc-c513-4541-bebe-8d93e9680bd2";
 const date = "2026-12-29";
 const v2 = "hold-spots/v2/daily/" + date + ".json";
 const v3 = "hold-spots/v3/daily/" + date + ".json";
+const spawns = "vehicle-spawns/v1/daily/" + date + ".json";
 const now = Date.parse(date + "T00:00:00Z");
 const at = (s: number) => new Date(now + 1000 * s).toISOString();
 const asset = "https://telemetry-cdn.pubg.com/steam/a-telemetry.json";
@@ -30,6 +31,8 @@ const events = [
     _T: "LogPlayerPosition", _D: at(10 + i * 10),
     character: { teamId, accountId: "account." + teamId, location: { x: 30000 * teamId, y: 100 }, health: 100 },
   }))).flat(),
+  ...["Uaz_B_01_esports_C", "Uaz_B_01_C"].map(vehicleId => ({ _T: "LogVehicleRide", _D: at(5), character: { accountId: "account.1", name: "secret" },
+    vehicle: { vehicleType: "WheeledVehicle", vehicleId, velocity: 0, isEngineOn: false, healthPercent: 100, location: { x: 123400, y: 567800 } } })),
   { _T: "LogMatchEnd", _D: at(121) },
 ];
 
@@ -63,34 +66,46 @@ async function run() {
 }
 
 describe("parallel hold-spot collection", () => {
-  it("downloads one telemetry for two daily files, then skips both on retry", async () => {
+  it("downloads one telemetry for every daily file, then skips them all on retry", async () => {
     await run();
     expect(vi.mocked(fetch).mock.calls.filter(([url]) => url === asset)).toHaveLength(1);
     const files = new Map(store.uploadToR2.mock.calls.map(([k, body]) => [k, body]));
-    expect([...files.keys()]).toEqual([v2, v3]);
+    expect([...files.keys()]).toEqual([v2, v3, spawns]);
     const legacy = JSON.parse(files.get(v2));
     const next = JSON.parse(files.get(v3));
     expect(legacy.version).toBe(2);
     expect(legacy.cohorts["Erangel|official|1|tpp"].metrics).toBeUndefined();
     expect(next.cohorts["Erangel|official|1|tpp"].metrics["1:0"]).toEqual([1, 111, 0, 0]);
+    expect(JSON.parse(files.get(spawns)).matches).toEqual([{ id, map: "Erangel", type: "official", createdAt: at(0),
+      rides: [{ vehicle: "Uaz_B_01_esports_C", x: 1234, y: 5678, seconds: 5 }] }]);
     store.downloadFromR2.mockImplementation(async k => files.get(k) ?? null);
     await run();
-    expect(store.uploadToR2).toHaveBeenCalledTimes(2);
+    expect(store.uploadToR2).toHaveBeenCalledTimes(3);
     expect(vi.mocked(fetch).mock.calls.filter(([url]) => url === asset)).toHaveLength(1);
   });
 
   it("does not block v2 or overwrite corrupt v3", async () => {
     store.downloadFromR2.mockImplementation(async k => k === v3 ? "invalid" : null);
     await run();
-    expect(store.uploadToR2.mock.calls.map(([key]) => key)).toEqual([v2]);
+    expect(store.uploadToR2.mock.calls.map(([key]) => key)).toEqual([v2, spawns]);
     expect(console.warn).toHaveBeenCalled();
   });
 
   it("keeps v2 published data independent of a v3 upload failure", async () => {
     store.uploadToR2.mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error("offline"));
     await run();
-    expect(store.uploadToR2.mock.calls.map(([key]) => key)).toEqual([v2, v3]);
+    expect(store.uploadToR2.mock.calls.map(([key]) => key)).toEqual([v2, v3, spawns]);
     expect(console.warn).toHaveBeenCalled();
+  });
+
+  it("keeps hold spots when the vehicle spawn file is corrupt or cannot be saved", async () => {
+    store.downloadFromR2.mockImplementation(async k => k === spawns ? "invalid" : null);
+    await run();
+    expect(store.uploadToR2.mock.calls.map(([key]) => key)).toEqual([v2, v3]);
+    store.downloadFromR2.mockResolvedValue(null);
+    store.uploadToR2.mockReset().mockImplementation(async k => { if (k === spawns) throw new Error("offline"); });
+    await run();
+    expect(store.uploadToR2.mock.calls.map(([key]) => key)).toEqual([v2, v3, spawns]);
   });
 
   it("restores only a missing v3 day using create-only writes and checks its contents", async () => {
