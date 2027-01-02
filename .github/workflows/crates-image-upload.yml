@@ -29,7 +29,7 @@ jobs:
           cache: npm
       - run: npm ci
         if: inputs.mode == 'upload'
-      - run: npx tsx scripts/sync_crates.ts --catalog data/crates/pubg-44-2.json --upload-images
+      - run: npx tsx scripts/sync_crates.ts --catalog data/crates/pubg-2027-curtain-call.json --upload-images
         if: inputs.mode == 'upload'
         env:
           CLOUDFLARE_R2_ENDPOINT: ${{ secrets.CLOUDFLARE_R2_ENDPOINT }}
