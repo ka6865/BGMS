@@ -799,6 +799,9 @@ const MapEditorComponent = () => {
             {focus.group === "missing" && !allowedCategories.includes(focus.type) && (
               <p className="mt-1 text-xs text-[#F2A900]">이 맵 메뉴에 없는 종류라 추가해도 이용자 지도에는 나오지 않을 수 있습니다.</p>
             )}
+            {focus.nearUnseenM !== undefined && (
+              <p className="mt-1 text-xs text-[#F2A900]">{Math.round(focus.nearUnseenM)}m 옆에 탑승 기록이 없는 기존 마커가 있습니다. 같은 차량이면 추가하지 말고 그 마커를 이 위치로 끌어 옮기세요.</p>
+            )}
             <div className="mt-3 flex gap-2 text-sm font-bold">
               <button onClick={() => stepReview(-1)} className="min-h-11 rounded-lg bg-white/10 px-4 hover:bg-white/20">이전</button>
               <button onClick={() => stepReview(1)} className="min-h-11 rounded-lg bg-white/10 px-4 hover:bg-white/20">다음</button>

@@ -98,3 +98,16 @@ it("충분히 반복되고 가까운 위치만 한 번에 적용하고 보트와
   for (const change of [{ matches: 19 }, { meters: 51 }, { type: "EsportsBoat" }, { group: "unseen" as const }]) expect(isSureSpawn({ ...item, ...change }, 10)).toBe(false);
   expect(isSureSpawn({ ...item, matches: 9 }, 3)).toBe(false);
 });
+
+it("기록 없는 같은 종류 마커가 150m 안에 있는 추가는 한 번에 적용하지 않는다", () => {
+  const point = { kind: "Esports", x: 3000, y: 3000, matches: 30, spreadM: 0, vehicles: {} };
+  const review = (type: string, x: number) => {
+    const [lat, lng] = project({ x, y: 3000 }, imageMeters("Rondo"));
+    return reviewSpawns("Rondo", [{ id: 1, type, name: "", x: lng, y: lat }], [point])[0];
+  };
+  const near = review("Esports", 3074);
+  expect([near.group, Math.round(near.nearUnseenM!), isSureSpawn(near, 3)]).toEqual(["missing", 74, false]);
+  for (const other of [review("Esports", 3160), review("Glider", 3074), reviewSpawns("Rondo", [], [point])[0]]) {
+    expect([other.group, "nearUnseenM" in other, isSureSpawn(other, 3)]).toEqual(["missing", false, true]);
+  }
+});
