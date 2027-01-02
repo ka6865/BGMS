@@ -467,6 +467,72 @@ describe.skipIf(!enabled)("관리자 대시보드 격리 브라우저 검증", (
     }
   }, 120_000);
 
+  it.each(viewports)("상자 판매 상태 구분과 내리기·종료일 편집 $width × $height", async (viewport) => {
+    const daysLater = (days: number) => new Date(Date.now() + days * 86_400_000).toISOString();
+    const crate = (id: string, name: string, active: boolean, end_date: string | null) => ({ id, name, active, end_date, type: "contraband", price_gcoin: 200, bundle_price_gcoin: 1800, bonus_currency_code: "contraband_scrap" });
+    const crates = [
+      crate("c1", "옵스큐라 - 밀수품 상자", true, daysLater(30)),
+      crate("c2", "THE SQUAD 화물", true, daysLater(3)),
+      crate("c3", "큐티 파이 - 밀수품 상자", true, null),
+      crate("c4", "아이브 화물", true, "2026-12-16T00:00:00Z"),
+      crate("c5", "레스트 인 핑크 - 밀수품 상자", false, null),
+    ];
+    const { context, page, errors, requests } = await openAdminPage({
+      browser, baseUrl: server.baseUrl, supabaseUrl, viewport, unexpected,
+      handler: ({ path, method, search, body }) => {
+        if (path === "/api/admin/dashboard") return { body: {} };
+        if (path !== "/api/admin/crates/data") return undefined;
+        if (method === "PATCH") return body.active
+          ? { status: 400, body: { error: "기본 구성품 확률 합계가 96.5000%입니다. 상점에 노출하려면 100%여야 합니다." } }
+          : { body: { success: true } };
+        if (search.get("id")) return { body: { template: crates[0], prime_parcel_items: [], bonus_items: [],
+          items: [{ name: "옵스큐라 - Mk12", rarity: "LEGENDARY", probability: 0.4 }, { name: "재난의 수단 - DBS", rarity: "ELITE", probability: 0.6 }] } };
+        return { body: crates };
+      },
+    });
+    const sections = () => page.$$eval("aside section", (nodes) => Object.fromEntries(nodes.map((node) => [node.getAttribute("aria-label"), Array.from(node.querySelectorAll("li")).map((row) => row.querySelector("span")?.textContent)])));
+    try {
+      await page.goto(`${server.baseUrl}/admin/game-data`, { waitUntil: "domcontentloaded" });
+      await waitText(page, "M416");
+      if (viewport.width < 768) await page.select('select[aria-label="편집할 데이터 분류"]', "crates");
+      else await clickText(page, "은신처 상점", "nav button");
+      await waitText(page, "7일 안에 종료 1");
+      expect(await sections()).toEqual({
+        "7일 안에 종료": ["THE SQUAD 화물"],
+        "판매 중": ["옵스큐라 - 밀수품 상자"],
+        "판매 중 · 종료일 없음": ["큐티 파이 - 밀수품 상자"],
+        "종료 · 숨김": ["아이브 화물", "레스트 인 핑크 - 밀수품 상자"],
+      });
+      expect(await page.$('button[aria-label^="아이브 화물 "]')).toBeNull();
+      expect(await page.$$eval("aside li button", (buttons) => Math.min(...buttons.map((button) => button.getBoundingClientRect().height)))).toBeGreaterThanOrEqual(44);
+      expect(await hasNoHorizontalOverflow(page)).toBe(true);
+      await page.screenshot({ path: shot("crate-list", viewport) });
+
+      await page.click('button[aria-label="큐티 파이 - 밀수품 상자 내리기"]');
+      await waitText(page, "상점에서 내렸습니다.");
+      expect((await sections())["종료 · 숨김"]).toContain("큐티 파이 - 밀수품 상자");
+      expect(requests.filter((request) => request.method === "PATCH").map((request) => request.body)).toEqual([{ id: "c3", active: false }]);
+      await page.$eval('button[aria-label="레스트 인 핑크 - 밀수품 상자 다시 올리기"]', (button) => (button as HTMLElement).click());
+      await waitText(page, "합계가 96.5000%");
+      expect((await sections())["종료 · 숨김"]).toContain("레스트 인 핑크 - 밀수품 상자");
+
+      await page.$eval("aside section[aria-label='판매 중'] li button", (button) => (button as HTMLElement).click());
+      await waitText(page, "확률 합계 100.0000%");
+      await page.$eval("#crate-end-date", (input) => input.scrollIntoView({ block: "center" }));
+      expect(await page.$eval("#crate-end-date", (input) => (input as HTMLInputElement).value)).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/);
+      expect(await page.$$eval("main select", (selects) => selects.map((select) => (select as HTMLSelectElement).value))).toContain("ELITE");
+      expect(await hasNoHorizontalOverflow(page)).toBe(true);
+      expect(await page.$$eval("main form input[type='number']", (inputs) => Math.min(...inputs.map((input) => input.getBoundingClientRect().width)))).toBeGreaterThan(80);
+      await page.screenshot({ path: shot("crate-editor", viewport) });
+      await page.$eval("main input[step='0.000001']", (input) => input.scrollIntoView({ block: "center" }));
+      await page.screenshot({ path: shot("crate-items", viewport) });
+      expect(errors).toEqual([]);
+      expect(unexpected).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 90_000);
+
   it.each(viewports)("패치노트 Actions 요청·취소·오류 안내 $width × $height", async (viewport) => {
     let fail = false;
     const { context, page, errors, requests } = await openAdminPage({

@@ -1,7 +1,11 @@
 import { Metadata } from "next";
 import { getActiveCrates } from "@/app/actions/crates";
 import { getUSDtoKRWRate } from "@/app/actions/exchange-rate";
+import { isCrateSaleEnded } from "@/lib/crates/saleStatus";
 import CratesClient from "./CratesClient";
+
+// 판매가 끝난 상자를 10분 안에 목록에서 뺀다.
+export const revalidate = 600;
 
 export const metadata: Metadata = {
   title: "배그 상자깡 시뮬레이터 & 배그 현질 시뮬",
@@ -30,10 +34,12 @@ export const metadata: Metadata = {
 
 export default async function CratesPage() {
   // 병렬로 API 및 DB 데이터 조회
-  const [crates, rate] = await Promise.all([
+  const [activeCrates, rate] = await Promise.all([
     getActiveCrates(),
     getUSDtoKRWRate(),
   ]);
+
+  const crates = activeCrates.filter((crate) => !isCrateSaleEnded(crate.end_date));
 
   const fallbackRate = 1500;
   const validRate = (typeof rate === "number" && !isNaN(rate) && rate > 0) ? rate : fallbackRate;
