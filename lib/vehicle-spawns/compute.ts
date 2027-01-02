@@ -18,6 +18,8 @@ export const CLUSTER_METERS = 5;
 export const MARKER_METERS = 50;
 // 고정 글라이더는 맵마다 두 곳뿐이라 마커가 멀리 어긋나 있어도 같은 것으로 짝짓는다.
 const FIXED_GLIDER_METERS = 200;
+/** 운영 지도에서 추가 위치 54~140m 옆에 기록 없는 마커가 남아 있어 잡은 값이다. */
+const OLD_MARKER_METERS = 150;
 
 /**
  * 원본에 차량 고유 ID가 없어, 같은 차종이 30m 안에서 먼저 쓰인 적이 없는 탑승만 첫 탑승으로 본다.
@@ -133,14 +135,18 @@ export function compareMarkers(map: string, markers: readonly SpawnMarker[], poi
 
 const reach = (type: string) => type === "EsportsGlider" ? FIXED_GLIDER_METERS : MARKER_METERS;
 
-/** x, y는 타일 칸이다. moved는 마커를 옮길 위치, unseen은 현재 마커 위치를 담는다. */
-export type SpawnReview = { key: string; group: "missing" | "moved" | "unseen"; type: string; x: number; y: number; matches?: number; meters?: number; markerId?: number };
+/** x, y는 타일 칸이다. moved는 마커를 옮길 위치, unseen은 현재 마커 위치를 담는다. nearUnseenM은 빠진 위치 근처의 기록 없는 같은 종류 마커까지 거리다. */
+export type SpawnReview = { key: string; group: "missing" | "moved" | "unseen"; type: string; x: number; y: number; matches?: number; meters?: number; markerId?: number; nearUnseenM?: number };
 
 /** 관리자가 하나씩 확인할 목록. 차고는 건물이라 차량 위치로 판단하지 않는다. */
 export function reviewSpawns(map: string, markers: readonly SpawnMarker[], points: readonly SpawnPoint[]): SpawnReview[] {
   const compared = compareMarkers(map, markers.filter(m => m.type !== "Garage"), points);
+  const unseen = compared.markers.filter(m => !m.seen);
   return [
-    ...compared.missing.map(p => ({ key: `${p.kind}:${p.x}:${p.y}`, group: "missing" as const, type: p.kind, x: p.tileX, y: p.tileY, matches: p.matches })),
+    ...compared.missing.map(p => {
+      const nearUnseenM = Math.min(...unseen.filter(m => MARKER_KINDS[m.type].includes(p.kind)).map(m => Math.hypot(p.tileX - m.x, p.tileY - m.y) * imageMeters(map)));
+      return { key: `${p.kind}:${p.x}:${p.y}`, group: "missing" as const, type: p.kind, x: p.tileX, y: p.tileY, matches: p.matches, ...(nearUnseenM <= OLD_MARKER_METERS && { nearUnseenM }) };
+    }),
     ...compared.markers.flatMap((m): SpawnReview[] => {
       const row = { key: `marker:${m.id}`, type: m.type, markerId: m.id };
       if (!m.seen) return [{ ...row, group: "unseen", x: m.x, y: m.y }];
@@ -154,6 +160,7 @@ export function reviewSpawns(map: string, markers: readonly SpawnMarker[], point
 /**
  * 지도를 하나씩 보지 않고 적용해도 되는 항목.
  * 보트는 물결에 떠밀리고 대회용과 일반을 구분하지 못하며, 멀리 떨어진 마커는 짝이 틀렸을 수 있어 사람이 확인한다.
+ * 기록 없는 마커 근처에 추가하면 같은 차량이 둘로 보일 수 있어 역시 사람이 확인한다.
  */
 export const isSureSpawn = (item: SpawnReview, minMatches: number) =>
-  item.group !== "unseen" && !item.type.includes("Boat") && (item.meters ?? 0) <= MARKER_METERS && (item.matches ?? 0) >= Math.max(10, minMatches * 2);
+  item.group !== "unseen" && item.nearUnseenM === undefined && !item.type.includes("Boat") && (item.meters ?? 0) <= MARKER_METERS && (item.matches ?? 0) >= Math.max(10, minMatches * 2);

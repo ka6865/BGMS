@@ -165,6 +165,16 @@ it("확실한 위치를 한 번에 적용한 뒤 되돌리거나 맵을 바꿀 �
   expect(h.db.writes).toEqual([]);
 });
 
+it("기록 없는 기존 마커 옆의 위치는 한 번에 적용하지 않고 카드에서 알린다", async () => {
+  api.mockResolvedValueOnce(Response.json({ matches: 80, minMatches: 3, from: "2026-12-29", to: "2026-12-30", points: [spawnPoint(1000, 1000, 19)] }));
+  const [y, x] = tile(1074, 1000);
+  await open([{ id: 102001, type: "Esports", name: "E", x: Math.round(x), y: Math.round(y) }]);
+  fireEvent.click(await screen.findByRole("button", { name: /자동 수집 검토 ?1/ }));
+  expect(screen.queryByText(/한 번에 적용/)).toBeNull();
+  fireEvent.click(screen.getByText("19경기에서 확인"));
+  expect(screen.getByText(/74m 옆에 탑승 기록이 없는 기존 마커/)).toBeTruthy();
+});
+
 it("수집 결과가 없거나 조회에 실패해도 편집을 막지 않고 구분해 알린다", async () => {
   api.mockResolvedValueOnce(Response.json({}, { status: 503 }));
   await open([{ id: 102001, type: "Esports", name: "E", x: 1, y: 1 }]);
